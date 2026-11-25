@@ -1,110 +1,134 @@
 #include "DelayLine.h"
-#include <cmath>
+
 #include <algorithm>
+#include <cmath>
 
 namespace MorphFX {
 
-void DelayLine::initialize(int sampleRate, float maxDelayMs) {
-    m_sampleRate = sampleRate;
-    m_maxDelayMs = maxDelayMs;
+namespace {
+// Guard frames so linear interpolation and the one-sample minimum delay always
+// land inside the allocated buffer.
+constexpr int kInterpolationMargin = 4;
+constexpr int kMinimumBufferFrames = 8;
+} // namespace
 
-    // Calculate buffer size: sampleRate * maxDelayMs / 1000 samples
-    // Add some overhead for interpolation
-    int numSamples = static_cast<int>(std::ceil(sampleRate * maxDelayMs / 1000.0f));
-    numSamples += 64; // interpolation overhead
+void DelayLine::initialize(int sampleRate, float maxDelayMs, int numChannels) {
+    m_sampleRate = std::max(1, sampleRate);
+    m_maxDelayMs = std::max(1.0f, maxDelayMs);
+    m_channels = std::clamp(numChannels, 1, kMaxChannels);
 
-    // Align to block size for real-time safety
-    m_bufferSize = static_cast<size_t>(numSamples);
-    m_buffer.resize(m_bufferSize);
+    const double frames = static_cast<double>(m_sampleRate) *
+                          static_cast<double>(m_maxDelayMs) / 1000.0;
+    m_bufferFrames = std::max(static_cast<int>(std::ceil(frames)) + kInterpolationMargin,
+                              kMinimumBufferFrames);
 
-    // Reset positions
+    m_buffer.assign(static_cast<std::size_t>(m_bufferFrames) *
+                        static_cast<std::size_t>(m_channels),
+                    0.0f);
     m_writePos = 0;
-    m_readPos = 0;
     m_delayMs = 0.0f;
 }
 
 void DelayLine::reconfigure(int sampleRate) {
-    m_sampleRate = sampleRate;
-    // Recalculate but keep same buffer size for stability
-    // In a full implementation, we might resize, but for Phase 1 we keep fixed buffer
-    (void)sampleRate; // Use current buffer size
+    // Delay time is stored in milliseconds, so only the allocation changes when
+    // the sample rate does. Buffered audio cannot survive a reallocation.
+    const float keptDelayMs = m_delayMs;
+    const float keptMaxDelayMs = m_maxDelayMs;
+    const int keptChannels = m_channels;
+
+    initialize(sampleRate, keptMaxDelayMs, keptChannels);
+    m_delayMs = keptDelayMs;
 }
 
-void DelayLine::process(const float* input, float* output, int numSamples) {
-    // Real-time safe processing:
-    // - No allocation
-    // - No blocking locks
-    // - No file/network I/O
-    // - No JSON/XML parsing
-    // - No string formatting/logging
-    // - No UI updates
-    // - No engine/graph object creation/destruction
-    // - No exceptions
-    // - No garbage collection / managed allocations
+int DelayLine::wrapIndex(int index) const {
+    if (m_bufferFrames <= 0) {
+        return 0;
+    }
+    int wrapped = index % m_bufferFrames;
+    if (wrapped < 0) {
+        wrapped += m_bufferFrames;
+    }
+    return wrapped;
+}
 
-    // For this phase, we implement a simple through/dry signal with delay
-    // The delay line adds the delayed signal to the output
-
-    // Clamp delay time to valid range
-    float clampedDelay = std::max(0.0f, std::min(m_delayMs, m_maxDelayMs));
-
-    // Calculate read position based on delay time
-    // readPos = writePos - (delayMs * sampleRate / 1000)
-    // We need to handle circular buffer wrapping
-    float sampleDelay = clampedDelay * m_sampleRate / 1000.0f;
-
-    for (int i = 0; i < numSamples; i++) {
-        // Calculate fractional read position
-        float readFract = m_writePos - sampleDelay - static_cast<float>(i);
-
-        // Wrap around buffer
-        int writeInt = static_cast<int>(m_writePos) % static_cast<int>(m_bufferSize);
-        if (writeInt < 0) writeInt += m_bufferSize;
-
-        int readInt = static_cast<int>(readFract) % static_cast<int>(m_bufferSize);
-        if (readInt < 0) readInt += m_bufferSize;
-
-        // Get fractional parts for interpolation
-        float frac = readFract - static_cast<float>(readInt);
-
-        // Clamp fractional part to [0, 1]
-        if (frac < 0.0f) frac = 0.0f;
-        if (frac > 1.0f) frac = 1.0f;
-
-        // Linear interpolation
-        float sampleRead = m_buffer[readInt];
-        if (readInt + 1 < static_cast<int>(m_bufferSize)) {
-            sampleRead += (m_buffer[readInt + 1] - sampleRead) * frac;
-        }
-
-        // Dry signal (input) + wet (delayed) signal
-        // For now, just pass through with delay mix
-        // Mix ratio could be a parameter; default 50/50
-        float mixRatio = 0.5f; // 50% delayed
-
-        output[i] = input[i] * (1.0f - mixRatio) + sampleRead * mixRatio;
+float DelayLine::readSample(int channel, float delayMs) const {
+    if (m_buffer.empty() || m_bufferFrames <= 0) {
+        return 0.0f;
     }
 
-    // Advance write position
-    for (int i = 0; i < numSamples; i++) {
-        m_buffer[m_writePos % m_bufferSize] = input[i];
-        m_writePos++;
+    const int ch = std::clamp(channel, 0, m_channels - 1);
+
+    // One sample of minimum delay: this frame is written after it is read.
+    float delaySamples = delayMs * static_cast<float>(m_sampleRate) / 1000.0f;
+    const float maxSamples = static_cast<float>(m_bufferFrames - kInterpolationMargin);
+    delaySamples = std::clamp(delaySamples, 1.0f, std::max(1.0f, maxSamples));
+
+    const float readPos = static_cast<float>(m_writePos) - delaySamples;
+    const int integerPart = static_cast<int>(std::floor(readPos));
+    const float fraction = readPos - static_cast<float>(integerPart);
+
+    const int i0 = wrapIndex(integerPart);
+    const int i1 = wrapIndex(integerPart + 1);
+
+    const float s0 = m_buffer[static_cast<std::size_t>(i0) * m_channels + ch];
+    const float s1 = m_buffer[static_cast<std::size_t>(i1) * m_channels + ch];
+    return s0 + (s1 - s0) * fraction;
+}
+
+void DelayLine::pushFrame(const float* frame) {
+    if (frame == nullptr || m_buffer.empty()) {
+        return;
+    }
+
+    const std::size_t base = m_writePos * static_cast<std::size_t>(m_channels);
+    for (int ch = 0; ch < m_channels; ++ch) {
+        m_buffer[base + static_cast<std::size_t>(ch)] = frame[ch];
+    }
+
+    m_writePos = static_cast<std::size_t>(
+        wrapIndex(static_cast<int>(m_writePos) + 1));
+}
+
+void DelayLine::process(const float* input, float* output, int numFrames) {
+    if (input == nullptr || output == nullptr || numFrames <= 0) {
+        return;
+    }
+
+    float frame[kMaxChannels] = {0.0f, 0.0f};
+    for (int i = 0; i < numFrames; ++i) {
+        for (int ch = 0; ch < m_channels; ++ch) {
+            const std::size_t index =
+                static_cast<std::size_t>(i) * m_channels + ch;
+            output[index] = readSample(ch, m_delayMs);
+            frame[ch] = input[index];
+        }
+        pushFrame(frame);
     }
 }
 
 void DelayLine::setDelayTime(float ms) {
-    m_delayMs = ms;
+    m_delayMs = std::clamp(ms, 0.0f, m_maxDelayMs);
 }
 
 float DelayLine::getDelayTime() const {
     return m_delayMs;
 }
 
+int DelayLine::getSampleRate() const {
+    return m_sampleRate;
+}
+
+int DelayLine::getChannels() const {
+    return m_channels;
+}
+
+int DelayLine::getBufferFrames() const {
+    return m_bufferFrames;
+}
+
 void DelayLine::reset() {
     std::fill(m_buffer.begin(), m_buffer.end(), 0.0f);
     m_writePos = 0;
-    m_readPos = 0;
-    m_delayMs = 0.0f;
 }
 
 } // namespace MorphFX

@@ -2,67 +2,61 @@
 
 namespace MorphFX {
 
-/// @brief Basic filter module (low-pass / high-pass)
-/// Real-time safe: no allocations in process(), coefficients set in prepare()
+/// @brief Stereo/mono resonant low-pass or high-pass biquad (Direct Form I).
+/// Real-time contract: no allocation or locking in process(); coefficients are
+/// recomputed by the control-thread setters.
 class Filter {
 public:
-    /// @brief Initialize filter with sample rate
-    /// @param sampleRate Sample rate in Hz
-    void initialize(int sampleRate);
+    /// Maximum number of channels this filter supports.
+    static constexpr int kMaxChannels = 2;
 
-    /// @brief Reconfigure filter for new sample rate
-    /// @param sampleRate New sample rate in Hz
+    /// @param sampleRate Sample rate in Hz
+    /// @param numChannels Channel count (clamped to 1..kMaxChannels)
+    void initialize(int sampleRate, int numChannels = 1);
+
+    /// @brief Recompute coefficients for a new sample rate, keeping state.
     void reconfigure(int sampleRate);
 
-    /// @brief Process samples through the filter
-    /// @param input Interleaved float32 input buffer
-    /// @param output Interleaved float32 output buffer
-    /// @param numSamples Number of samples to process
-    /// @note No allocation, no locking. Safe for audio thread.
-    void process(const float* input, float* output, int numSamples);
+    /// @brief Process interleaved frames in place or out of place.
+    void process(const float* input, float* output, int numFrames);
 
-    /// @brief Set filter cutoff frequency in Hz
-    /// @param freq Cutoff frequency in Hz (20 Hz to 20000 Hz)
+    /// @param freq Cutoff in Hz (clamped to 20 Hz..min(20 kHz, 0.45 * sampleRate))
     void setCutoffFrequency(float freq);
-
-    /// @brief Get current filter cutoff frequency in Hz
-    /// @return Cutoff frequency in Hz
     float getCutoffFrequency() const;
 
-    /// @brief Set filter resonance (Q factor)
-    /// @param q Q factor (0.5 to 20.0, typical range)
+    /// @param q Resonance (clamped to 0.5..20)
     void setResonance(float q);
-
-    /// @brief Get current filter resonance
-    /// @return Q factor
     float getResonance() const;
 
-    /// @brief Set filter type
-    /// @param type 0=low-pass, 1=high-pass
+    /// @param type 0 = low-pass, 1 = high-pass
     void setType(int type);
-
-    /// @brief Get filter type
-    /// @return Type index
     int getType() const;
 
-    /// @brief Reset filter state
+    /// @param numChannels Channel count (clamped to 1..kMaxChannels)
+    void setChannels(int numChannels);
+    int getChannels() const;
+
+    /// @brief Clear filter state. Does not change coefficients.
     void reset();
 
 private:
+    void updateCoefficients();
+
     int m_sampleRate{44100};
-    float m_cutoffFrequency{1000.0f}; // Hz
-    float m_resonance{1.0f}; // Q factor
-    int m_type{0}; // 0=low-pass, 1=high-pass
+    int m_channels{1};
+    float m_cutoffFrequency{1000.0f};
+    float m_resonance{1.0f};
+    int m_type{0};
 
-    // IIR filter coefficients (direct form I)
-    float m_a{1.0f};
+    // Normalised biquad coefficients (a0 divided out).
+    float m_a1{0.0f}, m_a2{0.0f};
     float m_b0{1.0f}, m_b1{0.0f}, m_b2{0.0f};
-    float m_x1{0.0f}, m_x2{0.0f};
-    float m_y1{0.0f}, m_y2{0.0f};
 
-    // State buffer for channel processing
-    static constexpr int MAX_CHANNELS = 2;
-    float m_state[MAX_CHANNELS]{0.0f};
+    // Per-channel Direct Form I state.
+    float m_x1[kMaxChannels]{};
+    float m_x2[kMaxChannels]{};
+    float m_y1[kMaxChannels]{};
+    float m_y2[kMaxChannels]{};
 };
 
 } // namespace MorphFX

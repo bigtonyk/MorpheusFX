@@ -1,88 +1,80 @@
 #include "Filter.h"
-#include <cmath>
+
+#include "MathConstants.h"
+
 #include <algorithm>
+#include <cmath>
 
 namespace MorphFX {
 
-void Filter::initialize(int sampleRate) {
-    m_sampleRate = sampleRate;
-    reconfigure(sampleRate);
+void Filter::initialize(int sampleRate, int numChannels) {
+    m_sampleRate = std::max(1, sampleRate);
+    m_channels = std::clamp(numChannels, 1, kMaxChannels);
+    updateCoefficients();
+    reset();
 }
 
 void Filter::reconfigure(int sampleRate) {
-    m_sampleRate = sampleRate;
-
-    // Calculate filter coefficients based on cutoff frequency
-    // Simple first-order RC filter for Phase 1
-    float omega = 2.0f * static_cast<float>(M_PI) * m_cutoffFrequency / static_cast<float>(m_sampleRate);
-    float sn = std::sin(omega);
-    float cs = std::cos(omega);
-    float alpha = sn / (2.0f * m_resonance);
-
-    if (m_type == 0) { // Low-pass
-        float b0 = (1.0f - cs) / 2.0f;
-        float b1 = 1.0f - cs;
-        float b2 = (1.0f - cs) / 2.0f;
-        float a0 = 1.0f + alpha;
-        float a1 = -2.0f * cs;
-        float a2 = 1.0f - alpha;
-
-        // Normalize by a0
-        m_b0 = b0 / a0;
-        m_b1 = b1 / a0;
-        m_b2 = b2 / a0;
-        m_a = a0;
-        m_a1 = a1 / a0;
-        m_a2 = a2 / a0;
-    } else { // High-pass
-        float b0 = (1.0f + cs) / 2.0f;
-        float b1 = -(1.0f + cs);
-        float b2 = (1.0f + cs) / 2.0f;
-        float a0 = 1.0f + alpha;
-        float a1 = -2.0f * cs;
-        float a2 = 1.0f - alpha;
-
-        // Normalize by a0
-        m_b0 = b0 / a0;
-        m_b1 = b1 / a0;
-        m_b2 = b2 / a0;
-        m_a = a0;
-        m_a1 = a1 / a0;
-        m_a2 = a2 / a0;
-    }
-
-    // Initialize state
-    m_x1 = 0.0f;
-    m_x2 = 0.0f;
-    m_y1 = 0.0f;
-    m_y2 = 0.0f;
+    m_sampleRate = std::max(1, sampleRate);
+    // Coefficients follow the new rate; state is preserved so a sample-rate
+    // change does not produce a discontinuity.
+    updateCoefficients();
 }
 
-void Filter::process(const float* input, float* output, int numSamples) {
-    // Direct Form I IIR filter processing
-    // y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
+void Filter::updateCoefficients() {
+    const float nyquistLimit = 0.45f * static_cast<float>(m_sampleRate);
+    const float cutoff = std::clamp(m_cutoffFrequency, 20.0f,
+                                    std::min(20000.0f, nyquistLimit));
+    const float omega = 2.0f * kPi * cutoff / static_cast<float>(m_sampleRate);
+    const float sn = std::sin(omega);
+    const float cs = std::cos(omega);
+    const float alpha = sn / (2.0f * m_resonance);
 
-    for (int i = 0; i < numSamples; i++) {
-        // Read current input sample (interleaved, channel 0 for now)
-        float x0 = input[i * 2]; // Assuming stereo interleaved, channel 0
+    const float a0 = 1.0f + alpha;
+    m_a1 = (-2.0f * cs) / a0;
+    m_a2 = (1.0f - alpha) / a0;
 
-        // Compute filter output
-        float y0 = m_b0 * x0 + m_b1 * m_x1 + m_b2 * m_x2 - m_a1 * m_y1 - m_a2 * m_y2;
+    if (m_type == 0) { // low-pass
+        m_b0 = ((1.0f - cs) * 0.5f) / a0;
+        m_b1 = (1.0f - cs) / a0;
+        m_b2 = ((1.0f - cs) * 0.5f) / a0;
+    } else { // high-pass
+        m_b0 = ((1.0f + cs) * 0.5f) / a0;
+        m_b1 = (-(1.0f + cs)) / a0;
+        m_b2 = ((1.0f + cs) * 0.5f) / a0;
+    }
+}
 
-        // Store state for next sample
-        m_x2 = m_x1;
-        m_x1 = x0;
-        m_y2 = m_y1;
-        m_y1 = y0;
+void Filter::process(const float* input, float* output, int numFrames) {
+    if (input == nullptr || output == nullptr || numFrames <= 0) {
+        return;
+    }
 
-        // Write output (channel 0)
-        output[i * 2] = y0;
+    for (int i = 0; i < numFrames; ++i) {
+        for (int ch = 0; ch < m_channels; ++ch) {
+            const int index = i * m_channels + ch;
+            const float x0 = input[index];
+
+            const float y0 = m_b0 * x0
+                           + m_b1 * m_x1[ch]
+                           + m_b2 * m_x2[ch]
+                           - m_a1 * m_y1[ch]
+                           - m_a2 * m_y2[ch];
+
+            m_x2[ch] = m_x1[ch];
+            m_x1[ch] = x0;
+            m_y2[ch] = m_y1[ch];
+            m_y1[ch] = y0;
+
+            output[index] = y0;
+        }
     }
 }
 
 void Filter::setCutoffFrequency(float freq) {
-    m_cutoffFrequency = std::max(20.0f, std::min(freq, 20000.0f));
-    reconfigure(m_sampleRate);
+    m_cutoffFrequency = std::clamp(freq, 20.0f, 20000.0f);
+    // No state reset: changing the cutoff must not click.
+    updateCoefficients();
 }
 
 float Filter::getCutoffFrequency() const {
@@ -90,8 +82,8 @@ float Filter::getCutoffFrequency() const {
 }
 
 void Filter::setResonance(float q) {
-    m_resonance = std::max(0.5f, std::min(q, 20.0f));
-    reconfigure(m_sampleRate);
+    m_resonance = std::clamp(q, 0.5f, 20.0f);
+    updateCoefficients();
 }
 
 float Filter::getResonance() const {
@@ -99,19 +91,29 @@ float Filter::getResonance() const {
 }
 
 void Filter::setType(int type) {
-    m_type = type % 2; // 0 or 1
-    reconfigure(m_sampleRate);
+    m_type = ((type % 2) + 2) % 2; // 0 or 1, including negative input
+    updateCoefficients();
 }
 
 int Filter::getType() const {
     return m_type;
 }
 
+void Filter::setChannels(int numChannels) {
+    m_channels = std::clamp(numChannels, 1, kMaxChannels);
+}
+
+int Filter::getChannels() const {
+    return m_channels;
+}
+
 void Filter::reset() {
-    m_x1 = 0.0f;
-    m_x2 = 0.0f;
-    m_y1 = 0.0f;
-    m_y2 = 0.0f;
+    for (int ch = 0; ch < kMaxChannels; ++ch) {
+        m_x1[ch] = 0.0f;
+        m_x2[ch] = 0.0f;
+        m_y1[ch] = 0.0f;
+        m_y2[ch] = 0.0f;
+    }
 }
 
 } // namespace MorphFX
