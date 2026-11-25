@@ -12,7 +12,19 @@ void test_delay_line_impulse_timing();
 void test_delay_line_set_delay();
 void test_delay_line_reconfigure();
 void test_filter_channel_handling();
+void test_lfo_rate_and_phase();
 void test_no_nan_output();
+
+// Defined in ParameterTest.cpp.
+void test_parameter_metadata();
+void test_parameter_normalisation();
+void test_parameter_clamping_and_unknown_ids();
+void test_smoothed_value_ramp();
+void test_parameter_smoothing_in_engine();
+void test_feedback_limit_holds_during_a_ramp();
+void test_parameters_survive_prepare_and_reset();
+void test_parameter_updates_make_no_allocations();
+void test_parameter_handoff_with_concurrent_writer();
 
 int g_testFailures = 0;
 
@@ -52,6 +64,18 @@ int findPeakIndex(const std::vector<float>& buffer, float& peakMagnitude) {
     }
     peakMagnitude = peak;
     return peakIndex;
+}
+
+/// First sample that is not silence. With no feedback and morph at 0 the output
+/// is exactly zero until the echo arrives, so this is the delay onset to the
+/// sample, independent of any filter smear.
+int firstNonZeroIndex(const std::vector<float>& buffer) {
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        if (std::fabs(buffer[i]) > 1e-6f) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
 double tailEnergy(const std::vector<float>& buffer, int fromFrame) {
@@ -223,6 +247,155 @@ void test_engine_feedback_tails() {
     std::cout << "[PASS] engine: self and cross feedback produce decaying tails\n";
 }
 
+void test_engine_timing_across_supported_sample_rates() {
+    // Every rate the architecture names.
+    const int rates[] = {44100, 48000, 88200, 96000, 192000};
+
+    for (int rate : rates) {
+        MorphFX::CoreEngine engine;
+        CHECK(engine.create(rate, 256, 1));
+        engine.setDelayTimeA(100.0f);
+        engine.setFilterCutoff(20000.0f);
+
+        const int expected = rate / 10; // 100 ms
+        const int frames = rate / 4;    // 250 ms: the echo plus a short tail
+        std::vector<float> input(static_cast<std::size_t>(frames), 0.0f);
+        input[0] = 1.0f;
+        std::vector<float> output(static_cast<std::size_t>(frames), 0.0f);
+
+        int offset = 0;
+        while (offset < frames) {
+            const int chunk = std::min(kBlockSize, frames - offset);
+            engine.process(input.data() + offset, output.data() + offset, chunk);
+            offset += chunk;
+        }
+
+        // The echo onset is the delay measurement, and it must be exact.
+        CHECK(firstNonZeroIndex(output) == expected);
+
+        // The 20 kHz low-pass rings past the onset and its peak lags it by two
+        // samples at 192 kHz, one at 88.2/96, none at 44.1/48. Its height falls
+        // with the rate (0.86 at 44.1 kHz to 0.44 at 192 kHz), so the bound only
+        // has to prove the echo is there.
+        float peak = 0.0f;
+        const int peakIndex = findPeakIndex(output, peak);
+        CHECK(std::abs(peakIndex - expected) <= 2);
+        CHECK(peak > 0.3f);
+    }
+
+    // A prepared engine can move to the highest rate and keep its timing.
+    MorphFX::CoreEngine reconfigured;
+    CHECK(reconfigured.create(44100, 256, 1));
+    reconfigured.setDelayTimeA(100.0f);
+    reconfigured.setFilterCutoff(20000.0f);
+
+    reconfigured.prepare(192000, 512, 1);
+    CHECK_NEAR(reconfigured.getDelayTimeA(), 100.0f, 1e-4f);
+
+    const int frames = 48000; // 250 ms at 192 kHz
+    std::vector<float> input(static_cast<std::size_t>(frames), 0.0f);
+    input[0] = 1.0f;
+    std::vector<float> output(static_cast<std::size_t>(frames), 0.0f);
+
+    // One call, 94 times the prepared block.
+    reconfigured.process(input.data(), output.data(), frames);
+
+    CHECK(firstNonZeroIndex(output) == 19200); // 100 ms at 192 kHz
+
+    float peak = 0.0f;
+    const int peakIndex = findPeakIndex(output, peak);
+    CHECK(std::abs(peakIndex - 19200) <= 2);
+    CHECK(peak > 0.3f);
+
+    std::cout << "[PASS] engine: 100 ms echo onset exact at "
+              << "44.1/48/88.2/96/192 kHz, reconfigure to 192 kHz included\n";
+}
+
+void test_engine_processes_blocks_larger_than_prepared() {
+    constexpr int kPreparedBlock = 256;
+
+    // Both delay times must be shorter than the 1000-frame window below, or the
+    // echoes fall outside it and the comparison is two silent buffers.
+    const auto configure = [](MorphFX::CoreEngine& engine) {
+        CHECK(engine.create(kSampleRate, kPreparedBlock, 2));
+        engine.setDelayTimeA(5.0f);
+        engine.setDelayTimeB(10.0f);
+        engine.setFeedbackA(0.3f);
+        engine.setCrossFeedback(0.1f);
+        engine.setFilterCutoff(12000.0f);
+        engine.setLFOFrequency(2.0f);
+        engine.setModulationDepth(3.0f);
+        engine.setMorphPosition(0.4f);
+    };
+
+    // 1000 frames is 3 x 256 + 232: not a multiple of the prepared size.
+    const int frames = 1000;
+    std::vector<float> input(static_cast<std::size_t>(frames) * 2, 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>((i * 29) % 97) / 97.0f - 0.5f;
+    }
+
+    std::vector<float> wholeOutput(static_cast<std::size_t>(frames) * 2, 0.0f);
+    std::vector<float> slicedOutput(static_cast<std::size_t>(frames) * 2, 0.0f);
+
+    // One call bigger than the prepared block: the engine has to split it.
+    MorphFX::CoreEngine whole;
+    configure(whole);
+    whole.process(input.data(), wholeOutput.data(), frames);
+
+    // Same audio handed over in small slices: chunking must not change the
+    // signal, only where the internal block boundaries fall.
+    MorphFX::CoreEngine sliced;
+    configure(sliced);
+    for (int offset = 0; offset < frames; offset += 97) {
+        const int chunk = std::min(97, frames - offset);
+        sliced.process(input.data() + static_cast<std::size_t>(offset) * 2,
+                       slicedOutput.data() + static_cast<std::size_t>(offset) * 2,
+                       chunk);
+    }
+
+    float maxDifference = 0.0f;
+    float peakMagnitude = 0.0f;
+    for (std::size_t i = 0; i < wholeOutput.size(); ++i) {
+        maxDifference = std::max(maxDifference,
+                                 std::fabs(wholeOutput[i] - slicedOutput[i]));
+        peakMagnitude = std::max(peakMagnitude, std::fabs(wholeOutput[i]));
+    }
+
+    // Two silent engines would also differ by zero, so require real signal
+    // before trusting the comparison.
+    CHECK(peakMagnitude > 0.05f);
+    CHECK_NEAR(maxDifference, 0.0f, 1e-6f);
+
+    // Delay timing survives a single call 32 times the prepared block size.
+    MorphFX::CoreEngine oversized;
+    CHECK(oversized.create(kSampleRate, kPreparedBlock, 1));
+    oversized.setDelayTimeA(100.0f);
+    oversized.setDelayTimeB(250.0f);
+    oversized.setFilterCutoff(20000.0f);
+
+    const int bigFrames = kPreparedBlock * 32;
+    std::vector<float> impulse(static_cast<std::size_t>(bigFrames), 0.0f);
+    std::vector<float> bigOutput(static_cast<std::size_t>(bigFrames), 0.0f);
+    impulse[0] = 1.0f;
+    oversized.process(impulse.data(), bigOutput.data(), bigFrames);
+
+    float peak = 0.0f;
+    const int peakIndex = findPeakIndex(bigOutput, peak);
+    CHECK(peakIndex == 4410);
+    CHECK(peak > 0.5f);
+
+    // The chunking path stays allocation-free.
+    test::beginAllocationProbe();
+    whole.process(input.data(), wholeOutput.data(), frames);
+    const std::size_t allocations = test::endAllocationProbe();
+    CHECK(allocations == 0);
+
+    std::cout << "[PASS] engine: a 1000-frame block on a 256-frame prepared size "
+              << "matches sliced processing (max diff " << maxDifference
+              << "), peak " << peakIndex << "\n";
+}
+
 void test_engine_process_makes_no_allocations() {
     MorphFX::CoreEngine engine;
     CHECK(engine.create(kSampleRate, kBlockSize, 2));
@@ -269,6 +442,7 @@ int main() {
     test_delay_line_set_delay();
     test_delay_line_reconfigure();
     test_filter_channel_handling();
+    test_lfo_rate_and_phase();
     test_no_nan_output();
 
     test_engine_lfo_does_not_overwrite_audio();
@@ -277,7 +451,19 @@ int main() {
     test_engine_stereo_isolation();
     test_engine_feedback_is_bounded();
     test_engine_feedback_tails();
+    test_engine_timing_across_supported_sample_rates();
+    test_engine_processes_blocks_larger_than_prepared();
     test_engine_process_makes_no_allocations();
+
+    test_parameter_metadata();
+    test_parameter_normalisation();
+    test_parameter_clamping_and_unknown_ids();
+    test_smoothed_value_ramp();
+    test_parameter_smoothing_in_engine();
+    test_feedback_limit_holds_during_a_ramp();
+    test_parameters_survive_prepare_and_reset();
+    test_parameter_updates_make_no_allocations();
+    test_parameter_handoff_with_concurrent_writer();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;

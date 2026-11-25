@@ -1,7 +1,8 @@
-# Unit tests for the delay line, filter and engine signal flow
+# Unit tests for the delay line, filter, engine signal flow and parameters
 add_executable(DelayTest
     main_DelayTest.cpp
     DelayLineTest.cpp
+    ParameterTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

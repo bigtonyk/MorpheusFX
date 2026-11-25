@@ -1,0 +1,379 @@
+#include "AllocationProbe.h"
+#include "CoreEngine.h"
+#include "Parameter.h"
+#include "SmoothedValue.h"
+#include "TestSupport.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+namespace {
+
+constexpr int kSampleRate = 44100;
+constexpr int kBlockSize = 256;
+
+} // namespace
+
+void test_parameter_metadata() {
+    CHECK(MorphFX::kParameterCount == 11);
+
+    for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
+        const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
+        const MorphFX::ParameterInfo* info = MorphFX::getParameterInfo(id);
+        CHECK(info != nullptr);
+        if (info == nullptr) {
+            continue;
+        }
+
+        // The id must match its slot: this is what makes the value stable.
+        CHECK(info->id == id);
+        CHECK(info->name != nullptr && info->name[0] != '\0');
+        CHECK(info->unit != nullptr);
+        CHECK(info->minValue < info->maxValue);
+        CHECK(info->defaultValue >= info->minValue);
+        CHECK(info->defaultValue <= info->maxValue);
+        CHECK(info->smoothingMs > 0.0f);
+
+        // Names are the stable lookup key and must not collide.
+        for (std::uint32_t j = i + 1; j < MorphFX::kParameterCount; ++j) {
+            const MorphFX::ParameterInfo* other =
+                MorphFX::getParameterInfo(static_cast<MorphFX::ParameterId>(j));
+            CHECK(other != nullptr);
+            if (other != nullptr) {
+                CHECK(std::strcmp(info->name, other->name) != 0);
+            }
+        }
+    }
+
+    // Count and out-of-range ids are not parameters.
+    CHECK(!MorphFX::isValidParameterId(MorphFX::ParameterId::Count));
+    CHECK(!MorphFX::isValidParameterId(static_cast<MorphFX::ParameterId>(999)));
+    CHECK(MorphFX::getParameterInfo(MorphFX::ParameterId::Count) == nullptr);
+    CHECK(MorphFX::getParameterInfo(static_cast<MorphFX::ParameterId>(999)) == nullptr);
+
+    CHECK(MorphFX::isValidParameterId(MorphFX::ParameterId::DelayTimeAMs));
+    CHECK(MorphFX::isValidParameterId(MorphFX::ParameterId::MorphCurve));
+
+    std::cout << "[PASS] parameters: " << MorphFX::kParameterCount
+              << " stable ids with complete metadata\n";
+}
+
+void test_parameter_normalisation() {
+    for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
+        const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
+        const MorphFX::ParameterInfo* info = MorphFX::getParameterInfo(id);
+        if (info == nullptr) {
+            continue;
+        }
+
+        const float range = info->maxValue - info->minValue;
+        const float middle = info->minValue + 0.5f * range;
+
+        CHECK_NEAR(MorphFX::normaliseParameter(id, middle), 0.5f, 1e-5f);
+        CHECK_NEAR(MorphFX::denormaliseParameter(id, 0.5f), middle, range * 1e-5f);
+
+        // Values outside the range clamp instead of wrapping.
+        CHECK_NEAR(MorphFX::normaliseParameter(id, info->minValue - range), 0.0f, 1e-6f);
+        CHECK_NEAR(MorphFX::normaliseParameter(id, info->maxValue + range), 1.0f, 1e-6f);
+
+        // Round trip through normalised space.
+        const float original = info->minValue + 0.25f * range;
+        CHECK_NEAR(MorphFX::denormaliseParameter(
+                       id, MorphFX::normaliseParameter(id, original)),
+                   original, range * 1e-5f);
+    }
+
+    std::cout << "[PASS] parameters: normalise/denormalise round-trip\n";
+}
+
+void test_parameter_clamping_and_unknown_ids() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 1));
+
+    // Unknown ids are refused and change nothing.
+    CHECK(!engine.setParameter(static_cast<MorphFX::ParameterId>(999), 1.0f));
+    CHECK(!engine.setParameter(MorphFX::ParameterId::Count, 1.0f));
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::Count), 0.0f, 1e-6f);
+
+    // Requests are clamped to the documented range.
+    CHECK(engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 50000.0f));
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::DelayTimeAMs), 2000.0f, 1e-4f);
+    CHECK(engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, -50.0f));
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::DelayTimeAMs), 0.0f, 1e-6f);
+
+    // Non-finite values fall back to the default instead of poisoning the path.
+    CHECK(engine.setParameter(MorphFX::ParameterId::FilterCutoffHz,
+                              std::nanf("")));
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::FilterCutoffHz), 1000.0f,
+               1e-3f);
+
+    // The combined feedback limit is enforced on the stored targets.
+    engine.setFeedbackA(5.0f);
+    engine.setFeedbackB(5.0f);
+    engine.setCrossFeedback(5.0f);
+    CHECK(engine.getFeedbackA() <= 0.9f + 1e-6f);
+    CHECK(engine.getFeedbackB() <= 0.9f + 1e-6f);
+    CHECK(std::fabs(engine.getFeedbackA()) + std::fabs(engine.getCrossFeedback())
+          <= 0.95f + 1e-6f);
+    CHECK(std::fabs(engine.getFeedbackB()) + std::fabs(engine.getCrossFeedback())
+          <= 0.95f + 1e-6f);
+
+    std::cout << "[PASS] parameters: clamping, NaN fallback and unknown ids\n";
+}
+
+void test_smoothed_value_ramp() {
+    // Zero smoothing is an immediate step.
+    MorphFX::SmoothedValue instant;
+    instant.setSampleRate(kSampleRate);
+    instant.setSmoothingTimeMs(0.0f);
+    instant.reset(0.0f);
+    instant.setTarget(1.0f);
+    CHECK_NEAR(instant.next(), 1.0f, 1e-6f);
+    CHECK(!instant.isSmoothing());
+
+    // A ramp spans exactly the configured time and never overshoots.
+    MorphFX::SmoothedValue ramp;
+    ramp.setSampleRate(kSampleRate);
+    ramp.setSmoothingTimeMs(10.0f); // 441 samples
+    ramp.reset(0.0f);
+    ramp.setTarget(1.0f);
+
+    CHECK(ramp.getRampSamples() == 441);
+    CHECK(ramp.isSmoothing());
+
+    float previous = ramp.getCurrent();
+    bool monotonic = true;
+    float largestStep = 0.0f;
+    for (int i = 0; i < 441; ++i) {
+        const float value = ramp.next();
+        monotonic = monotonic && value >= previous - 1e-6f;
+        largestStep = std::max(largestStep, value - previous);
+        previous = value;
+    }
+
+    CHECK(monotonic);
+    CHECK_NEAR(ramp.getCurrent(), 1.0f, 1e-6f);
+    CHECK(!ramp.isSmoothing());
+    CHECK(largestStep <= 1.0f / 441.0f + 1e-6f);
+    CHECK_NEAR(ramp.next(), 1.0f, 1e-6f); // holds the target
+
+    // Retargeting mid-ramp continues from the current value.
+    ramp.setTarget(0.0f);
+    for (int i = 0; i < 200; ++i) {
+        ramp.next();
+    }
+    const float midway = ramp.getCurrent();
+    CHECK(midway > 0.0f && midway < 1.0f);
+    ramp.setTarget(1.0f);
+    CHECK(ramp.isSmoothing());
+
+    std::cout << "[PASS] smoothing: linear ramp length, slew bound and retarget\n";
+}
+
+void test_parameter_smoothing_in_engine() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 1));
+
+    std::vector<float> input(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    // Prime the engine so the next change is a live one, not initial state.
+    engine.setMorphPosition(0.0f);
+    engine.process(input.data(), output.data(), kBlockSize);
+
+    const MorphFX::ParameterInfo* info =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::MorphPosition);
+    CHECK(info != nullptr);
+    const int rampSamples =
+        static_cast<int>(std::lround(info->smoothingMs * kSampleRate / 1000.0f));
+    CHECK(rampSamples > kBlockSize);
+
+    engine.setMorphPosition(1.0f);
+    // The target is visible immediately; the audio value is not.
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::MorphPosition), 1.0f, 1e-6f);
+    CHECK_NEAR(engine.getSmoothedParameter(MorphFX::ParameterId::MorphPosition), 0.0f,
+               1e-6f);
+
+    float previous = 0.0f;
+    float largestStep = 0.0f;
+    bool monotonic = true;
+    bool stayedInside = true;
+    int processed = 0;
+    while (processed < rampSamples) {
+        const int frames = std::min(kBlockSize, rampSamples - processed);
+        engine.process(input.data(), output.data(), frames);
+
+        const float value =
+            engine.getSmoothedParameter(MorphFX::ParameterId::MorphPosition);
+        monotonic = monotonic && value >= previous - 1e-6f;
+        stayedInside = stayedInside && value >= 0.0f && value <= 1.0f + 1e-6f;
+        largestStep = std::max(largestStep, value - previous);
+        previous = value;
+        processed += frames;
+    }
+
+    CHECK(monotonic);
+    CHECK(stayedInside);
+    CHECK_NEAR(previous, 1.0f, 1e-5f);
+    CHECK(largestStep <= static_cast<float>(kBlockSize) / rampSamples + 1e-5f);
+
+    // Once the ramp is done the audio value holds the target.
+    engine.process(input.data(), output.data(), kBlockSize);
+    CHECK_NEAR(engine.getSmoothedParameter(MorphFX::ParameterId::MorphPosition), 1.0f,
+               1e-6f);
+
+    std::cout << "[PASS] smoothing: engine ramp reaches the target in "
+              << rampSamples << " samples\n";
+}
+
+void test_feedback_limit_holds_during_a_ramp() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 1));
+
+    std::vector<float> input(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+    input[0] = 1.0f;
+
+    // Cross feedback alone at the ceiling, then self feedback raised to the
+    // ceiling: the loop limit must hold on every sample of both ramps, not just
+    // at the end points.
+    engine.setCrossFeedback(0.9f);
+    engine.process(input.data(), output.data(), kBlockSize); // prime
+    engine.setFeedbackA(0.9f);
+
+    bool alwaysSafe = true;
+    float worstLoopGain = 0.0f;
+    for (int block = 0; block < 64; ++block) {
+        engine.process(input.data(), output.data(), kBlockSize);
+
+        const float selfA = std::fabs(
+            engine.getSmoothedParameter(MorphFX::ParameterId::FeedbackA));
+        const float selfB = std::fabs(
+            engine.getSmoothedParameter(MorphFX::ParameterId::FeedbackB));
+        const float cross = std::fabs(
+            engine.getSmoothedParameter(MorphFX::ParameterId::CrossFeedback));
+
+        worstLoopGain = std::max(worstLoopGain, std::max(selfA + cross, selfB + cross));
+        alwaysSafe = alwaysSafe && (selfA + cross) <= 0.95f + 1e-4f;
+        alwaysSafe = alwaysSafe && (selfB + cross) <= 0.95f + 1e-4f;
+        for (float value : output) {
+            alwaysSafe = alwaysSafe && std::isfinite(value);
+        }
+    }
+
+    CHECK(alwaysSafe);
+    CHECK(worstLoopGain <= 0.95f + 1e-4f);
+    std::cout << "[PASS] smoothing: loop gain stays bounded through a feedback ramp "
+              << "(max |self| + |cross| = " << worstLoopGain << ")\n";
+}
+
+void test_parameters_survive_prepare_and_reset() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 1));
+    engine.setDelayTimeA(123.0f);
+    engine.setDelayTimeB(456.0f);
+    engine.setFeedbackA(0.5f);
+    engine.setFilterCutoff(8000.0f);
+    engine.setMorphPosition(0.25f);
+
+    engine.prepare(96000, 512, 2);
+    CHECK_NEAR(engine.getDelayTimeA(), 123.0f, 1e-4f);
+    CHECK_NEAR(engine.getDelayTimeB(), 456.0f, 1e-4f);
+    CHECK_NEAR(engine.getFeedbackA(), 0.5f, 1e-6f);
+    CHECK_NEAR(engine.getFilterCutoff(), 8000.0f, 1e-3f);
+    CHECK_NEAR(engine.getMorphPosition(), 0.25f, 1e-6f);
+
+    engine.reset();
+    CHECK_NEAR(engine.getDelayTimeA(), 123.0f, 1e-4f);
+    CHECK_NEAR(engine.getMorphPosition(), 0.25f, 1e-6f);
+
+    // The re-prepared engine uses the stored values immediately.
+    CHECK_NEAR(engine.getSmoothedParameter(MorphFX::ParameterId::DelayTimeAMs),
+               123.0f, 1e-4f);
+
+    std::cout << "[PASS] parameters: values survive prepare() and reset()\n";
+}
+
+void test_parameter_updates_make_no_allocations() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 2));
+
+    test::beginAllocationProbe();
+    for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
+        const MorphFX::ParameterInfo* info =
+            MorphFX::getParameterInfo(static_cast<MorphFX::ParameterId>(i));
+        const float value = (info != nullptr) ? info->defaultValue : 0.0f;
+        engine.setParameter(static_cast<MorphFX::ParameterId>(i), value);
+        engine.setParameter(static_cast<MorphFX::ParameterId>(i),
+                            value + static_cast<float>(i));
+    }
+    const std::size_t allocations = test::endAllocationProbe();
+
+    CHECK(allocations == 0);
+    std::cout << "[PASS] parameters: setParameter() made " << allocations
+              << " allocations\n";
+}
+
+void test_parameter_handoff_with_concurrent_writer() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(48000, 256, 2));
+
+    std::vector<float> input(
+        static_cast<std::size_t>(256) * 2, 0.0f);
+    std::vector<float> output(input.size(), 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>((i * 13) % 101) / 101.0f - 0.5f;
+    }
+
+    std::atomic<bool> stop{false};
+    std::atomic<int> writeCount{0};
+
+    // A control thread keeps changing parameters while the audio thread runs.
+    // With plain floats this would be a data race; with atomic targets the
+    // audio thread must stay finite and inside the output clamp.
+    std::thread writer([&engine, &stop, &writeCount]() {
+        std::uint32_t i = 0;
+        while (!stop.load(std::memory_order_relaxed)) {
+            engine.setParameter(MorphFX::ParameterId::DelayTimeAMs,
+                                40.0f + static_cast<float>(i % 37));
+            engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.7f);
+            engine.setParameter(MorphFX::ParameterId::FilterCutoffHz,
+                                200.0f + static_cast<float>((i * 7) % 9000));
+            engine.setParameter(MorphFX::ParameterId::MorphPosition,
+                                static_cast<float>(i % 11) / 10.0f);
+            engine.setParameter(MorphFX::ParameterId::LfoDepthMs,
+                                static_cast<float>(i % 5));
+            writeCount.fetch_add(1, std::memory_order_relaxed);
+            ++i;
+        }
+    });
+
+    bool allFinite = true;
+    bool allInsideClamp = true;
+    for (int block = 0; block < 512; ++block) {
+        engine.process(input.data(), output.data(), 256);
+        for (float value : output) {
+            allFinite = allFinite && std::isfinite(value);
+            allInsideClamp = allInsideClamp && std::fabs(value) <= 4.0f + 1e-4f;
+        }
+    }
+
+    stop.store(true, std::memory_order_relaxed);
+    writer.join();
+
+    CHECK(writeCount.load() > 0);
+    CHECK(allFinite);
+    CHECK(allInsideClamp);
+
+    // After the writer stops, a fresh target is honoured.
+    engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.25f);
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::MorphPosition), 0.25f, 1e-6f);
+
+    std::cout << "[PASS] parameters: concurrent writer + audio reader ("
+              << writeCount.load() << " write loops) stayed finite\n";
+}

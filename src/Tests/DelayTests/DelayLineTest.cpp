@@ -1,5 +1,6 @@
 #include "DelayLine.h"
 #include "Filter.h"
+#include "LFO.h"
 #include "TestSupport.h"
 
 #include <algorithm>
@@ -140,6 +141,115 @@ void test_filter_channel_handling() {
 
     CHECK_NEAR(monoOutput[frames - 1], 1.0f, 0.01f);
     std::cout << "[PASS] filter: mono processing in bounds\n";
+}
+
+void test_lfo_rate_and_phase() {
+    constexpr int sampleRate = 44100;
+    constexpr float twoPi = 6.283185307179586f;
+
+    // Phase: one cycle of a 1 Hz sine must pass its extremes at the quarter
+    // points.
+    MorphFX::LFO sine;
+    sine.initialize(sampleRate);
+    sine.setFrequency(1.0f);
+    sine.setWaveform(0);
+
+    const int period = sampleRate;
+    std::vector<float> cycle(static_cast<std::size_t>(period), 0.0f);
+    sine.process(cycle.data(), period);
+
+    CHECK_NEAR(cycle[0], 0.0f, 1e-6f);          // starts at zero...
+    CHECK(cycle[1] > 0.0f);                     // ...and rises
+    CHECK_NEAR(cycle[period / 4], 1.0f, 1e-4f);
+    CHECK_NEAR(cycle[period / 2], 0.0f, 1e-3f);
+    CHECK_NEAR(cycle[3 * period / 4], -1.0f, 1e-3f);
+
+    // Phase offset: a quarter-cycle offset starts at the peak, and a quarter
+    // period later the sine is back at zero. The second check is the one that
+    // proves the offset keeps advancing; a stalled oscillator would stay at 1.0.
+    sine.setPhase(twoPi * 0.25f);
+    std::vector<float> offset(static_cast<std::size_t>(period / 4) + 1, 0.0f);
+    sine.process(offset.data(), static_cast<int>(offset.size()));
+    CHECK_NEAR(offset[0], 1.0f, 1e-4f);
+    CHECK_NEAR(offset[period / 4], 0.0f, 1e-3f);
+
+    // Rate: one period is the interval between rising zero crossings, measured
+    // between the crossings themselves so the window edges cannot bias it. 5 Hz
+    // must measure as 5 Hz within 0.1% at every supported rate.
+    double worstRateErrorPercent = 0.0;
+    for (int rate : {44100, 48000, 88200, 96000, 192000}) {
+        MorphFX::LFO oscillator;
+        oscillator.initialize(rate);
+        oscillator.setFrequency(5.0f);
+
+        const int frames = rate * 4;
+        std::vector<float> measured(static_cast<std::size_t>(frames), 0.0f);
+        oscillator.process(measured.data(), frames);
+
+        std::vector<int> crossings;
+        for (int i = 1; i < frames; ++i) {
+            if (measured[static_cast<std::size_t>(i) - 1] < 0.0f &&
+                measured[static_cast<std::size_t>(i)] >= 0.0f) {
+                crossings.push_back(i);
+            }
+        }
+
+        // Without two crossings there is nothing to measure: fail instead of
+        // silently skipping the rate assertion.
+        CHECK(crossings.size() >= 2);
+        if (crossings.size() >= 2) {
+            const double seconds =
+                static_cast<double>(crossings.back() - crossings.front()) /
+                static_cast<double>(rate);
+            const double cycles = static_cast<double>(crossings.size() - 1);
+            const double frequency = cycles / seconds;
+            worstRateErrorPercent =
+                std::max(worstRateErrorPercent, std::fabs(frequency - 5.0) / 5.0 * 100.0);
+            CHECK_NEAR(frequency, 5.0, 0.005);
+        }
+    }
+
+    // Triangle and square flip sign twice per cycle, so the interval between
+    // sign changes is half a period. This checks their rate and full-scale
+    // amplitude without asserting a phase relationship to the sine: that
+    // inversion is recorded as a limitation.
+    int worstHalfPeriodError = 0;
+    for (int waveform : {1, 2}) {
+        MorphFX::LFO oscillator;
+        oscillator.initialize(sampleRate);
+        oscillator.setFrequency(1.0f);
+        oscillator.setWaveform(waveform);
+
+        const int frames = sampleRate * 2;
+        std::vector<float> shape(static_cast<std::size_t>(frames), 0.0f);
+        oscillator.process(shape.data(), frames);
+
+        float peak = std::fabs(shape[0]);
+        std::vector<int> transitions;
+        for (int i = 1; i < frames; ++i) {
+            peak = std::max(peak, std::fabs(shape[static_cast<std::size_t>(i)]));
+            const bool wasPositive = shape[static_cast<std::size_t>(i) - 1] > 0.0f;
+            const bool isPositive = shape[static_cast<std::size_t>(i)] > 0.0f;
+            if (wasPositive != isPositive) {
+                transitions.push_back(i);
+            }
+        }
+
+        CHECK_NEAR(peak, 1.0f, 1e-3f);
+        CHECK(transitions.size() >= 2);
+        for (std::size_t t = 1; t < transitions.size(); ++t) {
+            const int halfPeriod = transitions[t] - transitions[t - 1];
+            const int difference = halfPeriod - sampleRate / 2;
+            const int tolerance = sampleRate / 200; // 0.5% of the half-period
+            worstHalfPeriodError =
+                std::max(worstHalfPeriodError, std::abs(difference));
+            CHECK(difference >= -tolerance && difference <= tolerance);
+        }
+    }
+
+    std::cout << "[PASS] LFO: rate and phase at 44.1/48/88.2/96/192 kHz (worst rate "
+              << worstRateErrorPercent << "%, worst half-period "
+              << worstHalfPeriodError << " samples)\n";
 }
 
 void test_no_nan_output() {
