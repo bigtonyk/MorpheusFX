@@ -1,0 +1,81 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace MorphFX {
+
+/// @brief A processing module the core engine provides.
+enum class ModuleType : std::uint8_t {
+    DelayA = 0,
+    DelayB = 1,
+    CrossFeedback = 2,
+    Lfo = 3,
+    Filter = 4,
+    Count = 5
+};
+
+inline constexpr std::size_t kModuleCount = static_cast<std::size_t>(ModuleType::Count);
+
+/// @brief Why a graph description was rejected; None means valid.
+enum class GraphError : std::uint8_t {
+    None = 0,
+    NoModules,                    ///< nothing to process
+    CrossFeedbackNeedsBothDelays, ///< no second path to feed back into
+    ModulationNeedsDelay          ///< the LFO has no delay time to modulate
+};
+
+/// @brief The set of modules a configuration uses.
+///
+/// A set, not an ordered graph: the engine's processing order is fixed, so which
+/// modules are present is the whole difference a topology can express today. It
+/// is a fixed-size bit mask, so copying or comparing one never allocates, and
+/// add() refuses anything outside ModuleType, so a topology cannot hold a module
+/// the engine does not have.
+class GraphTopology {
+public:
+    GraphTopology() = default;
+
+    /// @brief Every module the engine provides.
+    static GraphTopology full();
+
+    /// @return false for a module outside the supported set
+    bool add(ModuleType module);
+
+    bool has(ModuleType module) const;
+
+    std::size_t size() const;
+
+    bool operator==(const GraphTopology& other) const { return m_mask == other.m_mask; }
+    bool operator!=(const GraphTopology& other) const { return !(*this == other); }
+
+private:
+    std::uint32_t m_mask{0};
+};
+
+/// @brief Check a graph description before it is used or morphed.
+///
+/// Only reachable states are checked, because add() is the only way to build
+/// one: something must be present, cross feedback needs both delay paths, and
+/// modulation needs a delay time to act on.
+GraphError validateTopology(const GraphTopology& topology);
+
+/// @brief How two configurations should be morphed.
+enum class MorphStrategy : std::uint8_t {
+    ParameterMorph = 0,    ///< same modules: interpolate one graph's parameters
+    TopologyCrossfade = 1  ///< different modules: run both graphs and crossfade
+};
+
+/// @brief Decision for a transition between two topologies.
+struct MorphDecision {
+    MorphStrategy strategy{MorphStrategy::TopologyCrossfade};
+
+    /// Both descriptions are valid, so the strategy is a real choice rather than
+    /// the safe fallback. An invalid description cannot be parameter-morphed
+    /// safely, and a crossfade does not depend on shared structure.
+    bool valid{false};
+};
+
+MorphDecision decideMorph(const GraphTopology& a, const GraphTopology& b);
+
+} // namespace MorphFX

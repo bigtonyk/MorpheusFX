@@ -4,6 +4,7 @@ add_executable(DelayTest
     DelayLineTest.cpp
     ParameterTest.cpp
     MorphTest.cpp
+    TopologyTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

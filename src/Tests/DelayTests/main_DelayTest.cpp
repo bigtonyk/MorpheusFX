@@ -27,6 +27,10 @@ void test_morph_curve_comes_from_the_parameter();
 void test_morph_advance_makes_no_allocations();
 void test_morph_endpoints_reach_the_audio_path();
 
+// Defined in TopologyTest.cpp.
+void test_graph_topology_validation();
+void test_graph_compatibility_decision();
+
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
 void test_parameter_normalisation();
@@ -487,6 +491,9 @@ int main() {
     test_morph_curve_comes_from_the_parameter();
     test_morph_advance_makes_no_allocations();
     test_morph_endpoints_reach_the_audio_path();
+
+    test_graph_topology_validation();
+    test_graph_compatibility_decision();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;
