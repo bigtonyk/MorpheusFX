@@ -20,6 +20,43 @@ struct CrossfadeGains {
 /// alone, not 6e-17 of graph A.
 CrossfadeGains equalPowerGains(float mix);
 
+/// @brief How a topology transition runs.
+enum class TransitionMode : std::uint8_t {
+    /// Both graphs run and are equal-power mixed: the best continuity, at about
+    /// twice the cost of one graph.
+    DualGraphCrossfade = 0,
+    /// One graph at a time: A fades out, B fades in, both through silence. Half
+    /// the cost, but the incoming graph starts cold (it was not being fed) and
+    /// the transition has a short gap.
+    SingleGraphSwap = 1
+};
+
+/// @brief Measured cost of the dual-graph crossfade, in units of one graph.
+///
+/// Two graph renderings plus the per-frame equal-power mix. Measured on the
+/// benchmark host (Release, stereo 48 kHz, the configuration in
+/// `src/Tests/Benchmark/Benchmark.cpp`): 2.05x, 2.25x, 2.39x and 2.26x across four
+/// runs, which is the same host noise the rest of the CPU figures carry (report
+/// §7.1). A
+/// budget is a ceiling, so the top of that range is used and a tight budget is
+/// not exceeded on the noisy end. This is a planning figure, not a guarantee:
+/// the ratio is dominated by running the engine twice, so a slower machine has
+/// a similar one.
+inline constexpr float kDualGraphCostRatio = 2.4f;
+
+/// @brief What a transition is allowed to cost, in units of one graph.
+struct TransitionBudget {
+    /// Ceiling for the whole transition. 2.0 allows twice a single graph, which
+    /// is not quite enough for the dual-graph crossfade; the default allows it.
+    float maxGraphEquivalents{2.5f};
+};
+
+/// @brief Pick the transition mode that fits a budget.
+///
+/// A NaN or a budget below kDualGraphCostRatio takes the cheaper path: when the
+/// cost is unknown, failing toward half the CPU is the safe direction.
+TransitionMode chooseTransitionMode(const TransitionBudget& budget);
+
 /// @brief Prototype topology transition: two prepared graphs, equal-power mixed.
 ///
 /// Both graphs are created in prepare(), off the audio thread, and are never
@@ -55,8 +92,17 @@ public:
     ///        continuous. A duration of zero jumps immediately.
     void startTransition(float target, float durationMs);
 
+    /// @brief Start a timed move in the mode the budget allows.
+    void startTransition(float target, float durationMs, const TransitionBudget& budget);
+
     bool isTransitioning() const { return m_transitioning; }
     float getTarget() const { return m_target; }
+
+    /// @brief Set the transition mode. Set it before starting a move: changing
+    ///        it during one steps the output, because the two modes mix
+    ///        different signals.
+    void setMode(TransitionMode mode) { m_mode = mode; }
+    TransitionMode getMode() const { return m_mode; }
 
     /// @brief Run both graphs on the same input and mix them.
     /// Allocation-free after prepare().
@@ -64,6 +110,9 @@ public:
 
 private:
     void advanceMix();
+
+    /// @return the mix after `frames` more samples, without moving it
+    float mixAfter(int frames) const;
 
     CoreEngine m_graphA;
     CoreEngine m_graphB;
@@ -76,6 +125,7 @@ private:
     float m_target{0.0f};
     float m_stepPerSample{0.0f};
     bool m_transitioning{false};
+    TransitionMode m_mode{TransitionMode::DualGraphCrossfade};
 };
 
 } // namespace MorphFX

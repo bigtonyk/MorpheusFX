@@ -1,7 +1,11 @@
 #include "CoreEngine.h"
+#include "GraphCrossfade.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <functional>
 #include <thread>
 #include <vector>
 
@@ -10,6 +14,19 @@ namespace {
 constexpr int kBlockSize = 512;
 constexpr int kBlocks = 500;
 constexpr int kWarmupBlocks = 32;
+constexpr int kReps = 9;
+
+constexpr int kSingleSampleRate = 44100;
+constexpr int kTransitionSampleRate = 48000;
+constexpr int kTransitionChannels = 2;
+
+// Long enough that a measured pass never finishes the move, so the per-sample
+// transition work is present for every block.
+constexpr float kLongTransitionMs = 1000000.0f;
+constexpr int kTrigIterations = 5000000;
+
+// Keeps measured buffers live so the optimiser cannot drop the work.
+double g_sink = 0.0;
 
 struct BenchmarkCase {
     const char* name;
@@ -23,9 +40,12 @@ struct Result {
     double realtimeFactor;
 };
 
-Result runCase(const BenchmarkCase& testCase) {
-    MorphFX::CoreEngine engine;
-    engine.create(testCase.sampleRate, kBlockSize, testCase.channels);
+struct Timing {
+    double nanosecondsPerFrame;
+    double realtimeFactor;
+};
+
+void configureEngine(MorphFX::CoreEngine& engine) {
     engine.setDelayTimeA(120.0f);
     engine.setDelayTimeB(340.0f);
     engine.setFeedbackA(0.6f);
@@ -35,14 +55,31 @@ Result runCase(const BenchmarkCase& testCase) {
     engine.setLFOFrequency(2.0f);
     engine.setModulationDepth(5.0f);
     engine.setMorphPosition(0.5f);
+}
 
-    // Buffers are allocated here, outside the timed region.
-    std::vector<float> input(
-        static_cast<std::size_t>(kBlockSize) * testCase.channels, 0.0f);
-    std::vector<float> output(input.size(), 0.0f);
+std::vector<float> makeInput(int channels) {
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize) * channels, 0.0f);
     for (std::size_t i = 0; i < input.size(); ++i) {
         input[i] = static_cast<float>((i * 37) % 101) / 101.0f - 0.5f;
     }
+    return input;
+}
+
+double checksum(const std::vector<float>& buffer) {
+    double sum = 0.0;
+    for (float value : buffer) {
+        sum += value;
+    }
+    return sum;
+}
+
+Result runCase(const BenchmarkCase& testCase) {
+    MorphFX::CoreEngine engine;
+    engine.create(testCase.sampleRate, kBlockSize, testCase.channels);
+    configureEngine(engine);
+
+    std::vector<float> input = makeInput(testCase.channels);
+    std::vector<float> output(input.size(), 0.0f);
 
     for (int i = 0; i < kWarmupBlocks; ++i) {
         engine.process(input.data(), output.data(), kBlockSize);
@@ -54,6 +91,8 @@ Result runCase(const BenchmarkCase& testCase) {
     }
     const auto stop = std::chrono::steady_clock::now();
 
+    g_sink += checksum(output);
+
     const double seconds = std::chrono::duration<double>(stop - start).count();
     const double frames = static_cast<double>(kBlocks) * kBlockSize;
 
@@ -62,6 +101,70 @@ Result runCase(const BenchmarkCase& testCase) {
     result.nanosecondsPerFrame = (seconds * 1e9) / frames;
     result.realtimeFactor = result.framesPerSecond / testCase.sampleRate;
     return result;
+}
+
+struct Measurement {
+    const char* name;
+    std::function<void()> run;
+    std::vector<double> samples;
+};
+
+/// One timed pass over kBlocks blocks, after warm-up, in nanoseconds per frame.
+double timedPass(const std::function<void()>& run) {
+    for (int i = 0; i < kWarmupBlocks; ++i) {
+        run();
+    }
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < kBlocks; ++i) {
+        run();
+    }
+    const auto stop = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>(stop - start).count();
+    return seconds * 1e9 / (static_cast<double>(kBlocks) * kBlockSize);
+}
+
+/// Cases are interleaved across repeats and each case reports its median: this
+/// host drifts by tens of percent between runs, so measuring one case to
+/// completion before starting the next attributes drift to the wrong case.
+Timing medianOf(const std::vector<double>& samples) {
+    std::vector<double> sorted = samples;
+    std::sort(sorted.begin(), sorted.end());
+    Timing timing{};
+    timing.nanosecondsPerFrame = sorted[sorted.size() / 2];
+    timing.realtimeFactor = 1e9 / (timing.nanosecondsPerFrame * kTransitionSampleRate);
+    return timing;
+}
+
+/// Nanoseconds per equalPowerGains() call (one cos and one sin, mid-range mix),
+/// median of kReps passes like the block measurements.
+double measureTrigPerCall() {
+    constexpr int kWarmup = 100000;
+    double acc = 0.0;
+    std::vector<double> samples;
+    samples.reserve(kReps);
+
+    for (int rep = 0; rep < kReps; ++rep) {
+        for (int i = 0; i < kWarmup; ++i) {
+            const MorphFX::CrossfadeGains gains = MorphFX::equalPowerGains(
+                0.4f + 0.2f * static_cast<float>(i % 1000) / 1000.0f);
+            acc += gains.a + gains.b;
+        }
+
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < kTrigIterations; ++i) {
+            const MorphFX::CrossfadeGains gains = MorphFX::equalPowerGains(
+                0.4f + 0.2f * static_cast<float>(i % 1000) / 1000.0f);
+            acc += gains.a + gains.b;
+        }
+        const auto stop = std::chrono::steady_clock::now();
+
+        const double seconds = std::chrono::duration<double>(stop - start).count();
+        samples.push_back((seconds * 1e9) / kTrigIterations);
+    }
+
+    g_sink += acc;
+    std::sort(samples.begin(), samples.end());
+    return samples[samples.size() / 2];
 }
 
 } // namespace
@@ -88,6 +191,118 @@ int main() {
                     testCase.name, result.framesPerSecond,
                     result.nanosecondsPerFrame, result.realtimeFactor);
     }
+
+    // Dual-graph transition cost -------------------------------------------
+    std::printf("\nTopology transition cost, stereo 48 kHz, median of %d interleaved "
+                "runs\n", kReps);
+    std::printf("(same engine configuration, one long move so the transition work is "
+                "always present)\n\n");
+
+    std::vector<float> input = makeInput(kTransitionChannels);
+    std::vector<float> mixed(input.size(), 0.0f);
+    std::vector<float> outA(input.size(), 0.0f);
+    std::vector<float> outB(input.size(), 0.0f);
+
+    MorphFX::CoreEngine single;
+    single.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(single);
+
+    MorphFX::CoreEngine graphA;
+    MorphFX::CoreEngine graphB;
+    graphA.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    graphB.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(graphA);
+    configureEngine(graphB);
+
+    MorphFX::GraphCrossfade fade;
+    fade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(fade.graphA());
+    configureEngine(fade.graphB());
+
+    MorphFX::GraphCrossfade swapFade;
+    swapFade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(swapFade.graphA());
+    configureEngine(swapFade.graphB());
+    swapFade.setMode(MorphFX::TransitionMode::SingleGraphSwap);
+
+    fade.setMix(0.5f);
+    fade.startTransition(1.0f, kLongTransitionMs); // moving: dual graph, per-sample mix
+    swapFade.setMix(0.0f);
+    swapFade.startTransition(1.0f, kLongTransitionMs); // moving: one graph at a time
+
+    // The static case is the same fade with no move in progress; stop it so the
+    // measured work is the mix alone.
+    MorphFX::GraphCrossfade staticFade;
+    staticFade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(staticFade.graphA());
+    configureEngine(staticFade.graphB());
+    staticFade.setMix(0.5f);
+
+    std::vector<Measurement> measurements = {
+        {"single graph", [&] {
+             single.process(input.data(), mixed.data(), kBlockSize);
+         }, {}},
+        {"two graphs, unmixed", [&] {
+             graphA.process(input.data(), outA.data(), kBlockSize);
+             graphB.process(input.data(), outB.data(), kBlockSize);
+         }, {}},
+        {"crossfade, static mix", [&] {
+             staticFade.process(input.data(), mixed.data(), kBlockSize);
+         }, {}},
+        {"crossfade, moving", [&] {
+             fade.process(input.data(), mixed.data(), kBlockSize);
+         }, {}},
+        {"swap fallback, moving", [&] {
+             swapFade.process(input.data(), mixed.data(), kBlockSize);
+         }, {}},
+    };
+
+    for (int rep = 0; rep < kReps; ++rep) {
+        for (Measurement& measurement : measurements) {
+            measurement.samples.push_back(timedPass(measurement.run));
+        }
+    }
+
+    g_sink += checksum(mixed) + checksum(outA) + checksum(outB);
+
+    const double trigNs = measureTrigPerCall();
+
+    const Timing singleTiming = medianOf(measurements[0].samples);
+    const Timing twoUnmixed = medianOf(measurements[1].samples);
+    const Timing crossfadeStatic = medianOf(measurements[2].samples);
+    const Timing crossfadeMoving = medianOf(measurements[3].samples);
+    const Timing swapMoving = medianOf(measurements[4].samples);
+
+    const double singleNs = singleTiming.nanosecondsPerFrame;
+    const Measurement* all[] = {&measurements[0], &measurements[1], &measurements[2],
+                                &measurements[3], &measurements[4]};
+    const Timing timings[] = {singleTiming, twoUnmixed, crossfadeStatic, crossfadeMoving,
+                              swapMoving};
+
+    std::printf("%-26s %9s %8s %8s %10s\n", "case", "median", "min", "max",
+                "x single");
+    for (int i = 0; i < 5; ++i) {
+        std::vector<double> sorted = all[i]->samples;
+        std::sort(sorted.begin(), sorted.end());
+        std::printf("%-26s %9.2f %8.2f %8.2f %10.3f\n", all[i]->name,
+                    timings[i].nanosecondsPerFrame, sorted.front(), sorted.back(),
+                    timings[i].nanosecondsPerFrame / singleNs);
+    }
+
+    const double mixCost =
+        crossfadeStatic.nanosecondsPerFrame - twoUnmixed.nanosecondsPerFrame;
+    const double moveCost =
+        crossfadeMoving.nanosecondsPerFrame - crossfadeStatic.nanosecondsPerFrame;
+
+    std::printf("\nequalPowerGains(): %.1f ns per call (cos + sin)\n", trigNs);
+    std::printf("crossfade overhead over two graphs: %.2f ns/frame (%.1f%% of the "
+                "crossfade)\n",
+                mixCost, 100.0 * mixCost / crossfadeStatic.nanosecondsPerFrame);
+    std::printf("per-sample advance + trig during a move: %.2f ns/frame\n", moveCost);
+    std::printf("documented kDualGraphCostRatio = %.2f, measured %.3f\n",
+                MorphFX::kDualGraphCostRatio,
+                crossfadeStatic.nanosecondsPerFrame / singleNs);
+    std::printf("checksum %.0f\n", g_sink);
 
     std::printf("\nMachine- and build-specific figures, not a cross-platform claim.\n");
     return 0;

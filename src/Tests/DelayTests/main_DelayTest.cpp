@@ -37,6 +37,9 @@ void test_crossfade_advances_within_a_block();
 void test_crossfade_timed_transition();
 void test_crossfade_retrigger_is_continuous();
 void test_crossfade_rejects_unprepared_use();
+void test_transition_budget_chooses_mode();
+void test_swap_mode_runs_one_graph_at_a_time();
+void test_swap_mode_is_click_free();
 void test_crossfade_process_makes_no_allocations();
 
 // Defined in ParameterTest.cpp.
@@ -509,6 +512,9 @@ int main() {
     test_crossfade_timed_transition();
     test_crossfade_retrigger_is_continuous();
     test_crossfade_rejects_unprepared_use();
+    test_transition_budget_chooses_mode();
+    test_swap_mode_runs_one_graph_at_a_time();
+    test_swap_mode_is_click_free();
     test_crossfade_process_makes_no_allocations();
 
     if (g_testFailures == 0) {

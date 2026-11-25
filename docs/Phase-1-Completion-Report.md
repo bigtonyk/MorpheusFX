@@ -137,7 +137,7 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 46 checks (§14, §15 and
+This is the Phase 1 gate run. The suite has since grown to 49 checks (§14, §15 and
 the Phase 2 morph and topology tests);
 these 14 are unchanged and still pass.
 
@@ -242,6 +242,54 @@ cases and the realtime factor scales inversely with sample rate — 140× at 44.
 against 49× at 96 kHz is the same work per frame. There is no evidence of a
 bottleneck requiring optimisation, and per the architecture no SIMD work is
 justified yet.
+
+### 7.1 Dual-graph topology transition (Phase 2)
+
+The benchmark also measures the topology transition: the same engine
+configuration, stereo 48 kHz, 512-frame blocks, nine interleaved passes of 500
+blocks per case, median reported. Cases are interleaved because sequential runs
+attribute this host's drift to whichever case ran last; each case also prints
+its slowest and fastest pass.
+
+| Case | ns/frame (median) | min–max | × single graph |
+| --- | --- | --- | --- |
+| single graph | 217.78 | 204.95–250.42 | 1.00 |
+| two graphs, unmixed | 451.70 | 413.46–482.73 | 2.07 |
+| crossfade, static mix | 492.86 | 459.47–617.24 | 2.26 |
+| crossfade, moving | 488.11 | 453.46–602.81 | 2.24 |
+| swap fallback, moving | 247.49 | 228.94–264.79 | 1.14 |
+
+`equalPowerGains()` — one `cos` and one `sin` at a mid-range mix — measured
+42.0 ns per call, median of nine passes.
+
+Interpretation:
+
+- Running two graphs costs 2.07× one graph, as expected when the same per-frame
+  work is done twice.
+- The equal-power mix adds 41.17 ns/frame, 8.4% of the crossfade, which matches
+  the 42 ns standalone cost of the `cos`/`sin` pair: the mix is the trig plus one
+  multiply and one add per channel.
+- A move is not measurably more expensive than a static mix (−4.75 ns/frame, well
+  inside the noise). Gains are evaluated per sample either way, so the per-sample
+  `advanceMix()` is a compare and an add on top of work already being done.
+- The swap fallback costs 1.14× one graph rather than 1.00×, because it still
+  evaluates one `cos` per frame for the fade envelope. It measured between 1.03×
+  and 1.19× across runs. Replacing that `cos` with an incremental sine, or a
+  linear fade for the fallback only, is the obvious next optimisation if the
+  fallback ever has to be cheaper.
+
+The ratio varied across four runs: 2.05×, 2.25×, 2.39×, 2.26×. A budget is a
+ceiling, so `kDualGraphCostRatio` uses the top of that range, 2.40.
+
+**Budget policy** (`GraphCrossfade.h`). `TransitionBudget::maxGraphEquivalents`
+states what a transition may cost in units of one graph, default 2.5, which
+allows the crossfade. `chooseTransitionMode()` returns the crossfade when the
+budget covers `kDualGraphCostRatio` and the swap otherwise; a NaN or zero budget
+takes the swap, because failing toward half the CPU is the safe direction.
+`startTransition(target, ms, budget)` applies that choice. The fallback is cheaper
+but not free: the incoming graph starts cold, having not been fed, and the
+transition passes through silence at the midpoint. That dip is the documented
+trade for halving the cost.
 
 ---
 

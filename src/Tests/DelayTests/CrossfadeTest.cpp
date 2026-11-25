@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -321,6 +322,120 @@ void test_crossfade_rejects_unprepared_use() {
 
     std::cout << "[PASS] crossfade: bad prepare is rejected and unprepared process is a "
                  "no-op\n";
+}
+
+void test_transition_budget_chooses_mode() {
+    using MorphFX::TransitionBudget;
+    using MorphFX::TransitionMode;
+
+    // The documented default budget allows the documented dual-graph cost.
+    CHECK(TransitionBudget{}.maxGraphEquivalents >= MorphFX::kDualGraphCostRatio);
+    CHECK(MorphFX::chooseTransitionMode(TransitionBudget{}) ==
+          TransitionMode::DualGraphCrossfade);
+    CHECK(MorphFX::chooseTransitionMode(
+              TransitionBudget{MorphFX::kDualGraphCostRatio}) ==
+          TransitionMode::DualGraphCrossfade);
+
+    // Anything below the measured dual-graph cost takes the cheaper path, and
+    // an unknown or zero budget fails that way rather than overspending.
+    CHECK(MorphFX::chooseTransitionMode(
+              TransitionBudget{MorphFX::kDualGraphCostRatio - 0.5f}) ==
+          TransitionMode::SingleGraphSwap);
+    CHECK(MorphFX::chooseTransitionMode(TransitionBudget{0.0f}) ==
+          TransitionMode::SingleGraphSwap);
+
+    TransitionBudget unknown;
+    unknown.maxGraphEquivalents = std::numeric_limits<float>::quiet_NaN();
+    CHECK(MorphFX::chooseTransitionMode(unknown) == TransitionMode::SingleGraphSwap);
+
+    std::cout << "[PASS] crossfade: the budget picks the crossfade or the swap fallback\n";
+}
+
+void test_swap_mode_runs_one_graph_at_a_time() {
+    using MorphFX::TransitionMode;
+
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    configureGraph(fade.graphA(), 100.0f); // 4410 samples
+    configureGraph(fade.graphB(), 50.0f);  // 2205 samples
+    fade.setMode(TransitionMode::SingleGraphSwap);
+    CHECK(fade.getMode() == TransitionMode::SingleGraphSwap);
+
+    // Solo level for reference, so the fade ratios below do not depend on the
+    // filter's exact response.
+    fade.setMix(0.0f);
+    const std::vector<float> solo = renderImpulse(fade, 8192);
+    const float soloPeak = peakMagnitude(solo, 4410 - 40, 4410 + 40);
+    CHECK(soloPeak > 0.5f);
+
+    // Before the midpoint only A is rendered, and faded by cos(0.3 * pi).
+    fade.setMix(0.3f);
+    const std::vector<float> firstHalf = renderImpulse(fade, 8192);
+    float aPeak = 0.0f;
+    CHECK(peakIndex(firstHalf, aPeak) == 4410);
+    CHECK_NEAR(aPeak / soloPeak, std::cos(0.3 * 3.14159265358979), 0.01);
+    // B is not processed at all, so its echo is absent, not just quiet.
+    CHECK(peakMagnitude(firstHalf, 2205 - 40, 2205 + 40) == 0.0f);
+
+    // After the midpoint only B is rendered.
+    fade.setMix(0.7f);
+    const std::vector<float> secondHalf = renderImpulse(fade, 8192);
+    float bPeak = 0.0f;
+    CHECK(peakIndex(secondHalf, bPeak) == 2205);
+    CHECK(bPeak > 0.4f);
+    // A's echo would be about 0.8 here. This window also holds whatever tiny
+    // residue the filter's feedback leaves thousands of samples after B's echo,
+    // so the test is "no echo", not bit-exact zero.
+    const float aEcho = peakMagnitude(secondHalf, 4410 - 40, 4410 + 40);
+    CHECK(aEcho < 1e-3f);
+
+    std::cout << "[PASS] crossfade: the swap fallback renders one graph at a time "
+                 "(absent echo " << aEcho << ")\n";
+}
+
+void test_swap_mode_is_click_free() {
+    using MorphFX::TransitionMode;
+
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    configureGraph(fade.graphA(), 0.0f);
+    configureGraph(fade.graphB(), 0.0f);
+    fade.setMode(TransitionMode::SingleGraphSwap);
+
+    std::vector<float> input(kBlockSize, 1.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    // Settle graph A at mix 0, where the fade-out gain is exactly 1.
+    fade.setMix(0.0f);
+    for (int block = 0; block < 32; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    CHECK_NEAR(output[kBlockSize - 1], 1.0f, 0.01f);
+
+    // Walk the whole 500 ms move and watch for steps.
+    fade.startTransition(1.0f, 500.0f);
+    float previous = output[kBlockSize - 1];
+    float largestStep = 0.0f;
+    float smallestMagnitude = 1.0f;
+    int frames = 0;
+    while (fade.isTransitioning() && frames < kSampleRate * 2) {
+        fade.process(input.data(), output.data(), kBlockSize);
+        for (int i = 0; i < kBlockSize; ++i) {
+            largestStep = std::max(largestStep, std::fabs(output[i] - previous));
+            smallestMagnitude = std::min(smallestMagnitude, std::fabs(output[i]));
+            previous = output[i];
+        }
+        frames += kBlockSize;
+    }
+
+    CHECK(!fade.isTransitioning());
+    CHECK(largestStep < 0.01f);
+    // The fallback legitimately passes through silence at the midpoint.
+    CHECK(smallestMagnitude < 0.01f);
+    CHECK_NEAR(previous, 1.0f, 0.01f);
+
+    std::cout << "[PASS] crossfade: the swap fallback fades through silence without "
+                 "steps (largest " << largestStep << ")\n";
 }
 
 void test_crossfade_process_makes_no_allocations() {
