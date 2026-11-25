@@ -31,6 +31,8 @@ struct MorphConfiguration {
     void captureFrom(const CoreEngine& engine);
 
     /// @brief Write every stored value into an engine.
+    /// Restoring also writes the controller-owned parameters, so a live
+    /// MorphController adopts the restored position on its next advance().
     void applyTo(CoreEngine& engine) const;
 };
 

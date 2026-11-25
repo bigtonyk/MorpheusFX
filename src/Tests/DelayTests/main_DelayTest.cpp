@@ -22,6 +22,7 @@ void test_morph_curve_shaping();
 void test_manual_morph();
 void test_timed_morph_a_to_b_and_back();
 void test_morph_reversal_and_retrigger();
+void test_morph_adopts_external_position_writes();
 void test_morph_curve_comes_from_the_parameter();
 void test_morph_advance_makes_no_allocations();
 void test_morph_endpoints_reach_the_audio_path();
@@ -482,6 +483,7 @@ int main() {
     test_manual_morph();
     test_timed_morph_a_to_b_and_back();
     test_morph_reversal_and_retrigger();
+    test_morph_adopts_external_position_writes();
     test_morph_curve_comes_from_the_parameter();
     test_morph_advance_makes_no_allocations();
     test_morph_endpoints_reach_the_audio_path();

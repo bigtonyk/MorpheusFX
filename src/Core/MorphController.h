@@ -48,7 +48,9 @@ public:
     /// @brief Publish the parameters for the current position.
     ///
     /// Idempotent, and needed after changing a configuration without moving.
-    void apply(CoreEngine& engine) const;
+    /// This only writes; an external write to the morph position is picked up by
+    /// advance(), which is the per-block entry point.
+    void apply(CoreEngine& engine);
 
     /// @brief Manual mode: set the position directly and stop any timed move.
     void setPosition(CoreEngine& engine, float position);
@@ -70,14 +72,23 @@ public:
     /// @brief Advance the morph by `frames` and publish the new parameters.
     ///
     /// Call once per audio block. Allocation-free.
+    ///
+    /// A morphPosition target that differs from the last value this controller
+    /// published came from a host, automation or UI, and is adopted as the
+    /// manual position: it stops any timed move and the morph follows it.
     void advance(CoreEngine& engine, int frames);
 
 private:
+    void publish(CoreEngine& engine);
+
     MorphConfiguration m_configA;
     MorphConfiguration m_configB;
     float m_position{0.0f};
     float m_target{0.0f};
     bool m_morphing{false};
+    // Last position written to the engine, so an external write can be told
+    // apart from our own publishing.
+    float m_publishedPosition{0.0f};
 };
 
 } // namespace MorphFX

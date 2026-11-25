@@ -36,7 +36,11 @@ float applyMorphCurve(float t, float curve) {
     return 1.0f - std::pow(1.0f - position, exponent);
 }
 
-void MorphController::apply(CoreEngine& engine) const {
+void MorphController::apply(CoreEngine& engine) {
+    publish(engine);
+}
+
+void MorphController::publish(CoreEngine& engine) {
     const float curve = engine.getParameter(ParameterId::MorphCurve);
     const float shaped = applyMorphCurve(m_position, curve);
 
@@ -51,8 +55,10 @@ void MorphController::apply(CoreEngine& engine) const {
     }
 
     // The controller owns the position; it is published so hosts, meters and
-    // state save can read where the morph actually is.
+    // state save can read where the morph actually is. Recording what we wrote
+    // is what makes the next external write detectable.
     engine.setParameter(ParameterId::MorphPosition, m_position);
+    m_publishedPosition = m_position;
 }
 
 void MorphController::setPosition(CoreEngine& engine, float position) {
@@ -86,6 +92,16 @@ void MorphController::reverse(CoreEngine& engine) {
 }
 
 void MorphController::advance(CoreEngine& engine, int frames) {
+    // A target that no longer matches what we published was written by someone
+    // else. Adopt it as the manual position instead of overwriting it, and stop
+    // any timed move: the external control is now driving.
+    const float requested = engine.getParameter(ParameterId::MorphPosition);
+    if (requested != m_publishedPosition) {
+        m_position = std::clamp(requested, 0.0f, 1.0f);
+        m_target = m_position;
+        m_morphing = false;
+    }
+
     if (m_morphing && frames > 0) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
         const float durationMs = engine.getParameter(ParameterId::MorphDurationMs);
@@ -103,7 +119,7 @@ void MorphController::advance(CoreEngine& engine, int frames) {
         m_position = std::clamp(m_position, 0.0f, 1.0f);
     }
 
-    apply(engine);
+    publish(engine);
 }
 
 } // namespace MorphFX

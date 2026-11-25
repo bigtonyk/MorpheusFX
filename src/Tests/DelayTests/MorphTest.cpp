@@ -347,6 +347,74 @@ void test_morph_reversal_and_retrigger() {
                  "and replay identically\n";
 }
 
+void test_morph_adopts_external_position_writes() {
+    using MorphFX::ParameterId;
+
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 1));
+    engine.setParameter(ParameterId::MorphDurationMs, 1000.0f);
+    engine.setParameter(ParameterId::MorphCurve, 0.5f);
+
+    const ProgramPair pair;
+    MorphFX::MorphController morph;
+    morph.setConfigA(pair.a);
+    morph.setConfigB(pair.b);
+    morph.setPosition(engine, 0.0f);
+
+    // Publishing our own position must not look like an external write.
+    for (int i = 0; i < 4; ++i) {
+        morph.advance(engine, kBlockSize);
+    }
+    CHECK_NEAR(morph.getPosition(), 0.0f, 1e-7f);
+    CHECK(!morph.isMorphing());
+
+    // A host or automation write to morphPosition is a manual move: 0.75 of the
+    // way from the 10 ms A delay to the 210 ms B delay is 160 ms.
+    CHECK(engine.setParameter(ParameterId::MorphPosition, 0.75f));
+    morph.advance(engine, kBlockSize);
+
+    CHECK_NEAR(morph.getPosition(), 0.75f, 1e-7f);
+    CHECK_NEAR(morph.getTarget(), 0.75f, 1e-7f);
+    CHECK(!morph.isMorphing());
+    CHECK_NEAR(engine.getParameter(ParameterId::MorphPosition), 0.75f, 1e-7f);
+    CHECK_NEAR(engine.getParameter(ParameterId::DelayTimeAMs), 160.0f, 1e-4f);
+
+    // The adopted position is held, and our own publish does not retrigger it.
+    for (int i = 0; i < 4; ++i) {
+        morph.advance(engine, kBlockSize);
+    }
+    CHECK_NEAR(morph.getPosition(), 0.75f, 1e-7f);
+
+    // An external write during a timed morph stops the timed move and takes
+    // over, rather than the controller overwriting it on the next block.
+    morph.morphToB(engine);
+    CHECK(morph.isMorphing());
+    const int blocks = 20; // 5120 of the 48000 frames the 1000 ms move takes
+    for (int i = 0; i < blocks; ++i) {
+        morph.advance(engine, kBlockSize);
+    }
+    const float timedPosition =
+        0.75f + static_cast<float>(blocks * kBlockSize) / 48000.0f;
+    CHECK_NEAR(morph.getPosition(), timedPosition, 1e-4f);
+
+    engine.setParameter(ParameterId::MorphPosition, 0.25f);
+    morph.advance(engine, kBlockSize);
+    CHECK_NEAR(morph.getPosition(), 0.25f, 1e-7f);
+    CHECK_NEAR(morph.getTarget(), 0.25f, 1e-7f);
+    CHECK(!morph.isMorphing());
+    CHECK_NEAR(engine.getParameter(ParameterId::DelayTimeAMs), 60.0f, 1e-4f);
+
+    // The interrupted move is not resumed afterwards.
+    for (int i = 0; i < 50; ++i) {
+        morph.advance(engine, kBlockSize);
+    }
+    CHECK_NEAR(morph.getPosition(), 0.25f, 1e-7f);
+    CHECK_NEAR(engine.getParameter(ParameterId::MorphPosition), 0.25f, 1e-7f);
+
+    std::cout << "[PASS] morph: external morphPosition writes are adopted as the "
+                 "manual position\n";
+}
+
 void test_morph_curve_comes_from_the_parameter() {
     using MorphFX::ParameterId;
 
