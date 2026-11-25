@@ -2,7 +2,9 @@
 add_executable(DelayTest
     main_DelayTest.cpp
     DelayLineTest.cpp
+    AllocationProbe.cpp
     TestSupport.h
+    AllocationProbe.h
 )
 
 target_link_libraries(DelayTest PRIVATE MorphFXCore)

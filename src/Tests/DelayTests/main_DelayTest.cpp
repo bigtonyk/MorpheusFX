@@ -1,4 +1,5 @@
 #include "CoreEngine.h"
+#include "AllocationProbe.h"
 #include "TestSupport.h"
 
 #include <algorithm>
@@ -222,6 +223,42 @@ void test_engine_feedback_tails() {
     std::cout << "[PASS] engine: self and cross feedback produce decaying tails\n";
 }
 
+void test_engine_process_makes_no_allocations() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 2));
+    engine.setDelayTimeA(60.0f);
+    engine.setDelayTimeB(180.0f);
+    engine.setFeedbackA(0.4f);
+    engine.setFeedbackB(0.3f);
+    engine.setCrossFeedback(0.2f);
+    engine.setLFOFrequency(1.5f);
+    engine.setModulationDepth(8.0f);
+    engine.setFilterCutoff(12000.0f);
+
+    // Buffers and all engine memory are prepared up front, as a host would.
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    std::vector<float> output(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>(i % 97) / 97.0f - 0.5f;
+    }
+
+    // Self-check: a probe that never fires would make the real check vacuous.
+    test::beginAllocationProbe();
+    float* scratch = new float[64];
+    delete[] scratch;
+    CHECK(test::endAllocationProbe() > 0);
+
+    test::beginAllocationProbe();
+    for (int block = 0; block < 64; ++block) {
+        engine.process(input.data(), output.data(), kBlockSize);
+    }
+    const std::size_t allocations = test::endAllocationProbe();
+
+    CHECK(allocations == 0);
+    std::cout << "[PASS] engine: process() made " << allocations
+              << " allocations over 64 blocks\n";
+}
+
 } // namespace
 
 int main() {
@@ -240,6 +277,7 @@ int main() {
     test_engine_stereo_isolation();
     test_engine_feedback_is_bounded();
     test_engine_feedback_tails();
+    test_engine_process_makes_no_allocations();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;
