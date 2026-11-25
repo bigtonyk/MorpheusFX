@@ -59,13 +59,8 @@ bool GraphStateHandoff::prepare(int sampleRate, int blockSize, int numChannels) 
 }
 
 void GraphStateHandoff::release() {
-    m_active.store(nullptr, std::memory_order_relaxed);
-    m_pending.store(nullptr, std::memory_order_relaxed);
-    m_retired.store(nullptr, std::memory_order_relaxed);
-    for (bool& reserved : m_reserved) {
-        reserved = false;
-    }
-    m_epoch.store(0, std::memory_order_relaxed);
+    m_state.store(kEmptyState, std::memory_order_relaxed);
+    m_building = nullptr;
     for (PreparedGraph& slot : m_slots) {
         slot.retire();
     }
@@ -76,37 +71,24 @@ void GraphStateHandoff::release() {
 }
 
 PreparedGraph* GraphStateHandoff::beginBuild() {
-    if (!m_poolPrepared) {
+    if (!m_poolPrepared || m_building != nullptr) {
         return nullptr;
     }
 
-    // Snapshot the three pointers under the adoption epoch. If the audio thread
-    // adopted a graph while the snapshot was being taken, the pointers disagree
-    // with each other (typically a stale active pointer and a cleared mailbox),
-    // so the snapshot is retried rather than trusted. Eight attempts is generous:
-    // adoption happens at most once per block and this runs on the control thread.
-    PreparedGraph* active = nullptr;
-    PreparedGraph* replaced = nullptr;
-    PreparedGraph* pending = nullptr;
-    bool consistent = false;
-    for (int attempt = 0; attempt < 8 && !consistent; ++attempt) {
-        const std::uint32_t before = m_epoch.load(std::memory_order_acquire);
-        active = m_active.load(std::memory_order_acquire);
-        replaced = m_retired.load(std::memory_order_acquire);
-        pending = m_pending.load(std::memory_order_acquire);
-        consistent = m_epoch.load(std::memory_order_acquire) == before;
-    }
-    if (!consistent) {
-        // Fail closed: no build rather than a build over a graph in use. The
-        // caller retries on its next tick, which is what a UI timer does anyway.
-        return nullptr;
-    }
+    // One load of one word: the three slot fields cannot disagree with each
+    // other, so there is no snapshot to re-read and nothing to retry.
+    const std::uint32_t state = m_state.load(std::memory_order_acquire);
+    const std::uint32_t running = fieldOf(state, kRunningShift);
+    const std::uint32_t pending = fieldOf(state, kPendingShift);
+    const std::uint32_t replaced = fieldOf(state, kReplacedShift);
 
-    for (int index = 0; index < kSlotCount; ++index) {
-        PreparedGraph& slot = m_slots[index];
-        if (&slot == active || &slot == replaced || &slot == pending || m_reserved[index]) {
+    for (std::uint32_t index = 0; index < static_cast<std::uint32_t>(kSlotCount);
+         ++index) {
+        if (index == running || index == pending || index == replaced) {
             continue;
         }
+
+        PreparedGraph& slot = m_slots[index];
         // A build that was never published leaves memory behind; free it so the
         // slot starts from an empty engine instead of the abandoned attempt.
         if (slot.isPrepared()) {
@@ -115,7 +97,8 @@ PreparedGraph* GraphStateHandoff::beginBuild() {
         if (!slot.prepare(m_sampleRate, m_blockSize, m_numChannels)) {
             return nullptr;
         }
-        m_reserved[index] = true;
+
+        m_building = &slot;
         return &slot;
     }
 
@@ -123,82 +106,94 @@ PreparedGraph* GraphStateHandoff::beginBuild() {
 }
 
 bool GraphStateHandoff::publish(PreparedGraph* graph) {
-    if (graph == nullptr || !graph->isPrepared() || !graph->isConfigured()) {
+    // m_building is only ever set to a pool slot by beginBuild(), and cleared
+    // here on success, so this one comparison also rejects a foreign pointer and
+    // a second slot published before the first was adopted.
+    if (graph == nullptr || m_building != graph) {
+        return false;
+    }
+    if (!graph->isPrepared() || !graph->isConfigured()) {
         return false;
     }
 
-    // Only this pool's slots can be handed over: a caller's own PreparedGraph
-    // would not be kept alive by the pool.
-    bool inPool = false;
-    for (const PreparedGraph& slot : m_slots) {
-        inPool = inPool || (&slot == graph);
+    const std::uint32_t index =
+        static_cast<std::uint32_t>(graph - &m_slots[0]);
+
+    std::uint32_t state = m_state.load(std::memory_order_acquire);
+    if (fieldOf(state, kPendingShift) != kNoSlot) {
+        return false; // someone else's publish is waiting
     }
-    if (!inPool) {
+
+    const std::uint32_t next = withField(state, kPendingShift, index);
+    if (!m_state.compare_exchange_strong(state, next, std::memory_order_acq_rel,
+                                         std::memory_order_relaxed)) {
+        // The audio thread adopted or the graph was reclaimed in the meantime.
+        // The caller retries on its next tick; nothing is lost.
         return false;
     }
 
-    if (graph == m_active.load(std::memory_order_acquire) ||
-        graph == m_retired.load(std::memory_order_acquire)) {
-        return false;
-    }
-
-    // Refusing a second publish keeps the mailbox single-entry: the audio thread
-    // adopts one graph per block, and one waiting slot is all the pool holds.
-    if (m_pending.load(std::memory_order_acquire) != nullptr) {
-        return false;
-    }
-
-    m_pending.store(graph, std::memory_order_release);
-    for (int index = 0; index < kSlotCount; ++index) {
-        if (&m_slots[index] == graph) {
-            m_reserved[index] = false;
-        }
-    }
+    m_building = nullptr;
     return true;
 }
 
 PreparedGraph* GraphStateHandoff::acquire() {
-    // A graph the control thread has not retired yet keeps its slot reserved, so
-    // the pool never holds two replaced graphs at once.
-    if (m_retired.load(std::memory_order_acquire) != nullptr) {
-        return nullptr;
+    std::uint32_t state = m_state.load(std::memory_order_acquire);
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const std::uint32_t pending = fieldOf(state, kPendingShift);
+        if (pending == kNoSlot) {
+            return nullptr;
+        }
+
+        // One exchange records the whole transition: the new graph runs and the
+        // old one is handed back, so the slot is never owned by nobody and the
+        // replaced graph is out of the audio path the moment this lands.
+        const std::uint32_t running = fieldOf(state, kRunningShift);
+        std::uint32_t next = withField(state, kRunningShift, pending);
+        next = withField(next, kPendingShift, kNoSlot);
+        next = withField(next, kReplacedShift, running);
+
+        if (m_state.compare_exchange_weak(state, next, std::memory_order_acq_rel,
+                                          std::memory_order_acquire)) {
+            return &m_slots[pending];
+        }
+        // `state` now holds the value that beat us; loop and try from there.
     }
 
-    PreparedGraph* const pending = m_pending.load(std::memory_order_acquire);
-    if (pending == nullptr) {
-        return nullptr;
-    }
-
-    PreparedGraph* const previous = m_active.load(std::memory_order_relaxed);
-    if (previous != nullptr) {
-        m_retired.store(previous, std::memory_order_release);
-    }
-
-    // Publish the new active graph before clearing the mailbox, so the slot is
-    // always reachable from one of the two: a control thread scanning for a free
-    // slot must never see it in neither and rebuild the graph about to run.
-    m_active.store(pending, std::memory_order_release);
-    // Marks the new active graph before the mailbox is cleared, so a control
-    // thread that sees an empty mailbox with a stale active pointer retries
-    // instead of mistaking the adopted slot for a free one.
-    m_epoch.fetch_add(1, std::memory_order_release);
-
-    PreparedGraph* expected = pending;
-    m_pending.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel,
-                                      std::memory_order_relaxed);
-    return pending;
+    return nullptr;
 }
 
 PreparedGraph* GraphStateHandoff::reclaim() {
-    PreparedGraph* const replaced = m_retired.exchange(nullptr, std::memory_order_acquire);
-    if (replaced == nullptr) {
-        return nullptr;
+    std::uint32_t state = m_state.load(std::memory_order_acquire);
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const std::uint32_t replaced = fieldOf(state, kReplacedShift);
+        if (replaced == kNoSlot) {
+            return nullptr;
+        }
+
+        const std::uint32_t next = withField(state, kReplacedShift, kNoSlot);
+        if (m_state.compare_exchange_weak(state, next, std::memory_order_acq_rel,
+                                          std::memory_order_acquire)) {
+            PreparedGraph& graph = m_slots[replaced];
+            // The audio thread left this graph before the exchange above
+            // recorded it as replaced, and that exchange is what we just read.
+            graph.retire();
+            return &graph;
+        }
     }
 
-    // The audio thread stored this pointer only after it stopped using the graph,
-    // and the acquire load above orders that handoff before these frees.
-    replaced->retire();
-    return replaced;
+    return nullptr;
+}
+
+PreparedGraph* GraphStateHandoff::active() {
+    const std::uint32_t running =
+        fieldOf(m_state.load(std::memory_order_relaxed), kRunningShift);
+    return (running == kNoSlot) ? nullptr : &m_slots[running];
+}
+
+bool GraphStateHandoff::hasPending() const {
+    return fieldOf(m_state.load(std::memory_order_relaxed), kPendingShift) != kNoSlot;
 }
 
 } // namespace MorphFX

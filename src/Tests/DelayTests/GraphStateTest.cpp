@@ -58,21 +58,18 @@ int firstNonZeroIndex(const std::vector<float>& buffer) {
 } // namespace
 
 void test_graph_state_publishes_at_a_block_boundary() {
-    MorphFX::GraphStateHandoff handoff;
-    CHECK(handoff.prepare(kSampleRate, kBlockSize, 1));
-    CHECK(handoff.active() == nullptr);
-    CHECK(handoff.beginBuild() != nullptr);
-
-    // A second concurrent build is impossible: one slot is in preparation and
-    // the other is still free, but the first has already been handed out.
     MorphFX::GraphStateHandoff fresh;
     CHECK(fresh.prepare(kSampleRate, kBlockSize, 1));
+    CHECK(fresh.active() == nullptr);
+
     MorphFX::PreparedGraph* const first = fresh.beginBuild();
-    MorphFX::PreparedGraph* const second = fresh.beginBuild();
     CHECK(first != nullptr);
-    CHECK(second != nullptr);
-    CHECK(first != second);
-    CHECK(fresh.beginBuild() == nullptr); // both slots now handed out
+    if (first == nullptr) {
+        return; // the rest of the test dereferences it
+    }
+    // One build at a time: a second call while the first is unpublished would
+    // have to reserve the other slot for a graph the pool cannot hold anyway.
+    CHECK(fresh.beginBuild() == nullptr);
 
     CHECK(!fresh.publish(first)); // prepared but never configured
     CHECK(first->configure(MorphFX::GraphTopology::full(),
@@ -91,6 +88,11 @@ void test_graph_state_publishes_at_a_block_boundary() {
     CHECK(fresh.acquire() == nullptr);
     CHECK(fresh.acquire() == nullptr);
 
+    // The running graph is never handed back out for a rebuild; the spare slot is.
+    MorphFX::PreparedGraph* const spare = fresh.beginBuild();
+    CHECK(spare != nullptr);
+    CHECK(spare != first);
+
     // The configuration that was published is the one the engine runs: 100 ms.
     const std::vector<float> output = renderImpulse(first->engine(), 8192);
     CHECK(firstNonZeroIndex(output) == 4410);
@@ -107,6 +109,9 @@ void test_graph_state_rejects_invalid_publishes() {
 
     MorphFX::PreparedGraph* const graph = handoff.beginBuild();
     CHECK(graph != nullptr);
+    if (graph == nullptr) {
+        return;
+    }
 
     CHECK(!handoff.publish(nullptr));
     CHECK(!handoff.publish(graph)); // not configured
@@ -134,6 +139,9 @@ void test_graph_state_rejects_invalid_publishes() {
     // One publish at a time: the mailbox holds a single graph.
     MorphFX::PreparedGraph* const other = handoff.beginBuild();
     CHECK(other != nullptr && other != graph);
+    if (other == nullptr) {
+        return;
+    }
     CHECK(other->configure(MorphFX::GraphTopology::full(),
                            delayConfiguration(30.0f, 40.0f)));
     CHECK(!handoff.publish(other));
@@ -152,6 +160,9 @@ void test_graph_state_retires_the_replaced_graph() {
 
     MorphFX::PreparedGraph* const graphA = handoff.beginBuild();
     CHECK(graphA != nullptr);
+    if (graphA == nullptr) {
+        return;
+    }
     CHECK(graphA->configure(MorphFX::GraphTopology::full(),
                             delayConfiguration(100.0f, 250.0f)));
     CHECK(handoff.publish(graphA));
@@ -160,6 +171,9 @@ void test_graph_state_retires_the_replaced_graph() {
 
     MorphFX::PreparedGraph* const graphB = handoff.beginBuild();
     CHECK(graphB != nullptr && graphB != graphA);
+    if (graphB == nullptr) {
+        return;
+    }
     CHECK(graphB->configure(MorphFX::GraphTopology::full(),
                             delayConfiguration(50.0f, 75.0f)));
     CHECK(handoff.publish(graphB));
@@ -173,6 +187,9 @@ void test_graph_state_retires_the_replaced_graph() {
     // The audio thread has released A; the control thread frees it.
     MorphFX::PreparedGraph* const retired = handoff.reclaim();
     CHECK(retired == graphA);
+    if (retired == nullptr) {
+        return; // a failed retirement must report, not crash on the next line
+    }
     CHECK(!retired->isPrepared());
     CHECK(!retired->isConfigured());
     CHECK(handoff.reclaim() == nullptr);
@@ -180,6 +197,9 @@ void test_graph_state_retires_the_replaced_graph() {
     // The slot is free again and comes back empty, not with A's state.
     MorphFX::PreparedGraph* const reuse = handoff.beginBuild();
     CHECK(reuse == graphA);
+    if (reuse == nullptr) {
+        return;
+    }
     CHECK(reuse->isPrepared());
     CHECK(!reuse->isConfigured());
 
@@ -193,6 +213,9 @@ void test_graph_state_initialisation_is_deterministic() {
 
     MorphFX::PreparedGraph* slot = handoff.beginBuild();
     CHECK(slot != nullptr);
+    if (slot == nullptr) {
+        return;
+    }
     CHECK(slot->configure(MorphFX::GraphTopology::full(),
                           delayConfiguration(100.0f, 250.0f)));
     CHECK(handoff.publish(slot));
@@ -207,6 +230,9 @@ void test_graph_state_initialisation_is_deterministic() {
     // same configuration. A deterministic initialisation means identical output.
     MorphFX::PreparedGraph* const replacement = handoff.beginBuild();
     CHECK(replacement != nullptr);
+    if (replacement == nullptr) {
+        return;
+    }
     CHECK(replacement->configure(MorphFX::GraphTopology::full(),
                                  delayConfiguration(20.0f, 30.0f)));
     CHECK(handoff.publish(replacement));
@@ -216,6 +242,9 @@ void test_graph_state_initialisation_is_deterministic() {
 
     MorphFX::PreparedGraph* const rebuilt = handoff.beginBuild();
     CHECK(rebuilt == slot);
+    if (rebuilt == nullptr) {
+        return;
+    }
     CHECK(rebuilt->configure(MorphFX::GraphTopology::full(),
                              delayConfiguration(100.0f, 250.0f)));
     CHECK(handoff.publish(rebuilt));
@@ -235,6 +264,9 @@ void test_graph_state_audio_path_makes_no_allocations() {
 
     MorphFX::PreparedGraph* const graph = handoff.beginBuild();
     CHECK(graph != nullptr);
+    if (graph == nullptr) {
+        return;
+    }
     CHECK(graph->configure(MorphFX::GraphTopology::full(),
                            delayConfiguration(40.0f, 90.0f)));
     CHECK(handoff.publish(graph));

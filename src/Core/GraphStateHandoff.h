@@ -60,25 +60,34 @@ private:
 
 /// @brief Hands prepared graph states to the audio thread and retires them off it.
 ///
-/// Thread model, and the reason it is this shape:
+/// Thread model:
 ///
 /// - The control thread builds a slot with beginBuild(), fills it with
-///   configure(), and offers it with publish(). All allocation happens there.
+///   configure(), and offers it with publish(). All allocation happens there, and
+///   one build is in flight at a time so a slot is never handed out twice.
 /// - The audio thread adopts a published graph at a block boundary with
 ///   acquire(), and uses the returned pointer for that whole block. It never
 ///   allocates, frees or blocks, and the common case (nothing published) is one
 ///   relaxed load.
-/// - The graph the audio thread stopped using is handed back through a second
-///   mailbox. The control thread calls reclaim(), which frees that graph's
-///   memory — off the audio thread — and only then is the slot free to rebuild.
+/// - The graph the audio thread stopped using is handed back through the same
+///   word. The control thread calls reclaim(), which frees that graph's memory —
+///   off the audio thread — and only then is the slot free to rebuild.
 ///
-/// Two slots, because that is exactly what the protocol needs: the graph being
-/// run and the graph being built for it. A third would only let a publish queue
-/// up behind an un-reclaimed graph, which the protocol refuses on purpose so the
-/// bound stays explicit.
+/// All of that state is one atomic word: which slot runs, which waits to be
+/// adopted, which waits to be freed. Every transition is a compare-exchange on
+/// the whole word, so no thread can act on a mix of an old and a new value. That
+/// is the reason it is packed rather than kept in separate pointers: with
+/// separate atomics a reader can see a stale "running" beside an already cleared
+/// mailbox and conclude that the graph being adopted is free, which is a real
+/// data race that was observed before this shape replaced it.
+///
+/// Two slots, because the audio thread needs exactly two: the graph it is
+/// running and the graph being built for it. A third would only let a publish
+/// queue up behind an un-reclaimed graph, which the protocol refuses on purpose
+/// so the bound stays explicit.
 class GraphStateHandoff {
 public:
-    /// Slots in the pool. Active plus one in preparation.
+    /// Slots in the pool. Each is a 2-bit index in m_state, so 3 is the ceiling.
     static constexpr int kSlotCount = 2;
 
     /// @brief Record the audio format and empty both slots. Allocates: call from
@@ -90,22 +99,20 @@ public:
     void release();
 
     /// @brief Control thread: the slot to build next, already allocated for the
-    ///        pool's format, or nullptr when both slots are in use (one active,
-    ///        one published or awaiting reclaim).
+    ///        pool's format.
+    /// @return nullptr while a build is unpublished, or when both slots are in
+    ///         use (one running, one published or awaiting reclaim)
     ///
     /// A slot that was built but never published is retired first, so a build
     /// always starts from an empty engine.
-    ///
-    /// A handed-out slot stays reserved until publish() accepts it, so two
-    /// graphs can be built at once but a slot is only ever handed out once.
     PreparedGraph* beginBuild();
 
-    /// @brief Control thread: offer a configured graph to the audio thread.
-    /// @return false when the graph is not prepared and configured, is not a slot
-    ///         of this pool, is the running or the replaced graph, or when a
-    ///         publish is already waiting to be adopted
+    /// @brief Control thread: offer the slot from beginBuild() to the audio thread.
+    /// @return false when the graph is not prepared and configured, was not handed
+    ///         out by beginBuild(), or when a publish is already waiting to be
+    ///         adopted
     ///
-    /// Single control thread only: the build reservations are not atomic.
+    /// Single control thread only: the build slot is not atomic.
     bool publish(PreparedGraph* graph);
 
     /// @brief Audio thread, at the start of a block: adopt a published graph.
@@ -118,34 +125,47 @@ public:
     /// @return the retired slot, empty and ready for beginBuild(), or nullptr
     ///         when nothing has been replaced
     ///
-    /// The audio thread stores that pointer only after it has stopped using the
-    /// graph, so the memory is safe to free here and the acquire load orders the
-    /// handoff before the free.
+    /// The audio thread records that replacement in the same compare-exchange that
+    /// switched it to the new graph, so the old graph is out of the audio path
+    /// before this can observe it, and before these frees.
     PreparedGraph* reclaim();
 
     /// Graph currently run by the audio thread (nullptr before the first adoption).
-    PreparedGraph* active() const { return m_active.load(std::memory_order_acquire); }
+    PreparedGraph* active();
 
     /// True when a published graph is waiting for the audio thread.
-    bool hasPending() const { return m_pending.load(std::memory_order_acquire) != nullptr; }
+    bool hasPending() const;
 
 private:
-    PreparedGraph m_slots[kSlotCount];
+    // Each field is a 2-bit slot index; this value means "no slot".
+    static constexpr std::uint32_t kNoSlot = 3;
+    static constexpr int kRunningShift = 0;
+    static constexpr int kPendingShift = 2;
+    static constexpr int kReplacedShift = 4;
+    static constexpr std::uint32_t kEmptyState =
+        (kNoSlot << kRunningShift) | (kNoSlot << kPendingShift) |
+        (kNoSlot << kReplacedShift);
 
-    // Written by the audio thread, read by the control thread.
-    std::atomic<PreparedGraph*> m_active{nullptr};
-    // Written by the control thread, adopted and cleared by the audio thread.
-    std::atomic<PreparedGraph*> m_pending{nullptr};
-    // Written by the audio thread, claimed and cleared by the control thread.
-    std::atomic<PreparedGraph*> m_retired{nullptr};
-    // Incremented by the audio thread on every adoption. The control thread
-    // reads the three pointers under it so a snapshot that an adoption cut
-    // through is retried instead of acted on: without it, a stale m_active read
-    // makes the slot being adopted look free.
-    std::atomic<std::uint32_t> m_epoch{0};
-    // Control thread only: slots handed out by beginBuild() and not yet
-    // published, so a second build cannot take one that is being filled in.
-    bool m_reserved[kSlotCount]{};
+    static_assert(kSlotCount < static_cast<int>(kNoSlot),
+                  "a slot index must fit in its 2-bit field");
+
+    static constexpr std::uint32_t fieldOf(std::uint32_t state, int shift) {
+        return (state >> shift) & 0x3u;
+    }
+
+    static constexpr std::uint32_t withField(std::uint32_t state, int shift,
+                                             std::uint32_t value) {
+        return (state & ~(0x3u << shift)) | ((value & 0x3u) << shift);
+    }
+
+    PreparedGraph m_slots[kSlotCount];
+    // Control thread only. The slot between beginBuild() and publish(), which
+    // also makes "one build at a time" and "only pool slots are published" rules
+    // of the API rather than checks on every call.
+    PreparedGraph* m_building{nullptr};
+
+    // The only state both threads touch.
+    std::atomic<std::uint32_t> m_state{kEmptyState};
 
     int m_sampleRate{0};
     int m_blockSize{0};

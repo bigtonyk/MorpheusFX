@@ -604,47 +604,67 @@ audio thread:
 
 `GraphStateHandoff` holds two slots — the graph being run and the graph being
 built — so a swap never needs a third, and a publish queued behind an unretired
-graph is refused rather than allowed to grow the pool.
+graph is refused rather than allowed to grow the pool. Only one build is in
+flight at a time: `beginBuild()` refuses while a slot is unpublished, and
+`publish()` accepts only the slot `beginBuild()` handed out, so "a slot is handed
+out once" and "only pool slots are published" are rules of the API rather than
+state to track.
 
-Memory ordering, and why each edge is there:
+Handoff state is one atomic word holding three 2-bit slot indexes: running,
+waiting to be adopted, waiting to be freed. Every transition is a
+compare-exchange on the whole word, so no thread can act on a mixture of an old
+and a new value:
 
-- `m_pending` is stored with release and loaded with acquire by the audio thread,
-  so everything `configure()` wrote is visible before the graph is used.
-- On adoption the audio thread stores the replaced graph into `m_retired`
-  (release) *before* publishing the new active graph, and clears the mailbox
-  last. Every instant, the slot is reachable from the active pointer or the
-  mailbox, so the control thread can never pick it as free and rebuild the graph
-  about to be processed.
-- `reclaim()` exchanges `m_retired` with acquire, which orders the audio thread's
-  last use before the free.
-- `m_active` is written only by the audio thread and read by the control thread.
-  The control thread reads the three pointers under an adoption epoch: if the
-  audio thread adopted a graph while the snapshot was being taken, the pointers
-  disagree (typically a stale active pointer next to an already cleared mailbox)
-  and the snapshot is retried, failing closed to "no build" if it cannot get a
-  consistent view. Without that, the slot being adopted could look free and be
-  rebuilt under the running graph. The concurrency test caught exactly that when
-  the epoch was missing, which is why it is there.
-- The audio thread's per-block fast path is one atomic load: an unchanged block
-  never touches a pointer it does not already hold.
+- `publish()` exchanges the pending field from "none" to the built slot, with
+  release ordering, so everything `configure()` wrote is visible before the graph
+  is used.
+- `acquire()` makes one exchange that sets the new running slot, clears the
+  mailbox and records the replaced graph in the same store. There is no instant at
+  which a slot is owned by neither side, and the replaced graph is out of the
+  audio path the moment the exchange lands.
+- `reclaim()` exchanges the replaced field back to "none" and only then frees the
+  graph, so the free is ordered after the audio thread's last use.
+- `beginBuild()` is one acquire load of that word. It cannot see a stale running
+  index, because there is only one index to see.
+- The audio thread's per-block fast path is that one load: an unchanged block
+  never looks at a pointer it does not already hold.
 
-A graph that is released while the audio thread still holds it is the failure
-mode this design exists to prevent, so it has a test of its own: the retirement
-test asserts the replaced slot comes back un-prepared, and the concurrency test
-runs the audio thread until 100 graphs have been published and retired, failing if
-any block sees an unprepared slot, an invalid topology or more than 16 consecutive
-silent blocks (a cold graph is silent while its delay line fills; a graph freed
-under the audio thread is silent for ever). The loop is driven by the publication
-count rather than a fixed block count, because a fixed count finishes before the
-control thread starts in a Release build — a vacuous test that did in fact pass
-before the loop was changed. Skipping the free in `reclaim()` breaks three of the
-six tests, so none of them passes vacuously.
+An earlier revision kept four separate atomics (running, pending, replaced, plus
+an epoch bumped on adoption) and had `beginBuild()` re-read a snapshot until the
+epoch stopped moving. That was a patch over a real bug: with separate atomics a
+reader could see a stale running pointer beside an already cleared mailbox and
+conclude that the graph being adopted was free to rebuild. Packing the state
+removes that class of bug instead of detecting it, and removes the retry loop,
+the fail-closed branch and the epoch with it.
 
-Measured on the benchmark host: 55 checks pass in Debug and Release, six
-consecutive runs each. The concurrency test reports 100 publications and 99 or
-100 retirements per run (the graph still active at the end is never retired) with
-a longest silent run of 4-8 blocks, which is a cold delay line filling, not a
-graph disappearing.
+Coverage, and what each test does not prove:
+
+- Adoption is checked for the exact graph and for happening only once (test 1).
+  The spare slot after adoption must not be the running one, which is what catches
+  a running index recorded against the wrong slot.
+- Retirement is checked for identity and emptiness (test 3) and for leaving no
+  residue (test 4, sample-for-sample rebuild). The concurrency test does *not*
+  detect a missing free — a leaked graph is still rebuilt cleanly — so a
+  `reclaim()` that skipped `retire()` fails only tests 3 and 4.
+- Only the concurrency test's silence check would notice a graph freed while the
+  audio thread still holds it, and only when the timing hits.
+
+Mutations confirm which checks carry the protocol: dropping the replaced slot from
+the adoption exchange fails 4 checks (tests 3 and 4, plus the concurrency test's
+retirement count); leaving the mailbox occupied after adoption fails 15; skipping
+the free fails 3. All three report as failures rather than crashing, after the
+tests were changed to stop dereferencing a pointer whose check had just failed.
+
+Measured on the benchmark host: 55 checks pass in Debug and Release. The
+concurrency test runs the audio thread until 100 graphs have been published,
+failing if any block sees an unprepared slot, an invalid topology or more than 16
+consecutive silent blocks (a cold graph is silent while its delay line fills; a
+graph freed under the audio thread is silent for ever). It reports 100
+publications and 99-100 retirements per run (the graph still active at the end is
+never retired) with a longest silent run of 4-8 blocks. The loop is driven by the
+publication count rather than a fixed block count, because a fixed count finishes
+before the control thread starts in a Release build — a vacuous test that did in
+fact pass before the loop was changed.
 
 Determinism: a slot is prepared with `create()` and then `reset()`, and its
 configuration is cleared on retirement, so rebuilding a slot with the same
