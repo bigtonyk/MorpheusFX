@@ -137,7 +137,8 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 26 checks (§14 and §15);
+This is the Phase 1 gate run. The suite has since grown to 36 checks (§14, §15 and
+the Phase 2 morph tests);
 these 14 are unchanged and still pass.
 
 The target is also registered with CTest (`add_test(NAME DelayTest ...)`), so
@@ -303,20 +304,19 @@ morphing); they were closed in the Phase 1.5 pass (§14).
 
 ## 11. Known limitations
 
-1. **`morphCurve` is a parameter but unused.** The A/B blend is linear only.
-2. **The filter is always in the chain.** There is no bypass; the default cutoff is
+1. **The filter is always in the chain.** There is no bypass; the default cutoff is
    1 kHz, so tests set it explicitly.
-3. **Linear interpolation only, no dual-head delay transition.** Delay time is now
+2. **Linear interpolation only, no dual-head delay transition.** Delay time is now
    ramped, which bounds the artefact, but a fast change sweeps (Doppler) rather than
    crossfading between two read heads.
-4. **No denormal handling** on long decaying tails or feedback paths.
-5. **`DelayLine::reconfigure()` allocates.** It is a prepare-time call only and is
+3. **No denormal handling** on long decaying tails or feedback paths.
+4. **`DelayLine::reconfigure()` allocates.** It is a prepare-time call only and is
    documented as such; calling it from the audio thread would be a defect.
-6. **Channel count is capped at 2** (`kMaxChannels`). Surround layouts are
+5. **Channel count is capped at 2** (`kMaxChannels`). Surround layouts are
    unsupported and silently clamped.
-7. **No offline audio-file test host.** Verification is in-memory; no reference
+6. **No offline audio-file test host.** Verification is in-memory; no reference
    recordings are processed.
-8. **CPU figures are noisy on this host** (§7).
+7. **CPU figures are noisy on this host** (§7).
 
 ---
 
@@ -378,26 +378,29 @@ Uncommitted work that closes Phase 1 tasks 4 and 9 and the original limitation 3
 
 ### 14.2 Parameter table
 
-Eleven parameters, addressed by explicit numeric id. The ids are a public contract:
-state, presets and automation persist them, so they are never renumbered.
+Twelve parameters, addressed by explicit numeric id. The ids are a public contract:
+state, presets and automation persist them, so they are never renumbered; id 11 was
+appended for the Phase 2 morph duration.
 
-| Id | Name | Unit | Range | Default | Smoothing |
-| --- | --- | --- | --- | --- | --- |
-| 0 | `delayTimeA` | ms | 0…2000 | 0 | 20 ms |
-| 1 | `delayTimeB` | ms | 0…2000 | 0 | 20 ms |
-| 2 | `feedbackA` | — | −0.9…0.9 | 0 | 20 ms |
-| 3 | `feedbackB` | — | −0.9…0.9 | 0 | 20 ms |
-| 4 | `crossFeedback` | — | −0.9…0.9 | 0 | 20 ms |
-| 5 | `lfoFrequency` | Hz | 0.01…20 | 0.5 | 50 ms |
-| 6 | `lfoDepth` | ms | 0…2000 | 0 | 20 ms |
-| 7 | `filterCutoff` | Hz | 20…20000 | 1000 | 20 ms |
-| 8 | `filterResonance` | — | 0.5…20 | 1 | 20 ms |
-| 9 | `morphPosition` | — | 0…1 | 0 | 30 ms |
-| 10 | `morphCurve` | — | 0…1 | 0.5 | 20 ms |
+| Id | Name | Unit | Range | Default | Smoothing | Morph interpolation |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | `delayTimeA` | ms | 0…2000 | 0 | 20 ms | linear |
+| 1 | `delayTimeB` | ms | 0…2000 | 0 | 20 ms | linear |
+| 2 | `feedbackA` | — | −0.9…0.9 | 0 | 20 ms | linear |
+| 3 | `feedbackB` | — | −0.9…0.9 | 0 | 20 ms | linear |
+| 4 | `crossFeedback` | — | −0.9…0.9 | 0 | 20 ms | linear |
+| 5 | `lfoFrequency` | Hz | 0.01…20 | 0.5 | 50 ms | logarithmic |
+| 6 | `lfoDepth` | ms | 0…2000 | 0 | 20 ms | linear |
+| 7 | `filterCutoff` | Hz | 20…20000 | 1000 | 20 ms | logarithmic |
+| 8 | `filterResonance` | — | 0.5…20 | 1 | 20 ms | logarithmic |
+| 9 | `morphPosition` | — | 0…1 | 0 | 30 ms | none (controller-owned) |
+| 10 | `morphCurve` | — | 0…1 | 0.5 | 20 ms | none (controller-owned) |
+| 11 | `morphDuration` | ms | 1…30000 | 1000 | 20 ms | none (controller-owned) |
 
 The table is validated at compile time (`consteval` checks plus `static_assert`): every
 entry's id must equal its slot, names must be unique and non-empty, ranges must be
-well-formed, and defaults must sit inside their range.
+well-formed, defaults must sit inside their range, and a logarithmic policy requires a
+positive minimum (a ratio cannot interpolate from zero).
 
 ### 14.3 Threading model
 

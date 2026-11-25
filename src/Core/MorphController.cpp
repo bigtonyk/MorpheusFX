@@ -1,0 +1,109 @@
+#include "MorphController.h"
+
+#include "CoreEngine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace MorphFX {
+
+namespace {
+
+constexpr float kCurveMin = 0.0f;
+constexpr float kCurveMax = 1.0f;
+constexpr float kCurveLinear = 0.5f;
+// Exponent spread at the ends of the curve control: 4 at 0 and at 1.
+constexpr float kCurveExponentSpread = 6.0f;
+
+} // namespace
+
+float applyMorphCurve(float t, float curve) {
+    const float position = std::clamp(t, 0.0f, 1.0f);
+    // Endpoints are exact regardless of curve or rounding.
+    if (position <= 0.0f || position >= 1.0f) {
+        return position;
+    }
+    const float shape = std::clamp(curve, kCurveMin, kCurveMax);
+    if (shape == kCurveLinear) {
+        return position;
+    }
+    if (shape < kCurveLinear) {
+        const float exponent = 1.0f + (kCurveLinear - shape) * kCurveExponentSpread;
+        return std::pow(position, exponent);
+    }
+    const float exponent = 1.0f + (shape - kCurveLinear) * kCurveExponentSpread;
+    return 1.0f - std::pow(1.0f - position, exponent);
+}
+
+void MorphController::apply(CoreEngine& engine) const {
+    const float curve = engine.getParameter(ParameterId::MorphCurve);
+    const float shaped = applyMorphCurve(m_position, curve);
+
+    for (std::uint32_t i = 0; i < kParameterCount; ++i) {
+        const ParameterId id = static_cast<ParameterId>(i);
+        const ParameterInfo* info = getParameterInfo(id);
+        if (info == nullptr || info->interpolation == InterpolationPolicy::None) {
+            continue;
+        }
+        engine.setParameter(
+            id, interpolateParameter(id, m_configA.values[i], m_configB.values[i], shaped));
+    }
+
+    // The controller owns the position; it is published so hosts, meters and
+    // state save can read where the morph actually is.
+    engine.setParameter(ParameterId::MorphPosition, m_position);
+}
+
+void MorphController::setPosition(CoreEngine& engine, float position) {
+    m_position = std::clamp(position, 0.0f, 1.0f);
+    m_target = m_position;
+    m_morphing = false;
+    apply(engine);
+}
+
+void MorphController::morphTo(CoreEngine& engine, float target) {
+    m_target = std::clamp(target, 0.0f, 1.0f);
+    m_morphing = (m_target != m_position);
+    apply(engine);
+}
+
+void MorphController::morphToA(CoreEngine& engine) {
+    morphTo(engine, 0.0f);
+}
+
+void MorphController::morphToB(CoreEngine& engine) {
+    morphTo(engine, 1.0f);
+}
+
+void MorphController::reverse(CoreEngine& engine) {
+    // Before a move starts the current position is the reference, so reversing
+    // from a settled endpoint heads for the other one.
+    const float reference = m_morphing ? m_target : m_position;
+    m_target = (reference >= 0.5f) ? 0.0f : 1.0f;
+    m_morphing = (m_target != m_position);
+    apply(engine);
+}
+
+void MorphController::advance(CoreEngine& engine, int frames) {
+    if (m_morphing && frames > 0) {
+        const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
+        const float durationMs = engine.getParameter(ParameterId::MorphDurationMs);
+        const double durationSamples =
+            std::max(1.0, static_cast<double>(durationMs) * 0.001 * sampleRate);
+        const float step = static_cast<float>(static_cast<double>(frames) / durationSamples);
+
+        const float remaining = m_target - m_position;
+        if (std::fabs(remaining) <= step) {
+            m_position = m_target;
+            m_morphing = false;
+        } else {
+            m_position += (remaining > 0.0f) ? step : -step;
+        }
+        m_position = std::clamp(m_position, 0.0f, 1.0f);
+    }
+
+    apply(engine);
+}
+
+} // namespace MorphFX

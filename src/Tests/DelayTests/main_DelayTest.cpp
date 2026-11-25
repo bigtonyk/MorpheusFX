@@ -15,6 +15,17 @@ void test_filter_channel_handling();
 void test_lfo_rate_and_phase();
 void test_no_nan_output();
 
+// Defined in MorphTest.cpp.
+void test_morph_configuration();
+void test_parameter_interpolation_policies();
+void test_morph_curve_shaping();
+void test_manual_morph();
+void test_timed_morph_a_to_b_and_back();
+void test_morph_reversal_and_retrigger();
+void test_morph_curve_comes_from_the_parameter();
+void test_morph_advance_makes_no_allocations();
+void test_morph_endpoints_reach_the_audio_path();
+
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
 void test_parameter_normalisation();
@@ -464,6 +475,16 @@ int main() {
     test_parameters_survive_prepare_and_reset();
     test_parameter_updates_make_no_allocations();
     test_parameter_handoff_with_concurrent_writer();
+
+    test_morph_configuration();
+    test_parameter_interpolation_policies();
+    test_morph_curve_shaping();
+    test_manual_morph();
+    test_timed_morph_a_to_b_and_back();
+    test_morph_reversal_and_retrigger();
+    test_morph_curve_comes_from_the_parameter();
+    test_morph_advance_makes_no_allocations();
+    test_morph_endpoints_reach_the_audio_path();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;

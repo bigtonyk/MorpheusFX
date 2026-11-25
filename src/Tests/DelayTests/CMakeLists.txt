@@ -3,6 +3,7 @@ add_executable(DelayTest
     main_DelayTest.cpp
     DelayLineTest.cpp
     ParameterTest.cpp
+    MorphTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

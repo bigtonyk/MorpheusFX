@@ -13,17 +13,30 @@ namespace {
 // below fail the build if an id is renumbered or a range is malformed.
 constexpr std::array<ParameterInfo,
                      static_cast<std::size_t>(kParameterCount)> kParameterTable{{
-    {ParameterId::DelayTimeAMs, "delayTimeA", "ms", 0.0f, 2000.0f, 0.0f, 20.0f},
-    {ParameterId::DelayTimeBMs, "delayTimeB", "ms", 0.0f, 2000.0f, 0.0f, 20.0f},
-    {ParameterId::FeedbackA, "feedbackA", "", -0.9f, 0.9f, 0.0f, 20.0f},
-    {ParameterId::FeedbackB, "feedbackB", "", -0.9f, 0.9f, 0.0f, 20.0f},
-    {ParameterId::CrossFeedback, "crossFeedback", "", -0.9f, 0.9f, 0.0f, 20.0f},
-    {ParameterId::LfoFrequencyHz, "lfoFrequency", "Hz", 0.01f, 20.0f, 0.5f, 50.0f},
-    {ParameterId::LfoDepthMs, "lfoDepth", "ms", 0.0f, 2000.0f, 0.0f, 20.0f},
-    {ParameterId::FilterCutoffHz, "filterCutoff", "Hz", 20.0f, 20000.0f, 1000.0f, 20.0f},
-    {ParameterId::FilterResonance, "filterResonance", "", 0.5f, 20.0f, 1.0f, 20.0f},
-    {ParameterId::MorphPosition, "morphPosition", "", 0.0f, 1.0f, 0.0f, 30.0f},
-    {ParameterId::MorphCurve, "morphCurve", "", 0.0f, 1.0f, 0.5f, 20.0f},
+    {ParameterId::DelayTimeAMs, "delayTimeA", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear},
+    {ParameterId::DelayTimeBMs, "delayTimeB", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear},
+    {ParameterId::FeedbackA, "feedbackA", "", -0.9f, 0.9f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear},
+    {ParameterId::FeedbackB, "feedbackB", "", -0.9f, 0.9f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear},
+    {ParameterId::CrossFeedback, "crossFeedback", "", -0.9f, 0.9f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear},
+    {ParameterId::LfoFrequencyHz, "lfoFrequency", "Hz", 0.01f, 20.0f, 0.5f, 50.0f,
+     InterpolationPolicy::Logarithmic},
+    {ParameterId::LfoDepthMs, "lfoDepth", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear},
+    {ParameterId::FilterCutoffHz, "filterCutoff", "Hz", 20.0f, 20000.0f, 1000.0f,
+     20.0f, InterpolationPolicy::Logarithmic},
+    {ParameterId::FilterResonance, "filterResonance", "", 0.5f, 20.0f, 1.0f, 20.0f,
+     InterpolationPolicy::Logarithmic},
+    {ParameterId::MorphPosition, "morphPosition", "", 0.0f, 1.0f, 0.0f, 30.0f,
+     InterpolationPolicy::None},
+    {ParameterId::MorphCurve, "morphCurve", "", 0.0f, 1.0f, 0.5f, 20.0f,
+     InterpolationPolicy::None},
+    {ParameterId::MorphDurationMs, "morphDuration", "ms", 1.0f, 30000.0f, 1000.0f,
+     20.0f, InterpolationPolicy::None},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -52,6 +65,11 @@ consteval bool tableIsWellFormed() {
         if (info.smoothingMs < 0.0f) {
             return false;
         }
+        // A logarithmic policy cannot interpolate through or from zero.
+        if (info.interpolation == InterpolationPolicy::Logarithmic &&
+            info.minValue <= 0.0f) {
+            return false;
+        }
     }
     return true;
 }
@@ -69,7 +87,7 @@ consteval bool namesAreUnique() {
 
 static_assert(tableIsWellFormed(), "parameter table has a bad id, name or range");
 static_assert(namesAreUnique(), "parameter names must be unique");
-static_assert(kParameterTable.back().id == ParameterId::MorphCurve,
+static_assert(kParameterTable.back().id == ParameterId::MorphDurationMs,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -115,6 +133,31 @@ float denormaliseParameter(ParameterId id, float normalised) {
     }
     const float unit = std::clamp(normalised, 0.0f, 1.0f);
     return info->minValue + unit * (info->maxValue - info->minValue);
+}
+
+float interpolateParameter(ParameterId id, float from, float to, float position) {
+    const ParameterInfo* info = getParameterInfo(id);
+    if (info == nullptr || info->interpolation == InterpolationPolicy::None) {
+        return from;
+    }
+
+    const float t = std::clamp(position, 0.0f, 1.0f);
+    // Exact endpoints: a completed morph must land on the configured value, not
+    // on whatever the interpolation formula rounds to.
+    if (t <= 0.0f) {
+        return from;
+    }
+    if (t >= 1.0f) {
+        return to;
+    }
+
+    // A zero or negative endpoint has no ratio, so fall back to a straight line
+    // rather than producing NaN or inf.
+    if (info->interpolation == InterpolationPolicy::Logarithmic && from > 0.0f &&
+        to > 0.0f) {
+        return from * std::pow(to / from, t);
+    }
+    return from + (to - from) * t;
 }
 
 } // namespace MorphFX

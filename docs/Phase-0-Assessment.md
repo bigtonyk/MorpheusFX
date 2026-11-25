@@ -176,14 +176,15 @@ as well as Debug.
 
 No ASIO integration, device enumeration, or sample-rate/block-size negotiation exists.
 The engine accepts any host block size by chunking internally to the prepared block
-size; chunking is implemented but has no dedicated test (completion report §11.5).
+size; chunking is implemented and now tested (completion report §15).
 
 ## C# interop and parameter update status
 
 - No C ABI layer, no P/Invoke bridge and no preset schema exist yet; both are Phase 5
   work.
-- Stable parameter IDs and metadata (task 4) are implemented: eleven parameters with
-  fixed numeric ids, names, units, ranges, defaults and smoothing times.
+- Stable parameter IDs and metadata (task 4) are implemented: twelve parameters with
+  fixed numeric ids, names, units, ranges, defaults, smoothing times and morph
+  interpolation policies.
 - Parameter smoothing (task 9) is implemented: per-parameter linear ramps with a
   per-frame trajectory and bounded slew.
 - The control → audio handoff is synchronised: targets are `std::atomic<float>`, the
@@ -221,16 +222,15 @@ again.
 
 ## Known limitations carried forward
 
-1. `morphCurve` is a parameter but unused; the A/B blend is linear.
-2. No filter bypass; the default cutoff is 1 kHz.
-3. Linear interpolation only; no dual-head delay transition. Ramped delay time bounds
+1. No filter bypass; the default cutoff is 1 kHz.
+2. Linear interpolation only; no dual-head delay transition. Ramped delay time bounds
    the artefact but a fast change sweeps rather than crossfading.
-4. No denormal handling on decaying tails or feedback paths.
-5. `DelayLine::reconfigure()` allocates and is a prepare-time call only.
-6. Channel count is capped at 2; surround layouts are clamped.
-7. No offline audio-file test host.
-8. No SIMD optimisation — deliberate: baseline measurements came first.
-9. CPU figures vary by roughly 25% run to run on this 15 W mobile CPU; a release
+3. No denormal handling on decaying tails or feedback paths.
+4. `DelayLine::reconfigure()` allocates and is a prepare-time call only.
+5. Channel count is capped at 2; surround layouts are clamped.
+6. No offline audio-file test host.
+7. No SIMD optimisation — deliberate: baseline measurements came first.
+8. CPU figures vary by roughly 25% run to run on this 15 W mobile CPU; a release
    baseline needs a median of at least five runs at a fixed power plan.
 
 The Phase 2 prerequisites — parameter system with stable ids, smoothing and a

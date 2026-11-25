@@ -22,12 +22,24 @@ enum class ParameterId : std::uint32_t {
     FilterResonance = 8,
     MorphPosition = 9,
     MorphCurve = 10,
-    Count = 11
+    MorphDurationMs = 11,
+    Count = 12
 };
 
 /// Number of addressable parameters (Count itself is not a parameter).
 inline constexpr std::uint32_t kParameterCount =
     static_cast<std::uint32_t>(ParameterId::Count);
+
+/// @brief How a parameter moves between two morph configurations.
+enum class InterpolationPolicy : std::uint8_t {
+    /// Owned by the morph controller, not an A/B program value. A morph must
+    /// not write it.
+    None = 0,
+    /// Straight line between the endpoints.
+    Linear = 1,
+    /// Constant ratio between two positive endpoints (frequency, Q, time).
+    Logarithmic = 2
+};
 
 /// @brief Static description of a parameter.
 struct ParameterInfo {
@@ -38,6 +50,7 @@ struct ParameterInfo {
     float maxValue;
     float defaultValue;
     float smoothingMs;  ///< Ramp length applied by the engine; 0 = immediate
+    InterpolationPolicy interpolation;
 };
 
 /// @return true for every id below Count
@@ -56,5 +69,12 @@ float normaliseParameter(ParameterId id, float value);
 
 /// @brief Map 0..1 back to the parameter's range (clamped).
 float denormaliseParameter(ParameterId id, float normalised);
+
+/// @brief Interpolate one parameter between two configuration values.
+///
+/// `position` is the shaped morph position in 0..1 and is clamped. The
+/// endpoints are returned exactly, so a completed morph lands on the configured
+/// value. Parameters with InterpolationPolicy::None return `from` unchanged.
+float interpolateParameter(ParameterId id, float from, float to, float position);
 
 } // namespace MorphFX

@@ -73,6 +73,9 @@ public:
     /// @brief Value the audio thread is using right now (diagnostics/tests).
     float getSmoothedParameter(ParameterId id) const;
 
+    /// @brief Sample rate the engine was prepared with (44100 before create()).
+    int getSampleRate() const { return m_sampleRate; }
+
     // Delay paths
     void setDelayTimeA(float ms);
     void setDelayTimeB(float ms);

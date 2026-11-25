@@ -9,6 +9,10 @@ add_library(MorphFXCore
     LFO.h
     LFO.cpp
     MathConstants.h
+    MorphConfiguration.h
+    MorphConfiguration.cpp
+    MorphController.h
+    MorphController.cpp
     Parameter.h
     Parameter.cpp
     SmoothedValue.h
