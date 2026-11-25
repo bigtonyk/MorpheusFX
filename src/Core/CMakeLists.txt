@@ -9,6 +9,9 @@ add_library(MorphFXCore
     LFO.h
     LFO.cpp
     MathConstants.h
+    Parameter.h
+    Parameter.cpp
+    SmoothedValue.h
 )
 
 set_target_properties(MorphFXCore PROPERTIES

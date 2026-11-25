@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 namespace MorphFX {
 
@@ -18,6 +19,10 @@ constexpr float kMaxFeedbackGain = 0.9f;
 constexpr float kMaxLoopGain = 0.95f;
 // Hard output safety clamp, independent of the feedback limits.
 constexpr float kOutputCeiling = 4.0f;
+
+std::size_t slot(ParameterId id) {
+    return static_cast<std::size_t>(id);
+}
 
 /// @brief Limit a cross-feedback gain so |self| + |cross| stays inside the loop
 /// ceiling for both paths.
@@ -44,6 +49,12 @@ CoreEngine::CoreEngine()
     , m_lfo(std::make_unique<LFO>())
     , m_filter(std::make_unique<Filter>())
 {
+    for (std::uint32_t i = 0; i < kParameterCount; ++i) {
+        const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(i));
+        const float value = (info != nullptr) ? info->defaultValue : 0.0f;
+        m_parameterTargets[i].store(value, std::memory_order_relaxed);
+        m_smoothers[i].reset(value);
+    }
 }
 
 CoreEngine::~CoreEngine() {
@@ -60,19 +71,38 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     m_blockSize = std::max(1, blockSize);
     m_numChannels = std::clamp(numChannels, 1, kMaxChannels);
 
-    // Delay times are configured in milliseconds, so they survive a prepare().
-    const float keptDelayA = m_delayA->getDelayTime();
-    const float keptDelayB = m_delayB->getDelayTime();
+    // Parameters are the source of truth: delay times are stored in
+    // milliseconds, so they survive a prepare() unchanged.
+    const float delayA = getParameter(ParameterId::DelayTimeAMs);
+    const float delayB = getParameter(ParameterId::DelayTimeBMs);
 
     m_delayA->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
     m_delayB->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
-    m_delayA->setDelayTime(keptDelayA);
-    m_delayB->setDelayTime(keptDelayB);
+    m_delayA->setDelayTime(delayA);
+    m_delayB->setDelayTime(delayB);
 
     m_lfo->initialize(m_sampleRate);
+    m_lfo->setFrequency(getParameter(ParameterId::LfoFrequencyHz));
+
     m_filter->initialize(m_sampleRate, m_numChannels);
+    m_filter->setCutoffFrequency(getParameter(ParameterId::FilterCutoffHz));
+    m_filter->setResonance(getParameter(ParameterId::FilterResonance));
 
     allocateBuffers(m_blockSize);
+
+    // Re-arm the ramps for the new rate. Values set before the first block are
+    // initial state, so they are applied without a ramp from the old value.
+    for (std::uint32_t i = 0; i < kParameterCount; ++i) {
+        const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(i));
+        m_smoothers[i].setSampleRate(m_sampleRate);
+        m_smoothers[i].setSmoothingTimeMs(info != nullptr ? info->smoothingMs : 0.0f);
+        m_smoothers[i].reset(
+            m_parameterTargets[i].load(std::memory_order_acquire));
+    }
+    m_appliedCutoff = -1.0f;
+    m_appliedResonance = -1.0f;
+
+    m_processedFrames = 0;
     m_isPrepared = true;
 }
 
@@ -97,47 +127,123 @@ void CoreEngine::process(const float* input, float* output, int numSamples) {
     }
 }
 
+void CoreEngine::syncParameterTargets() {
+    // One acquire load per parameter per block: the control thread may store at
+    // any time, and the audio thread never reads a half-written value.
+    for (std::uint32_t i = 0; i < kParameterCount; ++i) {
+        m_smoothers[i].setTarget(
+            m_parameterTargets[i].load(std::memory_order_acquire));
+    }
+}
+
+void CoreEngine::snapParameters() {
+    for (std::uint32_t i = 0; i < kParameterCount; ++i) {
+        m_smoothers[i].reset(
+            m_parameterTargets[i].load(std::memory_order_acquire));
+    }
+    m_appliedCutoff = -1.0f;
+    m_appliedResonance = -1.0f;
+}
+
+void CoreEngine::applyFilterCoefficients(float cutoff, float resonance) {
+    // Coefficient updates run sin/cos, so they only happen when the smoothed
+    // value actually moved.
+    if (cutoff == m_appliedCutoff && resonance == m_appliedResonance) {
+        return;
+    }
+    m_filter->setCutoffFrequency(cutoff);
+    m_filter->setResonance(resonance);
+    m_appliedCutoff = cutoff;
+    m_appliedResonance = resonance;
+}
+
 void CoreEngine::processChunk(const float* input, float* output, int numFrames) {
+    syncParameterTargets();
+    // Everything set before the first block is initial state, not a live
+    // change: applying it immediately keeps a preset's timing exact.
+    if (m_processedFrames == 0) {
+        snapParameters();
+    }
+
+    // The LFO rate is part of the oscillator step, so it follows the smoothed
+    // value once per chunk; the depth is applied per frame below.
+    const float lfoRate =
+        m_smoothers[slot(ParameterId::LfoFrequencyHz)].advance(numFrames);
+    m_lfo->setFrequency(lfoRate);
+
     // The LFO writes only into its own modulation buffer: it must never touch
     // the audio buffer.
     m_lfo->process(m_modBuffer.data(), numFrames);
 
-    const float baseDelayA = m_delayA->getDelayTime();
-    const float baseDelayB = m_delayB->getDelayTime();
-
     float frameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float frameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
 
-    for (int i = 0; i < numFrames; ++i) {
-        const float modulatedDelayA = baseDelayA +
-            m_modBuffer[static_cast<std::size_t>(i)] * m_modulationDepthMs;
+    const std::size_t slotDelayA = slot(ParameterId::DelayTimeAMs);
+    const std::size_t slotDelayB = slot(ParameterId::DelayTimeBMs);
+    const std::size_t slotFeedbackA = slot(ParameterId::FeedbackA);
+    const std::size_t slotFeedbackB = slot(ParameterId::FeedbackB);
+    const std::size_t slotCross = slot(ParameterId::CrossFeedback);
+    const std::size_t slotDepth = slot(ParameterId::LfoDepthMs);
+    const std::size_t slotMorph = slot(ParameterId::MorphPosition);
+    const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
+    const std::size_t slotResonance = slot(ParameterId::FilterResonance);
 
-        for (int ch = 0; ch < m_numChannels; ++ch) {
-            const int index = i * m_numChannels + ch;
-            const float dry = input[index];
+    for (int start = 0; start < numFrames; start += kControlBlockFrames) {
+        const int frames = std::min(kControlBlockFrames, numFrames - start);
 
-            // Read both paths before writing either, so the cross-feedback
-            // always uses the delayed (causal) signals.
-            const float outA = m_delayA->readSample(ch, modulatedDelayA);
-            const float outB = m_delayB->readSample(ch, baseDelayB);
+        // Cutoff and resonance drive biquad coefficients, so they are resolved
+        // once per control block and then applied to that sub-block.
+        const float cutoff = m_smoothers[slotCutoff].advance(frames);
+        const float resonance = m_smoothers[slotResonance].advance(frames);
+        applyFilterCoefficients(cutoff, resonance);
 
-            frameA[ch] = dry + m_selfFeedbackA * outA + m_crossFeedback * outB;
-            frameB[ch] = dry + m_selfFeedbackB * outB + m_crossFeedback * outA;
+        for (int offset = 0; offset < frames; ++offset) {
+            const int i = start + offset;
 
-            // Morph crossfade between the two paths (0 = A, 1 = B).
-            output[index] = outA + (outB - outA) * m_morphPosition;
+            // Smoothed values for this sample. The joint loop-gain limit is
+            // re-applied here so a ramp can never pass through an unsafe
+            // combination.
+            const float selfA = m_smoothers[slotFeedbackA].next();
+            const float selfB = m_smoothers[slotFeedbackB].next();
+            const float cross =
+                limitCrossGain(selfA, selfB, m_smoothers[slotCross].next());
+            const float delayA = m_smoothers[slotDelayA].next() +
+                m_modBuffer[static_cast<std::size_t>(i)] *
+                    m_smoothers[slotDepth].next();
+            const float delayB = m_smoothers[slotDelayB].next();
+            const float morph = m_smoothers[slotMorph].next();
+
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                const int index = i * m_numChannels + ch;
+                const float dry = input[index];
+
+                // Read both paths before writing either, so the cross-feedback
+                // always uses the delayed (causal) signals.
+                const float outA = m_delayA->readSample(ch, delayA);
+                const float outB = m_delayB->readSample(ch, delayB);
+
+                frameA[ch] = dry + selfA * outA + cross * outB;
+                frameB[ch] = dry + selfB * outB + cross * outA;
+
+                // Morph crossfade between the two paths (0 = A, 1 = B).
+                output[index] = outA + (outB - outA) * morph;
+            }
+
+            m_delayA->pushFrame(frameA);
+            m_delayB->pushFrame(frameB);
         }
 
-        m_delayA->pushFrame(frameA);
-        m_delayB->pushFrame(frameB);
+        const std::size_t sampleOffset =
+            static_cast<std::size_t>(start) * m_numChannels;
+        m_filter->process(output + sampleOffset, output + sampleOffset, frames);
     }
-
-    m_filter->process(output, output, numFrames);
 
     const int samples = numFrames * m_numChannels;
     for (int i = 0; i < samples; ++i) {
         output[i] = sanitize(output[i]);
     }
+
+    m_processedFrames += static_cast<std::uint64_t>(numFrames);
 }
 
 void CoreEngine::reset() {
@@ -154,93 +260,136 @@ void CoreEngine::reset() {
         m_filter->reset();
     }
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
+
+    // State was cleared, so there is nothing to glide from: parameters resume
+    // at their current targets.
+    snapParameters();
 }
 
 void CoreEngine::release() {
     m_modBuffer.clear();
     m_isPrepared = false;
+    m_processedFrames = 0;
+}
+
+bool CoreEngine::setParameter(ParameterId id, float value) {
+    const ParameterInfo* info = getParameterInfo(id);
+    if (info == nullptr) {
+        return false;
+    }
+
+    m_parameterTargets[slot(id)].store(clampParameterValue(id, value),
+                                       std::memory_order_release);
+
+    // |self| + |cross| must stay below the loop ceiling, so changing any of the
+    // three feedback parameters re-derives the stored cross gain.
+    if (id == ParameterId::FeedbackA || id == ParameterId::FeedbackB ||
+        id == ParameterId::CrossFeedback) {
+        applyFeedbackLimit();
+    }
+    return true;
+}
+
+float CoreEngine::getParameter(ParameterId id) const {
+    if (getParameterInfo(id) == nullptr) {
+        return 0.0f;
+    }
+    return m_parameterTargets[slot(id)].load(std::memory_order_acquire);
+}
+
+float CoreEngine::getSmoothedParameter(ParameterId id) const {
+    if (getParameterInfo(id) == nullptr) {
+        return 0.0f;
+    }
+    return m_smoothers[slot(id)].getCurrent();
+}
+
+void CoreEngine::applyFeedbackLimit() {
+    const float selfA = getParameter(ParameterId::FeedbackA);
+    const float selfB = getParameter(ParameterId::FeedbackB);
+    const float cross = getParameter(ParameterId::CrossFeedback);
+    m_parameterTargets[slot(ParameterId::CrossFeedback)].store(
+        limitCrossGain(selfA, selfB, cross), std::memory_order_release);
 }
 
 void CoreEngine::setDelayTimeA(float ms) {
-    m_delayA->setDelayTime(std::clamp(ms, 0.0f, kMaxDelayMs));
+    setParameter(ParameterId::DelayTimeAMs, ms);
 }
 
 void CoreEngine::setDelayTimeB(float ms) {
-    m_delayB->setDelayTime(std::clamp(ms, 0.0f, kMaxDelayMs));
+    setParameter(ParameterId::DelayTimeBMs, ms);
 }
 
 float CoreEngine::getDelayTimeA() const {
-    return m_delayA->getDelayTime();
+    return getParameter(ParameterId::DelayTimeAMs);
 }
 
 float CoreEngine::getDelayTimeB() const {
-    return m_delayB->getDelayTime();
+    return getParameter(ParameterId::DelayTimeBMs);
 }
 
 void CoreEngine::setFeedbackA(float gain) {
-    m_selfFeedbackA = std::clamp(gain, -kMaxFeedbackGain, kMaxFeedbackGain);
-    m_crossFeedback = limitCrossGain(m_selfFeedbackA, m_selfFeedbackB, m_crossFeedback);
+    setParameter(ParameterId::FeedbackA, gain);
 }
 
 void CoreEngine::setFeedbackB(float gain) {
-    m_selfFeedbackB = std::clamp(gain, -kMaxFeedbackGain, kMaxFeedbackGain);
-    m_crossFeedback = limitCrossGain(m_selfFeedbackA, m_selfFeedbackB, m_crossFeedback);
+    setParameter(ParameterId::FeedbackB, gain);
 }
 
 void CoreEngine::setCrossFeedback(float gain) {
-    m_crossFeedback = limitCrossGain(m_selfFeedbackA, m_selfFeedbackB, gain);
+    setParameter(ParameterId::CrossFeedback, gain);
 }
 
 float CoreEngine::getFeedbackA() const {
-    return m_selfFeedbackA;
+    return getParameter(ParameterId::FeedbackA);
 }
 
 float CoreEngine::getFeedbackB() const {
-    return m_selfFeedbackB;
+    return getParameter(ParameterId::FeedbackB);
 }
 
 float CoreEngine::getCrossFeedback() const {
-    return m_crossFeedback;
+    return getParameter(ParameterId::CrossFeedback);
 }
 
 void CoreEngine::setLFOFrequency(float freq) {
-    m_lfo->setFrequency(freq);
+    setParameter(ParameterId::LfoFrequencyHz, freq);
 }
 
 float CoreEngine::getLFOFrequency() const {
-    return m_lfo->getFrequency();
+    return getParameter(ParameterId::LfoFrequencyHz);
 }
 
 void CoreEngine::setModulationDepth(float ms) {
-    m_modulationDepthMs = std::clamp(ms, 0.0f, kMaxDelayMs);
+    setParameter(ParameterId::LfoDepthMs, ms);
 }
 
 float CoreEngine::getModulationDepth() const {
-    return m_modulationDepthMs;
+    return getParameter(ParameterId::LfoDepthMs);
 }
 
 void CoreEngine::setFilterCutoff(float freq) {
-    m_filter->setCutoffFrequency(freq);
+    setParameter(ParameterId::FilterCutoffHz, freq);
 }
 
 float CoreEngine::getFilterCutoff() const {
-    return m_filter->getCutoffFrequency();
+    return getParameter(ParameterId::FilterCutoffHz);
 }
 
 void CoreEngine::setMorphPosition(float pos) {
-    m_morphPosition = std::clamp(pos, 0.0f, 1.0f);
+    setParameter(ParameterId::MorphPosition, pos);
 }
 
 float CoreEngine::getMorphPosition() const {
-    return m_morphPosition;
+    return getParameter(ParameterId::MorphPosition);
 }
 
 void CoreEngine::setMorphCurve(float curve) {
-    m_morphCurve = std::clamp(curve, 0.0f, 1.0f);
+    setParameter(ParameterId::MorphCurve, curve);
 }
 
 float CoreEngine::getMorphCurve() const {
-    return m_morphCurve;
+    return getParameter(ParameterId::MorphCurve);
 }
 
 } // namespace MorphFX

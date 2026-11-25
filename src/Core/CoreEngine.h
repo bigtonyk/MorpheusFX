@@ -1,5 +1,10 @@
 #pragma once
 
+#include "Parameter.h"
+#include "SmoothedValue.h"
+
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -16,12 +21,20 @@ class Filter;
 /// Real-time contract: prepare() owns all memory; process() performs no
 /// allocation, locking, I/O or exception handling. Internally the audio is
 /// chunked to the prepared block size so any host block size is accepted.
+///
+/// Parameter contract: parameter targets are atomic, so a control thread may
+/// call setParameter() (or any named setter) while the audio thread runs
+/// process(). The audio thread takes one acquire load per parameter per block
+/// and moves towards the target through a per-parameter linear ramp, so no
+/// unsynchronised float is ever shared between the threads.
 class CoreEngine {
 public:
     /// Maximum supported channel count.
     static constexpr int kMaxChannels = 2;
     /// Maximum delay time for either path, in milliseconds.
     static constexpr float kMaxDelayMs = 2000.0f;
+    /// Frames between coefficient refreshes inside process().
+    static constexpr int kControlBlockFrames = 32;
 
     CoreEngine();
     ~CoreEngine();
@@ -31,6 +44,7 @@ public:
     bool create(int sampleRate, int blockSize, int numChannels);
 
     /// @brief (Re)allocate for a new sample rate, block size or channel count.
+    /// Parameter values are preserved and take effect without an initial ramp.
     void prepare(int sampleRate, int blockSize, int numChannels);
 
     /// @brief Process interleaved float32 audio, in place or out of place.
@@ -44,6 +58,20 @@ public:
 
     /// @brief Release prepared resources.
     void release();
+
+    // Parameter system -------------------------------------------------------
+
+    /// @brief Set a parameter from any thread while audio is running.
+    /// The value is clamped to the parameter's range; non-finite input falls
+    /// back to the default. The audio thread ramps towards it.
+    /// @return false for an unknown id (nothing is changed)
+    bool setParameter(ParameterId id, float value);
+
+    /// @brief Current target value of a parameter (control-thread view).
+    float getParameter(ParameterId id) const;
+
+    /// @brief Value the audio thread is using right now (diagnostics/tests).
+    float getSmoothedParameter(ParameterId id) const;
 
     // Delay paths
     void setDelayTimeA(float ms);
@@ -80,6 +108,10 @@ public:
 private:
     void allocateBuffers(int blockSize);
     void processChunk(const float* input, float* output, int numFrames);
+    void syncParameterTargets();
+    void snapParameters();
+    void applyFilterCoefficients(float cutoff, float resonance);
+    void applyFeedbackLimit();
 
     int m_sampleRate{44100};
     int m_blockSize{512};
@@ -91,15 +123,16 @@ private:
     std::unique_ptr<LFO> m_lfo;
     std::unique_ptr<Filter> m_filter;
 
-    float m_selfFeedbackA{0.0f};
-    float m_selfFeedbackB{0.0f};
-    float m_crossFeedback{0.0f};
-    float m_modulationDepthMs{0.0f};
+    // Written by the control thread, read once per block by the audio thread.
+    std::atomic<float> m_parameterTargets[kParameterCount];
+    // Owned entirely by the audio thread.
+    SmoothedValue m_smoothers[kParameterCount];
+    std::uint64_t m_processedFrames{0};
+
+    float m_appliedCutoff{-1.0f};
+    float m_appliedResonance{-1.0f};
 
     std::vector<float> m_modBuffer; // LFO output for one chunk, never audio
-
-    float m_morphPosition{0.0f};
-    float m_morphCurve{0.5f};
 };
 
 } // namespace MorphFX

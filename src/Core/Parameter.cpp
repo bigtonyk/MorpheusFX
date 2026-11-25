@@ -1,0 +1,120 @@
+#include "Parameter.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+
+namespace MorphFX {
+
+namespace {
+
+// Order matters: entry i must describe ParameterId i. The static assertions
+// below fail the build if an id is renumbered or a range is malformed.
+constexpr std::array<ParameterInfo,
+                     static_cast<std::size_t>(kParameterCount)> kParameterTable{{
+    {ParameterId::DelayTimeAMs, "delayTimeA", "ms", 0.0f, 2000.0f, 0.0f, 20.0f},
+    {ParameterId::DelayTimeBMs, "delayTimeB", "ms", 0.0f, 2000.0f, 0.0f, 20.0f},
+    {ParameterId::FeedbackA, "feedbackA", "", -0.9f, 0.9f, 0.0f, 20.0f},
+    {ParameterId::FeedbackB, "feedbackB", "", -0.9f, 0.9f, 0.0f, 20.0f},
+    {ParameterId::CrossFeedback, "crossFeedback", "", -0.9f, 0.9f, 0.0f, 20.0f},
+    {ParameterId::LfoFrequencyHz, "lfoFrequency", "Hz", 0.01f, 20.0f, 0.5f, 50.0f},
+    {ParameterId::LfoDepthMs, "lfoDepth", "ms", 0.0f, 2000.0f, 0.0f, 20.0f},
+    {ParameterId::FilterCutoffHz, "filterCutoff", "Hz", 20.0f, 20000.0f, 1000.0f, 20.0f},
+    {ParameterId::FilterResonance, "filterResonance", "", 0.5f, 20.0f, 1.0f, 20.0f},
+    {ParameterId::MorphPosition, "morphPosition", "", 0.0f, 1.0f, 0.0f, 30.0f},
+    {ParameterId::MorphCurve, "morphCurve", "", 0.0f, 1.0f, 0.5f, 20.0f},
+}};
+
+constexpr bool sameText(const char* a, const char* b) {
+    while (*a != '\0' && *a == *b) {
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
+
+consteval bool tableIsWellFormed() {
+    for (std::size_t i = 0; i < kParameterTable.size(); ++i) {
+        const ParameterInfo& info = kParameterTable[i];
+        if (static_cast<std::size_t>(info.id) != i) {
+            return false;
+        }
+        if (info.name == nullptr || info.name[0] == '\0') {
+            return false;
+        }
+        if (!(info.minValue < info.maxValue)) {
+            return false;
+        }
+        if (info.defaultValue < info.minValue || info.defaultValue > info.maxValue) {
+            return false;
+        }
+        if (info.smoothingMs < 0.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+consteval bool namesAreUnique() {
+    for (std::size_t i = 0; i < kParameterTable.size(); ++i) {
+        for (std::size_t j = i + 1; j < kParameterTable.size(); ++j) {
+            if (sameText(kParameterTable[i].name, kParameterTable[j].name)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static_assert(tableIsWellFormed(), "parameter table has a bad id, name or range");
+static_assert(namesAreUnique(), "parameter names must be unique");
+static_assert(kParameterTable.back().id == ParameterId::MorphCurve,
+              "the table must cover every ParameterId");
+
+} // namespace
+
+bool isValidParameterId(ParameterId id) {
+    return static_cast<std::uint32_t>(id) < kParameterCount;
+}
+
+const ParameterInfo* getParameterInfo(ParameterId id) {
+    if (!isValidParameterId(id)) {
+        return nullptr;
+    }
+    return &kParameterTable[static_cast<std::size_t>(id)];
+}
+
+float clampParameterValue(ParameterId id, float value) {
+    const ParameterInfo* info = getParameterInfo(id);
+    if (info == nullptr) {
+        return 0.0f;
+    }
+    if (!std::isfinite(value)) {
+        return info->defaultValue;
+    }
+    return std::clamp(value, info->minValue, info->maxValue);
+}
+
+float normaliseParameter(ParameterId id, float value) {
+    const ParameterInfo* info = getParameterInfo(id);
+    if (info == nullptr) {
+        return 0.0f;
+    }
+    const float clamped = clampParameterValue(id, value);
+    return (clamped - info->minValue) / (info->maxValue - info->minValue);
+}
+
+float denormaliseParameter(ParameterId id, float normalised) {
+    const ParameterInfo* info = getParameterInfo(id);
+    if (info == nullptr) {
+        return 0.0f;
+    }
+    if (!std::isfinite(normalised)) {
+        return info->defaultValue;
+    }
+    const float unit = std::clamp(normalised, 0.0f, 1.0f);
+    return info->minValue + unit * (info->maxValue - info->minValue);
+}
+
+} // namespace MorphFX
