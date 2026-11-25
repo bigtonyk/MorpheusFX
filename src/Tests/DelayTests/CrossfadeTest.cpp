@@ -676,8 +676,32 @@ void test_crossfade_reports_a_stalled_retirement() {
     CHECK(fade.retirableBlocks() == 0);
     CHECK(fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
 
+    // The graph that becomes the outgoing side of the new pair is fresh, so nothing
+    // is retirable for it even though an outgoing graph now exists. These two checks
+    // cannot fail as the protocol stands - a change can only be published while
+    // nothing is retirable, so both values are already clear before adoptPending()
+    // runs - which means they pin the invariant and cover nothing: the resets in
+    // adoptPending() are documented as defensive there. release() below is the reset
+    // that can actually be observed.
+    fade.adoptPending();
+    CHECK(fade.outgoingGraph() != nullptr);
+    CHECK(!fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == 0);
+
+    // release() clears a counter that is genuinely non-zero.
+    fade.setMix(1.0f);
+    for (int block = 0; block < kBlocks; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    CHECK(fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == static_cast<std::uint32_t>(kBlocks));
+
+    fade.release();
+    CHECK(!fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == 0);
+
     std::cout << "[PASS] crossfade: a stalled retirement is visible and counts the blocks"
-                 " it has been waiting\n";
+                 " it has been waiting, and collecting, adopting or releasing clears it\n";
 }
 
 void test_crossfade_topology_change_uses_the_pool() {

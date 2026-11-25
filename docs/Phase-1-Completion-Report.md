@@ -796,12 +796,39 @@ not tell which. `hasRetirableGraph()` says a retirement is due (the outgoing gra
 is finished and waiting), and `retirableBlocks()` counts the blocks spent in that
 state - a number that keeps climbing is a caller that never runs its timer. The
 audio thread increments it on the same rare branch that raises the flag, so the
-steady state is untouched. The test drives that: nothing is due right after a
-change, eight blocks later the flag is up and the counter reads eight, four more
-blocks and four more refusals take it to twelve, and collecting clears both and
-lets the change through. Mutations: removing the increment fails the two count
-checks, and making the flag always false fails the two flag checks. 60 checks pass
-in Debug and Release.
+steady state is untouched.
+
+The two are not interchangeable. The flag is exact: it reads the outgoing pointer,
+which is only cleared under the block gate once the graph is really gone, so a
+yes/no answer belongs there. The counter is a diagnostic of duration and is
+approximate by construction - the audio thread increments it while the control
+thread clears it, so a collect that lands mid-block can leave it at one rather
+than zero. It saturates instead of wrapping (a compare-exchange loop on the rare
+branch), because a stall that lasts longer than 2^32 blocks should keep reading as
+a stall rather than as a retirement that has only just come due. Saturation itself
+is not exercised by a test - reaching the cap would take days of audio, and a seam
+to force it would put test-only state in the production class. It was spot-checked
+once by temporarily lowering the cap to 3: after eight blocks the counter read 3,
+not 7, and restoring the cap left the suite passing.
+
+The test drives the rest: nothing is due right after a change, eight blocks later
+the flag is up and the counter reads eight, four more blocks and four more refusals
+take it to twelve, and collecting clears both and lets the change through. It also
+covers the other two reset sites, though they are not equally strong. `release()`
+is a real test: after eight more blocks of waiting the counter is eight and the flag
+is up, and releasing must clear both - mutations that drop the counter reset, or the
+pointer-and-flag reset, fail 1 and 2 checks. Adoption is not: a change can only be
+published while nothing is retirable, so both values are already clear when
+`adoptPending()` runs. Its reset is defensive, and removing it leaves the whole
+suite passing. The reset is kept - it guards a future publish rule - and both the
+reset and the test that looks like it covers it say so in place: the comment at the
+reset says the lines are unreachable today and uncovered, and the test says its two
+adoption checks pin an invariant and cover nothing. That is recorded here as well
+rather than counted as coverage.
+
+Mutations: removing the increment fails the two count checks; making the flag
+always false fails two checks and making it always true fails the other two. 60
+checks pass in Debug and Release.
 
 ### The move handoff
 

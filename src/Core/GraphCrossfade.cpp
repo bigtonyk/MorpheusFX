@@ -88,6 +88,13 @@ void GraphCrossfade::adoptPending() {
     }
 
     m_out.store(previous, std::memory_order_release);
+    // Defensive, and unreachable as the protocol stands: adoption only happens for
+    // a publish, beginChange() refuses to publish while an outgoing graph exists,
+    // and an outgoing graph exists for exactly as long as a retirement can be due.
+    // Both values are therefore already clear here, and removing these two lines
+    // leaves the whole suite passing. They are reset anyway so that a future change
+    // to the publish rule cannot make a new pair inherit the retirement of the graph
+    // it just replaced. No test covers them; the one that looks like it does says so.
     m_outRetirable.store(false, std::memory_order_relaxed);
     m_retirableBlocks.store(0, std::memory_order_relaxed);
 
@@ -445,7 +452,15 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
         m_outRetirable.store(true, std::memory_order_release);
         // One block of waiting, so "nobody collected" is a number rather than a
         // silence. Relaxed: it is a diagnostic, never a synchronisation point.
-        m_retirableBlocks.fetch_add(1, std::memory_order_relaxed);
+        // Saturating, and a compare-exchange rather than a load-then-store so a
+        // collect that clears the counter from the control thread between the two
+        // cannot be overwritten with a stale, pre-reset count.
+        std::uint32_t waited = m_retirableBlocks.load(std::memory_order_relaxed);
+        while (waited < kRetirableBlocksMax &&
+               !m_retirableBlocks.compare_exchange_weak(waited, waited + 1,
+                                                        std::memory_order_relaxed,
+                                                        std::memory_order_relaxed)) {
+        }
     }
 
     if (gateHeld) {

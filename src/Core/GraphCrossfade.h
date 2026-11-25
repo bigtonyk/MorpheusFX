@@ -137,20 +137,29 @@ public:
     ///        freed: beginChange() will refuse every change until collectRetired()
     ///        runs.
     ///
-    /// This is the diagnostic for a forgotten timer call. Without it, a caller
-    /// that stops calling collectRetired() simply stops being able to change the
-    /// topology, with nothing to say why.
+    /// This is the diagnostic for a forgotten timer call, and it is the exact
+    /// signal for the condition: it reads the outgoing pointer, which is only
+    /// cleared under the block gate once the graph is really gone. A yes/no
+    /// decision belongs here rather than on retirableBlocks().
     bool hasRetirableGraph() const {
         return m_out.load(std::memory_order_acquire) != nullptr &&
                m_outRetirable.load(std::memory_order_acquire);
     }
 
-    /// @brief Blocks rendered since the outgoing graph became retirable.
+    /// @brief Blocks rendered since the outgoing graph became retirable: how long
+    ///        a caller has been not collecting, for telling a retirement that has
+    ///        just come due from one nobody ever frees.
     ///
-    /// One per block, so a number that keeps climbing is a caller that never
-    /// collects. Zero when no retirement is due. The audio thread increments it
-    /// only on the blocks where it re-affirms that the graph is finished, which is
-    /// the same rare branch that raises the flag.
+    /// Deliberately approximate, and not the exact signal. The audio thread
+    /// increments it on the same rare branch that raises the flag while the control
+    /// thread clears it, so a collect that lands mid-block can leave it at one
+    /// rather than zero: an answer of "no retirement is due" must come from
+    /// hasRetirableGraph(). Zero does mean nothing has been waiting since that
+    /// cleared it, and the value only ever grows while a graph is due.
+    ///
+    /// It saturates at its maximum instead of wrapping, so a stall that lasts
+    /// longer than 2^32 blocks keeps reading as a stall rather than looking like a
+    /// retirement that has only just come due.
     std::uint32_t retirableBlocks() const {
         return m_retirableBlocks.load(std::memory_order_relaxed);
     }
@@ -228,7 +237,9 @@ private:
     std::atomic<bool> m_outRetirable{false};
     // Blocks spent waiting for collectRetired(), cleared when one is collected or
     // the pair changes: the observable form of "the caller forgot the timer".
+    // Saturates, so a long stall cannot wrap into a fresh-looking number.
     std::atomic<std::uint32_t> m_retirableBlocks{0};
+    static constexpr std::uint32_t kRetirableBlocksMax = 0xFFFFFFFFu;
 
     // Block gate. One word, three states: no block is in flight and no reclaim is
     // running, a block is in flight, or a reclaim is running. Only those two
