@@ -107,6 +107,12 @@ public:
     /// always starts from an empty engine.
     PreparedGraph* beginBuild();
 
+    /// @brief Control thread: drop the slot from beginBuild() without publishing
+    ///        it, so the next build can take a slot again.
+    ///
+    /// The slot keeps its memory; the next beginBuild() retires it.
+    void abandonBuild() { m_building = nullptr; }
+
     /// @brief Control thread: offer the slot from beginBuild() to the audio thread.
     /// @return false when the graph is not prepared and configured, was not handed
     ///         out by beginBuild(), or when a publish is already waiting to be

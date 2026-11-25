@@ -258,6 +258,72 @@ void test_graph_state_initialisation_is_deterministic() {
                  "for sample\n";
 }
 
+void test_graph_state_retired_graph_is_inert() {
+    MorphFX::GraphStateHandoff handoff;
+    CHECK(handoff.prepare(48000, kBlockSize, 1));
+
+    MorphFX::PreparedGraph* const first = handoff.beginBuild();
+    CHECK(first != nullptr);
+    if (first == nullptr) {
+        return;
+    }
+    CHECK(first->configure(MorphFX::GraphTopology::full(),
+                           delayConfiguration(2.0f, 4.0f)));
+    CHECK(handoff.publish(first));
+    CHECK(handoff.acquire() == first);
+
+    // Give the graph real state: this input produces signal through a live
+    // engine, which is what makes the silence check after retirement meaningful.
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize), 0.1f);
+    std::vector<float> live(static_cast<std::size_t>(kBlockSize), 0.0f);
+    for (int block = 0; block < 4; ++block) {
+        first->engine().process(input.data(), live.data(), kBlockSize);
+    }
+    float livePeak = 0.0f;
+    for (float value : live) {
+        livePeak = std::max(livePeak, std::fabs(value));
+    }
+    CHECK(livePeak > 0.05f);
+
+    // Replace it, so it becomes the graph the control thread must retire.
+    MorphFX::PreparedGraph* const second = handoff.beginBuild();
+    CHECK(second != nullptr);
+    if (second == nullptr) {
+        return;
+    }
+    CHECK(second->configure(MorphFX::GraphTopology::full(),
+                            delayConfiguration(2.0f, 4.0f)));
+    CHECK(handoff.publish(second));
+    CHECK(handoff.acquire() == second);
+
+    MorphFX::PreparedGraph* const retired = handoff.reclaim();
+    CHECK(retired == first);
+    if (retired == nullptr) {
+        return;
+    }
+
+    // Retirement is visible in the engine itself, not only in the graph's flag: a
+    // released engine owns no buffers and cannot render.
+    CHECK(!retired->engine().isPrepared());
+    CHECK(!retired->isPrepared());
+
+    // The same input that produced signal above must now leave the buffer alone.
+    // A reclaim() that unlinked the graph without freeing it would still render,
+    // because the engine would still be prepared and full of state.
+    std::vector<float> after(static_cast<std::size_t>(kBlockSize), 0.0f);
+    for (int block = 0; block < 4; ++block) {
+        retired->engine().process(input.data(), after.data(), kBlockSize);
+    }
+    float retiredPeak = 0.0f;
+    for (float value : after) {
+        retiredPeak = std::max(retiredPeak, std::fabs(value));
+    }
+    CHECK(retiredPeak == 0.0f);
+
+    std::cout << "[PASS] graph state: a retired graph is inert (same input, retired "
+                 "engine peak " << retiredPeak << ")\n";
+}
+
 void test_graph_state_audio_path_makes_no_allocations() {
     MorphFX::GraphStateHandoff handoff;
     CHECK(handoff.prepare(kSampleRate, kBlockSize, 2));
@@ -321,22 +387,33 @@ void test_graph_state_survives_concurrent_publishing() {
     std::atomic<bool> stop{false};
     std::atomic<int> publications{0};
     std::atomic<int> retirements{0};
+    // Reclaims that handed back a slot which had not been freed. The audio path
+    // cannot see this - the slot is rebuilt either way - so it is counted here.
+    std::atomic<int> unretired{0};
 
-    std::thread control([&handoff, &stop, &publications, &retirements]() {
+    const auto reclaimOne = [&handoff, &retirements, &unretired]() {
+        MorphFX::PreparedGraph* const freed = handoff.reclaim();
+        if (freed == nullptr) {
+            return false;
+        }
+        if (freed->isPrepared() || freed->isConfigured()) {
+            unretired.fetch_add(1, std::memory_order_relaxed);
+        }
+        retirements.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    };
+
+    std::thread control([&handoff, &stop, &publications, &reclaimOne]() {
         int built = 0;
         while (!stop.load(std::memory_order_relaxed)) {
             if (built >= kMaxPublications) {
-                if (handoff.reclaim() != nullptr) {
-                    retirements.fetch_add(1, std::memory_order_relaxed);
-                }
+                reclaimOne();
                 continue;
             }
 
             MorphFX::PreparedGraph* const slot = handoff.beginBuild();
             if (slot == nullptr) {
-                if (handoff.reclaim() != nullptr) {
-                    retirements.fetch_add(1, std::memory_order_relaxed);
-                }
+                reclaimOne();
                 continue;
             }
 
@@ -349,8 +426,8 @@ void test_graph_state_survives_concurrent_publishing() {
             bool published = false;
             for (int attempt = 0; attempt < 1000 && !published; ++attempt) {
                 published = handoff.publish(slot);
-                if (!published && handoff.reclaim() != nullptr) {
-                    retirements.fetch_add(1, std::memory_order_relaxed);
+                if (!published) {
+                    reclaimOne();
                 }
             }
             if (published) {
@@ -403,12 +480,13 @@ void test_graph_state_survives_concurrent_publishing() {
     control.join();
 
     // Drain whatever the control thread left in the mailbox.
-    while (handoff.reclaim() != nullptr) {
-        retirements.fetch_add(1, std::memory_order_relaxed);
+    while (reclaimOne()) {
     }
 
     CHECK(publications.load() == kMaxPublications);
     CHECK(retirements.load() > 0);
+    // Every reclaimed slot came back empty: retirement frees, not just unlinks.
+    CHECK(unretired.load() == 0);
     CHECK(current != nullptr);
     CHECK(handoff.active() != nullptr);
     CHECK(everyGraphPrepared);
@@ -421,5 +499,5 @@ void test_graph_state_survives_concurrent_publishing() {
     std::cout << "[PASS] graph state: " << publications.load()
               << " publications and " << retirements.load()
               << " retirements while the audio thread ran, longest silent run "
-              << longestSilentRun << " blocks\n";
+              << longestSilentRun << " blocks, all reclaimed slots empty\n";
 }

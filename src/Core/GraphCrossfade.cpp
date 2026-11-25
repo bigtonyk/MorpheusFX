@@ -28,35 +28,127 @@ TransitionMode chooseTransitionMode(const TransitionBudget& budget) {
                : TransitionMode::SingleGraphSwap;
 }
 
-bool GraphCrossfade::prepare(int sampleRate, int blockSize, int numChannels) {
+bool GraphCrossfade::prepare(int sampleRate, int blockSize, int numChannels,
+                             const GraphTopology& topology,
+                             const MorphConfiguration& configuration) {
+    release();
     if (sampleRate <= 0 || blockSize <= 0 || numChannels <= 0) {
+        return false;
+    }
+    if (!m_pool.prepare(sampleRate, blockSize, numChannels)) {
         return false;
     }
 
     const int channels = std::min(numChannels, CoreEngine::kMaxChannels);
-    if (!m_graphA.create(sampleRate, blockSize, channels) ||
-        !m_graphB.create(sampleRate, blockSize, channels)) {
-        release();
-        return false;
-    }
-
     m_blockSize = blockSize;
     m_numChannels = channels;
     m_scratchA.assign(static_cast<std::size_t>(blockSize) * channels, 0.0f);
     m_scratchB.assign(static_cast<std::size_t>(blockSize) * channels, 0.0f);
+
+    PreparedGraph* const first = m_pool.beginBuild();
+    if (first == nullptr || !first->configure(topology, configuration) ||
+        !m_pool.publish(first)) {
+        release();
+        return false;
+    }
+
+    m_mix = 1.0f;
+    m_target = 1.0f;
+    m_stepPerSample = 0.0f;
+    m_transitioning = false;
     m_prepared = true;
     return true;
 }
 
 void GraphCrossfade::release() {
-    m_graphA.release();
-    m_graphB.release();
+    m_pool.release();
+    m_out.store(nullptr, std::memory_order_relaxed);
+    m_outRetirable.store(false, std::memory_order_relaxed);
     m_scratchA.clear();
     m_scratchB.clear();
     m_blockSize = 0;
     m_numChannels = 0;
     m_prepared = false;
     m_transitioning = false;
+}
+
+void GraphCrossfade::adoptPending() {
+    PreparedGraph* const previous = m_pool.active();
+    PreparedGraph* const adopted = m_pool.acquire();
+    if (adopted == nullptr) {
+        return;
+    }
+
+    m_out.store(previous, std::memory_order_release);
+    m_outRetirable.store(false, std::memory_order_relaxed);
+
+    // The fade belongs to the pair: a new incoming graph restarts it at 0, so the
+    // output stays on the graph that was already rendering. With nothing to fade
+    // from, the first graph plays alone.
+    m_mix = (previous == nullptr) ? 1.0f : 0.0f;
+    m_target = m_mix;
+    m_stepPerSample = 0.0f;
+    m_transitioning = false;
+}
+
+bool GraphCrossfade::beginChange(const GraphTopology& topology,
+                                 const MorphConfiguration& configuration) {
+    if (!m_prepared) {
+        return false;
+    }
+    // A change is only meaningful when the previous one is finished and retired:
+    // the pool has two slots, and a third state would need a third.
+    if (m_out.load(std::memory_order_acquire) != nullptr) {
+        return false;
+    }
+    if (m_pool.hasPending()) {
+        return false;
+    }
+    // Checked here so the build slot is never left reserved by a refused
+    // configuration: configure() only fails for an invalid topology or an
+    // unprepared engine, and the engine comes from beginBuild().
+    if (validateTopology(topology) != GraphError::None) {
+        return false;
+    }
+
+    PreparedGraph* const graph = m_pool.beginBuild();
+    if (graph == nullptr) {
+        return false;
+    }
+
+    if (!graph->configure(topology, configuration) || !m_pool.publish(graph)) {
+        m_pool.abandonBuild();
+        return false;
+    }
+    return true;
+}
+
+bool GraphCrossfade::collectRetired() {
+    if (m_out.load(std::memory_order_acquire) == nullptr) {
+        return false;
+    }
+    if (!m_outRetirable.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    // Frees the graph the audio thread replaced; it was recorded as replaced by
+    // the same adoption that made the incoming graph current.
+    if (m_pool.reclaim() == nullptr) {
+        return false;
+    }
+
+    m_out.store(nullptr, std::memory_order_release);
+    m_outRetirable.store(false, std::memory_order_relaxed);
+    return true;
+}
+
+void GraphCrossfade::reset() {
+    if (PreparedGraph* const incoming = m_pool.active()) {
+        incoming->engine().reset();
+    }
+    if (PreparedGraph* const outgoing = m_out.load(std::memory_order_acquire)) {
+        outgoing->engine().reset();
+    }
 }
 
 void GraphCrossfade::setMix(float mix) {
@@ -74,7 +166,8 @@ void GraphCrossfade::startTransition(float target, float durationMs) {
         return;
     }
 
-    const double sampleRate = static_cast<double>(std::max(m_graphA.getSampleRate(), 1));
+    PreparedGraph* const incoming = m_pool.active();
+    const int sampleRate = (incoming != nullptr) ? incoming->engine().getSampleRate() : 44100;
     const double durationSamples =
         std::max(1.0, static_cast<double>(durationMs) * 0.001 * sampleRate);
     m_stepPerSample = static_cast<float>(1.0 / durationSamples);
@@ -117,23 +210,43 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
         return;
     }
 
+    // Adoption happens between blocks, never inside one.
+    adoptPending();
+
+    PreparedGraph* const incoming = m_pool.active();
+    if (incoming == nullptr) {
+        return;
+    }
+    PreparedGraph* const outgoing = m_out.load(std::memory_order_acquire);
+
     int offset = 0;
     while (offset < numSamples) {
         const int frames = std::min(m_blockSize, numSamples - offset);
         const std::size_t blockOffset = static_cast<std::size_t>(offset) * m_numChannels;
 
         if (m_mode == TransitionMode::DualGraphCrossfade) {
-            m_graphA.process(input + blockOffset, m_scratchA.data(), frames);
-            m_graphB.process(input + blockOffset, m_scratchB.data(), frames);
+            incoming->engine().process(input + blockOffset, m_scratchB.data(), frames);
+            if (outgoing != nullptr) {
+                outgoing->engine().process(input + blockOffset, m_scratchA.data(), frames);
+            }
 
             for (int frame = 0; frame < frames; ++frame) {
                 // One step per sample, so a move is smooth inside the block too.
                 advanceMix();
 
-                const CrossfadeGains gains = equalPowerGains(m_mix);
-
                 const std::size_t frameOffset =
                     static_cast<std::size_t>(frame) * m_numChannels;
+
+                if (outgoing == nullptr) {
+                    for (int channel = 0; channel < m_numChannels; ++channel) {
+                        const std::size_t index =
+                            frameOffset + static_cast<std::size_t>(channel);
+                        output[blockOffset + index] = m_scratchB[index];
+                    }
+                    continue;
+                }
+
+                const CrossfadeGains gains = equalPowerGains(m_mix);
                 for (int channel = 0; channel < m_numChannels; ++channel) {
                     const std::size_t index =
                         frameOffset + static_cast<std::size_t>(channel);
@@ -142,22 +255,37 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                 }
             }
         } else {
-            // Fallback: one graph at a time. A fades out and B fades in, both
-            // through silence at the midpoint, so the cost is one graph plus the
-            // envelope instead of two graphs plus the mix.
+            // Fallback: one graph at a time. The outgoing graph fades out and the
+            // incoming one fades in, both through silence at the midpoint, so the
+            // cost is one graph plus the envelope instead of two graphs plus the
+            // mix.
             const float mixEnd = mixAfter(frames);
-            const bool needA = std::min(m_mix, mixEnd) < 0.5f;
-            const bool needB = std::max(m_mix, mixEnd) >= 0.5f;
+            const bool needA =
+                outgoing != nullptr && std::min(m_mix, mixEnd) < 0.5f;
+            const bool needB = (outgoing == nullptr) || std::max(m_mix, mixEnd) >= 0.5f;
             if (needA) {
-                m_graphA.process(input + blockOffset, m_scratchA.data(), frames);
+                outgoing->engine().process(input + blockOffset, m_scratchA.data(), frames);
             }
             if (needB) {
-                m_graphB.process(input + blockOffset, m_scratchB.data(), frames);
+                incoming->engine().process(input + blockOffset, m_scratchB.data(), frames);
             }
 
             for (int frame = 0; frame < frames; ++frame) {
                 advanceMix();
                 const float progress = m_mix;
+
+                const std::size_t frameOffset =
+                    static_cast<std::size_t>(frame) * m_numChannels;
+
+                if (outgoing == nullptr) {
+                    for (int channel = 0; channel < m_numChannels; ++channel) {
+                        const std::size_t index =
+                            frameOffset + static_cast<std::size_t>(channel);
+                        output[blockOffset + index] = m_scratchB[index];
+                    }
+                    continue;
+                }
+
                 // Linear envelope: 1 -> 0 over the first half, 0 -> 1 over the
                 // second, so both halves meet at silence. No trig here: the
                 // fallback exists to be cheap, and a linear ramp's per-sample
@@ -166,9 +294,6 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                 const std::vector<float>& source = onA ? m_scratchA : m_scratchB;
                 const float gain =
                     onA ? (1.0f - 2.0f * progress) : (2.0f * progress - 1.0f);
-
-                const std::size_t frameOffset =
-                    static_cast<std::size_t>(frame) * m_numChannels;
                 for (int channel = 0; channel < m_numChannels; ++channel) {
                     const std::size_t index =
                         frameOffset + static_cast<std::size_t>(channel);
@@ -178,6 +303,12 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
         }
 
         offset += frames;
+    }
+
+    // The outgoing graph is finished once the pair sits on the incoming one: the
+    // control thread may now free it.
+    if (outgoing != nullptr && !m_transitioning && m_mix >= 1.0f) {
+        m_outRetirable.store(true, std::memory_order_release);
     }
 }
 

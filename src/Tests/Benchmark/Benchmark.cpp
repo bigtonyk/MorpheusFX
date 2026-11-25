@@ -57,6 +57,31 @@ void configureEngine(MorphFX::CoreEngine& engine) {
     engine.setMorphPosition(0.5f);
 }
 
+/// The same configuration as configureEngine(), as a value the crossfade's pool
+/// can build from.
+MorphFX::MorphConfiguration transitionConfiguration() {
+    MorphFX::MorphConfiguration config;
+    config.set(MorphFX::ParameterId::DelayTimeAMs, 120.0f);
+    config.set(MorphFX::ParameterId::DelayTimeBMs, 340.0f);
+    config.set(MorphFX::ParameterId::FeedbackA, 0.6f);
+    config.set(MorphFX::ParameterId::FeedbackB, 0.5f);
+    config.set(MorphFX::ParameterId::CrossFeedback, 0.2f);
+    config.set(MorphFX::ParameterId::FilterCutoffHz, 18000.0f);
+    config.set(MorphFX::ParameterId::LfoFrequencyHz, 2.0f);
+    config.set(MorphFX::ParameterId::LfoDepthMs, 5.0f);
+    config.set(MorphFX::ParameterId::MorphPosition, 0.5f);
+    return config;
+}
+
+/// Prepare a crossfade with the same two graphs configured, ready for a move.
+void preparePair(MorphFX::GraphCrossfade& fade) {
+    fade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels,
+                 MorphFX::GraphTopology::full(), transitionConfiguration());
+    fade.adoptPending(); // the outgoing graph
+    fade.beginChange(MorphFX::GraphTopology::full(), transitionConfiguration());
+    fade.adoptPending(); // the incoming graph
+}
+
 std::vector<float> makeInput(int channels) {
     std::vector<float> input(static_cast<std::size_t>(kBlockSize) * channels, 0.0f);
     for (std::size_t i = 0; i < input.size(); ++i) {
@@ -215,14 +240,10 @@ int main() {
     configureEngine(graphB);
 
     MorphFX::GraphCrossfade fade;
-    fade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels);
-    configureEngine(fade.graphA());
-    configureEngine(fade.graphB());
+    preparePair(fade);
 
     MorphFX::GraphCrossfade swapFade;
-    swapFade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels);
-    configureEngine(swapFade.graphA());
-    configureEngine(swapFade.graphB());
+    preparePair(swapFade);
     swapFade.setMode(MorphFX::TransitionMode::SingleGraphSwap);
 
     fade.setMix(0.5f);
@@ -233,9 +254,7 @@ int main() {
     // The static case is the same fade with no move in progress; stop it so the
     // measured work is the mix alone.
     MorphFX::GraphCrossfade staticFade;
-    staticFade.prepare(kTransitionSampleRate, kBlockSize, kTransitionChannels);
-    configureEngine(staticFade.graphA());
-    configureEngine(staticFade.graphB());
+    preparePair(staticFade);
     staticFade.setMix(0.5f);
 
     std::vector<Measurement> measurements = {

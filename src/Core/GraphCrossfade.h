@@ -1,7 +1,9 @@
 #pragma once
 
-#include "CoreEngine.h"
+#include "GraphStateHandoff.h"
 
+#include <atomic>
+#include <cstdint>
 #include <vector>
 
 namespace MorphFX {
@@ -57,33 +59,68 @@ struct TransitionBudget {
 /// cost is unknown, failing toward half the CPU is the safe direction.
 TransitionMode chooseTransitionMode(const TransitionBudget& budget);
 
-/// @brief Prototype topology transition: two prepared graphs, equal-power mixed.
+/// @brief Prototype topology transition over a pool of prepared graphs.
 ///
-/// Both graphs are created in prepare(), off the audio thread, and are never
-/// allocated or destroyed afterwards. process() runs both on the same input and
-/// mixes them, so a transition between different topologies does not depend on
-/// the two graphs sharing structure.
+/// Both graphs the crossfade renders live in a GraphStateHandoff pool, so a
+/// topology change is built, published and retired there: nothing allocates or
+/// frees on the audio thread, and the caller never configures an engine by hand.
 ///
-/// The mix advances inside process(), one step per sample, so a timed move is
-/// smooth within a block as well as across blocks. Duration is taken when the
-/// transition starts; changing it mid-flight is not supported by this prototype.
+/// Lifecycle:
+///
+/// - prepare() builds the first graph off the audio thread and publishes it.
+/// - beginChange() builds the next graph from a topology and a configuration and
+///   publishes it. It is refused while a transition runs or while the previous
+///   outgoing graph has not been retired, so the pool never has to hold three.
+/// - process() adopts a published graph at the start of a block, making the graph
+///   that was running the outgoing side and restarting the fade at 0 — the output
+///   stays continuous on the graph that was already playing.
+/// - collectRetired() frees the outgoing graph on the control thread once the
+///   audio thread has finished with it.
+///
+/// The mix and its timed move belong to the pair, not to a graph: a fade that is
+/// half way when a change is adopted is abandoned (mix returns to 0), which is why
+/// beginChange is refused until the previous fade is complete.
 class GraphCrossfade {
 public:
     GraphCrossfade() = default;
 
-    /// @brief Prepare both graphs. Allocates: call off the audio thread.
-    /// @return true when both graphs are ready to process
-    bool prepare(int sampleRate, int blockSize, int numChannels);
+    /// @brief Prepare the pool and build the first graph. Allocates: call off
+    ///        the audio thread.
+    /// @return false for an unsupported format or an invalid topology
+    bool prepare(int sampleRate, int blockSize, int numChannels,
+                 const GraphTopology& topology, const MorphConfiguration& configuration);
 
-    /// @brief Release both graphs' memory.
+    /// @brief Release both graphs' memory. Call with the audio thread stopped.
     void release();
 
-    /// Graph A, configured by the caller before the transition starts.
-    CoreEngine& graphA() { return m_graphA; }
-    /// Graph B, configured by the caller before the transition starts.
-    CoreEngine& graphB() { return m_graphB; }
+    /// @brief Audio thread, at a block boundary: adopt a graph published by
+    ///        prepare() or beginChange(). process() calls this; it is public so a
+    ///        caller can adopt outside process() and inspect the pair.
+    void adoptPending();
 
-    /// @brief Jump to a mix position (0 = A only, 1 = B only). Stops any move.
+    /// @brief Control thread: build and publish the next graph.
+    /// @return false when there is no prepared pool, the topology is invalid, a
+    ///         published graph is still waiting to be adopted, or the previous
+    ///         outgoing graph has not been retired
+    bool beginChange(const GraphTopology& topology, const MorphConfiguration& configuration);
+
+    /// @brief Control thread: free the outgoing graph once the audio thread has
+    ///        finished with it (the pair reached mix 1).
+    /// @return true when a graph was retired
+    bool collectRetired();
+
+    bool hasPendingChange() const { return m_pool.hasPending(); }
+
+    /// The graph rendered as the "in" side, or nullptr before the first adoption.
+    PreparedGraph* incomingGraph() { return m_pool.active(); }
+    /// The graph still rendered as the "out" side, or nullptr when there is none.
+    PreparedGraph* outgoingGraph() { return m_out.load(std::memory_order_acquire); }
+
+    /// @brief Clear both graphs' DSP state. Audio thread, or with audio stopped.
+    void reset();
+
+    /// @brief Jump to a mix position (0 = the outgoing graph, 1 = the incoming
+    ///        one). Stops any move.
     void setMix(float mix);
     float getMix() const { return m_mix; }
 
@@ -104,8 +141,8 @@ public:
     void setMode(TransitionMode mode) { m_mode = mode; }
     TransitionMode getMode() const { return m_mode; }
 
-    /// @brief Run both graphs on the same input and mix them.
-    /// Allocation-free after prepare().
+    /// @brief Render the pair. Adopts a published graph at the block boundary
+    ///        and mixes; allocation-free after prepare().
     void process(const float* input, float* output, int numSamples);
 
 private:
@@ -114,15 +151,21 @@ private:
     /// @return the mix after `frames` more samples, without moving it
     float mixAfter(int frames) const;
 
-    CoreEngine m_graphA;
-    CoreEngine m_graphB;
+    GraphStateHandoff m_pool;
+    // Written by the audio thread on adoption, cleared by the control thread
+    // after it frees the graph.
+    std::atomic<PreparedGraph*> m_out{nullptr};
+    // Set by the audio thread once it will never render the outgoing graph again.
+    std::atomic<bool> m_outRetirable{false};
+
     std::vector<float> m_scratchA;
     std::vector<float> m_scratchB;
     int m_blockSize{0};
     int m_numChannels{0};
     bool m_prepared{false};
-    float m_mix{0.0f};
-    float m_target{0.0f};
+
+    float m_mix{1.0f};
+    float m_target{1.0f};
     float m_stepPerSample{0.0f};
     bool m_transitioning{false};
     TransitionMode m_mode{TransitionMode::DualGraphCrossfade};

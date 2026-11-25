@@ -1,6 +1,10 @@
 #include "AllocationProbe.h"
 #include "CoreEngine.h"
 #include "GraphCrossfade.h"
+#include "GraphStateHandoff.h"
+#include "GraphTopology.h"
+#include "MorphConfiguration.h"
+#include "Parameter.h"
 #include "TestSupport.h"
 
 #include <algorithm>
@@ -15,20 +19,53 @@ namespace {
 constexpr int kSampleRate = 44100;
 constexpr int kBlockSize = 256;
 
-void configureGraph(MorphFX::CoreEngine& engine, float delayMs) {
-    engine.setDelayTimeA(delayMs);
-    engine.setDelayTimeB(0.0f);
-    engine.setFeedbackA(0.0f);
-    engine.setCrossFeedback(0.0f);
-    engine.setFilterCutoff(20000.0f);
-    engine.setMorphPosition(0.0f);
+MorphFX::GraphTopology fullTopology() {
+    return MorphFX::GraphTopology::full();
 }
 
-/// Impulse through both graphs, with their DSP state cleared first so the
+/// Path A only, at the given delay, everything else transparent: the shape the
+/// echo-timing measurements expect.
+MorphFX::MorphConfiguration pathAConfiguration(float delayAMs) {
+    MorphFX::MorphConfiguration config;
+    config.set(MorphFX::ParameterId::DelayTimeAMs, delayAMs);
+    config.set(MorphFX::ParameterId::DelayTimeBMs, 0.0f);
+    config.set(MorphFX::ParameterId::FeedbackA, 0.0f);
+    config.set(MorphFX::ParameterId::FeedbackB, 0.0f);
+    config.set(MorphFX::ParameterId::CrossFeedback, 0.0f);
+    config.set(MorphFX::ParameterId::LfoDepthMs, 0.0f);
+    config.set(MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+    config.set(MorphFX::ParameterId::MorphPosition, 0.0f);
+    return config;
+}
+
+/// Path B only, at the given delay.
+MorphFX::MorphConfiguration pathBConfiguration(float delayBMs) {
+    MorphFX::MorphConfiguration config = pathAConfiguration(0.0f);
+    config.set(MorphFX::ParameterId::DelayTimeBMs, delayBMs);
+    config.set(MorphFX::ParameterId::MorphPosition, 1.0f);
+    return config;
+}
+
+/// Prepare the crossfade with `a` running and `b` adopted as the incoming graph:
+/// the pair the mix tests operate on. Both graphs reach the crossfade through the
+/// pool, never through a hand-configured engine.
+bool buildPair(MorphFX::GraphCrossfade& fade, const MorphFX::MorphConfiguration& a,
+               const MorphFX::MorphConfiguration& b, int channels = 1) {
+    if (!fade.prepare(kSampleRate, kBlockSize, channels, fullTopology(), a)) {
+        return false;
+    }
+    fade.adoptPending(); // the first graph, alone
+    if (!fade.beginChange(fullTopology(), b)) {
+        return false;
+    }
+    fade.adoptPending(); // b, with a as the outgoing side
+    return true;
+}
+
+/// Impulse through the pair, with both graphs' DSP state cleared first so the
 /// previous render's echoes cannot leak into this measurement.
 std::vector<float> renderImpulse(MorphFX::GraphCrossfade& fade, int frames) {
-    fade.graphA().reset();
-    fade.graphB().reset();
+    fade.reset();
 
     std::vector<float> input(static_cast<std::size_t>(frames), 0.0f);
     std::vector<float> output(static_cast<std::size_t>(frames), 0.0f);
@@ -110,9 +147,7 @@ void test_equal_power_crossfade_gains() {
 
 void test_crossfade_selects_graph_by_mix() {
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
-    configureGraph(fade.graphA(), 100.0f); // 4410 samples
-    configureGraph(fade.graphB(), 50.0f);  // 2205 samples
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathAConfiguration(50.0f)));
 
     fade.setMix(0.0f);
     const std::vector<float> onlyA = renderImpulse(fade, 8192);
@@ -149,9 +184,7 @@ void test_crossfade_is_equal_power_not_equal_gain() {
     // Identical graphs: the mixed magnitude tells the two laws apart. Equal gain
     // would return the solo level; equal power returns sqrt(2) times it.
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
-    configureGraph(fade.graphA(), 100.0f);
-    configureGraph(fade.graphB(), 100.0f);
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathAConfiguration(100.0f)));
 
     // 8192 frames, because the 100 ms echo lands past sample 4096.
     fade.setMix(0.0f);
@@ -177,11 +210,9 @@ void test_crossfade_advances_within_a_block() {
     // identical graphs make the output level exactly gainA + gainB, so the level
     // must rise across a single block.
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
     // Delay 0, so there is no delay-time ramp to confuse the measurement; the
     // filter still needs its 20 ms ramp, hence the long priming below.
-    configureGraph(fade.graphA(), 0.0f);
-    configureGraph(fade.graphB(), 0.0f);
+    CHECK(buildPair(fade, pathAConfiguration(0.0f), pathAConfiguration(0.0f)));
 
     std::vector<float> input(kBlockSize, 1.0f);
     std::vector<float> output(kBlockSize, 0.0f);
@@ -219,9 +250,7 @@ void test_crossfade_advances_within_a_block() {
 
 void test_crossfade_timed_transition() {
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
-    configureGraph(fade.graphA(), 100.0f);
-    configureGraph(fade.graphB(), 50.0f);
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathAConfiguration(50.0f)));
 
     fade.setMix(0.0f);
     fade.startTransition(1.0f, 500.0f); // 22050 frames at 44.1 kHz
@@ -266,9 +295,7 @@ void test_crossfade_timed_transition() {
 
 void test_crossfade_retrigger_is_continuous() {
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
-    configureGraph(fade.graphA(), 100.0f);
-    configureGraph(fade.graphB(), 50.0f);
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathAConfiguration(50.0f)));
 
     std::vector<float> silence(kBlockSize, 0.0f);
     std::vector<float> output(kBlockSize, 0.0f);
@@ -304,9 +331,13 @@ void test_crossfade_retrigger_is_continuous() {
 
 void test_crossfade_rejects_unprepared_use() {
     MorphFX::GraphCrossfade fade;
-    CHECK(!fade.prepare(0, kBlockSize, 1));
-    CHECK(!fade.prepare(kSampleRate, 0, 1));
-    CHECK(!fade.prepare(kSampleRate, kBlockSize, 0));
+    CHECK(!fade.prepare(0, kBlockSize, 1, fullTopology(), pathAConfiguration(100.0f)));
+    CHECK(!fade.prepare(kSampleRate, 0, 1, fullTopology(), pathAConfiguration(100.0f)));
+    CHECK(!fade.prepare(kSampleRate, kBlockSize, 0, fullTopology(),
+                        pathAConfiguration(100.0f)));
+    // An empty topology is not a graph the engine can run.
+    CHECK(!fade.prepare(kSampleRate, kBlockSize, 1, MorphFX::GraphTopology{},
+                        pathAConfiguration(100.0f)));
 
     // Processing before prepare leaves the output alone rather than reading
     // unallocated scratch buffers.
@@ -316,7 +347,8 @@ void test_crossfade_rejects_unprepared_use() {
     CHECK(output[0] == -1.0f);
 
     // A valid prepare afterwards works.
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1, fullTopology(),
+                       pathAConfiguration(100.0f)));
     fade.process(input.data(), output.data(), kBlockSize);
     CHECK(output[0] != -1.0f);
 
@@ -355,9 +387,7 @@ void test_swap_mode_runs_one_graph_at_a_time() {
     using MorphFX::TransitionMode;
 
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
-    configureGraph(fade.graphA(), 100.0f); // 4410 samples
-    configureGraph(fade.graphB(), 50.0f);  // 2205 samples
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathAConfiguration(50.0f)));
     fade.setMode(TransitionMode::SingleGraphSwap);
     CHECK(fade.getMode() == TransitionMode::SingleGraphSwap);
 
@@ -368,17 +398,18 @@ void test_swap_mode_runs_one_graph_at_a_time() {
     const float soloPeak = peakMagnitude(solo, 4410 - 40, 4410 + 40);
     CHECK(soloPeak > 0.5f);
 
-    // Before the midpoint only A is rendered, faded by the linear envelope:
-    // 1 - 2 * progress = 0.4 at 0.3.
+    // Before the midpoint only the outgoing graph is rendered, faded by the
+    // linear envelope: 1 - 2 * progress = 0.4 at 0.3.
     fade.setMix(0.3f);
     const std::vector<float> firstHalf = renderImpulse(fade, 8192);
     float aPeak = 0.0f;
     CHECK(peakIndex(firstHalf, aPeak) == 4410);
     CHECK_NEAR(aPeak / soloPeak, 0.4f, 0.01f);
-    // B is not processed at all, so its echo is absent, not just quiet.
+    // The incoming graph is not processed at all, so its echo is absent, not
+    // just quiet.
     CHECK(peakMagnitude(firstHalf, 2205 - 40, 2205 + 40) == 0.0f);
 
-    // After the midpoint only B is rendered.
+    // After the midpoint only the incoming graph is rendered.
     fade.setMix(0.7f);
     const std::vector<float> secondHalf = renderImpulse(fade, 8192);
     float bPeak = 0.0f;
@@ -386,9 +417,9 @@ void test_swap_mode_runs_one_graph_at_a_time() {
     // Same linear envelope on the way in: 2 * 0.7 - 1 = 0.4 of B's solo level.
     CHECK(bPeak > 0.3f * soloPeak);
     CHECK_NEAR(bPeak / soloPeak, 0.4f, 0.05f);
-    // A's echo would be about 0.8 here. This window also holds whatever tiny
-    // residue the filter's feedback leaves thousands of samples after B's echo,
-    // so the test is "no echo", not bit-exact zero.
+    // The outgoing graph's echo would be about 0.8 here. This window also holds
+    // whatever tiny residue the filter's feedback leaves thousands of samples
+    // after the echo, so the test is "no echo", not bit-exact zero.
     const float aEcho = peakMagnitude(secondHalf, 4410 - 40, 4410 + 40);
     CHECK(aEcho < 1e-3f);
 
@@ -400,15 +431,13 @@ void test_swap_mode_is_click_free() {
     using MorphFX::TransitionMode;
 
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
-    configureGraph(fade.graphA(), 0.0f);
-    configureGraph(fade.graphB(), 0.0f);
+    CHECK(buildPair(fade, pathAConfiguration(0.0f), pathAConfiguration(0.0f)));
     fade.setMode(TransitionMode::SingleGraphSwap);
 
     std::vector<float> input(kBlockSize, 1.0f);
     std::vector<float> output(kBlockSize, 0.0f);
 
-    // Settle graph A at mix 0, where the fade-out gain is exactly 1.
+    // Settle the outgoing graph at mix 0, where the fade-out gain is exactly 1.
     fade.setMix(0.0f);
     for (int block = 0; block < 32; ++block) {
         fade.process(input.data(), output.data(), kBlockSize);
@@ -443,9 +472,7 @@ void test_swap_mode_is_click_free() {
 
 void test_crossfade_process_makes_no_allocations() {
     MorphFX::GraphCrossfade fade;
-    CHECK(fade.prepare(kSampleRate, kBlockSize, 2));
-    configureGraph(fade.graphA(), 60.0f);
-    configureGraph(fade.graphB(), 180.0f);
+    CHECK(buildPair(fade, pathAConfiguration(60.0f), pathAConfiguration(180.0f), 2));
 
     std::vector<float> input(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
     std::vector<float> output(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
@@ -475,4 +502,72 @@ void test_crossfade_process_makes_no_allocations() {
     CHECK(allocations == 0);
     std::cout << "[PASS] crossfade: process() made " << allocations
               << " allocations over 128 blocks and a retarget\n";
+}
+
+void test_crossfade_topology_change_uses_the_pool() {
+    using MorphFX::ModuleType;
+    using MorphFX::PreparedGraph;
+
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1, fullTopology(),
+                       pathAConfiguration(100.0f)));
+    fade.adoptPending();
+
+    PreparedGraph* const first = fade.incomingGraph();
+    CHECK(first != nullptr);
+    CHECK(fade.outgoingGraph() == nullptr); // nothing to fade from yet
+    CHECK(!fade.hasPendingChange());
+
+    // 100 ms echo before the change.
+    const std::vector<float> before = renderImpulse(fade, 8192);
+    float peak = 0.0f;
+    CHECK(peakIndex(before, peak) == 4410);
+
+    // A different topology: path B only, 50 ms.
+    MorphFX::GraphTopology pathBOnly;
+    CHECK(pathBOnly.add(ModuleType::DelayB));
+    CHECK(fade.beginChange(pathBOnly, pathBConfiguration(50.0f)));
+    CHECK(fade.hasPendingChange());
+    // One publish at a time, and nothing is adopted until a block boundary.
+    CHECK(!fade.beginChange(pathBOnly, pathBConfiguration(70.0f)));
+    CHECK(fade.incomingGraph() == first);
+
+    fade.adoptPending();
+    PreparedGraph* const second = fade.incomingGraph();
+    CHECK(second != nullptr);
+    CHECK(second != first);
+    CHECK(fade.outgoingGraph() == first);
+    // The pool holds the topologies that were published, not the default.
+    CHECK(second->topology() == pathBOnly);
+    CHECK(first->topology() == fullTopology());
+    // A change is refused while the previous outgoing graph is not retired.
+    CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(80.0f)));
+
+    // The pair still renders: the outgoing graph keeps its echo at mix 0, the
+    // incoming one at mix 1, and the outgoing echo is gone once fully faded.
+    fade.setMix(0.0f);
+    const std::vector<float> atStart = renderImpulse(fade, 8192);
+    float startPeak = 0.0f;
+    CHECK(peakIndex(atStart, startPeak) == 4410);
+    CHECK(peakMagnitude(atStart, 2205 - 40, 2205 + 40) < 1e-4f);
+
+    fade.setMix(1.0f);
+    const std::vector<float> atEnd = renderImpulse(fade, 8192);
+    float endPeak = 0.0f;
+    CHECK(peakIndex(atEnd, endPeak) == 2205);
+    CHECK(peakMagnitude(atEnd, 4410 - 40, 4410 + 40) < 1e-3f);
+
+    // Retirement goes through the pool: the outgoing graph's memory is freed, and
+    // its slot is free for the next change.
+    CHECK(fade.collectRetired());
+    CHECK(!first->isPrepared());
+    // The engine is released, not just flagged: a skipped free would still render.
+    CHECK(!first->engine().isPrepared());
+    CHECK(fade.outgoingGraph() == nullptr);
+    CHECK(!fade.collectRetired());
+    CHECK(fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+    CHECK(fade.hasPendingChange());
+
+    std::cout << "[PASS] crossfade: a topology change is built, adopted and retired "
+                 "through the pool and the pair still renders\n";
 }

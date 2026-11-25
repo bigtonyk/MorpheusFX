@@ -137,7 +137,7 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 55 checks (§14, §15, the
+This is the Phase 1 gate run. The suite has since grown to 57 checks (§14, §15, the
 Phase 2 morph and topology tests and the graph state handoff tests);
 these 14 are unchanged and still pass.
 
@@ -642,20 +642,29 @@ Coverage, and what each test does not prove:
 - Adoption is checked for the exact graph and for happening only once (test 1).
   The spare slot after adoption must not be the running one, which is what catches
   a running index recorded against the wrong slot.
-- Retirement is checked for identity and emptiness (test 3) and for leaving no
-  residue (test 4, sample-for-sample rebuild). The concurrency test does *not*
-  detect a missing free — a leaked graph is still rebuilt cleanly — so a
-  `reclaim()` that skipped `retire()` fails only tests 3 and 4.
+- Retirement is checked for identity and emptiness (test 3), for leaving no
+  residue (test 4, sample-for-sample rebuild), under concurrency by counting every
+  `reclaim()` that handed back a slot which was still prepared, and — the strongest
+  of them — by rendering: a retired graph must be inert. That last test feeds the
+  same input that produced signal through the engine before retirement, then
+  requires the retired engine to leave the output buffer untouched, and checks
+  `CoreEngine::isPrepared()` rather than the wrapper's flag. It exists because the
+  weaker checks are satisfied by a "fake" retirement that clears the graph's
+  prepared flag without calling `CoreEngine::release()`: that mutation passes
+  every flag-only check and fails exactly the three engine-level ones, which is
+  what makes the distinction worth testing.
 - Only the concurrency test's silence check would notice a graph freed while the
   audio thread still holds it, and only when the timing hits.
 
 Mutations confirm which checks carry the protocol: dropping the replaced slot from
 the adoption exchange fails 4 checks (tests 3 and 4, plus the concurrency test's
 retirement count); leaving the mailbox occupied after adoption fails 15; skipping
-the free fails 3. All three report as failures rather than crashing, after the
-tests were changed to stop dereferencing a pointer whose check had just failed.
+the free fails 9; clearing the graph's flag without releasing its engine fails 3;
+clearing the crossfade's outgoing graph without freeing it fails 3. All of them
+report as failures rather than crashing, after the tests were changed to stop
+dereferencing a pointer whose check had just failed.
 
-Measured on the benchmark host: 55 checks pass in Debug and Release. The
+Measured on the benchmark host: 57 checks pass in Debug and Release. The
 concurrency test runs the audio thread until 100 graphs have been published,
 failing if any block sees an unprepared slot, an invalid topology or more than 16
 consecutive silent blocks (a cold graph is silent while its delay line fills; a
@@ -672,11 +681,35 @@ configuration reproduces the earlier render sample for sample. That is asserted
 directly rather than assumed — it is the "initialise unmatched modules
 deterministically" requirement as far as this engine can express it today.
 
-Tests (6, `GraphStateTest.cpp`): publishes at a block boundary and runs the
+Tests (7, `GraphStateTest.cpp`): publishes at a block boundary and runs the
 configured graph (echo onset at 4410, i.e. the config reached the engine);
 invalid, foreign and double publishes refused; the replaced graph is retired and
-reused empty; rebuild reproducibility; `acquire()` plus `process()` make zero
-allocations; and the concurrent publish/retire run above.
+reused empty; rebuild reproducibility; a retired graph is inert; `acquire()` plus
+`process()` make zero allocations; and the concurrent publish/retire run above.
+
+### Wiring the crossfade to the pool
+
+`GraphCrossfade` no longer owns engines or hands them out. Both graphs it renders
+are pool slots: `prepare()` builds and publishes the first from a topology and a
+`MorphConfiguration`, `beginChange()` builds and publishes the next,
+`process()` adopts it at a block boundary, and `collectRetired()` frees the graph
+that was faded out. A caller never touches a `CoreEngine`, so the
+"hand-configure graphB()" path is gone.
+
+The pool's own rules do most of the sequencing: because it holds two slots,
+`beginChange()` is refused until the previous outgoing graph has been retired,
+which also means a change can never be adopted in the middle of a fade. Adoption
+restarts the fade at 0 — the new graph starts silent and the output stays on the
+graph that was already rendering — and the audio thread marks the outgoing graph
+free once the pair sits on the incoming one, which is what `collectRetired()`
+waits for before calling `reclaim()`.
+
+The new test renders an impulse across a change from a 100 ms path-A graph to a
+50 ms path-B graph: the echo sits at 4410 at mix 0 and at 2205 at mix 1 with the
+old echo gone, the pool reports the two topologies that were published, a second
+change is refused while the first is outstanding, and retirement frees the old
+graph and makes its slot reusable. With `reclaim()` emptying that slot, three of
+its checks fail — including the one that would otherwise look like a leak.
 
 ### What still depends on the real graph loader
 

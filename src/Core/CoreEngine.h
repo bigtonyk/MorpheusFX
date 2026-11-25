@@ -76,6 +76,13 @@ public:
     /// @brief Sample rate the engine was prepared with (44100 before create()).
     int getSampleRate() const { return m_sampleRate; }
 
+    /// @brief Whether the engine holds prepared buffers.
+    ///
+    /// A released engine owns no buffers and process() intentionally leaves the
+    /// output alone, so this is the engine's own answer to "may I be used?" - as
+    /// distinct from a wrapper's bookkeeping about the engine.
+    bool isPrepared() const { return m_isPrepared; }
+
     // Delay paths
     void setDelayTimeA(float ms);
     void setDelayTimeB(float ms);
