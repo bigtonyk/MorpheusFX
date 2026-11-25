@@ -761,9 +761,15 @@ in flight, reclaim running), is the gate:
 - `collectRetired()` must claim the same word before it frees. When a block holds
   it the call returns false and the graph stays alive, so a caller on a timer
   simply retires on a later callback - at most one block of deferral (about 6 ms
-  at 256 frames, 44.1 kHz). Once claimed, it clears the outgoing pointer *first*
-  and frees the slot only after, so a block that starts once the gate is released
-  finds no graph instead of a freed one.
+  at 256 frames, 44.1 kHz). Once claimed, the free itself happens while the gate
+  is still held, and the outgoing pointer is cleared before the gate is released,
+  so a block that starts afterwards finds no graph instead of a freed one. Two
+  things follow from freeing under the gate rather than after it: the free does
+  not depend on `beginBuild()` refusing to hand out a slot while the replaced one
+  is occupied - which would otherwise be the only thing keeping a publish and its
+  adoption out of that window - and a `reclaim()` that finds nothing recorded
+  leaves the pointer intact instead of losing the graph with nothing pointing at
+  it.
 - A block that cannot take the gate because a reclaim is running renders the
   incoming graph alone and pins the mix to 1, dropping any pending retarget. That
   is the same output: a reclaim is only permitted once the pair already sits fully

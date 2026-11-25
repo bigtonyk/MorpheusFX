@@ -174,19 +174,28 @@ bool GraphCrossfade::collectRetired() {
         return false;
     }
 
-    // Clear the pointer before the free, so a block that starts after the gate is
-    // released finds no outgoing graph instead of a freed one.
-    PreparedGraph* const finished = m_out.exchange(nullptr, std::memory_order_acq_rel);
-    m_outRetirable.store(false, std::memory_order_relaxed);
-    m_gate.store(kGateIdle, std::memory_order_release);
-
-    if (finished == nullptr) {
+    // The free happens while the gate is still held: no block can be holding this
+    // graph, and no change can be published either, because beginChange() still
+    // sees an outgoing graph. That makes the free correct on its own terms instead
+    // of leaning on the pool's spare-slot rule to keep publishes away.
+    //
+    // reclaim() frees the graph the audio thread replaced; the same adoption that
+    // made the incoming graph current recorded it as replaced.
+    PreparedGraph* const freed = m_pool.reclaim();
+    if (freed == nullptr) {
+        // Nothing was recorded as replaced, so the graph is left where it is
+        // rather than being lost: the pointer stays valid and a later call retries.
+        m_gate.store(kGateIdle, std::memory_order_release);
         return false;
     }
 
-    // Frees the graph the audio thread replaced; it was recorded as replaced by
-    // the same adoption that made the incoming graph current.
-    return m_pool.reclaim() != nullptr;
+    // Cleared only now, so a block that starts after the gate is released finds no
+    // outgoing graph instead of a freed one. release, not acq_rel: a store may not
+    // carry an acquire, and the debug STL rejects that order.
+    m_out.store(nullptr, std::memory_order_release);
+    m_outRetirable.store(false, std::memory_order_relaxed);
+    m_gate.store(kGateIdle, std::memory_order_release);
+    return true;
 }
 
 void GraphCrossfade::reset() {
