@@ -133,6 +133,28 @@ public:
 
     bool hasPendingChange() const { return m_pool.hasPending(); }
 
+    /// @brief True when the outgoing graph has finished and is waiting to be
+    ///        freed: beginChange() will refuse every change until collectRetired()
+    ///        runs.
+    ///
+    /// This is the diagnostic for a forgotten timer call. Without it, a caller
+    /// that stops calling collectRetired() simply stops being able to change the
+    /// topology, with nothing to say why.
+    bool hasRetirableGraph() const {
+        return m_out.load(std::memory_order_acquire) != nullptr &&
+               m_outRetirable.load(std::memory_order_acquire);
+    }
+
+    /// @brief Blocks rendered since the outgoing graph became retirable.
+    ///
+    /// One per block, so a number that keeps climbing is a caller that never
+    /// collects. Zero when no retirement is due. The audio thread increments it
+    /// only on the blocks where it re-affirms that the graph is finished, which is
+    /// the same rare branch that raises the flag.
+    std::uint32_t retirableBlocks() const {
+        return m_retirableBlocks.load(std::memory_order_relaxed);
+    }
+
     /// The graph rendered as the "in" side, or nullptr before the first adoption.
     PreparedGraph* incomingGraph() { return m_pool.active(); }
     /// The graph still rendered as the "out" side, or nullptr when there is none.
@@ -204,6 +226,9 @@ private:
     std::atomic<PreparedGraph*> m_out{nullptr};
     // Set by the audio thread once it will never render the outgoing graph again.
     std::atomic<bool> m_outRetirable{false};
+    // Blocks spent waiting for collectRetired(), cleared when one is collected or
+    // the pair changes: the observable form of "the caller forgot the timer".
+    std::atomic<std::uint32_t> m_retirableBlocks{0};
 
     // Block gate. One word, three states: no block is in flight and no reclaim is
     // running, a block is in flight, or a reclaim is running. Only those two

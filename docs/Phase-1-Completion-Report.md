@@ -137,7 +137,7 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 59 checks (§14, §15, the
+This is the Phase 1 gate run. The suite has since grown to 60 checks (§14, §15, the
 Phase 2 morph and topology tests and the graph state handoff tests);
 these 14 are unchanged and still pass.
 
@@ -696,7 +696,7 @@ clearing the crossfade's outgoing graph without freeing it fails 3. All of them
 report as failures rather than crashing, after the tests were changed to stop
 dereferencing a pointer whose check had just failed.
 
-Measured on the benchmark host: 59 checks pass in Debug and Release. The
+Measured on the benchmark host: 60 checks pass in Debug and Release. The
 concurrency test runs the audio thread until 100 graphs have been published,
 failing if any block sees an unprepared slot, an invalid topology or more than 16
 consecutive silent blocks (a cold graph is silent while its delay line fills; a
@@ -788,7 +788,20 @@ requested comes out as the incoming path alone (echo at 2205, nothing at 4410) w
 the mix pinned to 1; and, once the gate is released, the same call succeeds, the
 graph is unprepared and the slot is reusable. Mutations: dropping the gate claim in
 `collectRetired()` fails 6 of its checks; letting `process()` use the outgoing graph
-without the gate fails the two blend checks. 59 checks pass in Debug and Release.
+without the gate fails the two blend checks.
+
+A forgotten `collectRetired()` used to have no symptom beyond "changes stop being
+accepted": `beginChange()` returns false for several reasons and the caller could
+not tell which. `hasRetirableGraph()` says a retirement is due (the outgoing graph
+is finished and waiting), and `retirableBlocks()` counts the blocks spent in that
+state - a number that keeps climbing is a caller that never runs its timer. The
+audio thread increments it on the same rare branch that raises the flag, so the
+steady state is untouched. The test drives that: nothing is due right after a
+change, eight blocks later the flag is up and the counter reads eight, four more
+blocks and four more refusals take it to twelve, and collecting clears both and
+lets the change through. Mutations: removing the increment fails the two count
+checks, and making the flag always false fails the two flag checks. 60 checks pass
+in Debug and Release.
 
 ### The move handoff
 
@@ -826,7 +839,7 @@ current block, because the control thread no longer writes the position the audi
 thread advances. A retarget that lands mid-fade is still continuous — the move
 resumes from wherever the mix is.
 
-`test_crossfade_retarget_is_never_torn` (13th of 14 tests in `CrossfadeTest.cpp`) renders
+`test_crossfade_retarget_is_never_torn` (13th of 15 tests in `CrossfadeTest.cpp`) renders
 1200 blocks while a control thread retargets every 16 blocks, alternating
 direction and 300/400/500 ms durations. It requires the mix to stay in [0, 1], to
 stay finite, to travel no more than one block's worth per block (0.0193 for the
@@ -859,9 +872,12 @@ visible if the packing is ever undone.
   would block the control thread for however long `create()` takes. That is safe
   (nothing on the audio side waits for it) but it is not a progress-reporting
   loader.
-- **Retirement is the caller's job.** `reclaim()` frees memory where it is called,
-  so the adapter must call it on a timer or message thread, and keep calling it or
-  the pool stops accepting publishes.
+- **Retirement is the caller's job, and now visible if it is forgotten.**
+  `reclaim()` frees memory where it is called, so the adapter must call it on a
+  timer or message thread, and keep calling it or the pool stops accepting
+  publishes. `hasRetirableGraph()` and `retirableBlocks()` report that state, so a
+  stalled change can be diagnosed instead of guessed at; acting on it - a timer,
+  or retiring as part of the change request - is still the adapter's job.
 - **Format changes are not coordinated.** `prepare()` and `release()` require the
   audio thread to be stopped; a sample-rate change mid-session needs the host's
   suspend or a second handoff.

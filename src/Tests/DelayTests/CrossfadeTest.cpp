@@ -634,6 +634,52 @@ void test_crossfade_reclaim_defers_while_a_block_is_in_flight() {
                  " and freed the slot once it finished\n";
 }
 
+void test_crossfade_reports_a_stalled_retirement() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathBConfiguration(50.0f)));
+
+    // The change was just adopted: A is the outgoing graph and still needed, so
+    // nothing is waiting to be freed.
+    CHECK(!fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == 0);
+
+    std::vector<float> input(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+    fade.setMix(1.0f);
+    constexpr int kBlocks = 8;
+    for (int block = 0; block < kBlocks; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+
+    // The pair has reached the incoming graph, so the outgoing one is finished and
+    // waits for collectRetired(). The counter says how long it has been waiting.
+    CHECK(fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == static_cast<std::uint32_t>(kBlocks));
+
+    // This is the diagnostic the caller did not have: the change is refused *and*
+    // the flag says the reason is an uncollected retirement, not a bad topology.
+    CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+    CHECK(fade.hasRetirableGraph());
+
+    // A caller that never runs its timer keeps asking and keeps being refused, and
+    // the wait keeps growing rather than sticking at one.
+    const std::uint32_t waitedBefore = fade.retirableBlocks();
+    for (int block = 0; block < 4; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+        CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+    }
+    CHECK(fade.retirableBlocks() == waitedBefore + 4);
+
+    // Collecting clears the flag and unblocks the change.
+    CHECK(fade.collectRetired());
+    CHECK(!fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == 0);
+    CHECK(fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+
+    std::cout << "[PASS] crossfade: a stalled retirement is visible and counts the blocks"
+                 " it has been waiting\n";
+}
+
 void test_crossfade_topology_change_uses_the_pool() {
     using MorphFX::ModuleType;
     using MorphFX::PreparedGraph;

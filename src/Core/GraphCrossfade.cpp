@@ -69,6 +69,7 @@ void GraphCrossfade::release() {
     m_pool.release();
     m_out.store(nullptr, std::memory_order_relaxed);
     m_outRetirable.store(false, std::memory_order_relaxed);
+    m_retirableBlocks.store(0, std::memory_order_relaxed);
     m_scratchA.clear();
     m_scratchB.clear();
     m_blockSize = 0;
@@ -88,6 +89,7 @@ void GraphCrossfade::adoptPending() {
 
     m_out.store(previous, std::memory_order_release);
     m_outRetirable.store(false, std::memory_order_relaxed);
+    m_retirableBlocks.store(0, std::memory_order_relaxed);
 
     // The fade belongs to the pair: a new incoming graph restarts it at 0, so the
     // output stays on the graph that was already rendering. With nothing to fade
@@ -194,6 +196,7 @@ bool GraphCrossfade::collectRetired() {
     // carry an acquire, and the debug STL rejects that order.
     m_out.store(nullptr, std::memory_order_release);
     m_outRetirable.store(false, std::memory_order_relaxed);
+    m_retirableBlocks.store(0, std::memory_order_relaxed);
     m_gate.store(kGateIdle, std::memory_order_release);
     return true;
 }
@@ -440,6 +443,9 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
     if (outgoing != nullptr && !m_moving &&
         m_mix.load(std::memory_order_relaxed) >= 1.0f) {
         m_outRetirable.store(true, std::memory_order_release);
+        // One block of waiting, so "nobody collected" is a number rather than a
+        // silence. Relaxed: it is a diagnostic, never a synchronisation point.
+        m_retirableBlocks.fetch_add(1, std::memory_order_relaxed);
     }
 
     if (gateHeld) {
