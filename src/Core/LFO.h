@@ -3,7 +3,9 @@
 namespace MorphFX {
 
 /// @brief Low Frequency Oscillator
-/// Real-time safe: no allocations in process(), precomputed state in prepare()
+/// Real-time safe: no allocations in process(), precomputed state in prepare().
+/// All waveforms are sine-aligned: zero and rising at phase 0. The phase is
+/// accumulated in double precision so a low rate does not drift over minutes.
 class LFO {
 public:
     /// @brief Initialize LFO with sample rate
@@ -54,12 +56,12 @@ public:
 private:
     int m_sampleRate{44100};
     float m_frequency{0.5f}; // Hz, default LFO rate
-    float m_phase{0.0f};
+    double m_phase{0.0};
     float m_amplitude{1.0f};
     int m_waveform{0}; // 0=sine, 1=triangle, 2=square
 
-    // Precomputed step per sample
-    float m_step{0.0f};
+    // Precomputed step per sample, in radians
+    double m_step{0.0};
 };
 
 } // namespace MorphFX

@@ -6,20 +6,23 @@
 namespace MorphFX {
 
 void LFO::initialize(int sampleRate) {
-    m_sampleRate = sampleRate;
+    m_sampleRate = std::max(1, sampleRate);
     setFrequency(m_frequency); // This sets m_step
-    m_phase = 0.0f;
+    m_phase = 0.0;
 }
 
 void LFO::reconfigure(int sampleRate) {
-    m_sampleRate = sampleRate;
+    m_sampleRate = std::max(1, sampleRate);
     setFrequency(m_frequency);
 }
 
 void LFO::setFrequency(float freq) {
-    m_frequency = std::max(0.01f, std::min(freq, 20.0f)); // Clamp to reasonable range
-    // Phase step per sample: 2π * freq / sampleRate
-    m_step = 2.0f * kPi * m_frequency / static_cast<float>(m_sampleRate);
+    // Clamp to a musically useful range.
+    m_frequency = std::max(0.01f, std::min(freq, 20.0f));
+    // Phase step per sample: 2*pi * freq / sampleRate, in double so a low rate
+    // does not accumulate a visible phase error over minutes of running.
+    m_step = 2.0 * kPiDouble * static_cast<double>(m_frequency) /
+             static_cast<double>(m_sampleRate);
 }
 
 float LFO::getFrequency() const {
@@ -27,11 +30,10 @@ float LFO::getFrequency() const {
 }
 
 void LFO::setPhase(float phase) {
-    m_phase = std::fmod(phase, 2.0f * kPi);
-    if (m_phase < 0.0f) m_phase += 2.0f * kPi;
-    // Recalculate step based on new phase position
-    // (step remains the same, just phase offset changes)
-    (void)phase;
+    m_phase = std::fmod(static_cast<double>(phase), kTwoPiDouble);
+    if (m_phase < 0.0) {
+        m_phase += kTwoPiDouble;
+    }
 }
 
 void LFO::setAmplitude(float amplitude) {
@@ -51,45 +53,51 @@ int LFO::getWaveform() const {
 }
 
 void LFO::reset() {
-    m_phase = 0.0f;
+    m_phase = 0.0;
 }
 
 void LFO::process(float* output, int numSamples) {
-    // Generate LFO waveform and output to buffer
-    // This is control-rate friendly; could be gated by audio thread
+    if (output == nullptr || numSamples <= 0) {
+        return;
+    }
 
-    for (int i = 0; i < numSamples; i++) {
+    for (int i = 0; i < numSamples; ++i) {
         float value = 0.0f;
 
         switch (m_waveform) {
-            case 0: // Sine wave
-                value = std::sin(m_phase);
+            case 0: // Sine: zero at phase 0, rising.
+                value = static_cast<float>(std::sin(m_phase));
                 break;
-            case 1: { // Triangle wave
-                // Simple triangle: |2 * (frac - 0.5)| - 1
-                float frac = std::fmod(m_phase / (2.0f * kPi), 1.0f);
-                if (frac < 0.0f) frac += 1.0f;
-                if (frac > 1.0f) frac -= 1.0f;
-                value = 2.0f * std::abs(2.0f * frac - 1.0f) - 1.0f;
+            case 1: {
+                // Triangle, aligned to the sine: 0 at phase 0, +1 at a quarter
+                // period, 0 at half, -1 at three quarters. The distance to the
+                // peak is measured around the cycle, so the shape is symmetric.
+                const double turns = m_phase / kTwoPiDouble;
+                const double frac = turns - std::floor(turns);
+                double distance = std::fabs(frac - 0.25);
+                distance = std::min(distance, 1.0 - distance);
+                value = static_cast<float>(1.0 - 4.0 * distance);
                 break;
             }
-            case 2: // Square wave
-                value = (m_phase < kPi) ? 1.0f : -1.0f;
+            case 2:
+                // Square rides the sign of the sine: +1 through the positive
+                // half, -1 through the negative half.
+                value = (m_phase < kPiDouble) ? 1.0f : -1.0f;
                 break;
             default:
-                value = std::sin(m_phase); // Default to sine
+                value = static_cast<float>(std::sin(m_phase));
                 break;
         }
 
-        // Apply amplitude and update phase
+        // Apply amplitude and update phase.
         output[i] = value * m_amplitude;
         m_phase += m_step;
 
-        // Wrap phase
-        if (m_phase >= 2.0f * kPi) {
-            m_phase -= 2.0f * kPi;
-        } else if (m_phase < 0.0f) {
-            m_phase += 2.0f * kPi;
+        // Wrap phase.
+        if (m_phase >= kTwoPiDouble) {
+            m_phase -= kTwoPiDouble;
+        } else if (m_phase < 0.0) {
+            m_phase += kTwoPiDouble;
         }
     }
 }

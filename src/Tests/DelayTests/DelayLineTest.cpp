@@ -146,36 +146,63 @@ void test_filter_channel_handling() {
 void test_lfo_rate_and_phase() {
     constexpr int sampleRate = 44100;
     constexpr float twoPi = 6.283185307179586f;
+    const int period = sampleRate; // 1 Hz at 44.1 kHz
 
-    // Phase: one cycle of a 1 Hz sine must pass its extremes at the quarter
-    // points.
-    MorphFX::LFO sine;
-    sine.initialize(sampleRate);
-    sine.setFrequency(1.0f);
-    sine.setWaveform(0);
+    // Sine and triangle are sine-aligned: zero at the start, +1 at a quarter
+    // period, zero at half, -1 at three quarters.
+    for (int waveform : {0, 1}) {
+        MorphFX::LFO oscillator;
+        oscillator.initialize(sampleRate);
+        oscillator.setFrequency(1.0f);
+        oscillator.setWaveform(waveform);
 
-    const int period = sampleRate;
-    std::vector<float> cycle(static_cast<std::size_t>(period), 0.0f);
-    sine.process(cycle.data(), period);
+        std::vector<float> cycle(static_cast<std::size_t>(period), 0.0f);
+        oscillator.process(cycle.data(), period);
 
-    CHECK_NEAR(cycle[0], 0.0f, 1e-6f);          // starts at zero...
-    CHECK(cycle[1] > 0.0f);                     // ...and rises
-    CHECK_NEAR(cycle[period / 4], 1.0f, 1e-4f);
-    CHECK_NEAR(cycle[period / 2], 0.0f, 1e-3f);
-    CHECK_NEAR(cycle[3 * period / 4], -1.0f, 1e-3f);
+        CHECK_NEAR(cycle[0], 0.0f, 1e-6f);
+        CHECK(cycle[1] > 0.0f);
+        CHECK_NEAR(cycle[period / 4], 1.0f, 1e-4f);
+        CHECK_NEAR(cycle[period / 2], 0.0f, 1e-3f);
+        CHECK_NEAR(cycle[3 * period / 4], -1.0f, 1e-3f);
+    }
+
+    // Square rides the sign of the sine: +1 through the positive half, -1
+    // through the negative half, flipping at the sine's zero crossing. The
+    // transition sample itself is not asserted, only the samples either side.
+    {
+        MorphFX::LFO square;
+        square.initialize(sampleRate);
+        square.setFrequency(1.0f);
+        square.setWaveform(2);
+
+        std::vector<float> cycle(static_cast<std::size_t>(period), 0.0f);
+        square.process(cycle.data(), period);
+
+        CHECK_NEAR(cycle[0], 1.0f, 1e-6f);
+        CHECK_NEAR(cycle[period / 4], 1.0f, 1e-6f);
+        CHECK_NEAR(cycle[period / 2 - 1], 1.0f, 1e-6f);
+        CHECK_NEAR(cycle[period / 2 + 1], -1.0f, 1e-6f);
+        CHECK_NEAR(cycle[3 * period / 4], -1.0f, 1e-6f);
+    }
 
     // Phase offset: a quarter-cycle offset starts at the peak, and a quarter
-    // period later the sine is back at zero. The second check is the one that
-    // proves the offset keeps advancing; a stalled oscillator would stay at 1.0.
-    sine.setPhase(twoPi * 0.25f);
-    std::vector<float> offset(static_cast<std::size_t>(period / 4) + 1, 0.0f);
-    sine.process(offset.data(), static_cast<int>(offset.size()));
-    CHECK_NEAR(offset[0], 1.0f, 1e-4f);
-    CHECK_NEAR(offset[period / 4], 0.0f, 1e-3f);
+    // period later the sine is back at zero, so the offset keeps advancing.
+    {
+        MorphFX::LFO offset;
+        offset.initialize(sampleRate);
+        offset.setFrequency(1.0f);
+        offset.setWaveform(0);
+        offset.setPhase(twoPi * 0.25f);
+
+        std::vector<float> buffer(static_cast<std::size_t>(period / 4) + 1, 0.0f);
+        offset.process(buffer.data(), static_cast<int>(buffer.size()));
+        CHECK_NEAR(buffer[0], 1.0f, 1e-4f);
+        CHECK_NEAR(buffer[period / 4], 0.0f, 1e-3f);
+    }
 
     // Rate: one period is the interval between rising zero crossings, measured
-    // between the crossings themselves so the window edges cannot bias it. 5 Hz
-    // must measure as 5 Hz within 0.1% at every supported rate.
+    // between the crossings themselves so the window edges cannot bias it. With
+    // the double-precision accumulator 5 Hz holds to 0.01% at every rate.
     double worstRateErrorPercent = 0.0;
     for (int rate : {44100, 48000, 88200, 96000, 192000}) {
         MorphFX::LFO oscillator;
@@ -205,14 +232,13 @@ void test_lfo_rate_and_phase() {
             const double frequency = cycles / seconds;
             worstRateErrorPercent =
                 std::max(worstRateErrorPercent, std::fabs(frequency - 5.0) / 5.0 * 100.0);
-            CHECK_NEAR(frequency, 5.0, 0.005);
+            CHECK_NEAR(frequency, 5.0, 0.0005);
         }
     }
 
-    // Triangle and square flip sign twice per cycle, so the interval between
-    // sign changes is half a period. This checks their rate and full-scale
-    // amplitude without asserting a phase relationship to the sine: that
-    // inversion is recorded as a limitation.
+    // Both shaped waveforms flip sign twice per cycle, so the interval between
+    // sign changes is half a period. Full scale and the half-period are checked
+    // together.
     int worstHalfPeriodError = 0;
     for (int waveform : {1, 2}) {
         MorphFX::LFO oscillator;
@@ -240,14 +266,13 @@ void test_lfo_rate_and_phase() {
         for (std::size_t t = 1; t < transitions.size(); ++t) {
             const int halfPeriod = transitions[t] - transitions[t - 1];
             const int difference = halfPeriod - sampleRate / 2;
-            const int tolerance = sampleRate / 200; // 0.5% of the half-period
             worstHalfPeriodError =
                 std::max(worstHalfPeriodError, std::abs(difference));
-            CHECK(difference >= -tolerance && difference <= tolerance);
+            CHECK(std::abs(difference) <= 2); // samples, not a percentage
         }
     }
 
-    std::cout << "[PASS] LFO: rate and phase at 44.1/48/88.2/96/192 kHz (worst rate "
+    std::cout << "[PASS] LFO: sine-aligned shapes, offset and rate (worst rate "
               << worstRateErrorPercent << "%, worst half-period "
               << worstHalfPeriodError << " samples)\n";
 }

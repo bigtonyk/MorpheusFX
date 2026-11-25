@@ -253,7 +253,7 @@ justified yet.
 | Mono/stereo processing behaves as documented | Pass | Filter stereo/mono checks, engine stereo isolation |
 | Delay impulse timing within stated tolerance | Pass | Peak at sample 4410 (44.1 kHz) and 9600 (96 kHz), exact |
 | Feedback bounded under worst-case tests | Pass | 200 000 frames, max &#124;out&#124; 0.845, finite, clamped |
-| LFO frequency and phase tests pass | Pass | Rate measured at 44.1/48/96 kHz and sine phase/offset checked (§15); triangle and square waveform shape still differs (§11.1) |
+| LFO frequency and phase tests pass | Pass | All three shapes sine-aligned and checked at the quarter points; rate within 0.01% at 44.1/48/88.2/96/192 kHz (§15) |
 | Parameter smoothing avoids discontinuities | Pass | Per-parameter linear ramps; ramp length, slew bound and retarget are tested (§14) |
 | Works across supported sample rates and variable blocks | Pass | 100 ms echo onset exact at 44.1/48/88.2/96/192 kHz, including a re-prepare to 192 kHz, plus variable blocks in one call and in slices (§15) |
 | Allocation instrumentation shows none in `process()` | Pass | §6, 0 over 64 blocks with a probe self-check |
@@ -303,26 +303,20 @@ morphing); they were closed in the Phase 1.5 pass (§14).
 
 ## 11. Known limitations
 
-1. **Triangle and square waveform phases are inverted relative to the sine** (triangle
-   starts at +1, not 0). Their rate is tested and the sine's phase is tested; the
-   waveform shapes are not yet corrected.
-2. **LFO phase accumulates in float32.** Measured on this build, a 1 Hz sine drifts by
-   roughly 3 mrad (0.0005 cycle) per second, so long-run sync needs a double-precision
-   or phase-increment accumulator.
-3. **`morphCurve` is a parameter but unused.** The A/B blend is linear only.
-4. **The filter is always in the chain.** There is no bypass; the default cutoff is
+1. **`morphCurve` is a parameter but unused.** The A/B blend is linear only.
+2. **The filter is always in the chain.** There is no bypass; the default cutoff is
    1 kHz, so tests set it explicitly.
-5. **Linear interpolation only, no dual-head delay transition.** Delay time is now
+3. **Linear interpolation only, no dual-head delay transition.** Delay time is now
    ramped, which bounds the artefact, but a fast change sweeps (Doppler) rather than
    crossfading between two read heads.
-6. **No denormal handling** on long decaying tails or feedback paths.
-7. **`DelayLine::reconfigure()` allocates.** It is a prepare-time call only and is
+4. **No denormal handling** on long decaying tails or feedback paths.
+5. **`DelayLine::reconfigure()` allocates.** It is a prepare-time call only and is
    documented as such; calling it from the audio thread would be a defect.
-8. **Channel count is capped at 2** (`kMaxChannels`). Surround layouts are
+6. **Channel count is capped at 2** (`kMaxChannels`). Surround layouts are
    unsupported and silently clamped.
-9. **No offline audio-file test host.** Verification is in-memory; no reference
+7. **No offline audio-file test host.** Verification is in-memory; no reference
    recordings are processed.
-10. **CPU figures are noisy on this host** (§7).
+8. **CPU figures are noisy on this host** (§7).
 
 ---
 
@@ -495,13 +489,16 @@ The two coverage gaps the Phase 1 gate left open are now tested.
 
 | Test | Location | What it establishes |
 | --- | --- | --- |
-| `test_lfo_rate_and_phase` | `DelayLineTest.cpp` | A 1 Hz sine hits +1, 0 and −1 at the quarter, half and three-quarter points; `setPhase` offsets it to start at its peak and reaches zero a quarter period later; 5 Hz measures as 5 Hz from rising-crossing intervals at 44.1, 48, 88.2, 96 and 192 kHz; triangle and square reach full scale and their sign-change intervals are half a period |
+| `test_lfo_rate_and_phase` | `DelayLineTest.cpp` | Sine and triangle both hit 0, +1, 0 and −1 at the start and quarter points; the square is +1 through the sine's positive half and flips at the half period; `setPhase` starts the sine at its peak and reaches zero a quarter period later; 5 Hz measures within 0.01% from crossing intervals at 44.1, 48, 88.2, 96 and 192 kHz; triangle and square reach full scale with half-period intervals within 2 samples |
 | `test_engine_processes_blocks_larger_than_prepared` | `main_DelayTest.cpp` | A 1000-frame call on a 256-frame prepared size is bit-identical to the same audio in 97-frame slices (max difference 0), with delays short enough that the window contains echoes and a guard that the reference output is not silent; an impulse through one 8192-frame call peaks at sample 4410; the chunked call allocates nothing |
 | `test_engine_timing_across_supported_sample_rates` | `main_DelayTest.cpp` | A 100 ms echo starts on exactly sample rate/10 at 44.1, 48, 88.2, 96 and 192 kHz; an engine re-prepared from 44.1 to 192 kHz keeps the delay and lands at 19200; block splitting at 192 kHz (128-frame prepared size, 1000-frame call) is bit-identical to 61-frame slices |
 
-The LFO test asserts rate for all three waveforms but phase only for the sine. Triangle
-and square phase relative to the sine is the inversion recorded in §11.1; asserting the
-current offset would lock that defect in place.
+An earlier revision of this section recorded the triangle and square as inverted
+relative to the sine. Only the triangle was: it started at +1, a quarter cycle ahead of
+the sine. The square was already riding the sine's sign (+1 through the first half), so
+it kept its shape and gained an explicit phase assertion instead. The triangle is now
+sine-aligned in `LFO.cpp`, and the phase accumulator is double precision, which removed
+the measured 3 mrad per second drift.
 
 Review of these tests found one that was vacuous: the block-splitting test originally
 used 30 ms and 70 ms delays, but its window is only 1000 frames (22.7 ms), so neither
@@ -511,17 +508,16 @@ before comparing, and the engine configuration lambda checks `create()`.
 
 Results: **26 checks pass in Debug and Release** (`test_exit=0`, `release_test_exit=0`).
 
-Two notes on the tolerances, both measured rather than assumed:
+Notes on the tolerances, all measured rather than assumed:
 
 - Rate is measured from crossing *intervals* rather than by counting crossings in a
   fixed window, because the window edges can cost a whole crossing (a 4 s window at
   5 Hz reported 4.75 Hz that way).
-- The sine period drifts by about 3 mrad per second from float32 phase accumulation
-  (§11.2), so the tests allow 0.1% on frequency and 0.5% on the triangle/square
-  half-period. The tests print the worst case they measure: 0.025% on frequency and 15
-  samples (0.07%) on the half-period, so each allowance is four to seven times the
-  observed error and still far below the error from a mis-scaled rate (8.8% for 48 kHz
-  read as 44.1 kHz, 50% for a factor-of-two mistake).
+- With the double-precision accumulator the drift is gone: the measured worst case over
+  the five rates is under 0.001% on frequency and 1 sample on the triangle/square
+  half-period. The tests allow 0.01% and 2 samples, which now sits close to the
+  measurement's own sampling quantisation (one sample per crossing interval) rather than
+  to any oscillator error.
 - A quarter-cycle phase offset is verified after 1024 samples rather than at sample 1,
   because `sin(π/2 + one step)` rounds to exactly 1.0 in float32.
 - The delay timing is measured from the **echo onset** (the first non-zero sample),

@@ -221,19 +221,17 @@ again.
 
 ## Known limitations carried forward
 
-1. Triangle and square waveform phases are inverted relative to the sine.
-2. LFO phase accumulates in float32 and drifts by about 3 mrad per second at 1 Hz.
-3. `morphCurve` is a parameter but unused; the A/B blend is linear.
-4. No filter bypass; the default cutoff is 1 kHz.
-5. Linear interpolation only; no dual-head delay transition. Ramped delay time bounds
+1. `morphCurve` is a parameter but unused; the A/B blend is linear.
+2. No filter bypass; the default cutoff is 1 kHz.
+3. Linear interpolation only; no dual-head delay transition. Ramped delay time bounds
    the artefact but a fast change sweeps rather than crossfading.
-6. No denormal handling on decaying tails or feedback paths.
-7. `DelayLine::reconfigure()` allocates and is a prepare-time call only.
-8. Channel count is capped at 2; surround layouts are clamped.
-9. No offline audio-file test host.
-10. No SIMD optimisation — deliberate: baseline measurements came first.
-11. CPU figures vary by roughly 25% run to run on this 15 W mobile CPU; a release
-    baseline needs a median of at least five runs at a fixed power plan.
+4. No denormal handling on decaying tails or feedback paths.
+5. `DelayLine::reconfigure()` allocates and is a prepare-time call only.
+6. Channel count is capped at 2; surround layouts are clamped.
+7. No offline audio-file test host.
+8. No SIMD optimisation — deliberate: baseline measurements came first.
+9. CPU figures vary by roughly 25% run to run on this 15 W mobile CPU; a release
+   baseline needs a median of at least five runs at a fixed power plan.
 
 The Phase 2 prerequisites — parameter system with stable ids, smoothing and a
 thread-safe handoff — are closed, and both test gaps from the Phase 1 gate (LFO
