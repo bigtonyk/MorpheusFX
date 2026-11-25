@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 
 namespace MorphFX {
 
@@ -70,6 +71,8 @@ void GraphCrossfade::release() {
     m_out.store(nullptr, std::memory_order_relaxed);
     m_outRetirable.store(false, std::memory_order_relaxed);
     m_retirableBlocks.store(0, std::memory_order_relaxed);
+    // The next stall is a new episode and gets its own line.
+    m_stallLogged = false;
     m_scratchA.clear();
     m_scratchB.clear();
     m_blockSize = 0;
@@ -111,6 +114,22 @@ void GraphCrossfade::adoptPending() {
     // adoption: applyPendingRequest() runs next.
 }
 
+void GraphCrossfade::reportRetirementStall() {
+    ++m_retirementStallReports;
+    // One line per stall episode. Repeating it would add nothing a caller cannot
+    // get from the count, which keeps climbing for as long as the stall lasts and
+    // is already reset when the graph is collected.
+    if (m_stallLogged) {
+        return;
+    }
+    m_stallLogged = true;
+    const std::uint32_t waited = retirableBlocks();
+    std::fprintf(stderr,
+                 "MorphFX: change refused, the outgoing graph has been waiting %u"
+                 " block%s for collectRetired(); is the retirement timer running?\n",
+                 static_cast<unsigned>(waited), waited == 1 ? "" : "s");
+}
+
 bool GraphCrossfade::beginChange(const GraphTopology& topology,
                                  const MorphConfiguration& configuration) {
     if (!m_prepared) {
@@ -118,7 +137,16 @@ bool GraphCrossfade::beginChange(const GraphTopology& topology,
     }
     // A change is only meaningful when the previous one is finished and retired:
     // the pool has two slots, and a third state would need a third.
+    //
+    // Two refusals share this branch and only one of them is a fault: the fade may
+    // still be running, which is normal, or it may be finished with nobody
+    // collecting it, which is the forgotten timer. The second is the one with no
+    // other symptom, so it is reported here, where the caller's own thread is
+    // already paying for a control-thread call.
     if (m_out.load(std::memory_order_acquire) != nullptr) {
+        if (hasRetirableGraph()) {
+            reportRetirementStall();
+        }
         return false;
     }
     if (m_pool.hasPending()) {
@@ -208,6 +236,8 @@ bool GraphCrossfade::collectRetired() {
     m_out.store(nullptr, std::memory_order_release);
     m_outRetirable.store(false, std::memory_order_relaxed);
     m_retirableBlocks.store(0, std::memory_order_relaxed);
+    // Same as release(): a later stall is a new episode and is announced again.
+    m_stallLogged = false;
     m_gate.store(kGateIdle, std::memory_order_release);
     return true;
 }

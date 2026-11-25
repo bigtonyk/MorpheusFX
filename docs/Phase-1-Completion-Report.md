@@ -798,6 +798,19 @@ state - a number that keeps climbing is a caller that never runs its timer. The
 audio thread increments it on the same rare branch that raises the flag, so the
 steady state is untouched.
 
+Nothing in the tree polls either signal, though. `GraphCrossfade` has no caller
+outside its tests at this point, and the only trace a forgotten timer left was
+`beginChange()` returning false - the same value it returns while a fade is still
+running. So the refusal reports itself now: when `beginChange()` declines because a
+finished outgoing graph is waiting, it increments `retirementStallReports()` and the
+first refusal of a stall writes one line to stderr. The count keeps climbing for as
+long as the stall lasts and is reset when the graph is collected, so it carries the
+duration a repeated line would have to spell out; the line exists for the caller
+that never looks at the counter, and one per episode is enough to be noticed. A refusal while the fade is still running is not counted, which is what
+keeps the number meaningful. All of it is control-thread work: the counter is a
+plain member written only by `beginChange()`, and the audio thread neither writes
+nor reads it - the audio path is unchanged.
+
 The two are not interchangeable. The flag is exact: it asks for a live outgoing
 pointer and the finished flag together, and the pointer load is what makes the
 answer exact under concurrency. `collectRetired()` and `release()` clear the pointer
@@ -824,7 +837,11 @@ there because every other check renders at mix 1, where a count of waiting block
 and a count of rendered blocks agree - the phase is the only thing that
 distinguishes them. Eight blocks at mix 1 later the flag is up and the counter reads
 eight, four more blocks and four more refusals take it to twelve, and collecting
-clears both and lets the change through. It also covers the other two reset sites,
+clears both and lets the change through. The same refusals count in
+`retirementStallReports()`: one after the first stall refusal, five after the four
+more, unchanged by the successful publish that follows, and six in the `release()`
+episode - while the mid-fade refusal at mix 0 is not counted, which is what
+separates a stall from a normal refusal. It also covers the other two reset sites,
 though they are not equally strong. `release()`
 is a real test: after eight more blocks of waiting the counter is eight and the flag
 is up, and releasing must clear both - mutations that drop the counter reset, or the

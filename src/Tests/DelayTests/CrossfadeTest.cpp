@@ -659,6 +659,10 @@ void test_crossfade_reports_a_stalled_retirement() {
     CHECK(!fade.hasRetirableGraph());
     CHECK(fade.retirableBlocks() == 0);
 
+    // A refusal here is a fade in progress, not a stall, so it is not reported.
+    CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+    CHECK(fade.retirementStallReports() == 0);
+
     fade.setMix(1.0f);
     constexpr int kBlocks = 8;
     for (int block = 0; block < kBlocks; ++block) {
@@ -672,8 +676,11 @@ void test_crossfade_reports_a_stalled_retirement() {
 
     // This is the diagnostic the caller did not have: the change is refused *and*
     // the flag says the reason is an uncollected retirement, not a bad topology.
+    // beginChange() reports that refusal itself, so a caller that never looks at
+    // the flag still leaves a trace.
     CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
     CHECK(fade.hasRetirableGraph());
+    CHECK(fade.retirementStallReports() == 1);
 
     // A caller that never runs its timer keeps asking and keeps being refused, and
     // the wait keeps growing rather than sticking at one.
@@ -683,12 +690,15 @@ void test_crossfade_reports_a_stalled_retirement() {
         CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
     }
     CHECK(fade.retirableBlocks() == waitedBefore + 4);
+    CHECK(fade.retirementStallReports() == 5);
 
     // Collecting clears the flag and unblocks the change.
     CHECK(fade.collectRetired());
     CHECK(!fade.hasRetirableGraph());
     CHECK(fade.retirableBlocks() == 0);
     CHECK(fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+    // A publish that went through is not a stall report.
+    CHECK(fade.retirementStallReports() == 5);
 
     // The graph that becomes the outgoing side of the new pair is fresh, so nothing
     // is retirable for it even though an outgoing graph now exists. No check is made
@@ -706,13 +716,15 @@ void test_crossfade_reports_a_stalled_retirement() {
     }
     CHECK(fade.hasRetirableGraph());
     CHECK(fade.retirableBlocks() == static_cast<std::uint32_t>(kBlocks));
+    CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+    CHECK(fade.retirementStallReports() == 6);
 
     fade.release();
     CHECK(!fade.hasRetirableGraph());
     CHECK(fade.retirableBlocks() == 0);
 
-    std::cout << "[PASS] crossfade: a stalled retirement is visible and counts only the"
-                 " blocks it has been waiting, and collecting or releasing clears it\n";
+    std::cout << "[PASS] crossfade: a stalled retirement is visible, counted, reported by"
+                 " beginChange(), and cleared by collecting or releasing\n";
 }
 
 void test_crossfade_topology_change_uses_the_pool() {

@@ -99,10 +99,28 @@ public:
     void adoptPending();
 
     /// @brief Control thread: build and publish the next graph.
+    ///
+    /// A refusal caused by an uncollected retirement is reported rather than left
+    /// silent: it counts in retirementStallReports(), and the first such refusal of
+    /// a stall writes one line to stderr. Of the refusals this returns, that one has no other
+    /// symptom - an unfinished fade and a busy pool are both normal states - so it
+    /// is the one worth a trace. All of it runs on the caller's thread; nothing in
+    /// this reporting path touches the audio thread.
+    ///
     /// @return false when there is no prepared pool, the topology is invalid, a
     ///         published graph is still waiting to be adopted, or the previous
     ///         outgoing graph has not been retired
     bool beginChange(const GraphTopology& topology, const MorphConfiguration& configuration);
+
+    /// @brief Control thread: how many beginChange() calls were refused because a
+    ///        finished outgoing graph was waiting for collectRetired().
+    ///
+    /// The refusal a forgotten retirement timer produces. Every refusal counts, so
+    /// this carries how long the stall has lasted and how often the caller has been
+    /// refused, which is why the log line does not repeat. Deliberately not atomic:
+    /// this and beginChange() are both control-thread only, and the audio thread
+    /// neither reads nor writes it.
+    std::uint64_t retirementStallReports() const { return m_retirementStallReports; }
 
     /// @brief Control thread: free the outgoing graph once the audio thread has
     ///        finished with it (the pair reached mix 1) and no block is using it.
@@ -249,6 +267,17 @@ private:
     // Saturates, so a long stall cannot wrap into a fresh-looking number.
     std::atomic<std::uint32_t> m_retirableBlocks{0};
     static constexpr std::uint32_t kRetirableBlocksMax = 0xFFFFFFFFu;
+
+    /// @brief Report a refusal that is a waiting retirement. Control thread: writes
+    ///        plain members and stderr, and is reached only from beginChange(),
+    ///        which is why it can afford both.
+    void reportRetirementStall();
+
+    // Every refused publish during a stall is counted; the log line is written once
+    // per episode, because the count is the part that says how long it has been
+    // going. Cleared when the graph is collected or the pair is released.
+    std::uint64_t m_retirementStallReports{0};
+    bool m_stallLogged{false};
 
     // Block gate. One word, three states: no block is in flight and no reclaim is
     // running, a block is in flight, or a reclaim is running. Only those two
