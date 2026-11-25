@@ -42,6 +42,14 @@ void test_swap_mode_runs_one_graph_at_a_time();
 void test_swap_mode_is_click_free();
 void test_crossfade_process_makes_no_allocations();
 
+// Defined in GraphStateTest.cpp.
+void test_graph_state_publishes_at_a_block_boundary();
+void test_graph_state_rejects_invalid_publishes();
+void test_graph_state_retires_the_replaced_graph();
+void test_graph_state_initialisation_is_deterministic();
+void test_graph_state_audio_path_makes_no_allocations();
+void test_graph_state_survives_concurrent_publishing();
+
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
 void test_parameter_normalisation();
@@ -516,6 +524,13 @@ int main() {
     test_swap_mode_runs_one_graph_at_a_time();
     test_swap_mode_is_click_free();
     test_crossfade_process_makes_no_allocations();
+
+    test_graph_state_publishes_at_a_block_boundary();
+    test_graph_state_rejects_invalid_publishes();
+    test_graph_state_retires_the_replaced_graph();
+    test_graph_state_initialisation_is_deterministic();
+    test_graph_state_audio_path_makes_no_allocations();
+    test_graph_state_survives_concurrent_publishing();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;

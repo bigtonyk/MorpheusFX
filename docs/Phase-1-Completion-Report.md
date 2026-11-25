@@ -137,8 +137,8 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 49 checks (§14, §15 and
-the Phase 2 morph and topology tests);
+This is the Phase 1 gate run. The suite has since grown to 55 checks (§14, §15, the
+Phase 2 morph and topology tests and the graph state handoff tests);
 these 14 are unchanged and still pass.
 
 The target is also registered with CTest (`add_test(NAME DelayTest ...)`), so
@@ -580,3 +580,104 @@ Notes on the tolerances, all measured rather than assumed:
   can land a sample or two after the onset: at 88.2, 96 and 192 kHz the peak lags while
   the onset stays on sample rate/10. That is filter group delay, not delay-line error,
   and the two are now measured separately.
+
+---
+
+## 16. Phase 2: graph state initialisation and retirement
+
+Task 9. A graph change is three separate acts, and only the middle one touches the
+audio thread:
+
+1. **Build**, on the control thread. `GraphStateHandoff::beginBuild()` hands out a
+   slot that is not active, published or already being built, and allocates its
+   engine for the pool's format. `PreparedGraph::configure()` validates the
+   topology (an invalid description writes nothing) and writes a
+   `MorphConfiguration` into it. Everything that allocates happens here.
+2. **Publish and adopt.** `publish()` offers the finished graph through a
+   single-entry mailbox; `acquire()` is the audio thread's one call, made at a
+   block boundary, and returns the graph to use for that block. If nothing was
+   published it does no work beyond one atomic load and returns `nullptr`, so an
+   unchanged block pays nothing.
+3. **Retire**, on the control thread. `reclaim()` takes the graph the audio thread
+   stopped using, frees its memory, clears its configuration and hands the empty
+   slot back to `beginBuild()`.
+
+`GraphStateHandoff` holds two slots — the graph being run and the graph being
+built — so a swap never needs a third, and a publish queued behind an unretired
+graph is refused rather than allowed to grow the pool.
+
+Memory ordering, and why each edge is there:
+
+- `m_pending` is stored with release and loaded with acquire by the audio thread,
+  so everything `configure()` wrote is visible before the graph is used.
+- On adoption the audio thread stores the replaced graph into `m_retired`
+  (release) *before* publishing the new active graph, and clears the mailbox
+  last. Every instant, the slot is reachable from the active pointer or the
+  mailbox, so the control thread can never pick it as free and rebuild the graph
+  about to be processed.
+- `reclaim()` exchanges `m_retired` with acquire, which orders the audio thread's
+  last use before the free.
+- `m_active` is written only by the audio thread and read by the control thread.
+  The control thread reads the three pointers under an adoption epoch: if the
+  audio thread adopted a graph while the snapshot was being taken, the pointers
+  disagree (typically a stale active pointer next to an already cleared mailbox)
+  and the snapshot is retried, failing closed to "no build" if it cannot get a
+  consistent view. Without that, the slot being adopted could look free and be
+  rebuilt under the running graph. The concurrency test caught exactly that when
+  the epoch was missing, which is why it is there.
+- The audio thread's per-block fast path is one atomic load: an unchanged block
+  never touches a pointer it does not already hold.
+
+A graph that is released while the audio thread still holds it is the failure
+mode this design exists to prevent, so it has a test of its own: the retirement
+test asserts the replaced slot comes back un-prepared, and the concurrency test
+runs the audio thread until 100 graphs have been published and retired, failing if
+any block sees an unprepared slot, an invalid topology or more than 16 consecutive
+silent blocks (a cold graph is silent while its delay line fills; a graph freed
+under the audio thread is silent for ever). The loop is driven by the publication
+count rather than a fixed block count, because a fixed count finishes before the
+control thread starts in a Release build — a vacuous test that did in fact pass
+before the loop was changed. Skipping the free in `reclaim()` breaks three of the
+six tests, so none of them passes vacuously.
+
+Measured on the benchmark host: 55 checks pass in Debug and Release, six
+consecutive runs each. The concurrency test reports 100 publications and 99 or
+100 retirements per run (the graph still active at the end is never retired) with
+a longest silent run of 4-8 blocks, which is a cold delay line filling, not a
+graph disappearing.
+
+Determinism: a slot is prepared with `create()` and then `reset()`, and its
+configuration is cleared on retirement, so rebuilding a slot with the same
+configuration reproduces the earlier render sample for sample. That is asserted
+directly rather than assumed — it is the "initialise unmatched modules
+deterministically" requirement as far as this engine can express it today.
+
+Tests (6, `GraphStateTest.cpp`): publishes at a block boundary and runs the
+configured graph (echo onset at 4410, i.e. the config reached the engine);
+invalid, foreign and double publishes refused; the replaced graph is retired and
+reused empty; rebuild reproducibility; `acquire()` plus `process()` make zero
+allocations; and the concurrent publish/retire run above.
+
+### What still depends on the real graph loader
+
+- **Topology is a validated module set, not a graph.** `GraphTopology` says which
+  of the five fixed modules exist; it has no nodes, no edges and no per-node
+  state. So "preserve state when a module can be matched safely" cannot be
+  implemented here: the loader has to say what a matched module is and own the
+  state transfer. Today an unmatched module simply starts from silence.
+- **A prepared graph is one `CoreEngine`.** The pool cannot size itself by a
+  topology's real cost, because the cost is always one engine; a future node graph
+  would need `PreparedGraph` to own a different object behind the same interface.
+- **Only one build is in flight per slot, and none is time-sliced.** A large graph
+  would block the control thread for however long `create()` takes. That is safe
+  (nothing on the audio side waits for it) but it is not a progress-reporting
+  loader.
+- **Retirement is the caller's job.** `reclaim()` frees memory where it is called,
+  so the adapter must call it on a timer or message thread, and keep calling it or
+  the pool stops accepting publishes.
+- **Format changes are not coordinated.** `prepare()` and `release()` require the
+  audio thread to be stopped; a sample-rate change mid-session needs the host's
+  suspend or a second handoff.
+- **Nothing parses a preset.** Validation today is `validateTopology()` on an
+  in-memory description; reading, parsing and rejecting a file off-thread is still
+  on the loader side.

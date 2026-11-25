@@ -6,6 +6,7 @@ add_executable(DelayTest
     MorphTest.cpp
     TopologyTest.cpp
     CrossfadeTest.cpp
+    GraphStateTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

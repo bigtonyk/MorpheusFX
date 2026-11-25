@@ -8,6 +8,8 @@ add_library(MorphFXCore
     Filter.cpp
     GraphCrossfade.h
     GraphCrossfade.cpp
+    GraphStateHandoff.h
+    GraphStateHandoff.cpp
     GraphTopology.h
     GraphTopology.cpp
     LFO.h
