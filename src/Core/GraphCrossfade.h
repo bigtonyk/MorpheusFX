@@ -120,9 +120,14 @@ public:
     void reset();
 
     /// @brief Jump to a mix position (0 = the outgoing graph, 1 = the incoming
-    ///        one). Stops any move.
+    ///        one). Stops any move. Takes effect at the next block boundary.
+    ///
+    /// Safe from any thread: this publishes a request, it does not write the mix
+    /// the audio thread owns.
     void setMix(float mix);
-    float getMix() const { return m_mix; }
+
+    /// The mix the audio thread is using (control-thread view; one atomic load).
+    float getMix() const { return m_mix.load(std::memory_order_relaxed); }
 
     /// @brief Start a timed move to `target`. The mix does not jump: the move
     ///        begins from wherever it is, which makes reversal and retriggering
@@ -132,24 +137,40 @@ public:
     /// @brief Start a timed move in the mode the budget allows.
     void startTransition(float target, float durationMs, const TransitionBudget& budget);
 
-    bool isTransitioning() const { return m_transitioning; }
-    float getTarget() const { return m_target; }
+    /// True while a timed move is running (control-thread view).
+    bool isTransitioning() const {
+        return m_transitioning.load(std::memory_order_relaxed);
+    }
+
+    /// The target last requested by the control thread (control-thread view).
+    float getTarget() const { return m_requestedTarget; }
 
     /// @brief Set the transition mode. Set it before starting a move: changing
     ///        it during one steps the output, because the two modes mix
     ///        different signals.
-    void setMode(TransitionMode mode) { m_mode = mode; }
-    TransitionMode getMode() const { return m_mode; }
+    void setMode(TransitionMode mode) {
+        m_mode.store(mode, std::memory_order_relaxed);
+    }
+    TransitionMode getMode() const { return m_mode.load(std::memory_order_relaxed); }
 
     /// @brief Render the pair. Adopts a published graph at the block boundary
     ///        and mixes; allocation-free after prepare().
     void process(const float* input, float* output, int numSamples);
 
 private:
+    /// Audio thread: claim the published request, if any, and make it current.
+    void applyPendingRequest();
     void advanceMix();
 
     /// @return the mix after `frames` more samples, without moving it
     float mixAfter(int frames) const;
+
+    /// Package a move as one word, so target and step are published together and
+    /// can never be seen half-applied.
+    static std::uint64_t packMove(float target, float stepPerSample);
+    static float targetOf(std::uint64_t move);
+    static float stepOf(std::uint64_t move);
+    static constexpr std::uint64_t kNoMove = ~std::uint64_t{0};
 
     GraphStateHandoff m_pool;
     // Written by the audio thread on adoption, cleared by the control thread
@@ -164,11 +185,25 @@ private:
     int m_numChannels{0};
     bool m_prepared{false};
 
-    float m_mix{1.0f};
+    // Owned by the audio thread; getMix() reads it. setMix() and
+    // startTransition() never write it, they publish a request instead, so there
+    // is exactly one writer of the position the audio path advances.
+    std::atomic<float> m_mix{1.0f};
+    // Control thread -> audio thread. One 64-bit word holding target and step, so
+    // a retarget is either fully visible or not at all. The audio thread claims
+    // it with an exchange, which is also what makes the same request posted twice
+    // two requests rather than one repeated value.
+    std::atomic<std::uint64_t> m_request{kNoMove};
+    // Control-thread view of the move, set when a request is published.
+    std::atomic<bool> m_transitioning{false};
+    float m_requestedTarget{1.0f};
+
+    // Audio thread only: the claimed request and the scalars the inner loop uses.
     float m_target{1.0f};
     float m_stepPerSample{0.0f};
-    bool m_transitioning{false};
-    TransitionMode m_mode{TransitionMode::DualGraphCrossfade};
+    bool m_moving{false};
+
+    std::atomic<TransitionMode> m_mode{TransitionMode::DualGraphCrossfade};
 };
 
 } // namespace MorphFX

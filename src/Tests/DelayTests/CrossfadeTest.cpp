@@ -8,10 +8,12 @@
 #include "TestSupport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -502,6 +504,84 @@ void test_crossfade_process_makes_no_allocations() {
     CHECK(allocations == 0);
     std::cout << "[PASS] crossfade: process() made " << allocations
               << " allocations over 128 blocks and a retarget\n";
+}
+
+void test_crossfade_retarget_is_never_torn() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(buildPair(fade, pathAConfiguration(0.0f), pathAConfiguration(0.0f)));
+
+    std::vector<float> input(kBlockSize, 0.1f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    std::atomic<bool> stop{false};
+    std::atomic<int> blocksRendered{0};
+    std::atomic<int> retargets{0};
+
+    // The control thread retargets every few blocks, alternating direction and
+    // duration. Target and step come from different requests if the handoff tears,
+    // and a torn pair jumps the mix to a target in one block - 1.0 of travel - so
+    // the per-block bound below is what makes that visible.
+    std::thread control([&fade, &stop, &blocksRendered, &retargets]() {
+        int seen = 0;
+        int index = 0;
+        while (!stop.load(std::memory_order_relaxed)) {
+            if (blocksRendered.load(std::memory_order_relaxed) < seen + 16) {
+                continue;
+            }
+            seen += 16;
+            const float target = (index % 2 == 0) ? 1.0f : 0.0f;
+            const float durationMs = 300.0f + static_cast<float>(index % 3) * 100.0f;
+            fade.startTransition(target, durationMs);
+            retargets.fetch_add(1, std::memory_order_relaxed);
+            ++index;
+        }
+    });
+
+    float previous = fade.getMix();
+    float lowest = previous;
+    float highest = previous;
+    float largestStep = 0.0f;
+    bool insideRange = true;
+    bool finite = true;
+
+    constexpr int kBlocks = 1200;
+    for (int block = 0; block < kBlocks; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+        blocksRendered.store(block + 1, std::memory_order_relaxed);
+
+        const float mix = fade.getMix();
+        insideRange = insideRange && mix >= 0.0f && mix <= 1.0f;
+        finite = finite && std::isfinite(mix);
+        largestStep = std::max(largestStep, std::fabs(mix - previous));
+        lowest = std::min(lowest, mix);
+        highest = std::max(highest, mix);
+        previous = mix;
+    }
+
+    stop.store(true, std::memory_order_relaxed);
+    control.join();
+
+    CHECK(retargets.load() > 10);
+    CHECK(insideRange);
+    CHECK(finite);
+    // The slowest fade here is 300 ms, so one block moves at most
+    // 256 / 13230 = 0.0193 of the mix. A torn target/step pair, or a step of zero
+    // arriving with a real target, would move the whole distance instead.
+    CHECK(largestStep <= 0.03f);
+    // And the mix did move, so the bound is not the bound on a stuck value.
+    CHECK(highest - lowest > 0.2f);
+
+    // A final request still lands exactly: nothing was left half-applied.
+    fade.startTransition(1.0f, 100.0f);
+    for (int block = 0; block < 400 && fade.isTransitioning(); ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 1.0f);
+
+    std::cout << "[PASS] crossfade: " << retargets.load()
+              << " concurrent retargets never tore the mix (largest block step "
+              << largestStep << ")\n";
 }
 
 void test_crossfade_topology_change_uses_the_pool() {

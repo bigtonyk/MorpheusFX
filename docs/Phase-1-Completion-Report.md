@@ -137,7 +137,7 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 57 checks (§14, §15, the
+This is the Phase 1 gate run. The suite has since grown to 58 checks (§14, §15, the
 Phase 2 morph and topology tests and the graph state handoff tests);
 these 14 are unchanged and still pass.
 
@@ -664,7 +664,7 @@ clearing the crossfade's outgoing graph without freeing it fails 3. All of them
 report as failures rather than crashing, after the tests were changed to stop
 dereferencing a pointer whose check had just failed.
 
-Measured on the benchmark host: 57 checks pass in Debug and Release. The
+Measured on the benchmark host: 58 checks pass in Debug and Release. The
 concurrency test runs the audio thread until 100 graphs have been published,
 failing if any block sees an unprepared slot, an invalid topology or more than 16
 consecutive silent blocks (a cold graph is silent while its delay line fills; a
@@ -710,6 +710,61 @@ old echo gone, the pool reports the two topologies that were published, a second
 change is refused while the first is outstanding, and retirement frees the old
 graph and makes its slot reusable. With `reclaim()` emptying that slot, three of
 its checks fail — including the one that would otherwise look like a leak.
+
+### The move handoff
+
+Making the crossfade pool-backed also made it real-time code, and its move state
+was still plain floats written by the control thread (`setMix()`, `startTransition()`)
+and read per sample by the audio thread. The fix is ownership rather than a lock:
+the audio thread owns the position, and the control thread publishes what it wants
+as a request.
+
+- `m_mix` is an atomic float with exactly one writer, the audio thread.
+  `getMix()` is one relaxed load (a plain `mov` on x86).
+- A retarget is `(target, stepPerSample)` packed into one `std::atomic<std::uint64_t>`
+  by bit-casting the two floats. Target and step are therefore published and read
+  as a single 8-byte value, so a retarget is visible either wholly or not at all —
+  mixed pairs are structurally impossible instead of merely unlikely. A step of
+  zero is how "jump" is encoded, so there is no separate flag to disagree with.
+- The audio thread *claims* the request with `exchange(kNoMove)` at the block
+  boundary, which is what makes a request consumable per publication: the same
+  target and duration posted twice (the same fade asked for again after another
+  change) is two words, whereas comparing against the last applied value would
+  silently drop the second. An exchange also leaves nothing stale behind to be
+  re-applied after adoption.
+- `m_target`, `m_stepPerSample` and `m_moving` are audio-thread only, plain.
+  `m_transitioning` (the control view used by `isTransitioning()`) and `m_mode`
+  are relaxed atomics, because both are cross-thread by nature.
+
+Cost on the audio path: one relaxed load and one relaxed store per sample (the
+same memory traffic as before), one load per block, and the exchange only on a
+block that actually has a request. No lock, no fence on the per-sample path, one
+`acquire`/`release` pair per retarget.
+
+One behaviour follows from the ownership and is documented on the header:
+`setMix()` now takes effect at the next block boundary instead of inside the
+current block, because the control thread no longer writes the position the audio
+thread advances. A retarget that lands mid-fade is still continuous — the move
+resumes from wherever the mix is.
+
+`test_crossfade_retarget_is_never_torn` (13th test in `CrossfadeTest.cpp`) renders
+1200 blocks while a control thread retargets every 16 blocks, alternating
+direction and 300/400/500 ms durations. It requires the mix to stay in [0, 1], to
+stay finite, to travel no more than one block's worth per block (0.0193 for the
+slowest fade here, checked against 0.03 — a jumped or incoherent pair moves the
+whole distance, 1.0), to actually travel more than 0.2 so the bound is not the
+bound on a stuck value, and then to land exactly on 1.0 with `isTransitioning()`
+false after a final 100 ms move. It records 75 retargets and a largest block step
+of 0.0193 (exactly the expected 256/13230), in both build types.
+
+Mutations: forcing the claimed step to zero, which turns every timed move into a
+jump, fails 8 checks including the new 0.03 bound. Making the step lag one request
+behind its target fails 6 of the deterministic crossfade tests but *not* the new
+magnitude bound (0.029 against 0.03): a wrong rate stays inside any per-block
+travel bound, so the stress test catches jump-shaped incoherence and the
+single-threaded tests catch a wrong rate. The packed word is what removes the
+split in the first place; the tests are the evidence that the consequence is
+visible if the packing is ever undone.
 
 ### What still depends on the real graph loader
 
