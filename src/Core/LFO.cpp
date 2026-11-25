@@ -1,4 +1,6 @@
 #include "LFO.h"
+#include "MathConstants.h"
+#include <algorithm>
 #include <cmath>
 
 namespace MorphFX {
@@ -17,7 +19,7 @@ void LFO::reconfigure(int sampleRate) {
 void LFO::setFrequency(float freq) {
     m_frequency = std::max(0.01f, std::min(freq, 20.0f)); // Clamp to reasonable range
     // Phase step per sample: 2π * freq / sampleRate
-    m_step = 2.0f * static_cast<float>(M_PI) * m_frequency / static_cast<float>(m_sampleRate);
+    m_step = 2.0f * kPi * m_frequency / static_cast<float>(m_sampleRate);
 }
 
 float LFO::getFrequency() const {
@@ -25,8 +27,8 @@ float LFO::getFrequency() const {
 }
 
 void LFO::setPhase(float phase) {
-    m_phase = std::fmod(phase, 2.0f * static_cast<float>(M_PI));
-    if (m_phase < 0.0f) m_phase += 2.0f * static_cast<float>(M_PI);
+    m_phase = std::fmod(phase, 2.0f * kPi);
+    if (m_phase < 0.0f) m_phase += 2.0f * kPi;
     // Recalculate step based on new phase position
     // (step remains the same, just phase offset changes)
     (void)phase;
@@ -63,15 +65,16 @@ void LFO::process(float* output, int numSamples) {
             case 0: // Sine wave
                 value = std::sin(m_phase);
                 break;
-            case 1: // Triangle wave
+            case 1: { // Triangle wave
                 // Simple triangle: |2 * (frac - 0.5)| - 1
-                float frac = std::fmod(m_phase / (2.0f * static_cast<float>(M_PI)), 1.0f);
+                float frac = std::fmod(m_phase / (2.0f * kPi), 1.0f);
                 if (frac < 0.0f) frac += 1.0f;
                 if (frac > 1.0f) frac -= 1.0f;
                 value = 2.0f * std::abs(2.0f * frac - 1.0f) - 1.0f;
                 break;
+            }
             case 2: // Square wave
-                value = (m_phase < static_cast<float>(M_PI)) ? 1.0f : -1.0f;
+                value = (m_phase < kPi) ? 1.0f : -1.0f;
                 break;
             default:
                 value = std::sin(m_phase); // Default to sine
@@ -83,10 +86,10 @@ void LFO::process(float* output, int numSamples) {
         m_phase += m_step;
 
         // Wrap phase
-        if (m_phase >= 2.0f * static_cast<float>(M_PI)) {
-            m_phase -= 2.0f * static_cast<float>(M_PI);
+        if (m_phase >= 2.0f * kPi) {
+            m_phase -= 2.0f * kPi;
         } else if (m_phase < 0.0f) {
-            m_phase += 2.0f * static_cast<float>(M_PI);
+            m_phase += 2.0f * kPi;
         }
     }
 }

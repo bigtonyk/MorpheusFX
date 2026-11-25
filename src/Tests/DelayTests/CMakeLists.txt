@@ -1,15 +1,10 @@
-# Unit tests for Delay line
-add_executable(DelayTest main_DelayTest.cpp DelayLineTest.cpp)
-
-target_link_libraries(DelayTest PRIVATE
-    MorphFXCore
-    MorphFXDelay
+# Unit tests for the delay line, filter and engine signal flow
+add_executable(DelayTest
+    main_DelayTest.cpp
+    DelayLineTest.cpp
+    TestSupport.h
 )
 
-target_include_directories(DelayTest PRIVATE
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    $<INSTALL_INTERFACE:include>
-)
+target_link_libraries(DelayTest PRIVATE MorphFXCore)
 
 add_test(NAME DelayTest COMMAND DelayTest)
