@@ -134,6 +134,28 @@ bool GraphCrossfade::beginChange(const GraphTopology& topology,
     return true;
 }
 
+bool GraphCrossfade::enterAudioBlock() {
+    std::uint32_t expected = kGateIdle;
+    return m_gate.compare_exchange_strong(expected, kGateBlock,
+                                          std::memory_order_acquire,
+                                          std::memory_order_relaxed);
+}
+
+void GraphCrossfade::leaveAudioBlock() {
+    m_gate.store(kGateIdle, std::memory_order_release);
+}
+
+void GraphCrossfade::pinToIncoming() {
+    m_mix.store(1.0f, std::memory_order_relaxed);
+    m_target = 1.0f;
+    m_stepPerSample = 0.0f;
+    m_moving = false;
+    m_transitioning.store(false, std::memory_order_relaxed);
+    // A retarget cannot be honoured without the outgoing graph, so it is dropped
+    // rather than left to fade toward a graph that no longer exists.
+    m_request.store(kNoMove, std::memory_order_release);
+}
+
 bool GraphCrossfade::collectRetired() {
     if (m_out.load(std::memory_order_acquire) == nullptr) {
         return false;
@@ -142,15 +164,29 @@ bool GraphCrossfade::collectRetired() {
         return false;
     }
 
-    // Frees the graph the audio thread replaced; it was recorded as replaced by
-    // the same adoption that made the incoming graph current.
-    if (m_pool.reclaim() == nullptr) {
+    // The gate is what makes the block in flight observable. While a block holds
+    // it, that block may still be writing through the outgoing pointer, so this
+    // call defers instead of racing it - the caller retries on a later callback.
+    std::uint32_t expected = kGateIdle;
+    if (!m_gate.compare_exchange_strong(expected, kGateReclaiming,
+                                        std::memory_order_acq_rel,
+                                        std::memory_order_acquire)) {
         return false;
     }
 
-    m_out.store(nullptr, std::memory_order_release);
+    // Clear the pointer before the free, so a block that starts after the gate is
+    // released finds no outgoing graph instead of a freed one.
+    PreparedGraph* const finished = m_out.exchange(nullptr, std::memory_order_acq_rel);
     m_outRetirable.store(false, std::memory_order_relaxed);
-    return true;
+    m_gate.store(kGateIdle, std::memory_order_release);
+
+    if (finished == nullptr) {
+        return false;
+    }
+
+    // Frees the graph the audio thread replaced; it was recorded as replaced by
+    // the same adoption that made the incoming graph current.
+    return m_pool.reclaim() != nullptr;
 }
 
 void GraphCrossfade::reset() {
@@ -280,7 +316,26 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
     if (incoming == nullptr) {
         return;
     }
-    PreparedGraph* const outgoing = m_out.load(std::memory_order_acquire);
+
+    // Take the block gate before touching the outgoing graph: collectRetired()
+    // frees that graph, and the gate is what stops the free landing in this
+    // block. Nothing to protect when there is no outgoing graph, so the steady
+    // state costs no atomic here.
+    PreparedGraph* outgoing = m_out.load(std::memory_order_acquire);
+    bool gateHeld = false;
+    if (outgoing != nullptr) {
+        gateHeld = enterAudioBlock();
+        if (gateHeld) {
+            // Re-read under the gate: the pointer cannot change while it is held.
+            outgoing = m_out.load(std::memory_order_relaxed);
+        } else {
+            // The control thread is reclaiming it. This block renders the incoming
+            // graph alone, which is exactly what mix 1 already sounds like.
+            outgoing = nullptr;
+            pinToIncoming();
+        }
+    }
+
     const TransitionMode mode = m_mode.load(std::memory_order_relaxed);
 
     int offset = 0;
@@ -376,6 +431,10 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
     if (outgoing != nullptr && !m_moving &&
         m_mix.load(std::memory_order_relaxed) >= 1.0f) {
         m_outRetirable.store(true, std::memory_order_release);
+    }
+
+    if (gateHeld) {
+        leaveAudioBlock();
     }
 }
 

@@ -42,6 +42,7 @@ void test_swap_mode_runs_one_graph_at_a_time();
 void test_swap_mode_is_click_free();
 void test_crossfade_process_makes_no_allocations();
 void test_crossfade_retarget_is_never_torn();
+void test_crossfade_reclaim_defers_while_a_block_is_in_flight();
 void test_crossfade_topology_change_uses_the_pool();
 
 // Defined in GraphStateTest.cpp.
@@ -528,6 +529,7 @@ int main() {
     test_swap_mode_is_click_free();
     test_crossfade_process_makes_no_allocations();
     test_crossfade_retarget_is_never_torn();
+    test_crossfade_reclaim_defers_while_a_block_is_in_flight();
     test_crossfade_topology_change_uses_the_pool();
 
     test_graph_state_publishes_at_a_block_boundary();

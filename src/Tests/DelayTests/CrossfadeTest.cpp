@@ -584,6 +584,56 @@ void test_crossfade_retarget_is_never_torn() {
               << largestStep << ")\n";
 }
 
+void test_crossfade_reclaim_defers_while_a_block_is_in_flight() {
+    MorphFX::GraphCrossfade fade;
+    // Path A at 100 ms runs first, then a change to path B at 50 ms: A becomes the
+    // outgoing graph, which is the slot a reclaim is allowed to free.
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathBConfiguration(50.0f)));
+
+    std::vector<float> input(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+    fade.setMix(1.0f);
+    fade.process(input.data(), output.data(), kBlockSize);
+
+    MorphFX::PreparedGraph* const outgoing = fade.outgoingGraph();
+    CHECK(outgoing != nullptr);
+    CHECK(outgoing->isPrepared());
+
+    // Park a block mid-render. This is the window the gate exists for: the block
+    // holds the outgoing pointer and has not finished writing through it.
+    CHECK(fade.enterAudioBlock());
+
+    // A reclaim now must defer. Freeing and rebuilding the slot here is the bug
+    // this test is about, and it does not need the timing to line up: the block is
+    // held open deliberately.
+    CHECK(!fade.collectRetired());
+    CHECK(fade.outgoingGraph() == outgoing);
+    CHECK(outgoing->isPrepared());
+    // The slot must not be reusable either, since the block could still write it.
+    CHECK(!fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+
+    // The block keeps rendering while the reclaim waits. Ask for a partial mix
+    // first: a block that cannot take the gate must pin to the incoming graph
+    // rather than blend toward a graph the reclaim may be freeing, so the outgoing
+    // echo has to be absent rather than merely quiet.
+    fade.setMix(0.5f);
+    const std::vector<float> parked = renderImpulse(fade, kSampleRate / 4);
+    CHECK(peakMagnitude(parked, 2205 - 8, 2205 + 8) > 0.2f);  // 50 ms path B
+    CHECK(peakMagnitude(parked, 4410 - 8, 4410 + 8) < 1e-3f); // 100 ms path A absent
+    CHECK(fade.getMix() == 1.0f);
+
+    // Once the block is finished the same call succeeds, so the deferral above was
+    // the gate and not some other refusal.
+    fade.leaveAudioBlock();
+    CHECK(fade.collectRetired());
+    CHECK(fade.outgoingGraph() == nullptr);
+    CHECK(!outgoing->isPrepared());
+    CHECK(fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
+
+    std::cout << "[PASS] crossfade: a reclaim deferred while a block was parked mid-render"
+                 " and freed the slot once it finished\n";
+}
+
 void test_crossfade_topology_change_uses_the_pool() {
     using MorphFX::ModuleType;
     using MorphFX::PreparedGraph;

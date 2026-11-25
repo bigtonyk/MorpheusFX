@@ -105,9 +105,31 @@ public:
     bool beginChange(const GraphTopology& topology, const MorphConfiguration& configuration);
 
     /// @brief Control thread: free the outgoing graph once the audio thread has
-    ///        finished with it (the pair reached mix 1).
+    ///        finished with it (the pair reached mix 1) and no block is using it.
+    ///
+    /// Defers rather than races: while a block holds the block gate this returns
+    /// false and the graph stays alive, so a caller that calls it on a timer
+    /// simply retires on a later callback.
+    ///
     /// @return true when a graph was retired
     bool collectRetired();
+
+    /// @brief Audio thread: take the block gate for the duration of a block.
+    ///
+    /// The gate is what makes a block in flight observable to the control thread:
+    /// while it is held, collectRetired() cannot free the graph the block may be
+    /// writing through. process() takes it once per block (and only while there
+    /// is an outgoing graph to protect). It is public so a caller that renders
+    /// the pair itself - or a test - can hold it and make the window explicit
+    /// instead of waiting for the timing to line up.
+    ///
+    /// @return false when a reclaim owns the gate; a block that gets no gate must
+    ///         render the incoming graph alone, which is what process() does
+    bool enterAudioBlock();
+
+    /// @brief Audio thread: release the block gate. Call only after
+    ///        enterAudioBlock() returned true.
+    void leaveAudioBlock();
 
     bool hasPendingChange() const { return m_pool.hasPending(); }
 
@@ -158,6 +180,10 @@ public:
     void process(const float* input, float* output, int numSamples);
 
 private:
+    /// Audio thread: pin the pair to the incoming graph, for a block that could
+    /// not take the gate because its outgoing graph is being reclaimed.
+    void pinToIncoming();
+
     /// Audio thread: claim the published request, if any, and make it current.
     void applyPendingRequest();
     void advanceMix();
@@ -178,6 +204,12 @@ private:
     std::atomic<PreparedGraph*> m_out{nullptr};
     // Set by the audio thread once it will never render the outgoing graph again.
     std::atomic<bool> m_outRetirable{false};
+
+    // Block gate. One word, three states: no block is in flight and no reclaim is
+    // running, a block is in flight, or a reclaim is running. Only those two
+    // owners exist, so a single CAS decides between them without a lock.
+    enum : std::uint32_t { kGateIdle = 0, kGateBlock = 1, kGateReclaiming = 2 };
+    std::atomic<std::uint32_t> m_gate{kGateIdle};
 
     std::vector<float> m_scratchA;
     std::vector<float> m_scratchB;

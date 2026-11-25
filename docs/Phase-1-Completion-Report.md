@@ -137,7 +137,7 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 58 checks (§14, §15, the
+This is the Phase 1 gate run. The suite has since grown to 59 checks (§14, §15, the
 Phase 2 morph and topology tests and the graph state handoff tests);
 these 14 are unchanged and still pass.
 
@@ -696,7 +696,7 @@ clearing the crossfade's outgoing graph without freeing it fails 3. All of them
 report as failures rather than crashing, after the tests were changed to stop
 dereferencing a pointer whose check had just failed.
 
-Measured on the benchmark host: 58 checks pass in Debug and Release. The
+Measured on the benchmark host: 59 checks pass in Debug and Release. The
 concurrency test runs the audio thread until 100 graphs have been published,
 failing if any block sees an unprepared slot, an invalid topology or more than 16
 consecutive silent blocks (a cold graph is silent while its delay line fills; a
@@ -743,6 +743,47 @@ change is refused while the first is outstanding, and retirement frees the old
 graph and makes its slot reusable. With `reclaim()` emptying that slot, three of
 its checks fail — including the one that would otherwise look like a leak.
 
+### The block gate
+
+The audio thread loads the outgoing graph once at the start of a block and writes
+through that pointer for the whole block, while `collectRetired()` runs on the
+control thread. With only the retirement flag between them, the control thread
+could free - and `beginChange()` rebuild - that slot while the block was still
+writing into it: silent corruption of a graph that otherwise looks healthy, and
+the one gap the concurrency test could only catch by timing luck.
+
+The fix makes the block in flight observable. One word, three states (idle, block
+in flight, reclaim running), is the gate:
+
+- `process()` claims it with a single CAS before reading the outgoing pointer and
+  releases it at the end of the block. There is nothing to protect when no
+  outgoing graph exists, so the steady state touches no atomic at all.
+- `collectRetired()` must claim the same word before it frees. When a block holds
+  it the call returns false and the graph stays alive, so a caller on a timer
+  simply retires on a later callback - at most one block of deferral (about 6 ms
+  at 256 frames, 44.1 kHz). Once claimed, it clears the outgoing pointer *first*
+  and frees the slot only after, so a block that starts once the gate is released
+  finds no graph instead of a freed one.
+- A block that cannot take the gate because a reclaim is running renders the
+  incoming graph alone and pins the mix to 1, dropping any pending retarget. That
+  is the same output: a reclaim is only permitted once the pair already sits fully
+  on the incoming graph. The pin is what stops a concurrent `setMix()` from fading
+  toward a graph that is being destroyed.
+
+Cost: one CAS and one release-store per block while an outgoing graph exists, and
+nothing on the per-sample path.
+
+`test_crossfade_reclaim_defers_while_a_block_is_in_flight` (14th in
+`CrossfadeTest.cpp`) parks a block deliberately with `enterAudioBlock()` instead of
+waiting for the timing to line up, then requires: `collectRetired()` returns false;
+the graph is still the outgoing one and still prepared; the slot is not reusable
+for the next change; an impulse rendered through the parked block with a half mix
+requested comes out as the incoming path alone (echo at 2205, nothing at 4410) with
+the mix pinned to 1; and, once the gate is released, the same call succeeds, the
+graph is unprepared and the slot is reusable. Mutations: dropping the gate claim in
+`collectRetired()` fails 6 of its checks; letting `process()` use the outgoing graph
+without the gate fails the two blend checks. 59 checks pass in Debug and Release.
+
 ### The move handoff
 
 Making the crossfade pool-backed also made it real-time code, and its move state
@@ -779,7 +820,7 @@ current block, because the control thread no longer writes the position the audi
 thread advances. A retarget that lands mid-fade is still continuous — the move
 resumes from wherever the mix is.
 
-`test_crossfade_retarget_is_never_torn` (13th test in `CrossfadeTest.cpp`) renders
+`test_crossfade_retarget_is_never_torn` (13th of 14 tests in `CrossfadeTest.cpp`) renders
 1200 blocks while a control thread retargets every 16 blocks, alternating
 direction and 300/400/500 ms durations. It requires the mix to stay in [0, 1], to
 stay finite, to travel no more than one block's worth per block (0.0193 for the
