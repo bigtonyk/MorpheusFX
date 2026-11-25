@@ -284,6 +284,38 @@ The dual/single ratio varied across six runs: 2.05×, 2.25×, 2.39×, 2.26×, 2.
 2.13×. A budget is a ceiling, so `kDualGraphCostRatio` uses the top of that
 range, 2.40.
 
+**Re-measured after the atomic move handoff.** The mix, target and step became
+atomic in `3dac1c2`, so the transition cases were measured again. Comparing runs
+from different sessions is not enough here — the single-graph case alone moved
+between 219 and 338 ns/frame across sessions with no change to its code — so the
+pre-atomic commit (`5006611`) was built in a worktree and the two binaries were
+run alternately in one session, three pairs, medians of nine interleaved passes
+each:
+
+| Case (× single graph) | 5006611, pre-atomic | 3dac1c2, post-atomic |
+| --- | --- | --- |
+| two graphs, unmixed | 2.048 | 2.025 |
+| crossfade, static mix | 2.158 | 2.198 |
+| crossfade, moving | 2.131 | 2.262 |
+| swap fallback, moving | 1.046 | 1.028 |
+
+The per-pair deltas do not keep their sign: the static mix moved +1.9%, −7.3% and
++4.9% across the three pairs, the moving case +8.1%, −10.7% and +7.5%, and the
+swap −1.7% on the medians while its individual pairs went either way. The
+single-graph case, which this change cannot affect, came out 5% *faster* between
+the two medians. The crossfade-over-two-graphs overhead went negative in one
+post-change run (26.6, 55.9, 22.8 ns/frame before; −27.1, 47.5, 61.4 after),
+which is only reachable if that difference is smaller than the noise it is
+measured against.
+
+So the honest reading is that **the change is too small to resolve on this host.**
+That is the expected outcome — the dual path gains one relaxed load and one
+relaxed store per sample, which are plain `mov`s on x86, plus one load and an
+exchange per block — and it is not a claim that the atomics are free, only that
+they sit under this benchmark's resolution. No figure in the table above needed
+changing, and the dual/single ratio stayed inside the 2.05–2.37 band that
+`kDualGraphCostRatio` is set from (2.40), so the budget note stands as written.
+
 **Budget policy** (`GraphCrossfade.h`). `TransitionBudget::maxGraphEquivalents`
 states what a transition may cost in units of one graph, default 2.5, which
 allows the crossfade. `chooseTransitionMode()` returns the crossfade when the
