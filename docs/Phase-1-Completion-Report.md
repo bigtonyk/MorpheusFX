@@ -1,0 +1,532 @@
+# MorphFX — Phase 1 Completion Report
+
+**Phase:** 1 — DSP Foundation
+**Status:** Complete, including the Phase 1.5 follow-up (parameter system, smoothing,
+thread-safe handoff — §14) and the two former test gaps (§15). Awaiting approval
+before Phase 2.
+**Date:** 2026-11-25
+**Commits:** `c80ec42..d5549eb` (4 commits) on `master`, not pushed, plus the
+uncommitted Phase 1.5 work in §14.
+
+---
+
+## 1. Summary
+
+Phase 1 delivers a host-independent C++20 DSP library (`MorphFXCore`), a unit-test
+binary (`DelayTest`) and an offline CPU benchmark (`MorphFXBenchmark`).
+
+At the start of the work the Phase 1 sources did not compile, the CMake graph
+referenced files and targets that did not exist, and the test target contained two
+`main()` functions calling an API that had never been written. The phase now ends
+with a clean configure, a clean Debug and Release build, 14 passing checks, a
+measured zero-allocation audio path, and a recorded CPU baseline.
+
+The engine processes interleaved float32 audio through two delay paths with bounded
+self and cross feedback, a per-channel resonant biquad, a linearly interpolating
+delay read, and an LFO that modulates delay time from its own buffer.
+
+---
+
+## 2. Build environment (verified)
+
+| Item | Value |
+| --- | --- |
+| OS | Microsoft Windows 10 Pro, build 19045 (x64) |
+| CPU | Intel Core i7-6600U @ 2.60 GHz, 4 logical processors |
+| Compiler | MSVC 19.50.35728.0 (toolset 14.50.35717) |
+| CMake | 4.2.3-msvc3 (shipped with Visual Studio 18 BuildTools) |
+| Generator | Ninja |
+| C++ standard | C++20, extensions off |
+| Repository | `C:\Development\MorpheusFX`, branch `master` |
+
+CMake is **not on `PATH`** on this machine; it lives under the VS BuildTools
+installation. The commands in §4 assume `cmake` resolves, which requires either
+adding that directory to `PATH` or invoking it by full path.
+
+---
+
+## 3. Files added and changed
+
+22 files changed, +1603 / −517 across four commits.
+
+| Commit | Scope |
+| --- | --- |
+| `ccd31aa` build: repair the CMake graph and Phase 1 compile errors | Root/`src/Core`/`src/Tests` `CMakeLists.txt`, removal of the orphan `src/Dsp/*` stubs, `.gitignore`, `src/Core/MathConstants.h`, compile fixes in `LFO.cpp` |
+| `169b68e` core: give the engine a real delay signal path | `DelayLine.{h,cpp}`, `Filter.{h,cpp}`, `CoreEngine.{h,cpp}` rewritten |
+| `c05af90` tests: replace the stale delay tests with behavioural coverage | `src/Tests/DelayTests/*` rewritten, new `TestSupport.h` |
+| `d5549eb` tests: add allocation instrumentation and a CPU benchmark | `AllocationProbe.{h,cpp}`, `src/Tests/Benchmark/*`, test-probe wiring |
+
+---
+
+## 4. Build commands and results
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+```
+
+Configure result (exit 0):
+
+```text
+-- The CXX compiler identification is MSVC 19.50.35728.0
+-- Check for working CXX compiler: .../MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features - done
+-- Configuring done (3.0s)
+-- Generating done (0.1s)
+-- Build files have been written to: C:/Development/MorpheusFX/build
+configure_exit=0
+```
+
+Build result (exit 0, no warnings emitted):
+
+```text
+[1/11] Building CXX object src\Core\CMakeFiles\MorphFXCore.dir\DelayLine.cpp.obj
+...
+[6/11] Linking CXX static library src\Core\MorphFXCore.lib
+...
+[9/11] Linking CXX executable src\Tests\DelayTests\DelayTest.exe
+...
+[11/11] Linking CXX executable src\Tests\Benchmark\MorphFXBenchmark.exe
+build_exit=0
+```
+
+Release configuration, which is what the CPU figures in §7 use:
+
+```bat
+cmake -S . -B build\release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build\release
+```
+
+Result: configure exit 0, build exit 0, 11/11 steps.
+
+Artifacts: `build\src\Core\MorphFXCore.lib`,
+`build\src\Tests\DelayTests\DelayTest.exe`,
+`build\src\Tests\Benchmark\MorphFXBenchmark.exe`.
+
+`build/` is gitignored.
+
+---
+
+## 5. Test commands and results
+
+```bat
+build\src\Tests\DelayTests\DelayTest.exe
+```
+
+Exit code 0. Verbatim output:
+
+```text
+MorphFX DSP tests
+
+[PASS] delay line: silence in, silence out
+[PASS] delay line: impulse peak at 4410 (expected 4410)
+[PASS] delay line: delay time set and clamped
+[PASS] delay line: reconfigure to 96 kHz -> peak at 9600 (expected 9600)
+[PASS] filter: stereo channels keep independent state
+[PASS] filter: mono processing in bounds
+[PASS] delay line: 8 blocks of full-scale input stay finite
+[PASS] engine: LFO leaves the audio buffer alone
+[PASS] engine: delayed impulse at 4410 (expected ~4410)
+[PASS] engine: morph position 1.0 selects path B at 2205
+[PASS] engine: stereo channels stay independent
+[PASS] engine: maximum feedback stays bounded (max |out| = 0.844973)
+[PASS] engine: self and cross feedback produce decaying tails
+[PASS] engine: process() made 0 allocations over 64 blocks
+
+ALL TESTS PASSED
+test_exit=0
+```
+
+This is the Phase 1 gate run. The suite has since grown to 26 checks (§14 and §15);
+these 14 are unchanged and still pass.
+
+The target is also registered with CTest (`add_test(NAME DelayTest ...)`), so
+`ctest --test-dir build` runs the same binary.
+
+What each check establishes:
+
+| Check | Proves |
+| --- | --- |
+| Silence in / silence out | No DC offset or self-oscillation from a zero input |
+| Impulse peak at 4410 | 100 ms at 44.1 kHz lands on the correct sample, ±0 |
+| Delay clamped | Requests outside 0…maxDelayMs are bounded, not accepted verbatim |
+| Reconfigure to 96 kHz | Sample-rate change reallocates and preserves 100 ms (peak at 9600) |
+| Filter stereo state | Per-channel state; no bleed between channels |
+| Filter mono in bounds | Mono buffers are not read as interleaved stereo |
+| Full-scale stays finite | No NaN/Inf over 8 blocks of alternating ±1.0 |
+| LFO leaves audio alone | The LFO writes its own buffer, not the output (old bug) |
+| Engine impulse at 4410 | End-to-end path A timing through mixing and filtering |
+| Morph 1.0 selects path B | Morph crossfade actually routes to path B (2205 at 50 ms) |
+| Stereo independent | An impulse on the right leaves the left channel at exactly zero |
+| Feedback bounded | Gains clamped; 200 000 frames of maximal feedback stay finite and ≤ 4.0 |
+| Feedback tails | Self feedback and cross feedback both recirculate; no feedback does not |
+| Zero allocations | No heap traffic inside `process()` (§6) |
+
+The tests use a `CHECK`/`CHECK_NEAR` harness rather than `assert`, so they still
+evaluate and report in a Release build.
+
+---
+
+## 6. Real-time safety evidence
+
+### 6.1 Allocation instrumentation
+
+`src/Tests/DelayTests/AllocationProbe.cpp` replaces the global `operator new`,
+`operator new[]`, `operator delete` and `operator delete[]` with counting wrappers
+that only count while the probe is armed. The library's nothrow and sized forms
+forward to these, so no extra overloads are needed. Over-aligned allocation
+(`align_val_t`) is not tracked; nothing in the engine is over-aligned today.
+
+The test arms the probe twice:
+
+1. Around a deliberate `new float[64] / delete[]` — this must report at least one
+   allocation, otherwise the probe itself is broken and the zero result is vacuous.
+2. Around 64 consecutive `process()` calls on a stereo engine running 60 ms / 180 ms
+   delays, self feedback 0.4/0.3, cross feedback 0.2, LFO at 1.5 Hz with 8 ms depth,
+   and a 12 kHz filter.
+
+Result: **0 allocations over 64 blocks** (32 768 frames). Buffers and all engine
+memory are prepared by `create()`/`prepare()` before the probe is armed.
+
+### 6.2 Why `process()` is allocation-free by construction
+
+- `prepare()` sizes `m_modBuffer` and both delay buffers; `process()` only reads and
+  writes them.
+- `process()` chunks the host block into `min(remaining, m_blockSize)` slices, so no
+  scratch buffer ever needs to grow.
+- Frame scratch inside the loop is a fixed `float[2]` on the stack, not a container.
+- No locks, no I/O, no logging, no string formatting, no exceptions, no graph
+  creation.
+- Per-sample work is bounded: two interpolated reads, two writes, one biquad, one
+  clamp.
+
+Gaps in this evidence: the probe measures allocation only, not blocking locks or
+syscalls, and it covers one configuration. See §11.
+
+---
+
+## 7. CPU baseline
+
+```bat
+build\release\src\Tests\Benchmark\MorphFXBenchmark.exe
+```
+
+Each case runs 32 warm-up blocks then 500 blocks of 512 frames; buffers are
+allocated outside the timed region. The engine configuration is 120 ms / 340 ms
+delays, self feedback 0.6/0.5, cross feedback 0.2, 18 kHz filter, 2 Hz LFO at 5 ms
+depth, morph position 0.5.
+
+Intel Core i7-6600U @ 2.60 GHz, 4 logical processors, Release (MSVC 19.50, `/O2`):
+
+| Case | frames/s | ns/frame | × realtime |
+| --- | --- | --- | --- |
+| mono 44.1 kHz | 6 156 836 | 162.42 | 140× |
+| stereo 48 kHz | 4 482 884 | 223.07 | 93× |
+| stereo 96 kHz | 4 720 312 | 211.85 | 49× |
+
+**Variance warning.** These figures are not stable to better than roughly 25% on
+this machine. An identical earlier run of the same configuration measured
+8 016 082 frames/s for mono 44.1 kHz (182×), against 6 156 836 (140×) above; the
+stereo cases moved by < 6%. The host is a 15 W mobile CPU, so thermal state and
+background load dominate. Treat any single run as indicative only; a release
+baseline should be a median of at least five runs at a fixed power plan.
+
+For reference, the Debug configuration (`/Od`, checked build) measured 1 648 617
+frames/s mono (37×) and 970 366 frames/s stereo 96 kHz (10×). Debug numbers are not
+a performance statement.
+
+Interpretation: cost is dominated by fixed per-sample work (two interpolated delay
+reads, two writes, one biquad), so throughput in frames/s is roughly flat across
+cases and the realtime factor scales inversely with sample rate — 140× at 44.1 kHz
+against 49× at 96 kHz is the same work per frame. There is no evidence of a
+bottleneck requiring optimisation, and per the architecture no SIMD work is
+justified yet.
+
+---
+
+## 8. Acceptance criteria
+
+| Criterion (Phase-1 doc) | Status | Evidence |
+| --- | --- | --- |
+| Clean build from documented commands | Pass | §4, configure and build exit 0 in Debug and Release |
+| Unit tests pass | Pass | §5 and §15, 26/26, exit 0 in Debug and Release |
+| Mono/stereo processing behaves as documented | Pass | Filter stereo/mono checks, engine stereo isolation |
+| Delay impulse timing within stated tolerance | Pass | Peak at sample 4410 (44.1 kHz) and 9600 (96 kHz), exact |
+| Feedback bounded under worst-case tests | Pass | 200 000 frames, max &#124;out&#124; 0.845, finite, clamped |
+| LFO frequency and phase tests pass | Pass | Rate measured at 44.1/48/96 kHz and sine phase/offset checked (§15); triangle and square waveform shape still differs (§11.1) |
+| Parameter smoothing avoids discontinuities | Pass | Per-parameter linear ramps; ramp length, slew bound and retarget are tested (§14) |
+| Works across supported sample rates and variable blocks | Pass | 100 ms echo onset exact at 44.1/48/88.2/96/192 kHz, including a re-prepare to 192 kHz, plus variable blocks in one call and in slices (§15) |
+| Allocation instrumentation shows none in `process()` | Pass | §6, 0 over 64 blocks with a probe self-check |
+| CPU baseline recorded on identified hardware | Pass | §7, with the variance caveat |
+| No audio-framework dependency in the core library | Pass | `MorphFXCore` links no JUCE/VST3/host code |
+
+---
+
+## 9. Phase 1 task coverage
+
+Against the twelve tasks in `phases/Phase-1-DSP-Foundation.md`:
+
+| # | Task | Status |
+| --- | --- | --- |
+| 1 | CMake targets for core library and tests | Done |
+| 2 | Engine lifecycle create/prepare/process/reset/release | Done |
+| 3 | Audio buffer layout and channel behaviour | Partial — interleaved float32 documented in headers; no `BufferLayout` module |
+| 4 | Stable parameter IDs and parameter metadata | Done — 11 stable ids, metadata table, normalisation (§14) |
+| 5 | Delay line with bounded memory and documented interpolation | Done — linear interpolation, 2 s maximum |
+| 6 | Two independent delay paths | Done |
+| 7 | Bounded feedback and stereo cross-feedback | Done — self and cross, clamped |
+| 8 | Initial LFO and basic filter module | Done — LFO drives delay-A time; one biquad |
+| 9 | Parameter smoothing utilities | Done — per-parameter linear ramps (§14) |
+| 10 | Offline test host/renderer | **Not done** — verification is in-memory, no file I/O |
+| 11 | Unit tests and repeatable performance benchmark | Done |
+| 12 | Document build and test commands | Done — this report |
+
+Tasks 4 and 9 were the prerequisites for Phase 2 work (automation, state, click-free
+morphing); they were closed in the Phase 1.5 pass (§14).
+
+---
+
+## 10. Architecture deviations
+
+| Deviation | Reason |
+| --- | --- |
+| Core modules live in `src/Core/` rather than `src/DSP/<Module>/` (`Architecture.md` §5) | The Phase 1 tree had the real sources in `src/Core` and duplicate, unbuildable stubs under `src/Dsp`. One home per module was required, so the stubs were deleted. Splitting into `src/DSP` is a mechanical move to do when modules multiply. |
+| No effect graph; the two paths are hard-wired in the engine | Phase 1 explicitly forbids an arbitrary graph engine ("Do not add an arbitrary graph engine in this phase"). |
+| `DelayLine` outputs the wet signal only; dry/wet mixing lives in the engine | Separating the module from the mix policy is what makes the delay timing testable to the sample, and it keeps the module reusable for multi-tap and modulated use in later phases. |
+| `DelayLine` enforces a one-sample minimum delay | A frame cannot be read in the same sample it is written; this keeps the read causal without a special case at 0 ms. |
+| Feedback ceilings hard-coded (0.9 per gain, &#124;self&#124;+&#124;cross&#124; ≤ 0.95, output clamp 4.0) | The Phase 1 spec requires bounded feedback and output protection; making them parameters belongs with the parameter system (task 4). |
+| Test executable is `DelayTest`, not `DspTestHost`; no `Benchmark --report=csv` | The Phase 0 document's command list described targets that were never created. The names here match what exists; `docs/Phase-0-Assessment.md` was corrected against the tree in the Phase 1.5 pass (§14). |
+| New public API: `setFeedbackA/B`, `setCrossFeedback`, `setModulationDepth`, `Filter::setChannels`, channel-count arguments on `initialize()` | Required by the acceptance criteria (bounded feedback, channel handling, LFO routed to something); no API existed for them. |
+| `src/Core/MathConstants.h` added | MSVC does not expose `M_PI` from `<cmath>` without `_USE_MATH_DEFINES`; a `constexpr` constant is portable and keeps the formulas unchanged. |
+
+---
+
+## 11. Known limitations
+
+1. **Triangle and square waveform phases are inverted relative to the sine** (triangle
+   starts at +1, not 0). Their rate is tested and the sine's phase is tested; the
+   waveform shapes are not yet corrected.
+2. **LFO phase accumulates in float32.** Measured on this build, a 1 Hz sine drifts by
+   roughly 3 mrad (0.0005 cycle) per second, so long-run sync needs a double-precision
+   or phase-increment accumulator.
+3. **`morphCurve` is a parameter but unused.** The A/B blend is linear only.
+4. **The filter is always in the chain.** There is no bypass; the default cutoff is
+   1 kHz, so tests set it explicitly.
+5. **Linear interpolation only, no dual-head delay transition.** Delay time is now
+   ramped, which bounds the artefact, but a fast change sweeps (Doppler) rather than
+   crossfading between two read heads.
+6. **No denormal handling** on long decaying tails or feedback paths.
+7. **`DelayLine::reconfigure()` allocates.** It is a prepare-time call only and is
+   documented as such; calling it from the audio thread would be a defect.
+8. **Channel count is capped at 2** (`kMaxChannels`). Surround layouts are
+   unsupported and silently clamped.
+9. **No offline audio-file test host.** Verification is in-memory; no reference
+   recordings are processed.
+10. **CPU figures are noisy on this host** (§7).
+
+---
+
+## 12. Recommendation for Phase 2
+
+The Phase 2 document requires "verify Phase 1 acceptance and approval" before
+starting. The two items that were prerequisites rather than nice-to-haves — the
+parameter system with smoothing (tasks 4 and 9) and a safe control/audio handoff —
+were closed in the Phase 1.5 pass (§14). Phase 2 automation and morph interpolation
+can therefore be built on `ParameterId` and `setParameter()` instead of named setters,
+and no automation write shares a plain `float` with the audio thread.
+
+The two remaining test gaps from the Phase 1 gate — LFO rate/phase and block-size
+chunking — were closed afterwards (§15).
+
+Phase 2 can then proceed as planned: A/B configuration representation, timed and
+manual morph with curves and reversal, topology-transition prototype, and the thin
+JUCE VST3 adapter with host automation and state recall. The Phase 2 preflight still
+requires verifying JUCE licensing and VST3 SDK availability and naming one host to
+test in, none of which has been checked yet.
+
+**Recommendation:** approve Phase 1 including Phase 1.5, then begin Phase 2 with the
+VST3 preflight. Note that the parameter ids are now a public contract: state files,
+presets and automation must be persisted by id, never by name or array index.
+
+---
+
+## 13. Reproducing this report
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+build\src\Tests\DelayTests\DelayTest.exe
+
+cmake -S . -B build\release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build\release
+build\release\src\Tests\Benchmark\MorphFXBenchmark.exe
+```
+
+Expected: configure and build exit 0; `ALL TESTS PASSED` with `test_exit=0`; a
+three-case benchmark table. Figures will differ from §7 on other hardware.
+
+---
+
+## 14. Phase 1.5: parameters, smoothing and thread-safe handoff
+
+Uncommitted work that closes Phase 1 tasks 4 and 9 and the original limitation 3
+(unsynchronised control/audio handoff).
+
+### 14.1 New sources
+
+| File | Role |
+| --- | --- |
+| `src/Core/Parameter.h` | `ParameterId`, `ParameterInfo`, clamping and normalisation declarations |
+| `src/Core/Parameter.cpp` | Metadata table with compile-time validation of ids, names and ranges |
+| `src/Core/SmoothedValue.h` | Real-time-safe linear ramp (`setTarget`, `next`, `advance`, `snapToTarget`) |
+| `src/Core/CoreEngine.*` | Atomic parameter targets, per-parameter smoothers, parameter API |
+| `src/Tests/DelayTests/ParameterTest.cpp` | The nine focused tests in §14.5 |
+
+### 14.2 Parameter table
+
+Eleven parameters, addressed by explicit numeric id. The ids are a public contract:
+state, presets and automation persist them, so they are never renumbered.
+
+| Id | Name | Unit | Range | Default | Smoothing |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `delayTimeA` | ms | 0…2000 | 0 | 20 ms |
+| 1 | `delayTimeB` | ms | 0…2000 | 0 | 20 ms |
+| 2 | `feedbackA` | — | −0.9…0.9 | 0 | 20 ms |
+| 3 | `feedbackB` | — | −0.9…0.9 | 0 | 20 ms |
+| 4 | `crossFeedback` | — | −0.9…0.9 | 0 | 20 ms |
+| 5 | `lfoFrequency` | Hz | 0.01…20 | 0.5 | 50 ms |
+| 6 | `lfoDepth` | ms | 0…2000 | 0 | 20 ms |
+| 7 | `filterCutoff` | Hz | 20…20000 | 1000 | 20 ms |
+| 8 | `filterResonance` | — | 0.5…20 | 1 | 20 ms |
+| 9 | `morphPosition` | — | 0…1 | 0 | 30 ms |
+| 10 | `morphCurve` | — | 0…1 | 0.5 | 20 ms |
+
+The table is validated at compile time (`consteval` checks plus `static_assert`): every
+entry's id must equal its slot, names must be unique and non-empty, ranges must be
+well-formed, and defaults must sit inside their range.
+
+### 14.3 Threading model
+
+- **Control thread:** `setParameter(id, value)` clamps to the range (non-finite input
+  falls back to the default) and performs one `std::atomic<float>` store with
+  `memory_order_release`. It allocates nothing.
+- **Audio thread:** `process()` takes one `memory_order_acquire` load per parameter per
+  block, then moves towards the target through that parameter's ramp. All smoother
+  state is owned by the audio thread; no plain `float` is shared between threads.
+- **Ramp:** linear, one step per sample, spanning `smoothingMs` (from the metadata).
+  Retargeting mid-ramp restarts from the current value, so the slope stays continuous.
+  Delay, feedback, morph and LFO depth are applied per sample; cutoff and resonance
+  refresh biquad coefficients every `kControlBlockFrames` (32) frames; the LFO rate is
+  a phase step and is applied once per block.
+- **Feedback safety:** the joint limit `|self| + |cross| ≤ 0.95` is applied when a
+  feedback target is stored *and* re-applied per sample on the smoothed values, so no
+  point on a ramp can pass through an unsafe gain combination. The tests confirm the
+  loop gain peaks at exactly 0.95 during a simultaneous ramp.
+- **Initial state:** values set before the first block are configuration, not live
+  changes, so they are snapped rather than ramped. This is what keeps the impulse
+  timing tests exact (peak at 4410 / 9600). `prepare()` and `reset()` also re-arm the
+  ramps at the current targets.
+
+### 14.4 API
+
+```cpp
+engine.setParameter(ParameterId::MorphPosition, 0.75f); // any thread, lock-free
+engine.getParameter(ParameterId::MorphPosition);        // target (control view)
+engine.getSmoothedParameter(ParameterId::MorphPosition); // audio value (diagnostics)
+
+const ParameterInfo* info = getParameterInfo(ParameterId::FilterCutoffHz);
+float unit = normaliseParameter(ParameterId::FilterCutoffHz, 8000.0f);
+```
+
+The existing named setters and getters (`setDelayTimeA`, `setMorphPosition`, …) are now
+thin wrappers over this layer, so existing callers keep exact behaviour.
+
+### 14.5 Tests added
+
+| Test | Proves |
+| --- | --- |
+| Metadata | 11 ids, id equals slot, unique non-empty names, well-formed ranges, `Count` rejected |
+| Normalisation | Normalised mid-point is 0.5 and the round trip returns the original |
+| Clamping / NaN / unknown ids | Range clamping, NaN falls back to the default, unknown id returns false |
+| `SmoothedValue` ramp | Zero smoothing steps, 441-sample ramp is monotonic, bounded slew, no overshoot, retarget mid-ramp |
+| Engine ramp | A live morph change ramps over 1323 samples and lands exactly on the target |
+| Feedback ramp | `|self| + |cross|` never exceeds 0.95 while both gains ramp |
+| Prepare / reset | Parameter values survive `prepare()` and `reset()` and are used immediately |
+| `setParameter` allocations | 22 parameter updates allocate nothing |
+| Concurrent writer | 512 blocks processed while a writer thread made ~300 000 parameter updates: output finite and inside the clamp |
+
+### 14.6 Results
+
+```text
+Debug:   ALL TESTS PASSED, test_exit=0
+Release: ALL TESTS PASSED, release_test_exit=0
+23 checks (14 from Phase 1, 9 from Phase 1.5)
+```
+
+Release benchmark after the parameter layer, two consecutive runs:
+
+| Case | Run 1 frames/s | Run 1 ×RT | Run 2 frames/s | Run 2 ×RT |
+| --- | --- | --- | --- | --- |
+| mono 44.1 kHz | 7 087 722 | 161× | 7 997 776 | 181× |
+| stereo 48 kHz | 4 571 306 | 95× | 4 998 438 | 104× |
+| stereo 96 kHz | 4 998 702 | 52× | 4 930 349 | 51× |
+
+These sit inside the run-to-run spread of the §7 figures (140–182× mono), so the
+per-sample smoothing and control-block coefficient refreshes show no measurable cost at
+this measurement resolution. The §7 caveat still applies: a real baseline needs a
+median of five runs at a fixed power plan.
+
+### 14.7 Remaining gaps in this area
+
+- The concurrent-writer test is a stress and invariant test, not a race detector. It
+  cannot prove the absence of a race; running the suite under ThreadSanitizer (or
+  Helgrind) on a POSIX build is still worth doing before host integration.
+- LFO rate smoothing resolves once per block because the rate is part of the phase
+  step, so a rate ramp is coarser than the per-sample ramps. The tested trajectories
+  cover the per-sample parameters.
+- Parameter smoothing is applied to the engine's own parameters only; there is no
+  smoothing for morph-curve interpolation, which does not affect the signal yet.
+
+---
+
+## 15. Test gaps closed
+
+The two coverage gaps the Phase 1 gate left open are now tested.
+
+| Test | Location | What it establishes |
+| --- | --- | --- |
+| `test_lfo_rate_and_phase` | `DelayLineTest.cpp` | A 1 Hz sine hits +1, 0 and −1 at the quarter, half and three-quarter points; `setPhase` offsets it to start at its peak and reaches zero a quarter period later; 5 Hz measures as 5 Hz from rising-crossing intervals at 44.1, 48, 88.2, 96 and 192 kHz; triangle and square reach full scale and their sign-change intervals are half a period |
+| `test_engine_processes_blocks_larger_than_prepared` | `main_DelayTest.cpp` | A 1000-frame call on a 256-frame prepared size is bit-identical to the same audio in 97-frame slices (max difference 0), with delays short enough that the window contains echoes and a guard that the reference output is not silent; an impulse through one 8192-frame call peaks at sample 4410; the chunked call allocates nothing |
+| `test_engine_timing_across_supported_sample_rates` | `main_DelayTest.cpp` | A 100 ms echo starts on exactly sample rate/10 at 44.1, 48, 88.2, 96 and 192 kHz; an engine re-prepared from 44.1 to 192 kHz keeps the delay and lands at 19200; block splitting at 192 kHz (128-frame prepared size, 1000-frame call) is bit-identical to 61-frame slices |
+
+The LFO test asserts rate for all three waveforms but phase only for the sine. Triangle
+and square phase relative to the sine is the inversion recorded in §11.1; asserting the
+current offset would lock that defect in place.
+
+Review of these tests found one that was vacuous: the block-splitting test originally
+used 30 ms and 70 ms delays, but its window is only 1000 frames (22.7 ms), so neither
+engine could emit an echo and the "max difference 0" comparison was silence against
+silence. It now uses 5 ms and 10 ms delays and asserts the reference output has signal
+before comparing, and the engine configuration lambda checks `create()`.
+
+Results: **26 checks pass in Debug and Release** (`test_exit=0`, `release_test_exit=0`).
+
+Two notes on the tolerances, both measured rather than assumed:
+
+- Rate is measured from crossing *intervals* rather than by counting crossings in a
+  fixed window, because the window edges can cost a whole crossing (a 4 s window at
+  5 Hz reported 4.75 Hz that way).
+- The sine period drifts by about 3 mrad per second from float32 phase accumulation
+  (§11.2), so the tests allow 0.1% on frequency and 0.5% on the triangle/square
+  half-period. The tests print the worst case they measure: 0.025% on frequency and 15
+  samples (0.07%) on the half-period, so each allowance is four to seven times the
+  observed error and still far below the error from a mis-scaled rate (8.8% for 48 kHz
+  read as 44.1 kHz, 50% for a factor-of-two mistake).
+- A quarter-cycle phase offset is verified after 1024 samples rather than at sample 1,
+  because `sin(π/2 + one step)` rounds to exactly 1.0 in float32.
+- The delay timing is measured from the **echo onset** (the first non-zero sample),
+  which is exact at every rate. The peak is allowed ±2 samples because the 20 kHz
+  low-pass sits lower relative to Nyquist at high rates, so its impulse-response peak
+  can land a sample or two after the onset: at 88.2, 96 and 192 kHz the peak lags while
+  the onset stays on sample rate/10. That is filter group delay, not delay-line error,
+  and the two are now measured separately.
