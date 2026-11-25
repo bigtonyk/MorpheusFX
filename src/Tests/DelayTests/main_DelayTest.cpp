@@ -30,6 +30,14 @@ void test_morph_endpoints_reach_the_audio_path();
 // Defined in TopologyTest.cpp.
 void test_graph_topology_validation();
 void test_graph_compatibility_decision();
+void test_equal_power_crossfade_gains();
+void test_crossfade_selects_graph_by_mix();
+void test_crossfade_is_equal_power_not_equal_gain();
+void test_crossfade_advances_within_a_block();
+void test_crossfade_timed_transition();
+void test_crossfade_retrigger_is_continuous();
+void test_crossfade_rejects_unprepared_use();
+void test_crossfade_process_makes_no_allocations();
 
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
@@ -494,6 +502,14 @@ int main() {
 
     test_graph_topology_validation();
     test_graph_compatibility_decision();
+    test_equal_power_crossfade_gains();
+    test_crossfade_selects_graph_by_mix();
+    test_crossfade_is_equal_power_not_equal_gain();
+    test_crossfade_advances_within_a_block();
+    test_crossfade_timed_transition();
+    test_crossfade_retrigger_is_continuous();
+    test_crossfade_rejects_unprepared_use();
+    test_crossfade_process_makes_no_allocations();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;

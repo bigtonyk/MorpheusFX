@@ -6,6 +6,8 @@ add_library(MorphFXCore
     DelayLine.cpp
     Filter.h
     Filter.cpp
+    GraphCrossfade.h
+    GraphCrossfade.cpp
     GraphTopology.h
     GraphTopology.cpp
     LFO.h

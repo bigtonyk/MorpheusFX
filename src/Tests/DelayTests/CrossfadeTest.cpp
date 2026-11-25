@@ -1,0 +1,360 @@
+#include "AllocationProbe.h"
+#include "CoreEngine.h"
+#include "GraphCrossfade.h"
+#include "TestSupport.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+namespace {
+
+constexpr int kSampleRate = 44100;
+constexpr int kBlockSize = 256;
+
+void configureGraph(MorphFX::CoreEngine& engine, float delayMs) {
+    engine.setDelayTimeA(delayMs);
+    engine.setDelayTimeB(0.0f);
+    engine.setFeedbackA(0.0f);
+    engine.setCrossFeedback(0.0f);
+    engine.setFilterCutoff(20000.0f);
+    engine.setMorphPosition(0.0f);
+}
+
+/// Impulse through both graphs, with their DSP state cleared first so the
+/// previous render's echoes cannot leak into this measurement.
+std::vector<float> renderImpulse(MorphFX::GraphCrossfade& fade, int frames) {
+    fade.graphA().reset();
+    fade.graphB().reset();
+
+    std::vector<float> input(static_cast<std::size_t>(frames), 0.0f);
+    std::vector<float> output(static_cast<std::size_t>(frames), 0.0f);
+    input[0] = 1.0f;
+
+    int offset = 0;
+    while (offset < frames) {
+        const int chunk = std::min(kBlockSize, frames - offset);
+        fade.process(input.data() + offset, output.data() + offset, chunk);
+        offset += chunk;
+    }
+    return output;
+}
+
+float peakMagnitude(const std::vector<float>& buffer, int from, int to) {
+    from = std::max(from, 0);
+    to = std::min(to, static_cast<int>(buffer.size()));
+    float peak = 0.0f;
+    for (int i = from; i < to; ++i) {
+        peak = std::max(peak, std::fabs(buffer[i]));
+    }
+    return peak;
+}
+
+int peakIndex(const std::vector<float>& buffer, float& magnitude) {
+    int index = 0;
+    magnitude = 0.0f;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        if (std::fabs(buffer[i]) > magnitude) {
+            magnitude = std::fabs(buffer[i]);
+            index = static_cast<int>(i);
+        }
+    }
+    return index;
+}
+
+} // namespace
+
+void test_equal_power_crossfade_gains() {
+    // Exact endpoints: a finished transition is the target graph alone.
+    const MorphFX::CrossfadeGains start = MorphFX::equalPowerGains(0.0f);
+    CHECK(start.a == 1.0f);
+    CHECK(start.b == 0.0f);
+
+    const MorphFX::CrossfadeGains end = MorphFX::equalPowerGains(1.0f);
+    CHECK(end.a == 0.0f);
+    CHECK(end.b == 1.0f);
+
+    const MorphFX::CrossfadeGains middle = MorphFX::equalPowerGains(0.5f);
+    CHECK_NEAR(middle.a, 0.7071068f, 1e-5f);
+    CHECK_NEAR(middle.b, 0.7071068f, 1e-5f);
+
+    // Constant power across the sweep, with monotone gains. A linear pan would
+    // sum to 0.5 at the midpoint and fail the power check.
+    float previousA = 1.0f;
+    float previousB = 0.0f;
+    bool monotone = true;
+    bool powerConstant = true;
+    for (int i = 0; i <= 100; ++i) {
+        const MorphFX::CrossfadeGains gains =
+            MorphFX::equalPowerGains(static_cast<float>(i) / 100.0f);
+        monotone = monotone && gains.a <= previousA + 1e-6f && gains.b >= previousB - 1e-6f;
+        powerConstant =
+            powerConstant && std::fabs(gains.a * gains.a + gains.b * gains.b - 1.0f) < 1e-5f;
+        previousA = gains.a;
+        previousB = gains.b;
+    }
+    CHECK(monotone);
+    CHECK(powerConstant);
+
+    // Out-of-range mixes clamp to the endpoints.
+    const MorphFX::CrossfadeGains below = MorphFX::equalPowerGains(-1.0f);
+    CHECK(below.a == 1.0f && below.b == 0.0f);
+    const MorphFX::CrossfadeGains above = MorphFX::equalPowerGains(2.0f);
+    CHECK(above.a == 0.0f && above.b == 1.0f);
+
+    std::cout << "[PASS] crossfade: gains are equal-power with exact endpoints\n";
+}
+
+void test_crossfade_selects_graph_by_mix() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    configureGraph(fade.graphA(), 100.0f); // 4410 samples
+    configureGraph(fade.graphB(), 50.0f);  // 2205 samples
+
+    fade.setMix(0.0f);
+    const std::vector<float> onlyA = renderImpulse(fade, 8192);
+    float singlePeak = 0.0f;
+    CHECK(peakIndex(onlyA, singlePeak) == 4410);
+    CHECK(singlePeak > 0.5f);
+    // The other graph is exactly silenced at the endpoint, not merely quieter.
+    CHECK(peakMagnitude(onlyA, 2205 - 40, 2205 + 40) < 1e-4f);
+
+    fade.setMix(1.0f);
+    const std::vector<float> onlyB = renderImpulse(fade, 8192);
+    float bPeak = 0.0f;
+    CHECK(peakIndex(onlyB, bPeak) == 2205);
+    CHECK(bPeak > 0.5f);
+    CHECK(peakMagnitude(onlyB, 4410 - 40, 4410 + 40) < 1e-4f);
+
+    // At the midpoint both echoes are present at cos(pi/4) of their solo level.
+    // The measured ratio is exact to a few ULP, so 1% is generous but still
+    // rejects a swapped or equal-gain law.
+    fade.setMix(0.5f);
+    const std::vector<float> mixed = renderImpulse(fade, 8192);
+    const float mixedA = peakMagnitude(mixed, 4410 - 40, 4410 + 40);
+    const float mixedB = peakMagnitude(mixed, 2205 - 40, 2205 + 40);
+    CHECK(mixedA > 0.3f);
+    CHECK(mixedB > 0.3f);
+    CHECK_NEAR(mixedA, singlePeak * 0.7071068f, 0.01f * singlePeak);
+    CHECK_NEAR(mixedB, bPeak * 0.7071068f, 0.01f * bPeak);
+
+    std::cout << "[PASS] crossfade: mix 0, 1 and 0.5 select and blend the two graphs ("
+              << mixedA << " / " << mixedB << ")\n";
+}
+
+void test_crossfade_is_equal_power_not_equal_gain() {
+    // Identical graphs: the mixed magnitude tells the two laws apart. Equal gain
+    // would return the solo level; equal power returns sqrt(2) times it.
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    configureGraph(fade.graphA(), 100.0f);
+    configureGraph(fade.graphB(), 100.0f);
+
+    // 8192 frames, because the 100 ms echo lands past sample 4096.
+    fade.setMix(0.0f);
+    const std::vector<float> solo = renderImpulse(fade, 8192);
+    const float soloLevel = peakMagnitude(solo, 4410 - 40, 4410 + 40);
+    CHECK(soloLevel > 0.5f);
+
+    fade.setMix(0.5f);
+    const std::vector<float> mixed = renderImpulse(fade, 8192);
+    const float ratio = peakMagnitude(mixed, 4410 - 40, 4410 + 40) / soloLevel;
+
+    // Measured 1.41421 against sqrt(2) = 1.41421356. A linear pan would sit at
+    // 1.0, so 1% separates the two laws by 40x.
+    CHECK_NEAR(ratio, 1.4142136f, 0.01f);
+
+    std::cout << "[PASS] crossfade: correlated graphs sum to +3 dB (" << ratio
+              << "x), so the law is equal power\n";
+}
+
+void test_crossfade_advances_within_a_block() {
+    // The mix has to move per sample, not per block: a per-block gain step is a
+    // staircase, and on steady material that is audible. Constant input and two
+    // identical graphs make the output level exactly gainA + gainB, so the level
+    // must rise across a single block.
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    // Delay 0, so there is no delay-time ramp to confuse the measurement; the
+    // filter still needs its 20 ms ramp, hence the long priming below.
+    configureGraph(fade.graphA(), 0.0f);
+    configureGraph(fade.graphB(), 0.0f);
+
+    std::vector<float> input(kBlockSize, 1.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    fade.setMix(0.3f);
+    for (int block = 0; block < 32; ++block) { // 8192 frames: past every engine ramp
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    const float settled = output[kBlockSize - 1];
+    CHECK(settled > 0.5f);
+    // The engine has to be genuinely steady, or the rise measured below could
+    // come from its own settling rather than from the crossfade.
+    CHECK_NEAR(settled, output[kBlockSize - 2], 1e-6f);
+
+    fade.startTransition(1.0f, 1000.0f); // 1/44100 of mix per sample
+    fade.process(input.data(), output.data(), kBlockSize);
+
+    bool monotone = true;
+    for (int i = 1; i < kBlockSize; ++i) {
+        monotone = monotone && output[i] >= output[i - 1] - 1e-7f;
+    }
+    CHECK(monotone);
+
+    // 255 samples is 0.00578 of mix; d(cos+sin)/dm at 0.3 is about 0.69, so the
+    // level should rise by roughly 0.004. A per-block (constant) gain gives
+    // exactly zero here.
+    const float withinBlock = output[kBlockSize - 1] - output[0];
+    CHECK(withinBlock > 5e-4f);
+    CHECK(withinBlock < 5e-3f);
+    CHECK(output[kBlockSize - 1] > settled);
+
+    std::cout << "[PASS] crossfade: the mix advances per sample inside a block (level "
+                 "rose " << withinBlock << ")\n";
+}
+
+void test_crossfade_timed_transition() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    configureGraph(fade.graphA(), 100.0f);
+    configureGraph(fade.graphB(), 50.0f);
+
+    fade.setMix(0.0f);
+    fade.startTransition(1.0f, 500.0f); // 22050 frames at 44.1 kHz
+    CHECK(fade.isTransitioning());
+    CHECK_NEAR(fade.getMix(), 0.0f, 1e-7f); // no jump when the move starts
+    CHECK_NEAR(fade.getTarget(), 1.0f, 1e-7f);
+
+    std::vector<float> silence(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    float previous = 0.0f;
+    float largestStep = 0.0f;
+    bool monotonic = true;
+    int blocks = 0;
+    // Cap the loop: a broken rate would otherwise spin here forever.
+    while (previous < 0.49f && blocks < 100) {
+        fade.process(silence.data(), output.data(), kBlockSize);
+        const float mix = fade.getMix();
+        monotonic = monotonic && mix >= previous;
+        largestStep = std::max(largestStep, mix - previous);
+        previous = mix;
+        ++blocks;
+    }
+    CHECK(blocks < 100);
+
+    CHECK(monotonic);
+    // 43 blocks of 256 frames is 11008 of the 22050, so 0.49923. The 0.002 band
+    // is about a quarter of one block's step and still catches a rate error.
+    CHECK_NEAR(fade.getMix(), 0.5f, 0.002f);
+    // One block is 256/22050 = 0.0116 of the move; anything larger is a jump.
+    CHECK(largestStep < 0.0125f);
+
+    for (int i = 0; i < 200 && fade.isTransitioning(); ++i) {
+        fade.process(silence.data(), output.data(), kBlockSize);
+    }
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 1.0f);
+
+    std::cout << "[PASS] crossfade: a 500 ms move is monotone, stepped by block and lands "
+                 "exactly on 1.0\n";
+}
+
+void test_crossfade_retrigger_is_continuous() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    configureGraph(fade.graphA(), 100.0f);
+    configureGraph(fade.graphB(), 50.0f);
+
+    std::vector<float> silence(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    fade.setMix(0.0f);
+    fade.startTransition(1.0f, 1000.0f); // 44100 frames
+    for (int i = 0; i < 51; ++i) {       // 13056 frames
+        fade.process(silence.data(), output.data(), kBlockSize);
+    }
+
+    const float beforeReverse = fade.getMix();
+    CHECK_NEAR(beforeReverse, 0.296f, 0.002f);
+
+    // A new target mid-flight keeps the current mix, so the gains do not step.
+    fade.startTransition(0.0f, 1000.0f);
+    CHECK(fade.isTransitioning());
+    CHECK_NEAR(fade.getMix(), beforeReverse, 1e-7f);
+    CHECK_NEAR(fade.getTarget(), 0.0f, 1e-7f);
+
+    float previous = beforeReverse;
+    bool monotonic = true;
+    for (int i = 0; i < 200 && fade.isTransitioning(); ++i) {
+        fade.process(silence.data(), output.data(), kBlockSize);
+        monotonic = monotonic && fade.getMix() <= previous + 1e-7f;
+        previous = fade.getMix();
+    }
+    CHECK(monotonic);
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 0.0f);
+
+    std::cout << "[PASS] crossfade: reversal/retrigger continues from the current mix\n";
+}
+
+void test_crossfade_rejects_unprepared_use() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(!fade.prepare(0, kBlockSize, 1));
+    CHECK(!fade.prepare(kSampleRate, 0, 1));
+    CHECK(!fade.prepare(kSampleRate, kBlockSize, 0));
+
+    // Processing before prepare leaves the output alone rather than reading
+    // unallocated scratch buffers.
+    std::vector<float> input(kBlockSize, 0.5f);
+    std::vector<float> output(kBlockSize, -1.0f);
+    fade.process(input.data(), output.data(), kBlockSize);
+    CHECK(output[0] == -1.0f);
+
+    // A valid prepare afterwards works.
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1));
+    fade.process(input.data(), output.data(), kBlockSize);
+    CHECK(output[0] != -1.0f);
+
+    std::cout << "[PASS] crossfade: bad prepare is rejected and unprepared process is a "
+                 "no-op\n";
+}
+
+void test_crossfade_process_makes_no_allocations() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 2));
+    configureGraph(fade.graphA(), 60.0f);
+    configureGraph(fade.graphB(), 180.0f);
+
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    std::vector<float> output(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>(i % 89) / 89.0f - 0.5f;
+    }
+
+    // Self-check: a probe that never fires would make the real check vacuous.
+    test::beginAllocationProbe();
+    float* scratch = new float[64];
+    delete[] scratch;
+    CHECK(test::endAllocationProbe() > 0);
+
+    fade.setMix(0.0f);
+    fade.startTransition(1.0f, 200.0f);
+
+    test::beginAllocationProbe();
+    for (int block = 0; block < 64; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    fade.startTransition(0.0f, 200.0f);
+    for (int block = 0; block < 64; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    const std::size_t allocations = test::endAllocationProbe();
+
+    CHECK(allocations == 0);
+    std::cout << "[PASS] crossfade: process() made " << allocations
+              << " allocations over 128 blocks and a retarget\n";
+}

@@ -137,8 +137,8 @@ ALL TESTS PASSED
 test_exit=0
 ```
 
-This is the Phase 1 gate run. The suite has since grown to 36 checks (§14, §15 and
-the Phase 2 morph tests);
+This is the Phase 1 gate run. The suite has since grown to 46 checks (§14, §15 and
+the Phase 2 morph and topology tests);
 these 14 are unchanged and still pass.
 
 The target is also registered with CTest (`add_test(NAME DelayTest ...)`), so
