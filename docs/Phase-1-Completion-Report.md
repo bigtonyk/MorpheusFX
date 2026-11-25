@@ -253,33 +253,36 @@ its slowest and fastest pass.
 
 | Case | ns/frame (median) | min–max | × single graph |
 | --- | --- | --- | --- |
-| single graph | 217.78 | 204.95–250.42 | 1.00 |
-| two graphs, unmixed | 451.70 | 413.46–482.73 | 2.07 |
-| crossfade, static mix | 492.86 | 459.47–617.24 | 2.26 |
-| crossfade, moving | 488.11 | 453.46–602.81 | 2.24 |
-| swap fallback, moving | 247.49 | 228.94–264.79 | 1.14 |
+| single graph | 219.66 | 201.99–304.01 | 1.00 |
+| two graphs, unmixed | 444.67 | 404.84–505.01 | 2.02 |
+| crossfade, static mix | 467.99 | 442.52–497.04 | 2.13 |
+| crossfade, moving | 475.74 | 449.07–923.23 | 2.17 |
+| swap fallback, moving | 232.25 | 195.98–319.17 | 1.06 |
 
 `equalPowerGains()` — one `cos` and one `sin` at a mid-range mix — measured
-42.0 ns per call, median of nine passes.
+44.9 ns per call, median of nine passes.
 
 Interpretation:
 
-- Running two graphs costs 2.07× one graph, as expected when the same per-frame
+- Running two graphs costs 2.02× one graph, as expected when the same per-frame
   work is done twice.
-- The equal-power mix adds 41.17 ns/frame, 8.4% of the crossfade, which matches
-  the 42 ns standalone cost of the `cos`/`sin` pair: the mix is the trig plus one
-  multiply and one add per channel.
-- A move is not measurably more expensive than a static mix (−4.75 ns/frame, well
+- The equal-power mix adds 23.32 ns/frame, 5.0% of the crossfade. That figure
+  moved between 23 and 50 ns/frame across runs, which brackets the standalone
+  cost of the `cos`/`sin` pair (42–49 ns): the mix is the trig plus one multiply
+  and one add per channel, and on this host the trig is not separable from the
+  rest of the per-frame loop noise.
+- A move is not measurably more expensive than a static mix (+7.76 ns/frame, well
   inside the noise). Gains are evaluated per sample either way, so the per-sample
   `advanceMix()` is a compare and an add on top of work already being done.
-- The swap fallback costs 1.14× one graph rather than 1.00×, because it still
-  evaluates one `cos` per frame for the fade envelope. It measured between 1.03×
-  and 1.19× across runs. Replacing that `cos` with an incremental sine, or a
-  linear fade for the fallback only, is the obvious next optimisation if the
-  fallback ever has to be cheaper.
+- The swap fallback now uses a linear envelope instead of a per-frame `cos`, and
+  costs 1.06× one graph: 232 ns/frame against 219, down from 247–250 ns/frame
+  (1.14–1.19×) with the trig. The saving is ~15 ns/frame, which is about what one
+  `cos` call costs. The remaining ~13 ns/frame is the per-sample envelope loop
+  itself (advance, compare, multiply), not trig.
 
-The ratio varied across four runs: 2.05×, 2.25×, 2.39×, 2.26×. A budget is a
-ceiling, so `kDualGraphCostRatio` uses the top of that range, 2.40.
+The dual/single ratio varied across six runs: 2.05×, 2.25×, 2.39×, 2.26×, 2.28×,
+2.13×. A budget is a ceiling, so `kDualGraphCostRatio` uses the top of that
+range, 2.40.
 
 **Budget policy** (`GraphCrossfade.h`). `TransitionBudget::maxGraphEquivalents`
 states what a transition may cost in units of one graph, default 2.5, which

@@ -368,12 +368,13 @@ void test_swap_mode_runs_one_graph_at_a_time() {
     const float soloPeak = peakMagnitude(solo, 4410 - 40, 4410 + 40);
     CHECK(soloPeak > 0.5f);
 
-    // Before the midpoint only A is rendered, and faded by cos(0.3 * pi).
+    // Before the midpoint only A is rendered, faded by the linear envelope:
+    // 1 - 2 * progress = 0.4 at 0.3.
     fade.setMix(0.3f);
     const std::vector<float> firstHalf = renderImpulse(fade, 8192);
     float aPeak = 0.0f;
     CHECK(peakIndex(firstHalf, aPeak) == 4410);
-    CHECK_NEAR(aPeak / soloPeak, std::cos(0.3 * 3.14159265358979), 0.01);
+    CHECK_NEAR(aPeak / soloPeak, 0.4f, 0.01f);
     // B is not processed at all, so its echo is absent, not just quiet.
     CHECK(peakMagnitude(firstHalf, 2205 - 40, 2205 + 40) == 0.0f);
 
@@ -382,7 +383,9 @@ void test_swap_mode_runs_one_graph_at_a_time() {
     const std::vector<float> secondHalf = renderImpulse(fade, 8192);
     float bPeak = 0.0f;
     CHECK(peakIndex(secondHalf, bPeak) == 2205);
-    CHECK(bPeak > 0.4f);
+    // Same linear envelope on the way in: 2 * 0.7 - 1 = 0.4 of B's solo level.
+    CHECK(bPeak > 0.3f * soloPeak);
+    CHECK_NEAR(bPeak / soloPeak, 0.4f, 0.05f);
     // A's echo would be about 0.8 here. This window also holds whatever tiny
     // residue the filter's feedback leaves thousands of samples after B's echo,
     // so the test is "no echo", not bit-exact zero.

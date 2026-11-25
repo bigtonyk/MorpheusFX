@@ -158,13 +158,14 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
             for (int frame = 0; frame < frames; ++frame) {
                 advanceMix();
                 const float progress = m_mix;
-                // cos runs 1 .. -1 over the whole move: A uses it as a fade out,
-                // B uses its negation as a fade in, so both meet at silence.
-                const double angle = static_cast<double>(progress) * kPiDouble;
-                const float envelope = static_cast<float>(std::cos(angle));
+                // Linear envelope: 1 -> 0 over the first half, 0 -> 1 over the
+                // second, so both halves meet at silence. No trig here: the
+                // fallback exists to be cheap, and a linear ramp's per-sample
+                // step is 2/duration, which is far below any click threshold.
                 const bool onA = progress < 0.5f;
                 const std::vector<float>& source = onA ? m_scratchA : m_scratchB;
-                const float gain = onA ? envelope : -envelope;
+                const float gain =
+                    onA ? (1.0f - 2.0f * progress) : (2.0f * progress - 1.0f);
 
                 const std::size_t frameOffset =
                     static_cast<std::size_t>(frame) * m_numChannels;

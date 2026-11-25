@@ -25,9 +25,10 @@ enum class TransitionMode : std::uint8_t {
     /// Both graphs run and are equal-power mixed: the best continuity, at about
     /// twice the cost of one graph.
     DualGraphCrossfade = 0,
-    /// One graph at a time: A fades out, B fades in, both through silence. Half
-    /// the cost, but the incoming graph starts cold (it was not being fed) and
-    /// the transition has a short gap.
+    /// One graph at a time: A fades out and B fades in with a linear envelope,
+    /// both through silence. Costs one graph plus two multiplies per frame, but
+    /// the incoming graph starts cold (it was not being fed) and the transition
+    /// has a short gap.
     SingleGraphSwap = 1
 };
 
@@ -35,9 +36,8 @@ enum class TransitionMode : std::uint8_t {
 ///
 /// Two graph renderings plus the per-frame equal-power mix. Measured on the
 /// benchmark host (Release, stereo 48 kHz, the configuration in
-/// `src/Tests/Benchmark/Benchmark.cpp`): 2.05x, 2.25x, 2.39x and 2.26x across four
-/// runs, which is the same host noise the rest of the CPU figures carry (report
-/// §7.1). A
+/// `src/Tests/Benchmark/Benchmark.cpp`): 2.05x to 2.39x across six runs, which is
+/// the same host noise the rest of the CPU figures carry (report §7.1). A
 /// budget is a ceiling, so the top of that range is used and a tight budget is
 /// not exceeded on the noisy end. This is a planning figure, not a guarantee:
 /// the ratio is dominated by running the engine twice, so a slower machine has
