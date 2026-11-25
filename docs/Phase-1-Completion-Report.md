@@ -798,9 +798,16 @@ state - a number that keeps climbing is a caller that never runs its timer. The
 audio thread increments it on the same rare branch that raises the flag, so the
 steady state is untouched.
 
-The two are not interchangeable. The flag is exact: it reads the outgoing pointer,
-which is only cleared under the block gate once the graph is really gone, so a
-yes/no answer belongs there. The counter is a diagnostic of duration and is
+The two are not interchangeable. The flag is exact: it asks for a live outgoing
+pointer and the finished flag together, and the pointer load is what makes the
+answer exact under concurrency. `collectRetired()` and `release()` clear the pointer
+before the flag, so a reader between those two stores would otherwise be told a
+graph is retirable after it has been freed; requiring a live pointer makes that
+leftover read as no. Both terms are load-bearing only in that window, which a
+single-threaded caller never reaches: dropping the pointer load leaves the whole
+suite passing, so it is documented in the header and at the clear sites rather than
+left to look like a check that can be simplified away. A yes/no answer belongs
+there rather than on retirableBlocks(). The counter is a diagnostic of duration and is
 approximate by construction - the audio thread increments it while the control
 thread clears it, so a collect that lands mid-block can leave it at one rather
 than zero. It saturates instead of wrapping (a compare-exchange loop on the rare
@@ -834,8 +841,9 @@ coverage.
 Mutations: removing the increment fails the two count checks; incrementing on every
 rendered block instead of only while the retirement is due fails the mix-0 check
 (and passed the whole suite before that phase existed); making the flag always
-false fails two checks and making it always true fails the other two. 60 tests pass
-in Debug and Release.
+false fails two checks and making it always true fails the other two; dropping the
+pointer load from `hasRetirableGraph()` passes everything, because that window needs
+a second thread polling during a collect. 60 tests pass in Debug and Release.
 
 ### The move handoff
 

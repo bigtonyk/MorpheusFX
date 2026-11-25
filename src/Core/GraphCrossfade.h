@@ -138,9 +138,18 @@ public:
     ///        runs.
     ///
     /// This is the diagnostic for a forgotten timer call, and it is the exact
-    /// signal for the condition: it reads the outgoing pointer, which is only
-    /// cleared under the block gate once the graph is really gone. A yes/no
-    /// decision belongs here rather than on retirableBlocks().
+    /// signal for the condition: it asks both fields, and the pointer load is what
+    /// makes the answer exact under concurrency. collectRetired() and release()
+    /// clear the pointer first and the flag second, so between those two stores the
+    /// flag on its own still reads true over a graph that has already been freed;
+    /// requiring a live pointer turns that leftover into a no. The flag supplies the
+    /// other half - a live pointer with a fade that has not finished is not a
+    /// retirement. A yes/no decision belongs here rather than on retirableBlocks().
+    ///
+    /// Both terms are load-bearing only in that window, which a single-threaded
+    /// caller never reaches: dropping the pointer load leaves the whole suite
+    /// passing. It is documented here, and at the clear sites, rather than left to
+    /// look like a belt-and-braces check that can be simplified away.
     bool hasRetirableGraph() const {
         return m_out.load(std::memory_order_acquire) != nullptr &&
                m_outRetirable.load(std::memory_order_acquire);

@@ -201,6 +201,10 @@ bool GraphCrossfade::collectRetired() {
     // Cleared only now, so a block that starts after the gate is released finds no
     // outgoing graph instead of a freed one. release, not acq_rel: a store may not
     // carry an acquire, and the debug STL rejects that order.
+    //
+    // Pointer before flag, deliberately: hasRetirableGraph() combines the two, and a
+    // reader that polls while this runs must not be told a graph is retirable after
+    // it has been freed - the pointer being gone first makes that pair read as no.
     m_out.store(nullptr, std::memory_order_release);
     m_outRetirable.store(false, std::memory_order_relaxed);
     m_retirableBlocks.store(0, std::memory_order_relaxed);
