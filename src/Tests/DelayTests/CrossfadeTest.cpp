@@ -645,6 +645,20 @@ void test_crossfade_reports_a_stalled_retirement() {
 
     std::vector<float> input(kBlockSize, 0.0f);
     std::vector<float> output(kBlockSize, 0.0f);
+
+    // A block rendered while the pair still sits on the outgoing graph is not
+    // waiting for anything, so it must not count. The mix is at 0: an outgoing
+    // graph exists and both graphs render, and nothing is retirable. This phase is
+    // what separates the counter from a count of rendered blocks - every other
+    // check in this test renders at mix 1, where the two agree.
+    fade.setMix(0.0f);
+    for (int block = 0; block < 4; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    CHECK(fade.outgoingGraph() != nullptr);
+    CHECK(!fade.hasRetirableGraph());
+    CHECK(fade.retirableBlocks() == 0);
+
     fade.setMix(1.0f);
     constexpr int kBlocks = 8;
     for (int block = 0; block < kBlocks; ++block) {
@@ -677,16 +691,13 @@ void test_crossfade_reports_a_stalled_retirement() {
     CHECK(fade.beginChange(fullTopology(), pathAConfiguration(100.0f)));
 
     // The graph that becomes the outgoing side of the new pair is fresh, so nothing
-    // is retirable for it even though an outgoing graph now exists. These two checks
-    // cannot fail as the protocol stands - a change can only be published while
-    // nothing is retirable, so both values are already clear before adoptPending()
-    // runs - which means they pin the invariant and cover nothing: the resets in
-    // adoptPending() are documented as defensive there. release() below is the reset
-    // that can actually be observed.
+    // is retirable for it even though an outgoing graph now exists. No check is made
+    // of that here: a change can only be published while nothing is retirable, so
+    // both values are already clear before adoptPending() runs, and saying so again
+    // would pass with the reset in adoptPending() deleted. That reset is documented
+    // as defensive at its site; release() below is the one that can be observed.
     fade.adoptPending();
     CHECK(fade.outgoingGraph() != nullptr);
-    CHECK(!fade.hasRetirableGraph());
-    CHECK(fade.retirableBlocks() == 0);
 
     // release() clears a counter that is genuinely non-zero.
     fade.setMix(1.0f);
@@ -700,8 +711,8 @@ void test_crossfade_reports_a_stalled_retirement() {
     CHECK(!fade.hasRetirableGraph());
     CHECK(fade.retirableBlocks() == 0);
 
-    std::cout << "[PASS] crossfade: a stalled retirement is visible and counts the blocks"
-                 " it has been waiting, and collecting, adopting or releasing clears it\n";
+    std::cout << "[PASS] crossfade: a stalled retirement is visible and counts only the"
+                 " blocks it has been waiting, and collecting or releasing clears it\n";
 }
 
 void test_crossfade_topology_change_uses_the_pool() {

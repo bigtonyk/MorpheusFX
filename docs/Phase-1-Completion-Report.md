@@ -811,24 +811,31 @@ to force it would put test-only state in the production class. It was spot-check
 once by temporarily lowering the cap to 3: after eight blocks the counter read 3,
 not 7, and restoring the cap left the suite passing.
 
-The test drives the rest: nothing is due right after a change, eight blocks later
-the flag is up and the counter reads eight, four more blocks and four more refusals
-take it to twelve, and collecting clears both and lets the change through. It also
-covers the other two reset sites, though they are not equally strong. `release()`
+The test drives the rest: nothing is due right after a change, and four blocks
+rendered while the pair is still at mix 0 leave the counter at zero. That phase is
+there because every other check renders at mix 1, where a count of waiting blocks
+and a count of rendered blocks agree - the phase is the only thing that
+distinguishes them. Eight blocks at mix 1 later the flag is up and the counter reads
+eight, four more blocks and four more refusals take it to twelve, and collecting
+clears both and lets the change through. It also covers the other two reset sites,
+though they are not equally strong. `release()`
 is a real test: after eight more blocks of waiting the counter is eight and the flag
 is up, and releasing must clear both - mutations that drop the counter reset, or the
 pointer-and-flag reset, fail 1 and 2 checks. Adoption is not: a change can only be
 published while nothing is retirable, so both values are already clear when
 `adoptPending()` runs. Its reset is defensive, and removing it leaves the whole
 suite passing. The reset is kept - it guards a future publish rule - and both the
-reset and the test that looks like it covers it say so in place: the comment at the
-reset says the lines are unreachable today and uncovered, and the test says its two
-adoption checks pin an invariant and cover nothing. That is recorded here as well
-rather than counted as coverage.
+reset and the test say so in place: the comment at the reset says the lines are
+unreachable today and uncovered, and the test makes no adoption check rather than
+one that would pass with the reset deleted. Two such checks used to sit there and
+were dropped for that reason. That is recorded here rather than counted as
+coverage.
 
-Mutations: removing the increment fails the two count checks; making the flag
-always false fails two checks and making it always true fails the other two. 60
-checks pass in Debug and Release.
+Mutations: removing the increment fails the two count checks; incrementing on every
+rendered block instead of only while the retirement is due fails the mix-0 check
+(and passed the whole suite before that phase existed); making the flag always
+false fails two checks and making it always true fails the other two. 60 tests pass
+in Debug and Release.
 
 ### The move handoff
 
