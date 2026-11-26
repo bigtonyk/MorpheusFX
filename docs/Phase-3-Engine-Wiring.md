@@ -165,14 +165,15 @@ the crossfade, still silences the end it is supposed to silence - but it fails
 ### The level interpolates
 
 Every render above holds both ends equal, so it inherits the interpolation of ids 13/14 from
-the shared table rather than measuring it. One loop sweeps both levels through the same five
+the shared table rather than measuring it. One loop sweeps both levels through the same six
 stops: each level runs 1 -> 0 across the morph with the other path muted, so the output is one
 path's signal scaled by the interpolated level and by the crossfade weight. Compared with a
 reference where the same level is unity at both ends, the ratio of the output energies is the
 square of the interpolated level:
 
 ```
-levels morph: mod=1.0000/0.5625/0.2500/0.0625/- ((1-p)^2) echo=-/0.0625/0.2500/0.5625/1.0000 (p^2)
+levels morph: mod=1.0000/0.5625/0.3600/0.2500/0.0625/- ((1-p)^2)
+              echo=-/0.0625/0.1600/0.2500/0.5625/1.0000 (p^2) zero_at_full=0.000000/0.000000
 ```
 
 Mod FX sweeps `1 - p` and echo FX sweeps `p`, because the echo sweep puts A at 0 and B at 1
@@ -182,24 +183,84 @@ silently dropped, and not asserted. The first version of the sweep asserted `1 -
 themselves and failed on every stop - energy is the square of the amplitude, so the
 expectation belonged to the check's arithmetic, not to the wiring.
 
+**The off-grid stop.** 0.4 is deliberately not on the quarter grid. A law can pass through 0,
+0.25, 0.5, 0.75 and 1 and still bend between them: any curve of the form
+`p(p-0.25)(p-0.5)(p-0.75)(p-1)` vanishes at all five. Adding twenty times that term to ids
+13/14 leaves every grid stop exact and moves only 0.4 - 0.3477 against 0.3600 for Mod FX,
+0.1478 against 0.1600 for echo FX - with `levels=FAILED`, exit 1. Reverted.
+
+**Reaching zero.** The sweep cannot see a zero level with its path audible: a level reaches 0
+at the morph end where that path's crossfade weight is 0, and the fixed-end silences have both
+ends at 0, so nothing exercised a level that arrives at zero by interpolation. Swapping the
+ends moves the zero to the near end - A at 0, B at 1, position 0 leaves path A at full weight
+with the level at 0 - so the output has to be silent. That is `zero_at_full`, measured for both
+levels. Forcing a 0.05 floor on the interpolated level breaks it (0.147057 and 0.130194) along
+with the other zero assertions, `levels=FAILED`, exit 1. Reverted.
+
 **What the fixed-end cases cannot see.** Unity, both silences and `other_end` all keep A and B
 equal, so they pass under any interpolation that respects those two endpoints - including one
-that always returns A. The mutation below shows exactly that: every figure on the `levels:`
-line stayed correct and only the sweep failed. They are gain and orthogonality checks; the
-sweep is the interpolation check, and it pins the law only at the five stops, 0.25 apart.
+that always returns A: every figure on the `levels:` line stays correct and only the sweep
+fails. They are gain and orthogonality checks; the sweep and `zero_at_full` are the
+interpolation checks, and between them they pin the law at six stops and at both ends of the
+level's travel, not everywhere.
 
-**It bites:** publishing A's value for ids 13 and 14 instead of interpolating them gives
-`mod=1.0000/1.0000/1.0000/1.0000/-` and `echo=-/0.0000/0.0000/0.0000/0.0000`, with the
-`levels:` figures unchanged, `levels=FAILED`, exit 1. Reverted.
+**It bites:** publishing A's value for ids 13 and 14 instead of interpolating them makes every
+measured Mod FX ratio 1.0000 and every measured echo ratio 0.0000, with the `levels:` figures
+unchanged, `levels=FAILED`, exit 1. Reverted.
 
 **It bites:** dropping `outA * modLevel` back to `outA` turns `mod_zero` into 58.824139 and
 prints `levels=FAILED`, exit 1. Reverted.
 
+## Second LFO (ids 16, 17)
+
+`lfo2Frequency` and `lfo2Depth` drive a second oscillator that moves the echo path's delay -
+path B - the way the first LFO moves path A. It has its own phase, its own rate parameter and
+its own modulation buffer; neither oscillator reads the other's.
+
+`lfo2Depth` defaults to 0 and the sample loop adds `modBuffer2[i] * depth2` with no branch.
+Multiplying by zero and adding the result is exact, so a render that never asks for the second
+LFO is bit-identical to the one this engine produced before it existed. That is asserted on
+samples, not energies: the test tone is periodic, so a delay that merely shifts it keeps its
+energy, and an energy comparison would see nothing.
+
+The host check renders at the B end of the morph, with both ends of every parameter equal:
+
+```
+lfo2: depth0=0.000000 mod_b=2.384414 path_a=0.000000 period=0.000000 half=2.045418
+```
+
+- **depth 0:** two consecutive twelve-block windows are the same samples - `depth0=0.000000`.
+- **depth 50 ms at 2 Hz:** the window after the change differs from the window before it by
+  238% of its energy, which is a delay that has moved.
+- **the same depth with the morph at A:** the output is unchanged sample for sample
+  (`path_a=0.000000`), because path B carries no weight there.
+
+**It bites:** moving the second LFO's term from `delayB` to `delayA` gives `mod_b=0.000000`
+and `path_a=1.371578`, `lfo2=FAILED`, exit 1. Reverted.
+
+**Rate.** Two settled renders at different rates differ by phase whether the rate is wired or
+not, so that shape proves nothing. This case measures the period instead: with one path heard,
+no feedback and a periodic input, the output depends only on path B's delay, so it repeats at
+the LFO's own period. It compares one contiguous stream with itself at the lag the rate
+predicts and at half of it - `period` and `half` above. `period=0.000000` means the signal
+repeats exactly there; `half=2.045418` that half a period later it does not, so the repetition
+is the modulation's and not the input's.
+
+The rate has to be chosen against the *input's* period, not the tone's nominal 1 kHz: the test
+signal is one 512-sample block repeated, so 3.125 Hz (15360 samples, exactly 30 blocks) is the
+one that lines up. The first attempt used 5 Hz, whose period is 9600 samples = 18.75 blocks,
+and read 2.32 - the output was not periodic at the predicted lag for a reason that had nothing
+to do with the LFO.
+
+**It bites:** leaving the oscillator at its prepared 0.5 Hz instead of applying
+`lfo2Frequency` gives `period=2.026960`, `lfo2=FAILED`, exit 1, with every other figure in the
+line unchanged. Reverted.
+
 ## What this slice does not do
 
-- **The other three are still inert.** Envelope, LFO 2 rate and LFO 2 depth exist, are
-  saved and interpolate, and drive nothing. Neutrality for them is still "the defaults are
-  the neutral ones", not "the DSP is connected and neutral".
+- **The last one is still inert.** Envelope exists, is saved and interpolates, and drives
+  nothing. Neutrality for it is still "the default is the neutral one", not "the DSP is
+  connected and neutral".
 - **Not listened to.** Every number here is a rendered energy, not an ear.
 
 ## Host reset

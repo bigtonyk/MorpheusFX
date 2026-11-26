@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -443,6 +444,83 @@ int main(int argc, char** argv)
         mixPosition->setValueNotifyingHost(morph);
         return settleAndMeasure(settleBlocks);
     };
+    // Twelve blocks of output kept as samples. A steady 1 kHz tone has the same energy
+    // wherever a delay places it, so a delay that moves is only visible in the samples.
+    const auto captureWindow = [&](std::vector<float>& into) {
+        auto& output = buffer;
+        while (renderBlock % 3 != 0)
+        {
+            processBlocks(1);
+        }
+        into.assign(static_cast<std::size_t>(12 * kBlockSize * output.getNumChannels()), 0.0f);
+        std::size_t at = 0;
+        for (int block = 0; block < 12; ++block)
+        {
+            output.makeCopyOf(input);
+            plugin->processBlock(output, midi);
+            ++renderBlock;
+            for (int channel = 0; channel < output.getNumChannels(); ++channel)
+            {
+                const float* const samples = output.getReadPointer(channel);
+                for (int frame = 0; frame < kBlockSize; ++frame)
+                {
+                    into[at++] = samples[frame];
+                }
+            }
+        }
+    };
+    // A contiguous stream of one channel, for measurements that need consecutive samples
+    // rather than aligned windows.
+    const auto captureStream = [&](std::vector<float>& into, int blocks) {
+        into.assign(static_cast<std::size_t>(blocks) * kBlockSize, 0.0f);
+        std::size_t at = 0;
+        for (int block = 0; block < blocks; ++block)
+        {
+            buffer.makeCopyOf(input);
+            plugin->processBlock(buffer, midi);
+            ++renderBlock;
+            const float* const samples = buffer.getReadPointer(0);
+            for (int frame = 0; frame < kBlockSize; ++frame)
+            {
+                into[at++] = samples[frame];
+            }
+        }
+    };
+    // How different the signal is from itself `lag` samples later, relative to its own
+    // energy: 0 when the signal repeats exactly at that lag.
+    const auto lagDifference = [](const std::vector<float>& samples, std::size_t lag,
+                                  std::size_t from, std::size_t count) {
+        if (from + count + lag > samples.size())
+        {
+            return 1.0f;
+        }
+        double base = 0.0;
+        double delta = 0.0;
+        for (std::size_t i = from; i < from + count; ++i)
+        {
+            base += static_cast<double>(samples[i]) * samples[i];
+            const double diff = static_cast<double>(samples[i + lag]) - samples[i];
+            delta += diff * diff;
+        }
+        return base > 0.0 ? static_cast<float>(delta / base) : 0.0f;
+    };
+    // Difference energy relative to the reference window: 0 for identical samples.
+    const auto waveformDifference = [](const std::vector<float>& reference,
+                                       const std::vector<float>& other) {
+        if (reference.size() != other.size() || reference.empty())
+        {
+            return 1.0f;
+        }
+        double base = 0.0;
+        double delta = 0.0;
+        for (std::size_t i = 0; i < reference.size(); ++i)
+        {
+            base += static_cast<double>(reference[i]) * reference[i];
+            const double diff = static_cast<double>(other[i]) - reference[i];
+            delta += diff * diff;
+        }
+        return base > 0.0 ? static_cast<float>(delta / base) : 0.0f;
+    };
 
     // Both mix blocks need the same still patch. B's default LFO depth would modulate the
     // delay, and the default 0.35 feedback still held about 9% of the previous position's
@@ -669,7 +747,9 @@ int main(int argc, char** argv)
         bool levelSweepOk = true;
         juce::String modRatios;
         juce::String echoRatios;
-        for (const float morph : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
+        // 0.4 sits off the quarter grid on purpose: a law that passes through 0, 0.25, 0.5,
+        // 0.75 and 1 can still kink between them, and only an off-grid stop sees it.
+        for (const float morph : {0.0f, 0.25f, 0.4f, 0.5f, 0.75f, 1.0f})
         {
             // Mod FX: A at 1, B at 0 -> 1 - p, heard through path A with echo muted.
             const Energies modRef = renderEnds(1.0f, 1.0f, 0.0f, 0.0f, morph);
@@ -689,15 +769,24 @@ int main(int argc, char** argv)
                            (!echoHeard || matches(echoRatio, morph * morph));
         }
 
+        // The sweep cannot reach a zero level with that path still audible: a level reaching 0
+        // does so at the morph end where its path's crossfade weight is 0. Swapping the ends
+        // moves the zero to the near end, so the path is at full weight while the interpolated
+        // level is 0 and the output has to be silent.
+        const Energies modZeroAtFull = renderEnds(0.0f, 1.0f, 1.0f, 1.0f, 0.0f);
+        const Energies echoZeroAtFull = renderEnds(1.0f, 1.0f, 1.0f, 0.0f, 1.0f);
+        const bool interpolatedZeroSilences =
+            modZeroAtFull.out <= 1.0e-6f && echoZeroAtFull.out <= 1.0e-6f;
+
         pathLevelsWork = unityIsUnchanged && modPathSilences && echoPathSilences &&
-                         levelsArePerPath && levelSweepOk;
+                         levelsArePerPath && levelSweepOk && interpolatedZeroSilences;
         std::printf("levels: unity=%.6f (untouched %.6f) mod_zero=%.6f echo_zero=%.6f"
                     " other_end=%.6f/%.6f%s\n",
                     unityAtA.out, untouched.out, modOffAtA.out, echoOffAtB.out,
                     echoOffAtA.out, modOffAtB.out, pathLevelsWork ? "" : " MISMATCH");
-        std::printf("levels morph: mod=%s ((1-p)^2) echo=%s (p^2)%s\n",
-                    modRatios.toRawUTF8(), echoRatios.toRawUTF8(),
-                    levelSweepOk ? "" : " MISMATCH");
+        std::printf("levels morph: mod=%s ((1-p)^2) echo=%s (p^2) zero_at_full=%.6f/%.6f%s\n",
+                    modRatios.toRawUTF8(), echoRatios.toRawUTF8(), modZeroAtFull.out,
+                    echoZeroAtFull.out, pathLevelsWork ? "" : " MISMATCH");
 
         // Leave both paths at unity for the checks that follow.
         modFxA->setValueNotifyingHost(1.0f);
@@ -709,6 +798,107 @@ int main(int argc, char** argv)
     else
     {
         std::printf("levels: Mod FX or Echo FX not found\n");
+    }
+
+    // The second LFO is the echo path's modulation: it moves path B's delay and nothing on
+    // path A. Energies cannot see that - the test tone is periodic, so a delay that only
+    // shifts it keeps its energy - so this case compares output samples instead.
+    bool secondLfoWorks = false;
+    juce::AudioProcessorParameter* const depth2A = findParameter(*plugin, "a17", "A: LFO 2 Depth");
+    juce::AudioProcessorParameter* const depth2B = findParameter(*plugin, "b17", "B: LFO 2 Depth");
+    juce::AudioProcessorParameter* const rate2A = findParameter(*plugin, "a16", "A: LFO 2 Rate");
+    juce::AudioProcessorParameter* const rate2B = findParameter(*plugin, "b16", "B: LFO 2 Rate");
+    if (mixA != nullptr && mixB != nullptr && mixPosition != nullptr && modFxA != nullptr &&
+        modFxB != nullptr && echoFxA != nullptr && echoFxB != nullptr && depth2A != nullptr &&
+        depth2B != nullptr && rate2A != nullptr && rate2B != nullptr)
+    {
+        // Both ends the same, so the morph cannot be what changes the second LFO.
+        const auto setSecondLfo = [&](float depthMs, float rateHz) {
+            const float depthNorm =
+                MorphFX::normaliseParameter(MorphFX::ParameterId::Lfo2DepthMs, depthMs);
+            const float rateNorm = MorphFX::normaliseParameter(
+                MorphFX::ParameterId::Lfo2FrequencyHz, rateHz);
+            mixA->setValueNotifyingHost(1.0f);
+            mixB->setValueNotifyingHost(1.0f);
+            modFxA->setValueNotifyingHost(1.0f);
+            modFxB->setValueNotifyingHost(1.0f);
+            echoFxA->setValueNotifyingHost(1.0f);
+            echoFxB->setValueNotifyingHost(1.0f);
+            depth2A->setValueNotifyingHost(depthNorm);
+            depth2B->setValueNotifyingHost(depthNorm);
+            rate2A->setValueNotifyingHost(rateNorm);
+            rate2B->setValueNotifyingHost(rateNorm);
+        };
+
+        // Depth 0 at the B end: the tone is steady, so two consecutive aligned windows are
+        // the same samples. That is the bit-identical claim, asserted sample for sample.
+        setSecondLfo(0.0f, 2.0f);
+        mixPosition->setValueNotifyingHost(1.0f);
+        processBlocks(kSettleBlocks);
+        std::vector<float> steadyOne;
+        captureWindow(steadyOne);
+        std::vector<float> steadyTwo;
+        captureWindow(steadyTwo);
+        const float steadyDifference = waveformDifference(steadyOne, steadyTwo);
+
+        // 50 ms at 2 Hz moves path B's delay, so the window after this one is not the same
+        // signal as the window before it.
+        setSecondLfo(50.0f, 2.0f);
+        processBlocks(kSettleBlocks);
+        std::vector<float> wobbleOne;
+        captureWindow(wobbleOne);
+        std::vector<float> wobbleTwo;
+        captureWindow(wobbleTwo);
+        const float wobbleDifference = waveformDifference(wobbleOne, wobbleTwo);
+
+        // The same depth with the morph at A: path B has no weight, so its delay moving has
+        // to leave the output alone, sample for sample.
+        mixPosition->setValueNotifyingHost(0.0f);
+        processBlocks(kSettleBlocks);
+        std::vector<float> pathAOne;
+        captureWindow(pathAOne);
+        std::vector<float> pathATwo;
+        captureWindow(pathATwo);
+        const float pathADifference = waveformDifference(pathAOne, pathATwo);
+
+        // Rate. With one path heard, no feedback and a periodic input, the output depends
+        // only on path B's delay, so it repeats at the LFO's own period. The input is one
+        // 512-sample block repeated, so its period is the block: 3.125 Hz is 15360 samples,
+        // exactly 30 blocks, and the prediction holds only on a period that lines the two up.
+        // Comparing two settled renders at different rates would differ by phase whether the
+        // rate were wired or not; comparing one render with itself at the lag the rate
+        // predicts cannot pass on a wrong or ignored rate.
+        constexpr float kRateHz = 3.125f;
+        constexpr float kRateDepthMs = 50.0f;
+        const std::size_t period = static_cast<std::size_t>(kSampleRate / kRateHz);
+        mixPosition->setValueNotifyingHost(1.0f);
+        setSecondLfo(kRateDepthMs, kRateHz);
+        processBlocks(kSettleBlocks);
+        std::vector<float> stream;
+        captureStream(stream, 120);
+        constexpr std::size_t kMeasureFrom = 20000;
+        constexpr std::size_t kMeasureCount = 20000;
+        const float periodDifference = lagDifference(stream, period, kMeasureFrom, kMeasureCount);
+        const float halfPeriodDifference =
+            lagDifference(stream, period / 2, kMeasureFrom, kMeasureCount);
+        const bool rateIsWired = periodDifference <= 1.0e-4f && halfPeriodDifference > 5.0e-2f;
+
+        const bool depthZeroIsUnchanged = steadyDifference <= 0.0f;
+        const bool modulatesPathB = wobbleDifference > 5.0e-2f;
+        const bool leavesPathAAlone = pathADifference <= 0.0f;
+        secondLfoWorks =
+            depthZeroIsUnchanged && modulatesPathB && leavesPathAAlone && rateIsWired;
+        std::printf("lfo2: depth0=%.6f mod_b=%.6f path_a=%.6f period=%.6f half=%.6f%s\n",
+                    steadyDifference, wobbleDifference, pathADifference, periodDifference,
+                    halfPeriodDifference, secondLfoWorks ? "" : " MISMATCH");
+
+        // Leave the second LFO off for the checks that follow.
+        setSecondLfo(0.0f, 2.0f);
+        mixPosition->setValueNotifyingHost(0.0f);
+    }
+    else
+    {
+        std::printf("lfo2: LFO 2 Depth or Rate not found\n");
     }
 
     // Program automation has to reach the DSP, not just the parameter list: with the
@@ -921,19 +1111,20 @@ int main(int argc, char** argv)
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
-                " levels=%s reset=%s programs=%s bank=%s state=%s cutoff=%s typed=%s\n",
+                " levels=%s lfo2=%s reset=%s programs=%s bank=%s state=%s cutoff=%s"
+                " typed=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
                 mixMorphWorks ? "ok" : "FAILED", pathLevelsWork ? "ok" : "FAILED",
-                resetClearsTail ? "ok" : "FAILED",
+                secondLfoWorks ? "ok" : "FAILED", resetClearsTail ? "ok" : "FAILED",
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
-            mixPathWorks && mixMorphWorks && pathLevelsWork && resetClearsTail &&
-            programsAffectAudio && programsLoad && recallsState && cutoffIsLogarithmic &&
-            typedTextParses)
+            mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
+            resetClearsTail && programsAffectAudio && programsLoad && recallsState &&
+            cutoffIsLogarithmic && typedTextParses)
                ? 0
                : 1;
 }

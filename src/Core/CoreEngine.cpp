@@ -47,6 +47,7 @@ CoreEngine::CoreEngine()
     : m_delayA(std::make_unique<DelayLine>())
     , m_delayB(std::make_unique<DelayLine>())
     , m_lfo(std::make_unique<LFO>())
+    , m_lfo2(std::make_unique<LFO>())
     , m_filter(std::make_unique<Filter>())
 {
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
@@ -83,6 +84,8 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
 
     m_lfo->initialize(m_sampleRate);
     m_lfo->setFrequency(getParameter(ParameterId::LfoFrequencyHz));
+    m_lfo2->initialize(m_sampleRate);
+    m_lfo2->setFrequency(getParameter(ParameterId::Lfo2FrequencyHz));
 
     m_filter->initialize(m_sampleRate, m_numChannels);
     m_filter->setCutoffFrequency(getParameter(ParameterId::FilterCutoffHz));
@@ -108,6 +111,7 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
 
 void CoreEngine::allocateBuffers(int blockSize) {
     m_modBuffer.assign(static_cast<std::size_t>(std::max(1, blockSize)), 0.0f);
+    m_modBuffer2.assign(static_cast<std::size_t>(std::max(1, blockSize)), 0.0f);
     m_dryBuffer.assign(
         static_cast<std::size_t>(std::max(1, blockSize)) *
             static_cast<std::size_t>(m_numChannels),
@@ -179,6 +183,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     // the audio buffer.
     m_lfo->process(m_modBuffer.data(), numFrames);
 
+    // The second LFO has its own rate and its own buffer, and modulates the echo path. Its
+    // depth defaults to 0, which multiplies its output away exactly, so a render that does
+    // not ask for it is the render this engine produced before it existed.
+    const float lfo2Rate =
+        m_smoothers[slot(ParameterId::Lfo2FrequencyHz)].advance(numFrames);
+    m_lfo2->setFrequency(lfo2Rate);
+    m_lfo2->process(m_modBuffer2.data(), numFrames);
+
     float frameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float frameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
 
@@ -188,6 +200,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotFeedbackB = slot(ParameterId::FeedbackB);
     const std::size_t slotCross = slot(ParameterId::CrossFeedback);
     const std::size_t slotDepth = slot(ParameterId::LfoDepthMs);
+    const std::size_t slotDepth2 = slot(ParameterId::Lfo2DepthMs);
     const std::size_t slotMorph = slot(ParameterId::MorphPosition);
     const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
@@ -225,7 +238,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             const float delayA = m_smoothers[slotDelayA].next() +
                 m_modBuffer[static_cast<std::size_t>(i)] *
                     m_smoothers[slotDepth].next();
-            const float delayB = m_smoothers[slotDelayB].next();
+            const float delayB = m_smoothers[slotDelayB].next() +
+                m_modBuffer2[static_cast<std::size_t>(i)] * m_smoothers[slotDepth2].next();
             const float morph = m_smoothers[slotMorph].next();
             // Path levels. The modulated delay is the Mod FX portion and the unmodulated
             // one the echo portion, so each level scales what its path contributes to the
@@ -297,10 +311,14 @@ void CoreEngine::reset() {
     if (m_lfo) {
         m_lfo->reset();
     }
+    if (m_lfo2) {
+        m_lfo2->reset();
+    }
     if (m_filter) {
         m_filter->reset();
     }
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
+    std::fill(m_modBuffer2.begin(), m_modBuffer2.end(), 0.0f);
 
     // State was cleared, so there is nothing to glide from: parameters resume
     // at their current targets.
@@ -309,6 +327,7 @@ void CoreEngine::reset() {
 
 void CoreEngine::release() {
     m_modBuffer.clear();
+    m_modBuffer2.clear();
     m_isPrepared = false;
     m_processedFrames = 0;
 }

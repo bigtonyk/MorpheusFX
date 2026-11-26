@@ -131,6 +131,8 @@ private:
     std::unique_ptr<DelayLine> m_delayA;
     std::unique_ptr<DelayLine> m_delayB;
     std::unique_ptr<LFO> m_lfo;
+    // The second oscillator modulates the echo path's delay, not the first one's.
+    std::unique_ptr<LFO> m_lfo2;
     std::unique_ptr<Filter> m_filter;
 
     // Written by the control thread, read once per block by the audio thread.
@@ -142,7 +144,8 @@ private:
     float m_appliedCutoff{-1.0f};
     float m_appliedResonance{-1.0f};
 
-    std::vector<float> m_modBuffer; // LFO output for one chunk, never audio
+    std::vector<float> m_modBuffer;  // LFO output for one chunk, never audio
+    std::vector<float> m_modBuffer2; // second LFO, same contract
     // The input as it arrived, so the dry/wet mix can be applied after the filter
     // without assuming input and output are different buffers.
     std::vector<float> m_dryBuffer;
