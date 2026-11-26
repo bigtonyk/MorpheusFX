@@ -41,6 +41,20 @@ enum class InterpolationPolicy : std::uint8_t {
     Logarithmic = 2
 };
 
+/// @brief How a parameter's range is laid out across 0..1 for host automation and
+///        state.
+///
+/// This is the mapping a host draws its automation curve in, so it decides how much
+/// travel each part of the range gets. It is not the same question as how the morph
+/// interpolates between two configurations, which is InterpolationPolicy.
+enum class NormalisationCurve : std::uint8_t {
+    /// Even steps of the parameter's unit across the travel.
+    Linear = 0,
+    /// Even steps of ratio, so every octave gets the same amount of travel and the
+    /// midpoint is the geometric mean. Requires minValue > 0.
+    Logarithmic = 1
+};
+
 /// @brief Static description of a parameter.
 struct ParameterInfo {
     ParameterId id;
@@ -51,6 +65,7 @@ struct ParameterInfo {
     float defaultValue;
     float smoothingMs;  ///< Ramp length applied by the engine; 0 = immediate
     InterpolationPolicy interpolation;
+    NormalisationCurve normalisation;  ///< Layout of 0..1 for host and state
 };
 
 /// @return true for every id below Count

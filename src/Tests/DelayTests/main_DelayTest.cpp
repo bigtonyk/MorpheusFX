@@ -58,6 +58,7 @@ void test_graph_state_survives_concurrent_publishing();
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
 void test_parameter_normalisation();
+void test_parameter_curves();
 void test_parameter_clamping_and_unknown_ids();
 void test_smoothed_value_ramp();
 void test_parameter_smoothing_in_engine();
@@ -497,6 +498,7 @@ int main() {
 
     test_parameter_metadata();
     test_parameter_normalisation();
+    test_parameter_curves();
     test_parameter_clamping_and_unknown_ids();
     test_smoothed_value_ramp();
     test_parameter_smoothing_in_engine();

@@ -99,6 +99,21 @@ of nine labelled rotaries, one per morph end, each bound to its `a<id>` / `b<id>
 parameter. Editing a rotary is the same path as automation - the parameter changes and
 the next block folds it into the configuration.
 
+Filter Cutoff, LFO Rate and Filter Resonance are laid out by ratio rather than in even
+units. The core parameter table carries a `NormalisationCurve`, `normaliseParameter()`
+and `denormaliseParameter()` honour it, and the adapter builds its `NormalisableRange`
+from those two functions through JUCE's remap callbacks, so the host, the editor and the
+core cannot disagree about what 0.5 means. Linear was the wrong layout for a frequency
+or a Q: 0.5 of the travel was 10010 Hz, the top octave held half the knob and everything
+below 2 kHz shared a tenth of it. It is now 632.46 Hz, and an octave costs the same
+travel wherever it sits.
+
+That leaves saved state untouched and host automation changed. The APVTS stores
+denormalised values, so a preset holding `a7 = 3500` still loads 3500 Hz whatever the
+curve is. A host stores automation lanes in normalised units, so the same lane point
+means a different frequency now - the cost was zero only because no project has ever
+held this plugin, and it will not be zero again once one does.
+
 ### Build result
 
 Configured and built in Debug on this machine, both targets:
@@ -151,13 +166,21 @@ found: MorphFX (VST3)
 load: ok
 parameters: 22
   ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass
+cutoff mapping: 0.5 -> "632.4555054" (geometric middle 632.46)
 process: finite=yes output_energy=39.303238 difference_energy=89.134972
 program automation: echo_energy=0.065280 pre_echo_energy=0.000000
 state: 1190 bytes
-state record: single=yes (plugin_state=808 bytes, programs_child=absent, param_entries=present)
+state record: single=yes (plugin_state=823 bytes, programs_child=absent, param_entries=present)
 state recall: position=1.0000 (1.0000) curve=0.7800 (0.7800) duration=0.0083 (0.0083) A_delay=0.2000 (0.2000)
-RESULT load=ok process=ok programs=ok state=ok
+RESULT load=ok process=ok programs=ok state=ok cutoff=ok
 ```
+
+`cutoff mapping` is the assertion that the host's travel is laid out logarithmically. A
+hosted VST3 parameter carries no range object, so the only thing visible from outside is
+the string the plugin reports for a normalised value - which is exactly what a host
+displays and stores in an automation lane. Halfway along must read 632.46 Hz, the
+geometric middle of 20 Hz and 20 kHz, not the 10010 Hz a linear travel gives. Building
+the range flat again fails it with `0.5 -> "10010.0000000"` and `cutoff=FAILED`.
 
 `state record` is the assertion that the programs are stored once. It has to look inside
 the plugin's own state rather than at the host blob: a hosted VST3 keeps its component

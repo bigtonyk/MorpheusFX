@@ -14,29 +14,32 @@ namespace {
 constexpr std::array<ParameterInfo,
                      static_cast<std::size_t>(kParameterCount)> kParameterTable{{
     {ParameterId::DelayTimeAMs, "delayTimeA", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
-     InterpolationPolicy::Linear},
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::DelayTimeBMs, "delayTimeB", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
-     InterpolationPolicy::Linear},
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::FeedbackA, "feedbackA", "", -0.9f, 0.9f, 0.0f, 20.0f,
-     InterpolationPolicy::Linear},
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::FeedbackB, "feedbackB", "", -0.9f, 0.9f, 0.0f, 20.0f,
-     InterpolationPolicy::Linear},
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::CrossFeedback, "crossFeedback", "", -0.9f, 0.9f, 0.0f, 20.0f,
-     InterpolationPolicy::Linear},
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // Frequency and Q are heard as ratios, so a linear travel would spend half the
+    // knob above 10 Hz and above 10 kHz and squeeze every slow rate and every low
+    // cutoff into the first few percent.
     {ParameterId::LfoFrequencyHz, "lfoFrequency", "Hz", 0.01f, 20.0f, 0.5f, 50.0f,
-     InterpolationPolicy::Logarithmic},
+     InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
     {ParameterId::LfoDepthMs, "lfoDepth", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
-     InterpolationPolicy::Linear},
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::FilterCutoffHz, "filterCutoff", "Hz", 20.0f, 20000.0f, 1000.0f,
-     20.0f, InterpolationPolicy::Logarithmic},
+     20.0f, InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
     {ParameterId::FilterResonance, "filterResonance", "", 0.5f, 20.0f, 1.0f, 20.0f,
-     InterpolationPolicy::Logarithmic},
+     InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
     {ParameterId::MorphPosition, "morphPosition", "", 0.0f, 1.0f, 0.0f, 30.0f,
-     InterpolationPolicy::None},
+     InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::MorphCurve, "morphCurve", "", 0.0f, 1.0f, 0.5f, 20.0f,
-     InterpolationPolicy::None},
+     InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::MorphDurationMs, "morphDuration", "ms", 1.0f, 30000.0f, 1000.0f,
-     20.0f, InterpolationPolicy::None},
+     20.0f, InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -65,8 +68,13 @@ consteval bool tableIsWellFormed() {
         if (info.smoothingMs < 0.0f) {
             return false;
         }
-        // A logarithmic policy cannot interpolate through or from zero.
+        // A logarithmic policy cannot interpolate through or from zero, and a
+        // logarithmic curve has no ratio below it either.
         if (info.interpolation == InterpolationPolicy::Logarithmic &&
+            info.minValue <= 0.0f) {
+            return false;
+        }
+        if (info.normalisation == NormalisationCurve::Logarithmic &&
             info.minValue <= 0.0f) {
             return false;
         }
@@ -120,6 +128,10 @@ float normaliseParameter(ParameterId id, float value) {
         return 0.0f;
     }
     const float clamped = clampParameterValue(id, value);
+    if (info->normalisation == NormalisationCurve::Logarithmic) {
+        return std::log(clamped / info->minValue) /
+               std::log(info->maxValue / info->minValue);
+    }
     return (clamped - info->minValue) / (info->maxValue - info->minValue);
 }
 
@@ -132,6 +144,9 @@ float denormaliseParameter(ParameterId id, float normalised) {
         return info->defaultValue;
     }
     const float unit = std::clamp(normalised, 0.0f, 1.0f);
+    if (info->normalisation == NormalisationCurve::Logarithmic) {
+        return info->minValue * std::pow(info->maxValue / info->minValue, unit);
+    }
     return info->minValue + unit * (info->maxValue - info->minValue);
 }
 

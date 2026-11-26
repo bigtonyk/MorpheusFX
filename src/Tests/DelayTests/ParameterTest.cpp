@@ -72,7 +72,13 @@ void test_parameter_normalisation() {
         }
 
         const float range = info->maxValue - info->minValue;
-        const float middle = info->minValue + 0.5f * range;
+        // A logarithmic curve spreads travel by ratio, so the midpoint is the
+        // geometric mean; a linear one puts the arithmetic mean there. Either way,
+        // 0.5 of the travel is 0.5 in normalised space.
+        const bool logarithmic =
+            info->normalisation == MorphFX::NormalisationCurve::Logarithmic;
+        const float middle = logarithmic ? std::sqrt(info->minValue * info->maxValue)
+                                         : info->minValue + 0.5f * range;
 
         CHECK_NEAR(MorphFX::normaliseParameter(id, middle), 0.5f, 1e-5f);
         CHECK_NEAR(MorphFX::denormaliseParameter(id, 0.5f), middle, range * 1e-5f);
@@ -89,6 +95,35 @@ void test_parameter_normalisation() {
     }
 
     std::cout << "[PASS] parameters: normalise/denormalise round-trip\n";
+}
+
+void test_parameter_curves() {
+    // The curve is part of the contract, so these are pinned values rather than
+    // recomputed from the table: a loop that reads the curve from the metadata would
+    // agree with whatever the metadata says, including a wrong curve. What a host
+    // shows halfway along an automation lane has to be the geometric middle for a
+    // ratio parameter and the arithmetic middle for a linear one.
+    const auto midpoint = [](MorphFX::ParameterId id) {
+        return MorphFX::denormaliseParameter(id, 0.5f);
+    };
+
+    // sqrt(20 * 20000) = 632.4555 - not the 10010 Hz a linear travel would give.
+    CHECK_NEAR(midpoint(MorphFX::ParameterId::FilterCutoffHz), 632.4555f, 0.01f);
+    // sqrt(0.01 * 20) = 0.4472 Hz - not 10.005 Hz.
+    CHECK_NEAR(midpoint(MorphFX::ParameterId::LfoFrequencyHz), 0.4472f, 1e-4f);
+    // sqrt(0.5 * 20) = 3.1623 - not 10.25.
+    CHECK_NEAR(midpoint(MorphFX::ParameterId::FilterResonance), 3.1623f, 1e-3f);
+    // Delay stays linear: half the travel is half of 2000 ms.
+    CHECK_NEAR(midpoint(MorphFX::ParameterId::DelayTimeAMs), 1000.0f, 1e-3f);
+
+    // A ratio curve gives equal travel to equal ratios: one more octave up from
+    // 100 Hz must sit half an octave's worth further along than 100 Hz does.
+    const float at100 = MorphFX::normaliseParameter(MorphFX::ParameterId::FilterCutoffHz, 100.0f);
+    const float at200 = MorphFX::normaliseParameter(MorphFX::ParameterId::FilterCutoffHz, 200.0f);
+    const float at400 = MorphFX::normaliseParameter(MorphFX::ParameterId::FilterCutoffHz, 400.0f);
+    CHECK_NEAR(at200 - at100, at400 - at200, 1e-5f);
+
+    std::cout << "[PASS] parameters: curves put the geometric middle at 0.5\n";
 }
 
 void test_parameter_clamping_and_unknown_ids() {

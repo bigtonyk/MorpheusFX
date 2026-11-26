@@ -114,9 +114,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
         const MorphFX::ParameterInfo* const info = MorphFX::getParameterInfo(parameter);
         jassert(info != nullptr);
         jassert(defaultValue >= info->minValue && defaultValue <= info->maxValue);
+
+        // The host's 0..1 travel comes from the core's own mapping, not from a range
+        // built here: the curve a host draws an automation lane on has to be the one
+        // normaliseParameter() reports, or the two disagree about what 0.5 means.
+        const juce::NormalisableRange<float> range(
+            info->minValue, info->maxValue,
+            [parameter](float, float, float unit) {
+                return MorphFX::denormaliseParameter(parameter, unit);
+            },
+            [parameter](float, float, float value) {
+                return MorphFX::normaliseParameter(parameter, value);
+            });
         layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{id, 1}, name,
-            juce::NormalisableRange<float>(info->minValue, info->maxValue), defaultValue,
+            juce::ParameterID{id, 1}, name, range, defaultValue,
             juce::AudioParameterFloatAttributes().withLabel(info->unit)));
     };
 

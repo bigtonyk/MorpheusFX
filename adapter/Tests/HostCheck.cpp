@@ -212,6 +212,30 @@ int main(int argc, char** argv)
     std::printf("parameters: %d\n", plugin->getParameters().size());
     dumpParameters(*plugin);
 
+    // The cutoff is laid out logarithmically in the core parameter table, so the middle
+    // of the host's travel must be the geometric mean of 20 Hz and 20 kHz rather than
+    // the arithmetic mean of 10010 Hz. This is the mapping a host draws its automation
+    // lane on, so the check goes through the parameter the host holds, not the core.
+    //
+    // A hosted VST3 parameter carries no range object, so the value at a normalised
+    // position is only visible as the string the plugin reports for it - which is
+    // exactly what a host displays and stores in an automation lane.
+    bool cutoffIsLogarithmic = false;
+    if (auto* const cutoff = findParameter(*plugin, "a7", "A: Filter Cutoff"))
+    {
+        constexpr float kExpectedMiddleHz = 632.4555f;
+        const juce::String text = cutoff->getText(0.5f, 32);
+        const float middle = text.getFloatValue();
+        cutoffIsLogarithmic = std::abs(middle - kExpectedMiddleHz) < 0.5f;
+        std::printf("cutoff mapping: 0.5 -> \"%s\" (geometric middle %.2f)%s\n",
+                    text.toRawUTF8(), static_cast<double>(kExpectedMiddleHz),
+                    cutoffIsLogarithmic ? "" : " MISMATCH");
+    }
+    else
+    {
+        std::printf("cutoff mapping: A: Filter Cutoff not found\n");
+    }
+
     // A block of 1 kHz sine, processed in place: the graph has to change it for the
     // processing check to mean anything.
     juce::AudioBuffer<float> buffer(2, kBlockSize);
@@ -370,8 +394,8 @@ int main(int argc, char** argv)
 
     plugin->releaseResources();
 
-    std::printf("RESULT load=ok process=%s programs=%s state=%s\n",
+    std::printf("RESULT load=ok process=%s programs=%s state=%s cutoff=%s\n",
                 processes ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
-                recallsState ? "ok" : "FAILED");
-    return (processes && programsAffectAudio && recallsState) ? 0 : 1;
+                recallsState ? "ok" : "FAILED", cutoffIsLogarithmic ? "ok" : "FAILED");
+    return (processes && programsAffectAudio && recallsState && cutoffIsLogarithmic) ? 0 : 1;
 }
