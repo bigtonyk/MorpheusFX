@@ -15,7 +15,6 @@ constexpr int kButtonWidth = 52;
 constexpr int kButtonHeight = 26;
 constexpr int kButtonGap = 8;
 constexpr int kTextPadding = 6;
-constexpr int kTextWidthSteps = 256;
 constexpr int kProgramRowHeight = 24;
 constexpr int kProgramLabelWidth = 64;
 constexpr int kProgramChoiceWidth = 180;
@@ -59,24 +58,50 @@ juce::Font textBoxFont()
     return juce::Label().getFont();
 }
 
-/// Width the slider's number strings need, measured across the whole travel rather
-/// than at the two endpoints: rounding to two decimals can add a digit ("999.995"
-/// draws as "1000.00"), and a negative sign makes the lower end the wider one.
+/// Width the slider's number strings need, taken from the widest text the box can show
+/// rather than by sampling the travel: rounding to two decimals can add a digit
+/// ("999.995" draws as "1000.00"), and a value between the ends can have wider digits
+/// than either end.
+///
+/// Measuring is the expensive part of building the editor, and sampling every step cost
+/// 257 glyph measurements per slider - thirty-five sliders, tens of seconds of CPU before
+/// the standalone window could appear.
 int textBoxWidthFor(const juce::Slider& slider)
 {
     const juce::Font font = textBoxFont();
-    const double minimum = slider.getMinimum();
-    const double maximum = slider.getMaximum();
     int widest = 0;
-    for (int step = 0; step <= kTextWidthSteps; ++step)
-    {
-        const auto value =
-            static_cast<float>(minimum + (maximum - minimum) * step / kTextWidthSteps);
-        const juce::String text = PluginProcessor::parameterText(value);
+    const auto widen = [&widest, &font](const juce::String& text) {
         // Rounded up, so the padding is the padding and not what rounding left of it.
         const float glyphWidth = juce::GlyphArrangement::getStringWidth(font, text);
         widest = juce::jmax(widest, static_cast<int>(std::ceil(glyphWidth)));
+    };
+
+    // The two ends, in the text their sliders actually show. Formatting them here means
+    // the rounding carry is already accounted for: a range ending at 999.995 shows
+    // "1000.00" in the box, and that is the string measured.
+    const juce::String minimumText =
+        PluginProcessor::parameterText(static_cast<float>(slider.getMinimum()));
+    const juce::String maximumText =
+        PluginProcessor::parameterText(static_cast<float>(slider.getMaximum()));
+    widen(minimumText);
+    widen(maximumText);
+
+    // The widest text the range can produce: the longer end carries the most integer
+    // digits, plus a sign when the negative end is the longer one. Measuring that shape
+    // with the widest digit in every place covers the values between the ends, whose
+    // digits can be wider than either end's.
+    const juce::String& longest =
+        minimumText.length() > maximumText.length() ? minimumText : maximumText;
+    juce::String shape;
+    for (auto pointer = longest.begin(); pointer != longest.end(); ++pointer)
+    {
+        const juce::juce_wchar character = *pointer;
+        shape << (juce::CharacterFunctions::isDigit(character)
+                      ? static_cast<juce::juce_wchar>('9')
+                      : character);
     }
+    widen(shape);
+
     return juce::jmax(44, widest + kTextPadding);
 }
 
