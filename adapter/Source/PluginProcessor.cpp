@@ -575,6 +575,10 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     // is no second copy to keep in step.
     if (auto xml = m_state.copyState().createXml())
     {
+        // The program a state came from is not derivable from the parameters: ten of the
+        // eighteen programs store the same all-default values, and a host can restore a
+        // state before it publishes the values. The index is written beside them.
+        xml->setAttribute("currentProgram", m_currentProgram.load(std::memory_order_relaxed));
         copyXmlToBinary(*xml, destData);
     }
 }
@@ -597,6 +601,16 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // from them rather than read from anywhere else.
     m_state.replaceState(state);
     syncProgramsFromParameters();
+
+    // The index travels with the state, and is the only way to name it exactly: ten of the
+    // eighteen programs store the same all-default values, so comparing the parameters
+    // would report the first program holding them rather than the one that was loaded. A
+    // state written before the index existed leaves the index as it is.
+    const int savedProgram = xml->getIntAttribute("currentProgram", -1);
+    if (juce::isPositiveAndBelow(savedProgram, getNumPrograms()))
+    {
+        m_currentProgram.store(savedProgram, std::memory_order_relaxed);
+    }
 
     if (m_engine.isPrepared())
     {
