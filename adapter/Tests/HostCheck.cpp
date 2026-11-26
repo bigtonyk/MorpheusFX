@@ -223,11 +223,13 @@ int main(int argc, char** argv)
     // formats two decimals, so the exact string is part of the contract: it has to be
     // short enough to read in a value column and in the editor's text box.
     bool cutoffIsLogarithmic = false;
+    bool typedTextParses = false;
     if (auto* const cutoff = findParameter(*plugin, "a7", "A: Filter Cutoff"))
     {
+        constexpr float kMiddle = 0.5f;
         constexpr float kExpectedMiddleHz = 632.4555f;
         const juce::String expected = "632.46";
-        const juce::String text = cutoff->getText(0.5f, 32);
+        const juce::String text = cutoff->getText(kMiddle, 32);
         const float middle = text.getFloatValue();
         const bool twoDecimals = text == expected;
         cutoffIsLogarithmic = twoDecimals && std::abs(middle - kExpectedMiddleHz) < 0.5f;
@@ -236,10 +238,29 @@ int main(int argc, char** argv)
                     text.toRawUTF8(), twoDecimals ? "yes" : "no", expected.toRawUTF8(),
                     static_cast<double>(kExpectedMiddleHz),
                     cutoffIsLogarithmic ? "" : " MISMATCH");
+
+        // Text typed into a host's value field - or into the editor's text box - has
+        // to come back as a value, not only as a label: a formatter without a working
+        // parser shows a number the user cannot enter. This is the host's own call:
+        // getValueForText() -> VST3 getParamValueByString() -> the parameter's
+        // string-to-value function. Checked without setting the value: getValue()
+        // afterwards would only read back the host's cache, which setValueNotifyingHost
+        // had just written, and the string a value formats to is the mapping check
+        // above.
+        //
+        // A lost parse cannot pass as a near miss: JUCE's fallback strips the string to
+        // its digits and reads 632.46 as *normalised* (clamped to 1.0), and a parser
+        // that ignored the text would return the default 1.0 too.
+        const float typedValue = cutoff->getValueForText("632.46");
+        typedTextParses = std::abs(typedValue - kMiddle) < 1.0e-4f;
+        std::printf("typed text: \"632.46\" -> %.4f normalised (expected %.4f)%s\n",
+                    static_cast<double>(typedValue), static_cast<double>(kMiddle),
+                    typedTextParses ? "" : " MISMATCH");
     }
     else
     {
         std::printf("cutoff mapping: A: Filter Cutoff not found\n");
+        std::printf("typed text: A: Filter Cutoff not found\n");
     }
 
     // A block of 1 kHz sine, processed in place: the graph has to change it for the
@@ -400,8 +421,12 @@ int main(int argc, char** argv)
 
     plugin->releaseResources();
 
-    std::printf("RESULT load=ok process=%s programs=%s state=%s cutoff=%s\n",
+    std::printf("RESULT load=ok process=%s programs=%s state=%s cutoff=%s typed=%s\n",
                 processes ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
-                recallsState ? "ok" : "FAILED", cutoffIsLogarithmic ? "ok" : "FAILED");
-    return (processes && programsAffectAudio && recallsState && cutoffIsLogarithmic) ? 0 : 1;
+                recallsState ? "ok" : "FAILED", cutoffIsLogarithmic ? "ok" : "FAILED",
+                typedTextParses ? "ok" : "FAILED");
+    return (processes && programsAffectAudio && recallsState && cutoffIsLogarithmic &&
+            typedTextParses)
+               ? 0
+               : 1;
 }

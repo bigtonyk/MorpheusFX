@@ -177,12 +177,13 @@ load: ok
 parameters: 22
   ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass
 cutoff mapping: 0.5 -> "632.46" (two decimals yes, expected 632.46, geometric middle 632.46)
+typed text: "632.46" -> 0.5000 normalised (expected 0.5000)
 process: finite=yes output_energy=39.303238 difference_energy=89.134972
 program automation: echo_energy=0.065280 pre_echo_energy=0.000000
 state: 1210 bytes
 state record: single=yes (plugin_state=823 bytes, programs_child=absent, param_entries=present)
 state recall: position=1.0000 (1.0000) curve=0.7800 (0.7800) duration=0.0083 (0.0083) A_delay=0.2000 (0.2000)
-RESULT load=ok process=ok programs=ok state=ok cutoff=ok
+RESULT load=ok process=ok programs=ok state=ok cutoff=ok typed=ok
 ```
 
 `cutoff mapping` is the assertion that the host's travel is laid out logarithmically. A
@@ -198,6 +199,19 @@ value typed into a host's field is honoured rather than rounded away on the way 
 default for `AudioParameterFloat` is the raw float, and a host showed it in full:
 `632.4555054` - more digits than a host's value column or a 14 px text box can hold.
 The check therefore asserts the exact string ("632.46"), not just its numeric value.
+
+`typed text` closes the other direction, so the parser cannot rot behind the
+formatter. `getValueForText("632.46")` on the hosted parameter has to return 0.5, the
+geometric middle again, and it is checked without setting the value: reading the
+parameter back afterwards would only show the host's cache, which the set had just
+written, and the string a value formats to is already `cutoff mapping`. The call
+travels the path a host uses: host parameter -> VST3 `getParamValueByString` ->
+`AudioParameterFloat`'s string-to-value function. A lost parse cannot pass as a near
+miss: JUCE's fallback when a plugin does not answer strips the input to its digits and
+treats 632.46 as *normalised*, which clamps to 1.0, and a parser that ignored the text
+would return the default 1.0 as well. The check bites: making the parser clamp its
+input the way a normalised-value reader would returns 0.0 normalised and reports
+`typed=FAILED`.
 
 `state record` is the assertion that the programs are stored once. It has to look inside
 the plugin's own state rather than at the host blob: a hosted VST3 keeps its component
