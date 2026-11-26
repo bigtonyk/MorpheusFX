@@ -1,0 +1,231 @@
+# Phase 3 - what ENVELOPE should drive, and how a program carries that
+
+Status: design, with the slice built and passing in the working tree at the time of writing
+(ids 18/19, the `Stepped` policy and the engine-side plumbing) but not yet committed; no
+program assigns a destination yet, and the evidence table in section 5 is still a proposal. The document was checked against `src/Core/Parameter.{h,cpp}`,
+`src/Core/CoreEngine.cpp`, `src/Core/MorphController.cpp` and
+`adapter/Source/PluginProcessor.{h,cpp}`; where an earlier draft contradicted the code, the
+code won and the draft was cut.
+
+## 1. What the original actually does
+
+`Phase-3-Source-Matrix.md` establishes the control's kind, not one destination:
+
+> ENVELOPE - Dynamic sensitivity, 1 = off, 64 = max, derived from the left input when both
+> are used.
+
+Its effect is named per program, and only where the manual's description was read:
+
+| Pair | Side | What the envelope moves | Grade |
+|------|------|-------------------------|-------|
+| 1 Reflexion | A | "stereo envelope detune", a moderate doubling on loud attacks | A verified, B unread |
+| 9 Deja Vu | A | envelope-controlled output into a panner and stereo glide | both verified |
+| 9 Deja Vu | B | envelope controls the input/feedback mix | both verified |
+| 12 Sweep | A | envelope **decreasing** glide depth | A verified |
+| 13 Shadow | B | a dynamic lo-pass filter used as master tone control | both verified |
+| 14 Cycloid | A | dynamic stereo lo-pass filter across the outputs | both verified |
+| 15 Blean | A | envelope detune | both verified |
+
+Three consequences:
+
+1. **The destination is structural, not a value.** Two programs with identical numbers can
+   differ in what the envelope does, so a destination has to travel with the program.
+2. **Sign matters.** Sweep decreases its depth as the envelope rises.
+3. **Attack, release and destination are not in the manual.** The matrix lists them under
+   "needs a person or hardware" (item 8). Any numbers here are assumptions and are labelled
+   as such.
+
+Nine of the sixteen pairs say nothing about the envelope (2, 3, 4, 5, 6, 8, 10, 11, 16), and
+that silence is not evidence of "off". They ship with no destination.
+
+## 2. Which destinations this engine can host
+
+Only parameters the engine already moves, with the range each one really has in
+`Parameter.cpp`:
+
+| Destination | Parameter | Its range | Bears on |
+|-------------|-----------|-----------|--------|
+| `LfoDepth` | `LfoDepthMs` | 0 .. 2000 ms | Reflexion A, Blean A, Sweep A (glide read as modulation depth) |
+| `Lfo2Depth` | `Lfo2DepthMs` | 0 .. 2000 ms | a detune on the echo side |
+| `FeedbackA` | `FeedbackA` | -0.9 .. 0.9 | Deja Vu B (input/feedback mix) |
+| `FeedbackB` | `FeedbackB` | -0.9 .. 0.9 | the same, cross-feed variants |
+| `CrossFeedback` | `CrossFeedback` | -0.9 .. 0.9 | the same where FEEDBACK 2 is a mix (D4) |
+| `FilterCutoff` | `FilterCutoffHz` | 20 .. 20000 Hz | Shadow B, Cycloid A |
+| `EchoFxLevel` | `EchoFxLevel` | 0 .. 1 | Deja Vu A ("envelope-controlled output") |
+| `None` | - | - | the default, and every program with no evidence |
+
+The offset law is one line, applied to the destination's value before the engine consumes it:
+
+```
+offset   = envelope * follow * amount * span(destination)
+applied  = clamp(destinationValue + offset, itsRange)
+```
+
+`envelope` (id 15, 0..1) stays the player-facing sensitivity, so 0 makes the feature inert
+whatever a program asks for. `span` is the parameter's own range, except for
+`FilterCutoff` where it is ±4 octaves - the placeholder's existing interval in
+`CoreEngine.cpp`, kept because a cutoff is heard in ratios, not hertz. That exception is a
+choice, not a measurement.
+
+`follow` is the existing one-pole peak follower (10 ms up, 150 ms down, left input). Those
+times stay engine constants: nothing in the evidence says they are per program, and making
+them program data without a measurement or a specification would be inventing a value.
+
+Deliberately **not** destinations:
+
+- **Panner width** (Reflexion A, Deja Vu A, Shimmer B): there is no panner in the engine.
+- **Pitch glide** (Sweep A, Deja Vu A): the engine's morph duration is not pitch glide. Sweep
+  is mapped to `LfoDepth` with a negative amount and that substitution is recorded in its
+  row, not hidden.
+- **Tuning detune** (Reflexion A, Blean A): a modulated delay's depth in milliseconds is
+  what produces detune here, so the depth parameter is the target; the program table does
+  not claim to detune.
+- **Ring modulation** (Blean B): the envelope is not named there and there is no ring
+  modulator.
+
+## 3. The data model: two more program parameters
+
+The processor's contract, from `PluginProcessor.h`, is explicit:
+
+> The parameters are the single source of truth ... state is the parameter tree alone ...
+> There is deliberately no second copy of the programs in the state.
+
+An earlier draft put destinations in a `<envelope>` child of the state tree and a bespoke
+`setEnvelopeTarget()` on the processor. Both contradict that contract, and the host check
+asserts it (`state record: single=yes (..., programs_child=absent, ...)`). Cut. The target
+travels as parameters, which the existing machinery already saves, restores, automates,
+writes from a program and morphs:
+
+- `ParameterId::EnvelopeDestination = 18`, range 0 .. 7 (one per entry in §2's table), linear
+  normalisation, **stepped** interpolation. Built as a numeric parameter rather than a choice
+  control, so the editor draws it as a rotary and it shows two decimals.
+- `ParameterId::EnvelopeAmount = 19`, range -1 .. 1, linear, linear interpolation.
+
+Both go into `kProgramParameters` in id order, which makes them program values with no new
+machinery: `Program::values` is sized from `kProgramParameterCount`, `setCurrentProgram()`
+writes them, `syncProgramsFromParameters()` picks them up, the editor's per-side grid grows
+and the state tree carries them as ordinary entries. `Program` itself gains no fields.
+
+What this costs, all of it visible in code:
+
+- **InterpolationPolicy gains `Stepped`.** `MorphController::apply()` publishes one value per
+  parameter from the two endpoints, and `interpolateParameter()` switches on the policy.
+  `None` cannot be reused - the controller skips those ids entirely (line 50), so the value
+  would never reach the engine. `Stepped` takes the nearer endpoint, which is what a
+  non-interpolable choice means.
+- **The engine has to understand a destination.** A `MorphFX::EnvelopeDestination` enum in
+  `src/Core`, with `setParameter()` rounding id 18 to an enum and clamping it, so the engine
+  stays JUCE-free and the conversion happens once per block, not per sample.
+- **One destination per morph position, not one per side.** Because the controller publishes
+  a single value per parameter, a morph that crosses two different destinations steps at the
+  nearest endpoint. In the original each effect carries its own destination, so a pair whose
+  two sides differ (Blean A detune, B ring-mod) is only half representable: the envelope
+  follows the nearer side. This is a limitation of the morph model, recorded here rather
+  than papered over.
+
+The alternative - adapter-only parameters outside `ParameterId` - was rejected because the
+processor's own docs define program parameters as every id except the morph group; a third
+kind of parameter would need its own save, restore, program and editor paths, which is more
+code for a weaker guarantee.
+
+## 4. How the engine applies it
+
+Paths today (`CoreEngine::processChunk`): `LfoDepthMs` and `FeedbackA` are consumed only on
+path A, `Lfo2DepthMs` and `FeedbackB` only on path B, `ModFxLevel` scales A's output and
+`EchoFxLevel` B's, `CrossFeedback` is the shared loop gain, and the filter runs once after the
+crossfade. So:
+
+- Path-local destinations are applied where their value is consumed. No destination needs a
+  new signal path.
+- `EchoFxLevel` is path B's level specifically; mapping Deja Vu A's "envelope-controlled
+  output" onto it is a substitution, not a reading of the manual.
+- **`CrossFeedback` and both feedback gains.** The offset is clamped to ±0.9 (the
+  parameter's range) *before* use. `limitCrossGain()` caps `cross` at 0.9 and at
+  `0.95 - max(|selfA|, |selfB|)` per sample, so it bounds cross while self gains stay inside
+  their range: a self gain driven to 0.9 leaves at most 0.05 of cross and the loop stays at
+  0.95. What it cannot do is rescue a self gain pushed past 0.9, which is exactly why the
+  clamp above is the safety measure and the limiter is not.
+- The cutoff offset is applied where `applyFilterCoefficients()` is called (the placeholder's
+  call site), then clamped to 20 Hz .. 20 kHz. That call is once per chunk, before the
+  sample loop, so the cutoff follows the follower from the previous chunk - up to one chunk
+  of lag, which is the placeholder's existing behaviour and not something this design
+  changes.
+- `destination == None` means the follower is computed and multiplied by nothing; the
+  placeholder stops being what the parameter means.
+
+## 5. Program assignments
+
+Proposals, with the grade of the evidence behind each. `None` wherever the matrix does not
+name an envelope use.
+
+| Pair | A | B | Note |
+|------|---|---|------|
+| 1 Reflexion | `LfoDepth`, + | `None` | "moderate doubling on loud attacks"; B unread |
+| 2 Atmosphere | `None` | `None` | nothing stated |
+| 3 Orbits | `None` | `None` | nothing stated |
+| 4 Centrifuge | `None` | `None` | nothing stated |
+| 5 Aerosol | `None` | `None` | nothing stated |
+| 6 Mosaic | `None` | `None` | nothing stated (A unread) |
+| 7 Maze | `None` | `None` | A inferred from elimination |
+| 8 Duo | `None` | `None` | nothing stated |
+| 9 Deja Vu | `EchoFxLevel`, sign unknown | `FeedbackA`, sign unknown | A: "envelope-controlled output"; B: "input/feedback mix" |
+| 10 Choir | `None` | `None` | nothing stated |
+| 11 Shimmer | `None` | `None` | amplitude modulation only; envelope not named |
+| 12 Sweep | `LfoDepth`, **negative** | `None` | "envelope decreasing glide depth", mapped to modulation depth |
+| 13 Shadow | `None` | `FilterCutoff`, sign unknown | "dynamic lo-pass ... master tone control" |
+| 14 Cycloid | `FilterCutoff`, sign unknown | `None` | "dynamic stereo lo-pass across the outputs" |
+| 15 Blean | `LfoDepth`, sign unknown | `None` | "envelope detune"; B is ring-mod feedback |
+| 16 Fractal | `None` | `None` | description page not extracted |
+
+Magnitude is not in the table because `envelope` already carries it per side: a program sets
+its sensitivity, and `EnvelopeAmount` says how far the destination may travel. Twenty-five
+of the thirty-two sides ship with no destination; the seven that have one carry a sign only
+where the manual states one.
+
+## 6. What the current checks have to become
+
+- `HostCheck.cpp:217` expects 35 parameters, with a comment explaining 23 + 12. Four new
+  parameters (two ids × two sides) make it 39 and 23 + 16.
+- The `state` case asserts `plugin_state` bytes and `param_entries=present`; the byte count
+  moves with four more entries, and line 1069's "all 35" comment moves with it. Its
+  structural claim - `single=yes`, `programs_child=absent` - stays true, because this design
+  adds no child. That assertion is the reason it must not be relaxed.
+- The `envelope` case sets the sensitivity and expects the render to move. It now has to set
+  a destination as well, like any other parameter; there is no processor API to bypass.
+- `Slapback` in `buildPrograms()` is brace-initialised with thirty numbers and needs four
+  more per side (two ids), and the editor's fifteen rotaries per side become seventeen, one
+  of which is a choice rather than a rotary. The layout decision stays with the
+  implementation, as `Phase-3-Control-Mapping.md` says.
+
+## 7. Verification plan
+
+- **Core:** follower attack/release against closed-form one-pole values; the offset law per
+  destination with its clamp; a feedback offset at the clamp leaves the loop limiter intact;
+  a stepped parameter takes the nearer endpoint across a morph.
+- **Programs:** loading a program writes eighteen values per side; save and reload in a fresh
+  instance restores destination and amount; an old state with no ids 18/19 loads with
+  `EnvelopeDestination = 0` and amount 0, which is inert.
+- **Host check:** three envelope cases - `None` with sensitivity 1 is sample-identical to
+  sensitivity 0; `FilterCutoff` with sensitivity 1 reproduces today's 23% window change;
+  `LfoDepth` with sensitivity 1 moves path A's modulation and not path B's (the per-path
+  claim that the destination table makes).
+- **Mutations:** ignore the destination (the cutoff case passes, the depth case fails); drop
+  the amount sign (the Sweep-style negative case fails); ignore `envelope` (only the
+  sensitivity assertions fail).
+
+## 8. Open questions, all of which need the unit
+
+1. The direction of "dynamic lo-pass": does a louder input open or close Shadow B?
+2. The millisecond magnitude of "detune" for Reflexion A and Blean A.
+3. Whether Deja Vu A's "envelope-controlled output" is the effect level, the echo level or
+   the dry/wet mix.
+4. Attack and release times, and whether the original stores them per effect.
+5. Whether a program whose two sides use the same effect has one envelope or two - the morph
+   model above can only express one destination at a time, so this decides whether the
+   limitation matters in practice.
+
+## 9. Not in scope here
+
+The implementation; the program inventory (task 4's preset dumps); names in shipped UI (legal
+review, matrix item 7); a panner, a pitch glide, or ring modulation, which would be new DSP
+rather than a destination for the envelope.
