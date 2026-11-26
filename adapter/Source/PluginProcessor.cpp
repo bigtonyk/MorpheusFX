@@ -33,6 +33,42 @@ float defaultForSide(MorphFX::ParameterId id, char side)
     return MorphFX::getParameterInfo(id)->defaultValue;
 }
 
+constexpr std::size_t kProgramValueCount = 2 * PluginProcessor::kProgramParameterCount;
+
+struct Program
+{
+    const char* name;
+    std::array<float, kProgramValueCount> values; ///< A's nine, then B's nine
+};
+
+/// The factory list. These are working programs, not the verified classic inventory:
+/// Phase 3's source matrix replaces their contents, and the mechanism - one complete
+/// A/B pair per program, written into the parameters - is what stays.
+std::array<Program, 2> buildPrograms()
+{
+    std::array<Program, 2> programs{};
+
+    programs[0].name = "Init";
+    for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+    {
+        const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+        programs[0].values[i] = defaultForSide(id, 'a');
+        programs[0].values[PluginProcessor::kProgramParameterCount + i] =
+            defaultForSide(id, 'b');
+    }
+
+    // Values in the parameter's own unit, in kProgramParameters order: delay A, delay
+    // B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
+    // resonance - for A, then the same nine for B.
+    programs[1] = {"Slapback",
+                   {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
+                    180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f}};
+
+    return programs;
+}
+
+const std::array<Program, 2> kPrograms = buildPrograms();
+
 } // namespace
 
 PluginProcessor::PluginProcessor()
@@ -47,9 +83,14 @@ PluginProcessor::PluginProcessor()
 
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
+        m_programParameters[0][i] =
+            m_state.getParameter(programParameterId(kProgramParameters[i], 'a'));
+        m_programParameters[1][i] =
+            m_state.getParameter(programParameterId(kProgramParameters[i], 'b'));
         m_programA[i] = m_state.getRawParameterValue(programParameterId(kProgramParameters[i], 'a'));
         m_programB[i] = m_state.getRawParameterValue(programParameterId(kProgramParameters[i], 'b'));
         jassert(m_programA[i] != nullptr && m_programB[i] != nullptr);
+        jassert(m_programParameters[0][i] != nullptr && m_programParameters[1][i] != nullptr);
     }
 
     // The parameters are the source of truth for both ends: fold their values into
@@ -195,6 +236,60 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
         return false;
     }
     return layouts.getMainInputChannelSet() == out;
+}
+
+int PluginProcessor::getNumPrograms()
+{
+    return static_cast<int>(kPrograms.size());
+}
+
+int PluginProcessor::getCurrentProgram()
+{
+    return m_currentProgram.load(std::memory_order_relaxed);
+}
+
+const juce::String PluginProcessor::getProgramName(int index)
+{
+    if (!juce::isPositiveAndBelow(index, getNumPrograms()))
+    {
+        return {};
+    }
+    return kPrograms[static_cast<std::size_t>(index)].name;
+}
+
+void PluginProcessor::changeProgramName(int, const juce::String&)
+{
+    // The factory programs are fixed; renaming arrives with user registers.
+}
+
+void PluginProcessor::setCurrentProgram(int index)
+{
+    if (!juce::isPositiveAndBelow(index, getNumPrograms()))
+    {
+        return;
+    }
+
+    // A program is written into the parameters, the same values automation writes, so
+    // the host, the editor and the DSP read one copy and there is nothing to keep in
+    // step. Measured through JUCE's VST3 hosting, a selection arrives on the message
+    // thread from the edit controller's program parameter, outside processBlock(); a
+    // host that automates the Program parameter instead delivers it from a block. This
+    // stores an atomic and writes parameters either way, and takes no lock of its own.
+    const Program& program = kPrograms[static_cast<std::size_t>(index)];
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+        {
+            if (auto* parameter = m_programParameters[side][i])
+            {
+                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
+                    kProgramParameters[i],
+                    program.values[side * kProgramParameterCount + i]));
+            }
+        }
+    }
+
+    m_currentProgram.store(index, std::memory_order_relaxed);
 }
 
 void PluginProcessor::syncProgramsFromParameters()

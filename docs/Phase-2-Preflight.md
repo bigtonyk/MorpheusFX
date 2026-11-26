@@ -174,16 +174,17 @@ The class id carries the `Mfx1` / `Mfx2` manufacturer and plug-in codes from
 ```
 found: MorphFX (VST3)
 load: ok
-parameters: 22
-  ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass
+parameters: 23
+  ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass, 1 Program
 cutoff mapping: 0.5 -> "632.46" (two decimals yes, expected 632.46, geometric middle 632.46)
 typed text: "632.46" -> 0.5000 normalised (expected 0.5000)
 process: finite=yes output_energy=39.303238 difference_energy=89.134972
 program automation: echo_energy=0.065280 pre_echo_energy=0.000000
+program list: 2 programs, program 1 "Slapback": A end 120.00 -> 0.00 ms, B end 180.00 -> 375.00 ms
 state: 1210 bytes
 state record: single=yes (plugin_state=823 bytes, programs_child=absent, param_entries=present)
 state recall: position=1.0000 (1.0000) curve=0.7800 (0.7800) duration=0.0083 (0.0083) A_delay=0.2000 (0.2000)
-RESULT load=ok process=ok programs=ok state=ok cutoff=ok typed=ok
+RESULT load=ok process=ok programs=ok bank=ok state=ok cutoff=ok typed=ok
 ```
 
 `cutoff mapping` is the assertion that the host's travel is laid out logarithmically. A
@@ -218,7 +219,8 @@ the plugin's own state rather than at the host blob: a hosted VST3 keeps its com
 state in `<IComponent>` as "<length>.<base64>", so searching the host blob only ever
 sees the wrapper's XML. The check decodes that level and requires the plugin's state to
 contain no `MORPHFX_PROGRAMS` element; adding one back fails it
-(`plugin_state=827 bytes, programs_child=present`, `state=FAILED`).
+(`plugin_state=827 bytes, programs_child=present`, `state=FAILED` - the byte counts move
+with the parameter values, so only the element names and the verdict are the assertion).
 
 The state recall line covers all three morph controls and one program parameter, and
 compares them at a normalised tolerance of 1e-4: a 0.01 tolerance on the duration's
@@ -234,7 +236,8 @@ parameter list: with the morph at A, automating A's delay to 400 ms moves an imp
 echo to 400 ms (energy 0.065 there, nothing before it).
 
 Two things that check turned up: JUCE's VST3 wrapper adds a `Bypass` parameter of its
-own (hence 22, not 21), and the hosted parameters do not implement
+own, and a `Program` parameter for the program list that Phase 3 adds, so the count is
+23 rather than 21 - and the hosted parameters do not implement
 `AudioProcessorParameterWithID`, so a host-side check has to match them by name - the
 ids in `Parameter.h` are the persisted contract and are not what a host surfaces here.
 

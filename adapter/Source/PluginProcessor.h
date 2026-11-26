@@ -89,11 +89,14 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 4.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return "MorphFX"; }
-    void changeProgramName(int, const juce::String&) override {}
+    /// @brief Host program list. A program is one complete A/B pair, written into the
+    ///        parameters, which stay the single source of truth. The contents are
+    ///        working programs until the verified classic inventory replaces them.
+    int getNumPrograms() override;
+    int getCurrentProgram() override;
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
+    void changeProgramName(int index, const juce::String& newName) override;
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -122,8 +125,17 @@ private:
     std::array<std::atomic<float>*, kProgramParameterCount> m_programA{};
     std::array<std::atomic<float>*, kProgramParameterCount> m_programB{};
 
+    /// The same parameters by id, held so a program change writes them without
+    /// rebuilding an id string and searching the state's table on every write.
+    std::array<std::array<juce::RangedAudioParameter*, kProgramParameterCount>, 2>
+        m_programParameters{};
+
     /// Interleaved scratch for the core's process() contract. Allocated in
     /// prepareToPlay(); processBlock() never resizes it.
     std::vector<float> m_interleaved;
     int m_numChannels{0};
+
+    /// Index of the program last written into the parameters. Read by the host and by
+    /// the VST3 wrapper's program-change parameter, which can arrive on any thread.
+    std::atomic<int> m_currentProgram{0};
 };

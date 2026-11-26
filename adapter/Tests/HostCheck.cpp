@@ -337,6 +337,54 @@ int main(int argc, char** argv)
         std::printf("program automation: Morph Position or A: Delay A not found\n");
     }
 
+    // Programs: the host's own list. One program is a complete A/B pair, so selecting
+    // one loads both ends into the parameters, not just a name. Both working programs -
+    // Init (the defaults) and Slapback - are exercised, so no row of the table goes
+    // untested. The DSP needs no separate proof: a program writes the parameters
+    // automation writes, and the check above already takes those to the audio.
+    bool programsLoad = false;
+    juce::AudioProcessorParameter* const delayAtEndB =
+        findParameter(*plugin, "b0", "B: Delay A");
+    {
+        const auto normalised = [](float milliseconds) {
+            return MorphFX::normaliseParameter(MorphFX::ParameterId::DelayTimeAMs,
+                                               milliseconds);
+        };
+        const auto milliseconds = [](float normalisedValue) {
+            return static_cast<double>(MorphFX::denormaliseParameter(
+                MorphFX::ParameterId::DelayTimeAMs, normalisedValue));
+        };
+        const auto near = [](float value, float expected) {
+            return std::abs(value - expected) < 1.0e-4f;
+        };
+
+        const int programCount = plugin->getNumPrograms();
+        const juce::String programName = plugin->getProgramName(1);
+
+        // Measured through this host path, a selection is applied before the call
+        // returns - it arrives on the message thread, outside processBlock() - so the
+        // parameters can be read straight away.
+        plugin->setCurrentProgram(1);
+        const float slapbackA = delayA != nullptr ? delayA->getValue() : -1.0f;
+        const float slapbackB = delayAtEndB != nullptr ? delayAtEndB->getValue() : -1.0f;
+
+        // And back to the first program: the values come from the table, not from
+        // whatever the parameters happened to hold, so a selection is absolute.
+        plugin->setCurrentProgram(0);
+        const float initA = delayA != nullptr ? delayA->getValue() : -1.0f;
+        const float initB = delayAtEndB != nullptr ? delayAtEndB->getValue() : -1.0f;
+
+        programsLoad = programCount == 2 && programName == "Slapback" &&
+                       near(slapbackA, normalised(120.0f)) &&
+                       near(slapbackB, normalised(180.0f)) &&
+                       near(initA, normalised(0.0f)) && near(initB, normalised(375.0f));
+        std::printf("program list: %d programs, program 1 \"%s\": A end %.2f -> %.2f ms,"
+                    " B end %.2f -> %.2f ms%s\n",
+                    programCount, programName.toRawUTF8(), milliseconds(slapbackA),
+                    milliseconds(initA), milliseconds(slapbackB), milliseconds(initB),
+                    programsLoad ? "" : " MISMATCH");
+    }
+
     // State: every automated control that is set here - all three morph controls and
     // one program parameter - saved from this instance and restored into a fresh one.
     bool recallsState = false;
@@ -421,12 +469,12 @@ int main(int argc, char** argv)
 
     plugin->releaseResources();
 
-    std::printf("RESULT load=ok process=%s programs=%s state=%s cutoff=%s typed=%s\n",
+    std::printf("RESULT load=ok process=%s programs=%s bank=%s state=%s cutoff=%s typed=%s\n",
                 processes ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
-                recallsState ? "ok" : "FAILED", cutoffIsLogarithmic ? "ok" : "FAILED",
-                typedTextParses ? "ok" : "FAILED");
-    return (processes && programsAffectAudio && recallsState && cutoffIsLogarithmic &&
-            typedTextParses)
+                programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
+                cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
+    return (processes && programsAffectAudio && programsLoad && recallsState &&
+            cutoffIsLogarithmic && typedTextParses)
                ? 0
                : 1;
 }

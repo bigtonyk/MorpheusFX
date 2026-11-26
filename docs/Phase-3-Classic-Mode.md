@@ -1,0 +1,102 @@
+# Phase 3: the program list
+
+Phase 3's first task is a source/verification matrix for the original program inventory.
+That matrix is not assembled yet, and nothing here uses original program names, ranges or
+timings. What this step builds is the mechanism the matrix will fill: a program list the
+host can see, in which one program is a complete A/B pair.
+
+## What a program is
+
+One program is nine values for end A and nine for end B, in `kProgramParameters` order:
+delay A, delay B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
+resonance. Selecting a program writes those eighteen values into the parameters with
+`setValueNotifyingHost()`, not into a second copy of the configuration. The parameters
+stay the single source of truth, so the editor, host automation, saved state and the DSP
+all see the switch - a program adds no state of its own.
+
+`getNumPrograms()`, `getProgramName()`, `getCurrentProgram()` and `setCurrentProgram()`
+are the host-facing surface. JUCE's VST3 wrapper adds a `Program` parameter once the list
+holds more than one entry (hence 23 parameters, not 22) and routes a host's program
+change through it.
+
+Where that call arrives was measured, not assumed. With a temporary print in
+`setCurrentProgram()` reporting `MessageManager::existsAndIsCurrentThread()` and whether a
+block was in progress, selecting program 1 in `HostCheck` produced exactly one call:
+`messageThread=1 inProcessBlock=0`. It comes from the edit controller's program
+parameter, on the message thread, outside `processParameterChanges()` - and the thread
+name was unavailable, because `Thread::getCurrentThread()` is null on the host's main
+thread, which is not a JUCE `Thread`. A host that automates the `Program` parameter
+rather than selecting a program would deliver the change from the processing block, so
+the method only stores an atomic and writes parameters.
+
+Those writes are JUCE's ordinary parameter write: each takes that parameter's listener
+lock and notifies its listeners, which is the call the VST3 wrapper already makes for
+every automation event while a block is being processed. This code adds no lock or
+allocation of its own, but it is not lock-free either, and a program change arriving from
+the processing thread fans eighteen of those notifications into one block. The parameter
+pointers are held from construction, so a selection does not build an id string or
+search the state's table per write.
+
+The measurement removed something too. The check used to process a silent block after
+`setCurrentProgram()` so that the change would "land"; with that block deleted the same
+values are already in the parameters when the call returns, so the block was unnecessary
+and is gone.
+
+The current selection is not part of saved state. `getStateInformation()` writes the
+parameter tree and nothing else, so a reload restores the sound - the sound is in the
+parameters - but the program list reads Init (program 0) in a fresh instance until the
+user selects again. Persisting an index would add a second piece of state that can
+disagree with the parameters it names, and the entries can move as the inventory grows,
+which makes an index the least stable thing to keep. User registers (task 6) will need a
+selection to survive a reload, and that is where the question has to be answered rather
+than assumed.
+
+## The working programs
+
+Two, and provisional: every row is exercised by the host check, and a row no check
+touches would only be invented data. The names are neutral working names, not original
+ones - the original inventory and its naming are a legal-review item.
+
+| Program  | End A delay | End B delay | Character                                    |
+|----------|-------------|-------------|----------------------------------------------|
+| Init     | 0 ms        | 375 ms      | the parameter defaults, i.e. a fresh instance |
+| Slapback | 120 ms      | 180 ms      | short delay, light feedback, bright filter    |
+
+Program 0 is built from the same `defaultForSide()` values the parameters are created
+with, so a fresh instance reports what program 0 holds and nothing drifts if those
+defaults change. Programs are read-only: `changeProgramName()` is a no-op until user
+registers exist to give it something writable.
+
+## Verification
+
+`adapter/Tests/HostCheck.cpp` loads the built `.vst3`, asks the host wrapper for the
+program list, selects program 1 and then program 0, and checks the values that arrive in
+the parameters both times:
+
+```
+program list: 2 programs, program 1 "Slapback": A end 120.00 -> 0.00 ms, B end 180.00 -> 375.00 ms
+RESULT load=ok process=ok programs=ok bank=ok state=ok cutoff=ok typed=ok
+```
+
+The assertion needs the list (two entries), the name the host reports, and the same
+control at both ends of the pair: program 1 at 120 ms for end A and 180 ms for end B,
+then program 0 at 0 ms and 375 ms. Selecting program 0 again is what shows a selection
+is absolute - the values come from the table, not from what the parameters happened to
+hold - so a no-op, a one-ended or an additive write fails. The other sixteen values per
+program go through the same loop; one control at both ends is the sample. The DSP needs
+no separate check here: a program writes the parameters that automation writes, and
+`program automation` already proves those reach the audio.
+
+The mutation is easy: making `setCurrentProgram()` record the index and skip the
+parameter writes leaves the previous test's values in place, and the line reads
+`A end 400.00 -> 400.00 ms, B end 375.00 -> 375.00 ms MISMATCH` with `bank=FAILED`.
+
+## Not done yet
+
+- The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
+  placeholders the matrix replaces.
+- User registers and editable configurations (task 6): the list is factory-only and
+  read-only, and the selection is not persisted (see above).
+- Preset import/export on the versioned common schema (task 7).
+- Choosing a program from the editor; the list is reachable from the host only.
+- Regression tests per Classic configuration (task 8), which need the real inventory.
