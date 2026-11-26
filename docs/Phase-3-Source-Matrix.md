@@ -194,14 +194,17 @@ Ordered by what blocks most work:
 
 ## Decisions this matrix forces before task 2 (control mapping)
 
-Not decisions taken here - recorded so they are made deliberately:
+All five are now decided in `Phase-3-Control-Mapping.md`, with the reasoning and the
+numbers; recorded here as pointers so the decision stays next to its evidence:
 
-1. Whether Classic mode adds parameters (MIX, OUTPUT, MOD/ECHO FX LVL, ENVELOPE, a second
-   LFO trio, ECHO divisions) or ships with documented omissions. The current 11 cannot
-   express the original 16.
-2. How FEEDBACK 2's feedback/cross-feed mix maps onto `FeedbackB` + `CrossFeedback`.
-3. Whether `LfoDepthMs` is the right unit for a control the original treats as
-   effect-specific depth.
-4. Whether Classic morph timing keeps one duration and a curve, or gains per-end rates.
-5. Whether echo times become tempo-relative (core has no tempo source) or stay free-running
-   milliseconds with the division chart unused.
+1. **Classic adds six parameters** - MIX, MOD FX LVL, ECHO FX LVL, ENVELOPE, and a second
+   LFO's rate and depth (ids 12-17) - and **omits OUTPUT**, which the host's gain covers.
+   RESONANCE 1/2 become per-program roles bound to the filter parameters. D1-D3.
+2. **FEEDBACK 2's mix** becomes `FeedbackA = FeedbackB = g*(1-m)` and
+   `CrossFeedback = g*m`, with `m = (fb2-1)/63` and `g` the loop gain from FEEDBACK 1. D4.
+3. **`LfoDepthMs` stays the unit.** A morph interpolates between two endpoints and needs
+   one unit; a program that means pan width or detune reinterprets the same number. D10.
+4. **Morph timing keeps one duration and one curve**, derived from the two stored rates:
+   duration is the sum of the ramp times, the curve places the midpoint at A's share. D6.
+5. **Echo times become tempo-relative** divisions held in the program and resolved to
+   milliseconds by the adapter, against host tempo or 65 bpm. D7.

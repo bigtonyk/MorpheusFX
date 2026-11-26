@@ -1,0 +1,341 @@
+# Phase 3: the Classic control mapping
+
+Task 2 of the Classic phase: decide how the Vortex's sixteen controls reach this engine,
+using `Phase-3-Source-Matrix.md` as the evidence. **No parameter has been added to the
+code and no program has been written.** This is the target the next tasks implement.
+
+Every decision is recorded with what it buys, what it costs, and what it makes
+unreachable, because a mapping that hides its deviations is worse than one that lists
+them. The formulas below were evaluated before being written down; the numbers quoted
+are their output, and each is recomputable from the formula beside it.
+
+## The rule applied to every control
+
+A control becomes a core parameter when **it has one meaning across the effects** and its
+per-effect value must be automatable and saved with the patch. A control whose meaning is
+a per-preset *routing role* belongs in the program description (task 4), not in the
+parameter table. A control that would drive nothing is left out and recorded as a
+deviation. This is the same rule that keeps programs from becoming a second copy of the
+state: what a host can automate is a parameter, what a preset decides is program data.
+
+## The decisions
+
+### D1 - Fifteen of the sixteen controls are used; OUTPUT is left out
+
+OUTPUT is the level of the mixed signal. A host's fader, a gain plug-in or the host's
+output section already does this, per instance, without a parameter of ours. Adding it
+would duplicate a facility every host has and add a second place for output level to be
+wrong.
+
+The Classic surface is therefore fifteen parameters:
+
+| Vortex control | Parameter |
+|---|---|
+| MIX | `Mix` (new) |
+| OUTPUT | - (host gain) |
+| MOD FX LVL | `ModFxLevel` (new) |
+| ECHO FX LVL | `EchoFxLevel` (new) |
+| MORPH A/B | `MorphPosition` / `MorphCurve` / `MorphDurationMs` |
+| ENVELOPE | `Envelope` (new) |
+| ECHO 1 / | `DelayTimeAMs` |
+| ECHO 2 / | `DelayTimeBMs` |
+| FEEDBACK 1 | `FeedbackA` |
+| FEEDBACK 2 | `FeedbackB` + `CrossFeedback` |
+| RATE 1 | `LfoFrequencyHz` |
+| DEPTH 1 | `LfoDepthMs` |
+| RESONANCE 1 | role -> `FilterCutoffHz` or `FilterResonance` |
+| RATE 2 | `Lfo2FrequencyHz` (new) |
+| DEPTH 2 | `Lfo2DepthMs` (new) |
+| RESONANCE 2 | role -> `FilterCutoffHz` or `FilterResonance` |
+
+### D2 - Six new core parameters, ids 12-17, appended after `MorphDurationMs`
+
+| id | name | unit | range | default | smoothing | interpolation | normalisation |
+|----|------|------|-------|---------|-----------|---------------|---------------|
+| 12 | `mix` | "" | 0 .. 1 | 1.0 | 20 ms | Linear | Linear |
+| 13 | `modFxLevel` | "" | 0 .. 1 | 1.0 | 20 ms | Linear | Linear |
+| 14 | `echoFxLevel` | "" | 0 .. 1 | 1.0 | 20 ms | Linear | Linear |
+| 15 | `envelope` | "" | 0 .. 1 | 0.0 | 20 ms | Linear | Linear |
+| 16 | `lfo2Frequency` | Hz | 0.01 .. 20 | 0.5 | 50 ms | Logarithmic | Logarithmic |
+| 17 | `lfo2Depth` | ms | 0 .. 2000 | 0.0 | 20 ms | Linear | Linear |
+
+- **The defaults are chosen so the audio does not change.** Fully wet, both module levels
+  at unity, envelope off, second LFO not modulating: an engine with these six parameters
+  at their defaults produces the same signal as today's, so the energies recorded in
+  `Phase-2-Preflight.md` remain valid acceptance figures rather than needing
+  re-baselining. `mix = 1` is the one to watch: it means a dry path exists in the engine
+  but is unused until a program asks for it.
+- **Ids are appended, never inserted.** `Parameter.h` says an existing value must never
+  be renumbered; 9, 10 and 11 stay where they are and 12-17 go before `Count`. The table's
+  final `static_assert` moves from `MorphDurationMs` to `lfo2Depth`.
+- **The second LFO mirrors the first** in range, default and curve, so one law covers both
+  and `RATE 2` needs no new thinking. `Lfo2DepthMs` defaults to 0, which is what makes the
+  addition inaudible until a program sets it.
+- **`Envelope` is a sensitivity, not a processor.** 0 = off matches the Vortex's 1 = off;
+  attack, release and what it modulates stay program data (task 4).
+
+### D3 - RESONANCE 1/2 are roles, not parameters
+
+The matrix verified that RESONANCE means a resonance gain, a cross-resonance mix, a tuning
+or a filter cutoff depending on the effect. One parameter cannot mean four things, and
+adding one per meaning would invent controls the original does not have. So the
+RESONANCE values live in the program description and bind to the engine's existing
+`FilterCutoffHz` / `FilterResonance` for the programs that have a filter (Shadow B,
+Cycloid), and to nothing for modulation-only programs.
+
+Consequence, stated plainly: **cross-resonance and tuning are not modelled in v1.** A
+program that uses RESONANCE for cross-resonance will sound different, and the program
+table must say so per row rather than pretending the value was used.
+
+### D4 - FEEDBACK 2's feedback/cross-feed mix becomes three parameters
+
+Where the original's FEEDBACK 2 is a mix between the two feedback paths, the matrix
+quotes 1 = all ECHO 1 feedback, 64 = all ECHO 2 feedback. Write
+
+    m = (fb2 - 1) / 63              // 0 = all feedback, 1 = all cross-feed
+    FeedbackA = FeedbackB = g * (1 - m)
+    CrossFeedback = g * m
+
+with `g` the total loop gain from D5. The numbers: fb2 = 1 gives m = 0, fb2 = 32 gives
+m = 0.492, fb2 = 64 gives m = 1. Both feedback amounts fall together as cross-feed rises,
+which is the original's behaviour: the two are a blend, not two independent gains.
+
+### D5 - FEEDBACK 1's two meanings collapse to one loop gain
+
+The original uses FEEDBACK 1 as a gain, a total feedback level, or an input/feedback mix
+depending on the effect, and in the mix reading 64 is an infinite repeat. This engine's
+topology has one feedback gain per line and no input/feedback blend, so:
+
+    g = 0.9 * (fb1 - 1) / 63
+
+fb1 = 1 gives 0 (a single pass, the original's "no feedback"), fb1 = 32 gives 0.44, fb1 =
+64 gives 0.90. **Infinite repeat is unreachable:** 0.90 is the top of the engine's range
+and below self-oscillation, deliberately - a feedback loop that runs away is not a preset,
+it is a broken patch. Overdub-style programs (Deja Vu A/B) will therefore loop for a long
+time and decay, not forever, and the deviations ledger records it.
+
+### D6 - Morph timing: two rates become one duration and one curve
+
+The original stores a rate per effect: the A rate is how quickly a morph leaves A, the B
+rate how quickly it arrives at B, and the two together set the total time. Each rate maps
+to a ramp time by
+
+    t(r) = 10^(1 - 3 * (r - 1) / 63)  seconds     // r = 1 -> 10 s, r = 64 -> 0.01 s
+
+(checked: r = 1 -> 10.0000 s, r = 22 -> 1.0000 s, r = 43 -> 0.1000 s, r = 64 -> 0.0100 s).
+
+Those two ramp times become the existing parameters, with no new ids:
+
+    MorphDurationMs = 1000 * (t(rA) + t(rB))          // clamped to the 1-30000 ms range
+    tau             = t(rA) / (t(rA) + t(rB))         // fraction of the travel spent leaving A
+    curve           = skew that crosses 0.5 at tau
+
+`MorphCurve` is a power skew with endpoints 0 and 1, exponent 4 at the ends and 1 at 0.5,
+so the curve that crosses halfway at `tau` is
+
+    tau < 0.5:  curve = 0.5 + (ln(0.5)/ln(1 - tau) - 1) / 6     // fast start, ease-out
+    tau > 0.5:  curve = 0.5 - (ln(0.5)/ln(tau) - 1) / 6         // slow start, ease-in
+
+(checked: tau = 0.25 -> curve 0.735, tau = 0.5 -> 0.500, tau = 0.75 -> 0.265, tau = 0.159
+-> 1.000, tau = 0.841 -> 0.000.)
+
+**The limit is real and worth stating:** the curve control only spans exponents 4 to 1/4, so
+only tau between 0.159 and 0.841 is reproduced exactly. Beyond that the curve clamps, and a
+program whose rates differ by more than about 5:1 will have its midpoint closer to the
+middle than the original. Summation also means a 10 s + 10 s pair is 20 s, inside the
+existing 30 s range with no clamping.
+
+Two further deviations, both from using one duration for both directions: the original's
+mirrored morph (B to A playing backwards in time) has no counterpart, and the reverse
+direction reuses the same curve, so it arrives the way it left rather than the way the B
+rate sets. Both are program-level facts that need a person to judge, not something the
+mapping can fix without a second pair of controls.
+
+### D7 - Tempo-relative echoes: divisions in the program, milliseconds in the parameters
+
+The Vortex's echo times are divisions of a tapped interval, and the matrix verified the
+arithmetic from the manual's example: with a whole note tapped, value 4 is a quarter note,
+8 an eighth, 64 a sixty-fourth. That is
+
+    delayMs = tapMs / division
+
+with the tap held per program. The default tap - a quarter note at 65 bpm - is 923.08 ms,
+which is exactly the manual's 923 ms maximum, so the same law explains the delay limit.
+At that tap: d = 1 -> 923.08 ms, 2 -> 461.54, 4 -> 230.77, 8 -> 115.38, 16 -> 57.69,
+64 -> 14.42 ms.
+
+**Where the division lives:** in the program description, not in a parameter. The
+parameters stay `DelayTimeAMs` / `DelayTimeBMs`, which stay automatable and saved; the
+adapter resolves a loaded program's divisions against the host's tempo, or against 65 bpm
+when the host reports none, and writes the resulting milliseconds. A host tempo change
+re-resolves them. The cost is stated plainly: **editing a delay time by hand is
+overwritten the next time the host tempo changes**, because the program's division is the
+source of truth. A user who wants free times needs the free mode (task 6) or a program with
+no division.
+
+The alternative - two new division parameters - was rejected for v1 because it doubles the
+delay surface (division *and* milliseconds per line), and the original itself does not
+offer both.
+
+### D8 - Delay ranges: ours is wider, and the extra travel is not the original's
+
+The original reaches 923 ms per line, 1846 ms in series; the core's parameters reach
+2000 ms. The parameter ranges do not change. A program's division is clamped so its time
+fits the parameter, which only bites at the slowest taps with the shortest divisions; that
+is a program-level clamp, not a parameter change.
+
+### D9 - LFO rates: 20 Hz stays, the top of the original's range is not reachable
+
+The original runs RATE from 0.1 Hz to 100 Hz and produces ring modulation near the top.
+The core's LFO stops at 20 Hz. Extending the range now would reinterpret every existing
+automation lane (`Phase-2-Preflight.md` records that lesson once already), so v1 keeps
+20 Hz, clamps, and flags any program whose RATE setting is above it. Ring-mod programs
+are a later decision with their own evidence, not a range edit made in passing.
+
+### D10 - DEPTH stays in milliseconds
+
+DEPTH is effect-specific in the original - chorus depth, pan width, detune depth, vibrato
+predelay - and a morph has to interpolate it between two endpoints, which needs one unit
+for both. Milliseconds is the unit the engine actually modulates (delay time), so
+`LfoDepthMs` stays, and a program that means "pan width" or "detune" reinterprets the same
+number as that effect's depth. This is an assumption by construction, and it is one the
+listening test has to settle: an effect whose depth is not a time will land somewhere
+plausible rather than exact, and the program table should say which reading it used.
+
+### D11 - Precedence: a program load writes, then the host or the user owns the value
+
+The two derived values do not sit in the same place, and the difference decides the rules:
+
+- **Duration and curve are inputs to the controller, not outputs of it.** Both carry
+  `InterpolationPolicy::None`, so `publish()` skips them; `publish()` reads `MorphCurve`
+  and `advance()` reads `MorphDurationMs` every block, and nothing in the audio path
+  writes either. There is no fight to arbitrate: automation of them wins from the block the
+  value arrives, and keeps winning.
+- **The echo milliseconds are a program value.** `DelayTimeAMs` and `DelayTimeBMs` are
+  interpolated: every block the controller publishes them into the engine from the A/B
+  configurations, which the adapter folds from the `a`/`b` parameters. A resolved
+  millisecond value written only into the engine would be erased on the next block, so
+  D7's resolution writes the *program parameters*, not the engine.
+
+That gives one rule - the last writer in time wins - with the program load as the first
+writer:
+
+| Event | Duration / curve | Echo milliseconds |
+|---|---|---|
+| Program load (host program parameter, editor box) or state recall | overwritten with values derived from the program's two rates | recomputed from the divisions and the current tap, written to both sides |
+| Host automation or editor edit | applies immediately, persists | applies immediately, persists |
+| Tempo change | untouched (the rates are in seconds) | recomputed and rewritten, overwriting what is in the parameters |
+| Morph in progress | not restarted; position untouched | endpoints replaced, position untouched; the 20 ms ramp takes the step |
+
+**Loading a program** is authoritative and happens once: it writes both morph ends'
+fifteen program values - with the two delay times resolved from the divisions rather than
+the milliseconds in the program table - then the derived duration and curve. It does not
+move the morph position, so a load during a morph re-targets the endpoints without
+jumping; a state recall is the exception, since restoring the saved position is what a
+recall is for. After the load the program stops writing: there is no per-block re-assert,
+which is the only way host automation can work at all.
+
+**A tempo change during a morph** re-resolves only the divisions. New delay endpoints go to
+both sides, the controller publishes them at the position it has reached, and the morph
+continues from there rather than restarting. The delay time steps and the engine's 20 ms
+ramp covers it; the position stays continuous.
+
+**Automating `MorphDurationMs` after a program set it** takes effect immediately and keeps
+it, because the controller reads the parameter every block and nothing rewrites it. It
+survives until the next program load, a re-selection of the same program, or a state
+recall - each of which counts as a load and overwrites it. The same holds for
+`MorphCurve`. That is the deliberate cost of keeping no second copy of the program: a load
+is a load whether or not its values differ.
+
+One consequence stays visible: a program with tempo-derived echo times overwrites an
+automated delay time on the next tempo change. Free times need a program without a
+division, which is task 6's business.
+
+## The mapping table
+
+Every row is one of the sixteen controls, with the transfer function and the honest status.
+"Verified" means the original behaviour comes from the manual; "chosen" means this
+document decides it; "deviation" means the mapping knowingly differs from the original.
+
+| # | Original | Target | Transfer | Status |
+|---|----------|--------|----------|--------|
+| 1 | MIX | `Mix` | 1 -> 0 (dry), 64 -> 1 (wet); linear in between | Chosen; endpoints verified |
+| 2 | OUTPUT | - | host output gain | Deviation, deliberate |
+| 3 | MOD FX LVL | `ModFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
+| 4 | ECHO FX LVL | `EchoFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
+| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; per-end asymmetry only within tau 0.159-0.841 |
+| 6 | ENVELOPE | `Envelope` | 1 -> 0 (off), 64 -> 1 (max sensitivity), linear | Chosen; 64 endpoint is an assumption |
+| 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen |
+| 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |
+| 9 | FEEDBACK 1 | `FeedbackA` | D5, `0.9*(fb1-1)/63` | Chosen; infinite repeat unreachable |
+| 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4 | Chosen; mix semantics verified for Deja Vu |
+| 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, logarithmic | Verified endpoints; deviation above 20 Hz |
+| 12 | DEPTH 1 | `LfoDepthMs` | effect-specific amount -> ms | Assumption (unit) |
+| 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3 | Assumption; cross-resonance and tuning not modelled |
+| 14 | RATE 2 | `Lfo2FrequencyHz` | as RATE 1 | Verified endpoints; same deviation |
+| 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Assumption (unit) |
+| 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
+
+## Deviations ledger
+
+Collected in one place, because each of these will be audible or visible somewhere:
+
+1. **OUTPUT** has no parameter; the host gain covers it.
+2. **Infinite feedback** is unreachable; loops decay at the 0.90 top of the range.
+3. **Input/feedback blend** (FEEDBACK as "only feedback" vs "input and feedback") is not
+   modelled; it becomes a loop gain.
+4. **Cross-resonance and tuning** (RESONANCE roles outside the filter programs) are not
+   modelled.
+5. **Morph asymmetry** outside tau 0.159-0.841 is clamped; the mirrored, backwards-in-time
+   morph does not exist; the reverse direction reuses the A-direction curve.
+6. **Ring modulation above 20 Hz** is not reachable until the LFO range question is
+   decided.
+7. **Free delay times** lose to a program's division when the host tempo changes.
+8. **Envelope attack, release and destination** are program data and unspecified by the
+   manual; v1 has a sensitivity control only.
+9. **DEPTH is a time.** Pan width, detune and other non-time depths are reinterpreted as
+   milliseconds per program (D10).
+
+## Consequences for the code (tasks 3-5, not done here)
+
+- **`src/Core/Parameter.h`**: append ids 12-17 before `Count`; move the table's final
+  `static_assert`; no existing id moves. The consteval checks already reject a malformed
+  range or a logarithmic policy with a zero minimum, so `mix`, both levels and
+  `lfo2Depth` must use linear normalisation, which D2 specifies.
+- **Engine**: a dry path for `Mix` (currently wet only), module output levels, a second
+  LFO, an envelope follower, and a tempo/division input for the adapter to write delay
+  times through. Each is DSP work with its own verification, and each must leave the
+  default patch sounding as it does today.
+- **Adapter**: six more program parameters become twelve more host parameters (23 -> 35),
+  and the editor's program panels grow from nine rotaries per side to fifteen. The editor
+  is fixed-size by design; the layout decision (taller window, second column or pages)
+  belongs with the implementation, not silently inherited.
+- **MorphController**: unchanged. Duration and curve are derived when a program loads and
+  written into the two parameters the controller already reads, so the controller keeps
+  one duration and one curve and the derivation stays out of the audio thread.
+- **Program data (task 4)**: each program carries the fifteen values plus its echo
+  divisions, tap, RESONANCE role bindings and envelope destination.
+
+## How this will be verified
+
+- **Now:** the formulas above are evaluated in this document and reproducible; every one of
+  the sixteen controls has exactly one row in the mapping table; every new default is
+  chosen to leave the audio unchanged, which is checkable against the Phase 2 energies.
+- **Task 3 (parameters):** the table's static assertions pass with six new ids; the host
+  reports 35 parameters; the existing host check's `process`, `state` and `cutoff` lines
+  are unchanged with defaults, which is the evidence that adding parameters did not change
+  the sound.
+- **Task 4 (programs):** loading a program writes all fifteen values and its divisions,
+  and the host check shows the expected milliseconds for a known tap (d = 4 at 923.08 ms
+  -> 230.77 ms). Two checks pin D11: automating `MorphDurationMs` and running blocks must
+  leave it where the automation put it, and a tempo change with a morph in flight must
+  leave the position continuous while both delay endpoints move.
+- **Needs a person:** whether the mapped programs sound like the original at all - D3, D5,
+  D6 and D7 are judgements about sound, not arithmetic.
+
+## Not decided here
+
+Original program names in shipped UI (legal review, `Phase-3-Source-Matrix.md` item 7);
+user registers and free delay times (task 6); the filter topology for Shadow B and Cycloid;
+envelope attack/release times; the LFO range above 20 Hz; whether Modern mode reuses these
+parameters or adds its own.

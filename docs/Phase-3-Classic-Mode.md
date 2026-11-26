@@ -110,7 +110,9 @@ final build; the layout figure is what the running editor reported, not a screen
 ## Not done yet
 
 - The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
-  placeholders the matrix replaces.
+  placeholders the matrix replaces. The inventory and ranges are in
+  `Phase-3-Source-Matrix.md` and the control mapping is decided in
+  `Phase-3-Control-Mapping.md`; neither is implemented.
 - User registers and editable configurations (task 6): the list is factory-only and
   read-only, and the selection is not persisted (see above).
 - Preset import/export on the versioned common schema (task 7).
