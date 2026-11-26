@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 12);
+    CHECK(MorphFX::kParameterCount == 18);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -58,6 +58,30 @@ void test_parameter_metadata() {
 
     CHECK(MorphFX::isValidParameterId(MorphFX::ParameterId::DelayTimeAMs));
     CHECK(MorphFX::isValidParameterId(MorphFX::ParameterId::MorphCurve));
+
+    // Appended, not inserted: the three morph controls keep 9-11, so a value saved
+    // before the Classic surface existed still means what it meant.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::MorphPosition) == 9);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::MorphDurationMs) == 11);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::Mix) == 12);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::Lfo2DepthMs) == 17);
+
+    // The six are neutral by default, which is what lets them exist without moving
+    // the sound: fully wet, unity module levels, envelope off, second LFO quiet.
+    const auto checkClassic = [](MorphFX::ParameterId id, const char* name, float expected) {
+        const MorphFX::ParameterInfo* info = MorphFX::getParameterInfo(id);
+        CHECK(info != nullptr);
+        if (info != nullptr) {
+            CHECK(std::strcmp(info->name, name) == 0);
+            CHECK(std::abs(info->defaultValue - expected) < 1.0e-6f);
+        }
+    };
+    checkClassic(MorphFX::ParameterId::Mix, "mix", 1.0f);
+    checkClassic(MorphFX::ParameterId::ModFxLevel, "modFxLevel", 1.0f);
+    checkClassic(MorphFX::ParameterId::EchoFxLevel, "echoFxLevel", 1.0f);
+    checkClassic(MorphFX::ParameterId::Envelope, "envelope", 0.0f);
+    checkClassic(MorphFX::ParameterId::Lfo2FrequencyHz, "lfo2Frequency", 0.5f);
+    checkClassic(MorphFX::ParameterId::Lfo2DepthMs, "lfo2Depth", 0.0f);
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount
               << " stable ids with complete metadata\n";

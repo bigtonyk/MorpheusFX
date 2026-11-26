@@ -209,8 +209,63 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    std::printf("parameters: %d\n", plugin->getParameters().size());
+    // 23 before the Classic surface: three morph controls, nine program parameters
+    // twice, plus the wrapper's Bypass and Program. The six new core ids are program
+    // parameters too, so they arrive twice: 23 + 12 = 35.
+    constexpr int kExpectedParameterCount = 35;
+    const int parameterCount = plugin->getParameters().size();
+    const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
+    std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
+                parameterCountMatches ? "" : " MISMATCH");
     dumpParameters(*plugin);
+
+    // The count is the arithmetic; this is the content. Each new id must exist on both
+    // sides - found by id and by name, so a name-less layout entry fails - and report
+    // the neutral default the core table declares. B matches A on purpose: a different
+    // B default would make a parameter that drives nothing audible through the morph.
+    struct NewParameter
+    {
+        int id;
+        const char* name;
+        const char* defaultText;
+    };
+    constexpr NewParameter kNewParameters[] = {
+        {12, "Mix", "1.00"},       {13, "Mod FX", "1.00"},     {14, "Echo FX", "1.00"},
+        {15, "Envelope", "0.00"},  {16, "LFO 2 Rate", "0.50"}, {17, "LFO 2 Depth", "0.00"},
+    };
+    bool newParametersComplete = true;
+    juce::String newDefaultsA;
+    juce::String newDefaultsB;
+    for (const NewParameter& expected : kNewParameters)
+    {
+        for (const char side : {'a', 'b'})
+        {
+            const juce::String id =
+                juce::String::charToString(static_cast<juce::juce_wchar>(side)) +
+                juce::String(expected.id);
+            const juce::String name = juce::String(side == 'a' ? "A: " : "B: ") + expected.name;
+            auto* const parameter = findParameter(*plugin, id, name);
+            if (parameter == nullptr)
+            {
+                newParametersComplete = false;
+                continue;
+            }
+            const juce::String text = parameter->getText(parameter->getDefaultValue(), 32);
+            juce::String& defaults = (side == 'a') ? newDefaultsA : newDefaultsB;
+            if (!defaults.isEmpty())
+            {
+                defaults += " ";
+            }
+            defaults += text;
+            if (text != expected.defaultText)
+            {
+                newParametersComplete = false;
+            }
+        }
+    }
+    std::printf("new parameters: 6 core -> 12 host, A defaults \"%s\", B defaults \"%s\"%s\n",
+                newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
+                newParametersComplete ? "" : " MISMATCH");
 
     // The cutoff is laid out logarithmically in the core parameter table, so the middle
     // of the host's travel must be the geometric mean of 20 Hz and 20 kHz rather than
@@ -304,6 +359,23 @@ int main(int argc, char** argv)
                 static_cast<double>(differenceEnergy));
     const bool processes = finite && outputEnergy > 1e-6f && differenceEnergy > 1e-6f;
 
+    // Neutral by numbers, not by intention. These are the figures the same render
+    // produced before ids 12-17 existed (Phase-2-Preflight.md); a neutral addition
+    // must leave them where they were, and the pair is printed so a toolchain that
+    // moves the last digits is diagnosable rather than mysterious.
+    constexpr float kRecordedOutputEnergy = 39.303238f;
+    constexpr float kRecordedDifferenceEnergy = 89.134972f;
+    const bool soundUnchanged =
+        std::abs(outputEnergy - kRecordedOutputEnergy) < 1.0e-3f * kRecordedOutputEnergy &&
+        std::abs(differenceEnergy - kRecordedDifferenceEnergy) <
+            1.0e-3f * kRecordedDifferenceEnergy;
+    std::printf("sound: output=%.6f (recorded %.6f) difference=%.6f (recorded %.6f)%s\n",
+                static_cast<double>(outputEnergy),
+                static_cast<double>(kRecordedOutputEnergy),
+                static_cast<double>(differenceEnergy),
+                static_cast<double>(kRecordedDifferenceEnergy),
+                soundUnchanged ? "" : " CHANGED");
+
     // Program automation has to reach the DSP, not just the parameter list: with the
     // morph at A, automating A's delay to 400 ms has to move an impulse's echo to
     // 400 ms. The impulse lands at frame 4800 after the smoothing has settled.
@@ -391,10 +463,18 @@ int main(int argc, char** argv)
     juce::AudioProcessorParameter* const curve = findParameter(*plugin, "10", "Morph Curve");
     juce::AudioProcessorParameter* const duration =
         findParameter(*plugin, "11", "Morph Duration");
-    if (position != nullptr && curve != nullptr && duration != nullptr && delayA != nullptr)
+    // Two of the Classic surface go in as well: a parameter that exists and is never
+    // saved would be a lie about the state carrying all 35.
+    juce::AudioProcessorParameter* const mix = findParameter(*plugin, "a12", "A: Mix");
+    juce::AudioProcessorParameter* const lfo2Depth =
+        findParameter(*plugin, "a17", "A: LFO 2 Depth");
+    if (position != nullptr && curve != nullptr && duration != nullptr && delayA != nullptr &&
+        mix != nullptr && lfo2Depth != nullptr)
     {
         constexpr float kCurveNormalised = 0.78f;
         constexpr float kDurationMs = 250.0f;
+        constexpr float kMix = 0.25f;
+        constexpr float kLfo2DepthMs = 100.0f;
         position->setValueNotifyingHost(1.0f);
         curve->setValueNotifyingHost(kCurveNormalised);
         const float durationNormalised = MorphFX::normaliseParameter(
@@ -403,6 +483,11 @@ int main(int argc, char** argv)
         const float delayNormalised = MorphFX::normaliseParameter(
             MorphFX::ParameterId::DelayTimeAMs, static_cast<float>(kDelayMs));
         delayA->setValueNotifyingHost(delayNormalised);
+        const float mixNormalised = MorphFX::normaliseParameter(MorphFX::ParameterId::Mix, kMix);
+        mix->setValueNotifyingHost(mixNormalised);
+        const float lfo2DepthNormalised =
+            MorphFX::normaliseParameter(MorphFX::ParameterId::Lfo2DepthMs, kLfo2DepthMs);
+        lfo2Depth->setValueNotifyingHost(lfo2DepthNormalised);
 
         juce::MemoryBlock state;
         plugin->getStateInformation(state);
@@ -438,13 +523,19 @@ int main(int argc, char** argv)
             const float curveValue = recalled("10", "Morph Curve");
             const float durationValue = recalled("11", "Morph Duration");
             const float delayValue = recalled("a0", "A: Delay A");
+            const float mixValue = recalled("a12", "A: Mix");
+            const float lfo2DepthValue = recalled("a17", "A: LFO 2 Depth");
 
             std::printf("state recall: position=%.4f (1.0000) curve=%.4f (%.4f)"
-                        " duration=%.4f (%.4f) A_delay=%.4f (%.4f)\n",
+                        " duration=%.4f (%.4f) A_delay=%.4f (%.4f)"
+                        " A_mix=%.4f (%.4f) A_lfo2_depth=%.4f (%.4f)\n",
                         static_cast<double>(positionValue),
                         static_cast<double>(curveValue), static_cast<double>(kCurveNormalised),
                         static_cast<double>(durationValue), static_cast<double>(durationNormalised),
-                        static_cast<double>(delayValue), static_cast<double>(delayNormalised));
+                        static_cast<double>(delayValue), static_cast<double>(delayNormalised),
+                        static_cast<double>(mixValue), static_cast<double>(mixNormalised),
+                        static_cast<double>(lfo2DepthValue),
+                        static_cast<double>(lfo2DepthNormalised));
 
             // Normalised tolerance, deliberately tight: 0.01 of the duration range
             // would allow 300 ms of error on a 30 s parameter, which would not
@@ -454,7 +545,9 @@ int main(int argc, char** argv)
                            std::abs(positionValue - 1.0f) < kTolerance &&
                            std::abs(curveValue - kCurveNormalised) < kTolerance &&
                            std::abs(durationValue - durationNormalised) < kTolerance &&
-                           std::abs(delayValue - delayNormalised) < kTolerance;
+                           std::abs(delayValue - delayNormalised) < kTolerance &&
+                           std::abs(mixValue - mixNormalised) < kTolerance &&
+                           std::abs(lfo2DepthValue - lfo2DepthNormalised) < kTolerance;
         }
         else
         {
@@ -464,17 +557,22 @@ int main(int argc, char** argv)
     }
     else
     {
-        std::printf("state recall: a morph control or A: Delay A not found\n");
+        std::printf("state recall: a morph control, A: Delay A, A: Mix or A: LFO 2 Depth"
+                    " not found\n");
     }
 
     plugin->releaseResources();
 
-    std::printf("RESULT load=ok process=%s programs=%s bank=%s state=%s cutoff=%s typed=%s\n",
-                processes ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
+    std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s programs=%s"
+                " bank=%s state=%s cutoff=%s typed=%s\n",
+                parameterCountMatches ? "ok" : "FAILED",
+                newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
+                soundUnchanged ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
-    return (processes && programsAffectAudio && programsLoad && recallsState &&
-            cutoffIsLogarithmic && typedTextParses)
+    return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
+            programsAffectAudio && programsLoad && recallsState && cutoffIsLogarithmic &&
+            typedTextParses)
                ? 0
                : 1;
 }

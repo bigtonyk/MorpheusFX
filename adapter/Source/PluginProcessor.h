@@ -37,7 +37,9 @@ public:
 
     /// Program parameters are every id except this group; they are the ones the
     /// controller owns and the ones that are not part of a morph end.
-    static constexpr std::size_t kProgramParameterCount = 9;
+    /// Appended in id order, never reordered: the editor and the program tables use
+    /// this order positionally.
+    static constexpr std::size_t kProgramParameterCount = 15;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -48,7 +50,13 @@ public:
             MorphFX::ParameterId::LfoFrequencyHz,
             MorphFX::ParameterId::LfoDepthMs,
             MorphFX::ParameterId::FilterCutoffHz,
-            MorphFX::ParameterId::FilterResonance};
+            MorphFX::ParameterId::FilterResonance,
+            MorphFX::ParameterId::Mix,
+            MorphFX::ParameterId::ModFxLevel,
+            MorphFX::ParameterId::EchoFxLevel,
+            MorphFX::ParameterId::Envelope,
+            MorphFX::ParameterId::Lfo2FrequencyHz,
+            MorphFX::ParameterId::Lfo2DepthMs};
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 

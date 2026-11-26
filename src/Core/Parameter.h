@@ -23,7 +23,16 @@ enum class ParameterId : std::uint32_t {
     MorphPosition = 9,
     MorphCurve = 10,
     MorphDurationMs = 11,
-    Count = 12
+    // The Classic surface (Phase 3 task 3). Appended after the morph controls on
+    // purpose: the six drive nothing yet, and their defaults are the values that
+    // leave the patch sounding as it did before they existed.
+    Mix = 12,
+    ModFxLevel = 13,
+    EchoFxLevel = 14,
+    Envelope = 15,
+    Lfo2FrequencyHz = 16,
+    Lfo2DepthMs = 17,
+    Count = 18
 };
 
 /// Number of addressable parameters (Count itself is not a parameter).

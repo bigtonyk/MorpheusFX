@@ -122,7 +122,10 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // program that is no longer loaded.
     startTimerHz(10);
 
-    setSize(540, 480);
+    // Fifteen program parameters per side are five rows of three, two rows more than
+    // the nine that fitted at 480 - the panels get the height rather than the cells
+    // getting narrower, so the text-box measurement still holds.
+    setSize(540, 672);
 }
 
 void PluginEditor::timerCallback()

@@ -298,6 +298,8 @@ Collected in one place, because each of these will be audible or visible somewhe
 
 ## Consequences for the code (tasks 3-5, not done here)
 
+Task 3's plan, with its test list, is `Phase-3-New-Parameters-Plan.md`.
+
 - **`src/Core/Parameter.h`**: append ids 12-17 before `Count`; move the table's final
   `static_assert`; no existing id moves. The consteval checks already reject a malformed
   range or a logarithmic policy with a zero minimum, so `mix`, both levels and

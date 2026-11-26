@@ -28,6 +28,15 @@ float defaultForSide(MorphFX::ParameterId id, char side)
     case MorphFX::ParameterId::LfoDepthMs: return 4.0f;
     case MorphFX::ParameterId::FilterCutoffHz: return 3500.0f;
     case MorphFX::ParameterId::FilterResonance: return 0.35f;
+    // The Classic surface starts neutral on both sides. B deliberately matches A here:
+    // a different B value would make the morph audible for a parameter that drives
+    // nothing yet, and the patch has to sound exactly as it did before these existed.
+    case MorphFX::ParameterId::Mix: return 1.0f;
+    case MorphFX::ParameterId::ModFxLevel: return 1.0f;
+    case MorphFX::ParameterId::EchoFxLevel: return 1.0f;
+    case MorphFX::ParameterId::Envelope: return 0.0f;
+    case MorphFX::ParameterId::Lfo2FrequencyHz: return 0.5f;
+    case MorphFX::ParameterId::Lfo2DepthMs: return 0.0f;
     default: break;
     }
     return MorphFX::getParameterInfo(id)->defaultValue;
@@ -38,7 +47,7 @@ constexpr std::size_t kProgramValueCount = 2 * PluginProcessor::kProgramParamete
 struct Program
 {
     const char* name;
-    std::array<float, kProgramValueCount> values; ///< A's nine, then B's nine
+    std::array<float, kProgramValueCount> values; ///< A's values, then B's
 };
 
 /// The factory list. These are working programs, not the verified classic inventory:
@@ -59,10 +68,14 @@ std::array<Program, 2> buildPrograms()
 
     // Values in the parameter's own unit, in kProgramParameters order: delay A, delay
     // B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
-    // resonance - for A, then the same nine for B.
+    // resonance, mix, mod FX, echo FX, envelope, LFO 2 rate, LFO 2 depth - for A,
+    // then the same fifteen for B. The six new ones are neutral: the program has to
+    // sound as it did before they existed.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
-                    180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f}};
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f,
+                    180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f}};
 
     return programs;
 }
@@ -128,6 +141,12 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::MorphPosition: return "Morph Position";
     case MorphFX::ParameterId::MorphCurve: return "Morph Curve";
     case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
+    case MorphFX::ParameterId::Mix: return "Mix";
+    case MorphFX::ParameterId::ModFxLevel: return "Mod FX";
+    case MorphFX::ParameterId::EchoFxLevel: return "Echo FX";
+    case MorphFX::ParameterId::Envelope: return "Envelope";
+    case MorphFX::ParameterId::Lfo2FrequencyHz: return "LFO 2 Rate";
+    case MorphFX::ParameterId::Lfo2DepthMs: return "LFO 2 Depth";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

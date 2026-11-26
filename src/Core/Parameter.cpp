@@ -40,6 +40,21 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::MorphDurationMs, "morphDuration", "ms", 1.0f, 30000.0f, 1000.0f,
      20.0f, InterpolationPolicy::None, NormalisationCurve::Linear},
+    // The Classic surface, inert until the engine uses them (tasks 4-5). Their
+    // defaults are neutral - fully wet, unity levels, envelope off, no second-LFO
+    // modulation - so a patch saved before they existed still sounds the same.
+    {ParameterId::Mix, "mix", "", 0.0f, 1.0f, 1.0f, 20.0f, InterpolationPolicy::Linear,
+     NormalisationCurve::Linear},
+    {ParameterId::ModFxLevel, "modFxLevel", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::EchoFxLevel, "echoFxLevel", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::Envelope, "envelope", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::Lfo2FrequencyHz, "lfo2Frequency", "Hz", 0.01f, 20.0f, 0.5f, 50.0f,
+     InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
+    {ParameterId::Lfo2DepthMs, "lfo2Depth", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -95,7 +110,10 @@ consteval bool namesAreUnique() {
 
 static_assert(tableIsWellFormed(), "parameter table has a bad id, name or range");
 static_assert(namesAreUnique(), "parameter names must be unique");
-static_assert(kParameterTable.back().id == ParameterId::MorphDurationMs,
+// Pinned to the last id, so a new parameter appended in the wrong place - or an
+// existing one inserted rather than appended - fails the build instead of quietly
+// renumbering the persisted contract.
+static_assert(kParameterTable.back().id == ParameterId::Lfo2DepthMs,
               "the table must cover every ParameterId");
 
 } // namespace
