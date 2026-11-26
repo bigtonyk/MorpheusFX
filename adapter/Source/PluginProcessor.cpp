@@ -50,12 +50,106 @@ struct Program
     std::array<float, kProgramValueCount> values; ///< A's values, then B's
 };
 
+/// @brief What one side of a pair asks the envelope to move, and how far.
+///
+/// Destination and amount are ids 18 and 19. The sensitivity (id 15) is deliberately not
+/// part of this record: it stays at its player-facing default, and the matrix records no
+/// stored value for it.
+struct EnvelopeAssignment
+{
+    MorphFX::EnvelopeDestination destination;
+    float amount;
+};
+
+/// @brief One pair from `docs/Phase-3-Source-Matrix.md`: a neutral name and two sides.
+struct PairProgram
+{
+    const char* name;
+    EnvelopeAssignment a;
+    EnvelopeAssignment b;
+};
+
+constexpr std::size_t kPairCount = 16;
+constexpr MorphFX::EnvelopeDestination kNoDestination = MorphFX::EnvelopeDestination::None;
+
+/// The seven sides the source matrix actually names, and no others. What this table is not:
+/// a guess at a stored value. The manual names a destination and never a magnitude, so every
+/// amount here is full travel, the sign is the one the manual states where it states one
+/// (pair 12 only), and the player's ENVELOPE control is what scales it. It is also not a
+/// claim that an unlisted side is "off" in the original - silence in the sources is not
+/// evidence of a setting.
+///
+/// Pair 9 A is negative because its destination, the echo path's level, already sits at 1 by
+/// default: a positive amount would clamp there and never act. The rest follow the engine's
+/// own directions - a positive cutoff amount closes the filter, a positive feedback amount
+/// adds it, a positive depth amount adds modulation.
+constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
+    // 1 Reflexion A: "stereo envelope detune". A modulated delay's depth in milliseconds is
+    // how this engine detunes, so the depth is the target; the program does not claim a
+    // detune of its own.
+    {"Pair 1", {MorphFX::EnvelopeDestination::LfoDepth, 1.0f}, {kNoDestination, 0.0f}},
+    // 2 Atmosphere, 3 Orbits, 4 Centrifuge, 5 Aerosol, 6 Mosaic, 7 Maze, 8 Duo: the manual
+    // says nothing about an envelope use on either side.
+    {"Pair 2", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 3", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 4", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 5", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 6", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 7", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 8", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    // 9 Deja Vu A: "envelope-controlled output", read as path A's output level. It has to be
+    // that path: the A side of a pair is heard with path B faded out, so pointing it at the
+    // echo path's level measured exactly zero.
+    // 9 Deja Vu B: "envelope controls the input/feedback mix", read as path A's feedback
+    // gain, the one feedback parameter that side's table row names.
+    {"Pair 9",
+     {MorphFX::EnvelopeDestination::EchoFxLevel, -1.0f},
+     {MorphFX::EnvelopeDestination::FeedbackA, 1.0f}},
+    // 10 Choir, 11 Shimmer: nothing stated.
+    {"Pair 10", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    {"Pair 11", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+    // 12 Sweep A: "envelope decreasing glide depth" - the only sign the manual states.
+    {"Pair 12", {MorphFX::EnvelopeDestination::LfoDepth, -1.0f}, {kNoDestination, 0.0f}},
+    // 13 Shadow B: "a dynamic lo-pass filter used as master tone control".
+    {"Pair 13", {kNoDestination, 0.0f}, {MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}},
+    // 14 Cycloid A: "dynamic stereo lo-pass filter across the outputs".
+    {"Pair 14", {MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}, {kNoDestination, 0.0f}},
+    // 15 Blean A: "envelope detune".
+    {"Pair 15", {MorphFX::EnvelopeDestination::LfoDepth, 1.0f}, {kNoDestination, 0.0f}},
+    // 16 Fractal: the description page was not read.
+    {"Pair 16", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
+}};
+
+/// @brief Index of a program parameter in kProgramParameters.
+///        The order is positional data the editor and the programs read, so the pair rows
+///        address the two envelope ids through it instead of repeating their positions.
+constexpr std::size_t programSlot(MorphFX::ParameterId id)
+{
+    for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+    {
+        if (PluginProcessor::kProgramParameters[i] == id)
+        {
+            return i;
+        }
+    }
+    return PluginProcessor::kProgramParameterCount;
+}
+
+constexpr std::size_t kDestinationSlot = programSlot(MorphFX::ParameterId::EnvelopeDestination);
+constexpr std::size_t kAmountSlot = programSlot(MorphFX::ParameterId::EnvelopeAmount);
+static_assert(kDestinationSlot < PluginProcessor::kProgramParameterCount &&
+                  kAmountSlot < PluginProcessor::kProgramParameterCount,
+              "the envelope destination and amount must be program parameters");
+
+/// Init, the Slapback working program, then one row per pair.
+constexpr std::size_t kProgramCount = 2 + kPairCount;
+
 /// The factory list. These are working programs, not the verified classic inventory:
 /// Phase 3's source matrix replaces their contents, and the mechanism - one complete
 /// A/B pair per program, written into the parameters - is what stays.
-std::array<Program, 2> buildPrograms()
+std::array<Program, kProgramCount> buildPrograms()
 {
-    std::array<Program, 2> programs{};
+    std::array<Program, kProgramCount> programs{};
 
     programs[0].name = "Init";
     for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
@@ -78,10 +172,33 @@ std::array<Program, 2> buildPrograms()
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f}};
 
+    // One program per pair from the source matrix. Only the envelope assignment is known:
+    // task 4's preset dumps are what will give each row its other fifteen values, so they
+    // stay at the neutral defaults and every pair row sounds like Init until then.
+    for (std::size_t pair = 0; pair < kPairCount; ++pair)
+    {
+        Program& program = programs[2 + pair];
+        program.name = kPairPrograms[pair].name;
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+            program.values[i] = defaultForSide(id, 'a');
+            program.values[PluginProcessor::kProgramParameterCount + i] =
+                defaultForSide(id, 'b');
+        }
+        program.values[kDestinationSlot] =
+            static_cast<float>(kPairPrograms[pair].a.destination);
+        program.values[kAmountSlot] = kPairPrograms[pair].a.amount;
+        program.values[PluginProcessor::kProgramParameterCount + kDestinationSlot] =
+            static_cast<float>(kPairPrograms[pair].b.destination);
+        program.values[PluginProcessor::kProgramParameterCount + kAmountSlot] =
+            kPairPrograms[pair].b.amount;
+    }
+
     return programs;
 }
 
-const std::array<Program, 2> kPrograms = buildPrograms();
+const std::array<Program, kProgramCount> kPrograms = buildPrograms();
 
 } // namespace
 

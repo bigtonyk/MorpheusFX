@@ -1,11 +1,11 @@
 # Phase 3 - what ENVELOPE should drive, and how a program carries that
 
-Status: design, with the slice built and passing in the working tree at the time of writing
-(ids 18/19, the `Stepped` policy and the engine-side plumbing) but not yet committed; no
-program assigns a destination yet, and the evidence table in section 5 is still a proposal. The document was checked against `src/Core/Parameter.{h,cpp}`,
-`src/Core/CoreEngine.cpp`, `src/Core/MorphController.cpp` and
-`adapter/Source/PluginProcessor.{h,cpp}`; where an earlier draft contradicted the code, the
-code won and the draft was cut.
+Status: design and implementation. Ids 18/19, the `Stepped` policy and the engine-side
+plumbing are committed, and the seven evidenced sides are carried by pair programs and
+measured by the host check; section 5 records what that measurement changed. The document was
+checked against `src/Core/Parameter.{h,cpp}`, `src/Core/CoreEngine.cpp`,
+`src/Core/MorphController.cpp` and `adapter/Source/PluginProcessor.{h,cpp}`; where an earlier
+draft contradicted the code, the code won and the draft was cut.
 
 ## 1. What the original actually does
 
@@ -97,8 +97,8 @@ travels as parameters, which the existing machinery already saves, restores, aut
 writes from a program and morphs:
 
 - `ParameterId::EnvelopeDestination = 18`, range 0 .. 7 (one per entry in §2's table), linear
-  normalisation, **stepped** interpolation. Built as a numeric parameter rather than a choice
-  control, so the editor draws it as a rotary and it shows two decimals.
+  normalisation, **stepped** interpolation. Built as a numeric parameter rather than a
+  choice control, so the editor draws it as a rotary and it shows two decimals.
 - `ParameterId::EnvelopeAmount = 19`, range -1 .. 1, linear, linear interpolation.
 
 Both go into `kProgramParameters` in id order, which makes them program values with no new
@@ -155,32 +155,75 @@ crossfade. So:
 
 ## 5. Program assignments
 
-Proposals, with the grade of the evidence behind each. `None` wherever the matrix does not
-name an envelope use.
+Implemented as one program per pair, `Pair 1` .. `Pair 16` (host indices 2-17, after `Init`
+and `Slapback`). A side the manual does not name ships with `None` at amount 0 - twenty-five
+of the thirty-two - which is the documented silence of the manual, not evidence that the
+original switches the envelope off there. The names stay neutral because the original preset
+names are a legal-review item; the pair-number-to-matrix-row mapping is in the
+`kPairPrograms` comments.
 
-| Pair | A | B | Note |
-|------|---|---|------|
-| 1 Reflexion | `LfoDepth`, + | `None` | "moderate doubling on loud attacks"; B unread |
-| 2 Atmosphere | `None` | `None` | nothing stated |
-| 3 Orbits | `None` | `None` | nothing stated |
-| 4 Centrifuge | `None` | `None` | nothing stated |
-| 5 Aerosol | `None` | `None` | nothing stated |
-| 6 Mosaic | `None` | `None` | nothing stated (A unread) |
-| 7 Maze | `None` | `None` | A inferred from elimination |
-| 8 Duo | `None` | `None` | nothing stated |
-| 9 Deja Vu | `EchoFxLevel`, sign unknown | `FeedbackA`, sign unknown | A: "envelope-controlled output"; B: "input/feedback mix" |
-| 10 Choir | `None` | `None` | nothing stated |
-| 11 Shimmer | `None` | `None` | amplitude modulation only; envelope not named |
-| 12 Sweep | `LfoDepth`, **negative** | `None` | "envelope decreasing glide depth", mapped to modulation depth |
-| 13 Shadow | `None` | `FilterCutoff`, sign unknown | "dynamic lo-pass ... master tone control" |
-| 14 Cycloid | `FilterCutoff`, sign unknown | `None` | "dynamic stereo lo-pass across the outputs" |
-| 15 Blean | `LfoDepth`, sign unknown | `None` | "envelope detune"; B is ring-mod feedback |
-| 16 Fractal | `None` | `None` | description page not extracted |
+| Pair | A | B | Evidence |
+|------|---|---|----------|
+| 1 Reflexion | `LfoDepth` +1 | `None` | "stereo envelope detune"; B unread |
+| 9 Deja Vu | `EchoFxLevel` -1 | `FeedbackA` +1 | "envelope-controlled output"; "input/feedback mix" |
+| 12 Sweep | `LfoDepth` **-1** | `None` | "envelope decreasing glide depth" |
+| 13 Shadow | `None` | `FilterCutoff` +1 | "dynamic lo-pass ... master tone control" |
+| 14 Cycloid | `FilterCutoff` +1 | `None` | "dynamic stereo lo-pass across the outputs" |
+| 15 Blean | `LfoDepth` +1 | `None` | "envelope detune" |
 
-Magnitude is not in the table because `envelope` already carries it per side: a program sets
-its sensitivity, and `EnvelopeAmount` says how far the destination may travel. Twenty-five
-of the thirty-two sides ship with no destination; the seven that have one carry a sign only
-where the manual states one.
+Every other pair - 2, 3, 4, 5, 6, 7, 8, 10, 11, 16 - is `None` on both sides. The pair rows
+carry nothing else yet: their remaining fifteen values are the neutral defaults, because the
+preset dumps (task 4) are what would supply them, so a pair row sounds like `Init` today.
+
+Three decisions the table needed, all assumptions, because the manual supplies no values:
+
+- **Magnitude is full travel (1.0), not a measured number.** The matrix states no magnitude
+  for any of the seven and the sensitivity (id 15) is the player's control, so a program
+  that guessed a fraction would be inventing a value only the dumps can supply. The programs
+  therefore leave `Envelope` at 0, and an assignment acts only once the player raises it -
+  which is what "1 = off" means for that control on the original.
+- **Sign is stated only for Sweep.** The other six take the engine's own direction: a positive
+  cutoff amount closes the filter, a positive feedback amount adds feedback, a positive depth
+  amount adds modulation. Deja Vu A is negative for a mechanical reason - its destination,
+  `EchoFxLevel`, already sits at 1, so a positive amount would clamp there and never act.
+- **Deja Vu B's "input/feedback mix" is `FeedbackA`**, the feedback gain the control matrix
+  binds that side's FEEDBACK 1 to.
+
+### What the check measured
+
+Each row is a program selected through the host's list, that side's sensitivity raised from
+0 to 1, and two twelve-block windows compared as relative difference energy
+(`HostCheck.cpp`, `program envelope audio`):
+
+| Side | Destination | Measured | Reading |
+|------|-------------|----------|---------|
+| 1 A | depth +1 | 1.623 | the delay moves: this is the detune |
+| 9 A | echo level -1 | **0.000000** | inert: `EchoFxLevel` scales path B, and path B is faded out at the A end |
+| 9 B | feedback A +1 | 0.101 | audible: path B's output carries 0.05 of path A through the cross-feed |
+| 12 A | depth -1 | **0.000000** | inert: offsetting a depth of 0 downwards clamps at the parameter's floor |
+| 13 B | cutoff +1 | 0.131 | a filter move against a 1 kHz tone, from B's 3500 Hz base |
+| 14 A | cutoff +1 | 0.234 | the same move from A's 1 kHz base cutoff |
+| 15 A | depth +1 | 1.675 | as 1 A |
+
+The prediction for 9 B was zero - its own side fades path A out - and the measurement said
+otherwise, because the cross-feed is a path, not a level. The comment in `HostCheck.cpp`
+records that rather than quietly widening a threshold.
+
+The two zeros are asserted, not tolerated: they are what the destination set and the
+placeholder values predict, so a change to either has to edit the check deliberately. They
+are also the two things left to fix:
+
+- **Deja Vu A needs a path-A level destination.** `EchoFxLevel` is path B's output level, so
+  the A side of a pair cannot reach the output through it. The engine has `ModFxLevel` for
+  path A and no destination for it; adding one (destination 8) is a small slice and is what
+  would make this assignment audible. Section 4 already calls the mapping a substitution; the
+  measurement shows it is also silent.
+- **Sweep A needs a glide to decrease.** A negative amount on a depth of 0 is a no-op by
+  construction. The glide is program data the dumps would supply; a non-zero depth on that
+  row would be an invented number, which is why it is not there.
+
+Twenty-five sides carry no destination, and the check reads every one of them - a program is
+not allowed to guess.
 
 ## 6. What the current checks have to become
 

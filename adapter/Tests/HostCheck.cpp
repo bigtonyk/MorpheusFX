@@ -161,6 +161,22 @@ double energyIn(const juce::AudioBuffer<float>& buffer, int startFrame, int numF
     return energy;
 }
 
+const char* destinationName(MorphFX::EnvelopeDestination destination)
+{
+    switch (destination)
+    {
+    case MorphFX::EnvelopeDestination::None: return "none";
+    case MorphFX::EnvelopeDestination::LfoDepth: return "depth";
+    case MorphFX::EnvelopeDestination::Lfo2Depth: return "depth2";
+    case MorphFX::EnvelopeDestination::FeedbackA: return "feedbackA";
+    case MorphFX::EnvelopeDestination::FeedbackB: return "feedbackB";
+    case MorphFX::EnvelopeDestination::CrossFeedback: return "cross";
+    case MorphFX::EnvelopeDestination::FilterCutoff: return "cutoff";
+    case MorphFX::EnvelopeDestination::EchoFxLevel: return "echoLevel";
+    }
+    return "?";
+}
+
 /// Process `buffer` in place, in host-sized blocks, with a short final block.
 void processAll(juce::AudioProcessor& plugin, juce::AudioBuffer<float>& buffer)
 {
@@ -1090,9 +1106,10 @@ int main(int argc, char** argv)
     }
 
     // Programs: the host's own list. One program is a complete A/B pair, so selecting
-    // one loads both ends into the parameters, not just a name. Both working programs -
-    // Init (the defaults) and Slapback - are exercised, so no row of the table goes
-    // untested. The DSP needs no separate proof: a program writes the parameters
+    // one loads both ends into the parameters, not just a name. The list is Init (the
+    // defaults), the Slapback working program, then one row per pair from the source
+    // matrix. This case reads Init and Slapback; the program-envelope case below reads the
+    // sixteen pair rows. The DSP needs no separate proof: a program writes the parameters
     // automation writes, and the check above already takes those to the audio.
     bool programsLoad = false;
     juce::AudioProcessorParameter* const delayAtEndB =
@@ -1126,7 +1143,7 @@ int main(int argc, char** argv)
         const float initA = delayA != nullptr ? delayA->getValue() : -1.0f;
         const float initB = delayAtEndB != nullptr ? delayAtEndB->getValue() : -1.0f;
 
-        programsLoad = programCount == 2 && programName == "Slapback" &&
+        programsLoad = programCount == 18 && programName == "Slapback" &&
                        near(slapbackA, normalised(120.0f)) &&
                        near(slapbackB, normalised(180.0f)) &&
                        near(initA, normalised(0.0f)) && near(initB, normalised(375.0f));
@@ -1241,11 +1258,181 @@ int main(int argc, char** argv)
                     " not found\n");
     }
 
+    // Programs carry the envelope assignment. The source matrix names seven of the
+    // thirty-two sides (Phase-3-Envelope-Target.md, section 5) and says nothing about the
+    // other twenty-five, so those have to read None at amount 0: a program is not allowed to
+    // guess. Selecting each program in turn is also the only path a player has, because the
+    // parameters are the whole interface - there is no processor API that sets a destination.
+    bool programEnvelopeWorks = false;
+    if (mixPosition != nullptr && envA != nullptr && envB != nullptr)
+    {
+        struct Assignment
+        {
+            int program; ///< index in the host's list: 0 Init, 1 Slapback, 1 + pair number
+            char side;
+            MorphFX::EnvelopeDestination destination;
+            float amount;
+        };
+        constexpr Assignment kAssignments[] = {
+            {2, 'a', MorphFX::EnvelopeDestination::LfoDepth, 1.0f},      // 1 A  Reflexion
+            {10, 'a', MorphFX::EnvelopeDestination::EchoFxLevel, -1.0f}, // 9 A  Deja Vu
+            {10, 'b', MorphFX::EnvelopeDestination::FeedbackA, 1.0f},    // 9 B  Deja Vu
+            {13, 'a', MorphFX::EnvelopeDestination::LfoDepth, -1.0f},    // 12 A Sweep
+            {14, 'b', MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}, // 13 B Shadow
+            {15, 'a', MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}, // 14 A Cycloid
+            {16, 'a', MorphFX::EnvelopeDestination::LfoDepth, 1.0f},     // 15 A Blean
+        };
+
+        int programsSeen = 0;
+        int sidesAssigned = 0;
+        int sidesNone = 0;
+        bool valuesMatch = true;
+        juce::String assignedText;
+
+        for (int program = 0; program < plugin->getNumPrograms(); ++program)
+        {
+            plugin->setCurrentProgram(program);
+            ++programsSeen;
+
+            for (const char side : {'a', 'b'})
+            {
+                const juce::String prefix =
+                    juce::String::charToString(static_cast<juce::juce_wchar>(side));
+                const juce::String namePrefix(side == 'a' ? "A: " : "B: ");
+                auto* const destination =
+                    findParameter(*plugin, prefix + "18", namePrefix + "Envelope Destination");
+                auto* const amount =
+                    findParameter(*plugin, prefix + "19", namePrefix + "Envelope Amount");
+                if (destination == nullptr || amount == nullptr)
+                {
+                    valuesMatch = false;
+                    continue;
+                }
+
+                const Assignment* expected = nullptr;
+                for (const Assignment& candidate : kAssignments)
+                {
+                    if (candidate.program == program && candidate.side == side)
+                    {
+                        expected = &candidate;
+                    }
+                }
+                const float wantedDestination =
+                    expected != nullptr ? static_cast<float>(expected->destination) : 0.0f;
+                const float wantedAmount = expected != nullptr ? expected->amount : 0.0f;
+                const float actualDestination = MorphFX::denormaliseParameter(
+                    MorphFX::ParameterId::EnvelopeDestination, destination->getValue());
+                const float actualAmount = MorphFX::denormaliseParameter(
+                    MorphFX::ParameterId::EnvelopeAmount, amount->getValue());
+                if (std::abs(actualDestination - wantedDestination) > 1.0e-3f ||
+                    std::abs(actualAmount - wantedAmount) > 1.0e-3f)
+                {
+                    valuesMatch = false;
+                    std::printf("program envelope: program %d side %c reads %.2f/%.2f,"
+                                " expected %.2f/%.2f\n",
+                                program, side, static_cast<double>(actualDestination),
+                                static_cast<double>(actualAmount),
+                                static_cast<double>(wantedDestination),
+                                static_cast<double>(wantedAmount));
+                }
+
+                if (expected != nullptr)
+                {
+                    ++sidesAssigned;
+                    assignedText << (assignedText.isEmpty() ? "" : " ") << (program - 1)
+                                 << (side == 'a' ? "A " : "B ")
+                                 << destinationName(expected->destination)
+                                 << (expected->amount < 0.0f ? "-" : "+")
+                                 << juce::String(
+                                        static_cast<double>(std::abs(expected->amount)), 2);
+                }
+                else
+                {
+                    ++sidesNone;
+                }
+            }
+        }
+
+        // What an assignment is worth at the audio, measured through the program rather than
+        // through the parameters: select the row, raise that side's sensitivity, capture the
+        // same twelve blocks. A program that named a destination nothing acts on would pass
+        // the value sweep above, so this is the half with teeth.
+        const auto programWindows = [&](int program, float position, char side,
+                                        std::vector<float>& off, std::vector<float>& on) {
+            plugin->setCurrentProgram(program);
+            mixPosition->setValueNotifyingHost(position);
+            juce::AudioProcessorParameter* const sensitivity = (side == 'a') ? envA : envB;
+            sensitivity->setValueNotifyingHost(0.0f);
+            processBlocks(kSettleBlocks);
+            captureWindow(off);
+            sensitivity->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::Envelope, 1.0f));
+            processBlocks(kSettleBlocks);
+            captureWindow(on);
+            sensitivity->setValueNotifyingHost(0.0f);
+        };
+        std::vector<float> reflexionOff, reflexionOn, cycloidOff, cycloidOn, bleanOff, bleanOn,
+            sweepOff, sweepOn, dejaVuAOff, dejaVuAOn, dejaVuBOff, dejaVuBOn, shadowOff,
+            shadowOn;
+        programWindows(2, 0.0f, 'a', reflexionOff, reflexionOn);  // 1 A  depth, positive
+        programWindows(15, 0.0f, 'a', cycloidOff, cycloidOn);     // 14 A cutoff
+        programWindows(16, 0.0f, 'a', bleanOff, bleanOn);         // 15 A depth, positive
+        programWindows(13, 0.0f, 'a', sweepOff, sweepOn);         // 12 A depth, negative
+        programWindows(10, 0.0f, 'a', dejaVuAOff, dejaVuAOn);     // 9 A  echo level, path B
+        programWindows(10, 1.0f, 'b', dejaVuBOff, dejaVuBOn);     // 9 B  feedback A, path A
+        programWindows(14, 1.0f, 'b', shadowOff, shadowOn);       // 13 B cutoff
+
+        const float reflexionMoved = waveformDifference(reflexionOff, reflexionOn);
+        const float cycloidMoved = waveformDifference(cycloidOff, cycloidOn);
+        const float bleanMoved = waveformDifference(bleanOff, bleanOn);
+        const float sweepMoved = waveformDifference(sweepOff, sweepOn);
+        const float dejaVuAMoved = waveformDifference(dejaVuAOff, dejaVuAOn);
+        const float dejaVuBMoved = waveformDifference(dejaVuBOff, dejaVuBOn);
+        const float shadowMoved = waveformDifference(shadowOff, shadowOn);
+
+        const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
+                                   shadowMoved > 5.0e-2f && bleanMoved > 5.0e-2f &&
+                                   dejaVuBMoved > 5.0e-2f;
+        // Deja Vu B is audible even though its own side fades path A out, because path B's
+        // output carries 0.05 of path A through the cross-feed - measured, not assumed: the
+        // first version of this check predicted 0 and read 0.101.
+        //
+        // Two of the seven are inert here, each for a reason the design record states, and
+        // each number is asserted so a change cannot pass unseen. Deja Vu A's EchoFxLevel is
+        // path B's level and path B is faded out at the A end. Sweep A's negative amount
+        // offsets a depth of 0 downwards, which clamps at the parameter's floor, because the
+        // glide it decreases arrives with the preset dumps.
+        const bool inertSidesStayStill = sweepMoved <= 1.0e-6f && dejaVuAMoved <= 1.0e-6f;
+        const bool tableComplete = programsSeen == 18 && sidesAssigned == 7 && sidesNone == 29;
+
+        std::printf("program envelope: %d programs, %d assigned sides [%s], %d none%s\n",
+                    programsSeen, sidesAssigned, assignedText.toRawUTF8(), sidesNone,
+                    (valuesMatch && tableComplete) ? "" : " MISMATCH");
+        std::printf("program envelope audio: 1A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f 15A=%.6f"
+                    " move, 9A=%.6f 12A=%.6f still%s\n",
+                    reflexionMoved, dejaVuBMoved, shadowMoved, cycloidMoved, bleanMoved,
+                    dejaVuAMoved, sweepMoved,
+                    (liveSidesMove && inertSidesStayStill) ? "" : " MISMATCH");
+
+        programEnvelopeWorks =
+            valuesMatch && tableComplete && liveSidesMove && inertSidesStayStill;
+
+        // Leave Init selected and the envelope off.
+        plugin->setCurrentProgram(0);
+        envA->setValueNotifyingHost(0.0f);
+        envB->setValueNotifyingHost(0.0f);
+        mixPosition->setValueNotifyingHost(0.0f);
+    }
+    else
+    {
+        std::printf("program envelope: Morph Position or Envelope not found\n");
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
-                " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s state=%s cutoff=%s"
-                " typed=%s\n",
+                " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
+                " state=%s cutoff=%s typed=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -1253,12 +1440,13 @@ int main(int argc, char** argv)
                 secondLfoWorks ? "ok" : "FAILED", envelopeWorks ? "ok" : "FAILED",
                 resetClearsTail ? "ok" : "FAILED",
                 programsAffectAudio ? "ok" : "FAILED",
-                programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
+                programsLoad ? "ok" : "FAILED",
+                programEnvelopeWorks ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
-            recallsState && cutoffIsLogarithmic && typedTextParses)
+            programEnvelopeWorks && recallsState && cutoffIsLogarithmic && typedTextParses)
                ? 0
                : 1;
 }

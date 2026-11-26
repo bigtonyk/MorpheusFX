@@ -60,9 +60,9 @@ current program back into the box, so a program change made from the host does n
 the box showing the wrong name. The window grew from 470 to 480 px to give the row its own
 24 px instead of squeezing it into an existing gap.
 
-## The working programs
+## The program list
 
-Two, and provisional: every row is exercised by the host check, and a row no check
+Eighteen and provisional: every row is exercised by the host check, and a row no check
 touches would only be invented data. The names are neutral working names, not original
 ones - the original inventory and its naming are a legal-review item.
 
@@ -70,11 +70,19 @@ ones - the original inventory and its naming are a legal-review item.
 |----------|-------------|-------------|----------------------------------------------|
 | Init     | 0 ms        | 375 ms      | the parameter defaults, i.e. a fresh instance |
 | Slapback | 120 ms      | 180 ms      | short delay, light feedback, bright filter    |
+| Pair 1-16 | 0 ms       | 375 ms      | neutral values, carrying that pair's envelope assignment |
 
 Program 0 is built from the same `defaultForSide()` values the parameters are created
 with, so a fresh instance reports what program 0 holds and nothing drifts if those
 defaults change. Programs are read-only: `changeProgramName()` is a no-op until user
 registers exist to give it something writable.
+
+The sixteen pair rows exist to carry the envelope assignment that
+`Phase-3-Envelope-Target.md` section 5 works out: ids 18 and 19 on each side, seven sides
+assigned and twenty-five at `None`. They are not preset approximations - their other
+fifteen values are still the neutral defaults, which is why they sound like `Init` - and
+they are named by pair number rather than by the original preset names, which stay a
+legal-review item.
 
 ## Verification
 
@@ -83,16 +91,20 @@ program list, selects program 1 and then program 0, and checks the values that a
 the parameters both times:
 
 ```
-program list: 2 programs, program 1 "Slapback": A end 120.00 -> 0.00 ms, B end 180.00 -> 375.00 ms
-RESULT load=ok process=ok programs=ok bank=ok state=ok cutoff=ok typed=ok
+program list: 18 programs, program 1 "Slapback": A end 120.00 -> 0.00 ms, B end 180.00 -> 375.00 ms
+program envelope: 18 programs, 7 assigned sides [1A depth+1.00 9A echoLevel-1.00 9B feedbackA+1.00 12A depth-1.00 13B cutoff+1.00 14A cutoff+1.00 15A depth+1.00], 29 none
+program envelope audio: 1A=1.623028 9B=0.101188 13B=0.130794 14A=0.233668 15A=1.675085 move, 9A=0.000000 12A=0.000000 still
+RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok cutoff=ok typed=ok
 ```
 
-The assertion needs the list (two entries), the name the host reports, and the same
+The assertion needs the list (eighteen entries), the name the host reports, and the same
 control at both ends of the pair: program 1 at 120 ms for end A and 180 ms for end B,
 then program 0 at 0 ms and 375 ms. Selecting program 0 again is what shows a selection
 is absolute - the values come from the table, not from what the parameters happened to
-hold - so a no-op, a one-ended or an additive write fails. The other sixteen values per
-program go through the same loop; one control at both ends is the sample. The DSP needs
+hold - so a no-op, a one-ended or an additive write fails. The other thirty-three values per
+program go through the same loop; one control at both ends is the sample. The pair rows
+carry the envelope assignment as well, and that has its own case in the same check - see
+`Phase-3-Envelope-Target.md` section 5 for what it measures. The DSP needs
 no separate check here: a program writes the parameters that automation writes, and
 `program automation` already proves those reach the audio.
 
