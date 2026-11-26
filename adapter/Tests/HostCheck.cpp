@@ -1454,11 +1454,48 @@ int main(int argc, char** argv)
         std::printf("program envelope: Morph Position or Envelope not found\n");
     }
 
+    // The program index travels with the state. Pair 11 is one of the ten programs whose
+    // values are identical to Init's, so only the index written beside the parameters can
+    // name it again: a parameter match would report Init.
+    bool programIndexSurvives = false;
+    {
+        constexpr int kSavedProgram = 12; // 0 Init, 1 Slapback, then 1 + the pair number
+        plugin->setCurrentProgram(kSavedProgram);
+        const juce::String savedName = plugin->getProgramName(kSavedProgram);
+
+        juce::MemoryBlock programState;
+        plugin->getStateInformation(programState);
+
+        juce::String programError;
+        if (std::unique_ptr<juce::AudioPluginInstance> second =
+                instantiate(formats, bundle, programError))
+        {
+            second->enableAllBuses();
+            second->setStateInformation(programState.getData(),
+                                        static_cast<int>(programState.getSize()));
+            const int recalledProgram = second->getCurrentProgram();
+            const juce::String recalledName = second->getProgramName(recalledProgram);
+            programIndexSurvives = recalledProgram == kSavedProgram && recalledName == savedName;
+
+            std::printf("program index: saved %d (%s) in %d bytes, recalled %d (%s)%s\n",
+                        kSavedProgram, savedName.toRawUTF8(),
+                        static_cast<int>(programState.getSize()), recalledProgram,
+                        recalledName.toRawUTF8(), programIndexSurvives ? "" : " MISMATCH");
+        }
+        else
+        {
+            std::printf("program index: fresh instance failed to load: %s\n",
+                        programError.toRawUTF8());
+        }
+
+        plugin->setCurrentProgram(0);
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " state=%s cutoff=%s typed=%s desttext=%s\n",
+                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -1468,12 +1505,14 @@ int main(int argc, char** argv)
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
+                programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
-            programEnvelopeWorks && recallsState && cutoffIsLogarithmic && typedTextParses &&
+            programEnvelopeWorks && recallsState && programIndexSurvives &&
+            cutoffIsLogarithmic && typedTextParses &&
             destinationTextWorks)
                ? 0
                : 1;
