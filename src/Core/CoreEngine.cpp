@@ -19,6 +19,12 @@ constexpr float kMaxFeedbackGain = 0.9f;
 constexpr float kMaxLoopGain = 0.95f;
 // Hard output safety clamp, independent of the feedback limits.
 constexpr float kOutputCeiling = 4.0f;
+// The envelope follower's own times and range are program data that does not exist yet, so
+// they are fixed here: fast to react, slow to let go, and no more than this many octaves of
+// cutoff at full sensitivity.
+constexpr float kEnvelopeAttackMs = 10.0f;
+constexpr float kEnvelopeReleaseMs = 150.0f;
+constexpr float kEnvelopeOctaves = 4.0f;
 
 std::size_t slot(ParameterId id) {
     return static_cast<std::size_t>(id);
@@ -104,6 +110,11 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     }
     m_appliedCutoff = -1.0f;
     m_appliedResonance = -1.0f;
+    m_envelope = 0.0f;
+    m_envelopeAttack =
+        1.0f - std::exp(-1.0f / (kEnvelopeAttackMs * 0.001f * static_cast<float>(m_sampleRate)));
+    m_envelopeRelease = 1.0f - std::exp(-1.0f / (kEnvelopeReleaseMs * 0.001f *
+                                                 static_cast<float>(m_sampleRate)));
 
     m_processedFrames = 0;
     m_isPrepared = true;
@@ -201,6 +212,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotCross = slot(ParameterId::CrossFeedback);
     const std::size_t slotDepth = slot(ParameterId::LfoDepthMs);
     const std::size_t slotDepth2 = slot(ParameterId::Lfo2DepthMs);
+    const std::size_t slotEnvelope = slot(ParameterId::Envelope);
     const std::size_t slotMorph = slot(ParameterId::MorphPosition);
     const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
@@ -223,7 +235,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         // once per control block and then applied to that sub-block.
         const float cutoff = m_smoothers[slotCutoff].advance(frames);
         const float resonance = m_smoothers[slotResonance].advance(frames);
-        applyFilterCoefficients(cutoff, resonance);
+        // The envelope is a sensitivity, not a processor: it lowers the cutoff with the
+        // input's own level, by up to kEnvelopeOctaves at full sensitivity and a full-scale
+        // envelope. What it drives is still program data; the filter is the placeholder this
+        // slice wires it to. At 0 the factor is exactly 1, so the render is unchanged.
+        const float sensitivity = m_smoothers[slotEnvelope].advance(frames);
+        const float shapedCutoff = std::clamp(
+            cutoff * std::exp2(-sensitivity * m_envelope * kEnvelopeOctaves), 20.0f, 20000.0f);
+        applyFilterCoefficients(shapedCutoff, resonance);
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
@@ -266,6 +285,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 // Morph crossfade between the two paths (0 = A, 1 = B).
                 output[index] = levelA + (levelB - levelA) * morph;
             }
+
+            // The follower reads the left input only, as the original does when both channels
+            // carry signal.
+            followEnvelope(input[static_cast<std::size_t>(i) * m_numChannels]);
 
             m_delayA->pushFrame(frameA);
             m_delayB->pushFrame(frameB);
@@ -319,6 +342,7 @@ void CoreEngine::reset() {
     }
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
     std::fill(m_modBuffer2.begin(), m_modBuffer2.end(), 0.0f);
+    m_envelope = 0.0f;
 
     // State was cleared, so there is nothing to glide from: parameters resume
     // at their current targets.
@@ -328,6 +352,7 @@ void CoreEngine::reset() {
 void CoreEngine::release() {
     m_modBuffer.clear();
     m_modBuffer2.clear();
+    m_envelope = 0.0f;
     m_isPrepared = false;
     m_processedFrames = 0;
 }
@@ -362,6 +387,13 @@ float CoreEngine::getSmoothedParameter(ParameterId id) const {
         return 0.0f;
     }
     return m_smoothers[slot(id)].getCurrent();
+}
+
+void CoreEngine::followEnvelope(float sample) {
+    // One-pole peak follower: rises quickly, falls slowly, never below zero.
+    const float level = std::fabs(sample);
+    const float coefficient = level > m_envelope ? m_envelopeAttack : m_envelopeRelease;
+    m_envelope += (level - m_envelope) * coefficient;
 }
 
 void CoreEngine::applyFeedbackLimit() {

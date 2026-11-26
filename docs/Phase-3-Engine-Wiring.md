@@ -256,11 +256,49 @@ to do with the LFO.
 `lfo2Frequency` gives `period=2.026960`, `lfo2=FAILED`, exit 1, with every other figure in the
 line unchanged. Reverted.
 
+## Envelope (id 15)
+
+`envelope` is the Vortex's dynamic sensitivity: an envelope follower on the left input plus a
+parameter for how much that follower may do. The follower has fixed times here - 10 ms up,
+150 ms down - because the original's times are program data that does not exist yet. The
+parameter defaults to 0, which is the original's "off".
+
+What it drives is program data too (task 4), so this slice binds it to the one thing the engine
+already has that a dynamic sensitivity conventionally moves: the filter cutoff. At sensitivity
+`s` and follower value `e` the cutoff becomes `cutoff * 2^(-4*s*e)`, clamped to 20 Hz - 20 kHz.
+That is a placeholder, recorded as one, not a claim that the Vortex darkens with loud input.
+
+At 0 the exponent is exactly 0, `exp2(0)` is exactly 1, and the cutoff is the number the engine
+computed before the parameter existed - the sound figures still match the Phase 2 recording to
+the last digit. The host check renders at the A end of the morph with samples, not energies,
+because a filter move is not a level change:
+
+```
+envelope: off=0.000000 on=0.233799
+```
+
+- **0 changes nothing:** writing 0 produces the same samples as the untouched render, difference
+  exactly 0.
+- **1 changes the signal:** full sensitivity moves the window by 23% of its own energy, which is
+  the follower closing the filter on the test tone.
+
+**It bites, in two directions.** Ignoring sensitivity - using `2^(-1*e*4)` - makes `sound` fail
+against the recorded figures and makes the envelope case print `off=0.000000 on=0.000000`: an
+effect that is on regardless of the parameter looks the same at 0 and at 1, and only the
+recorded baseline sees it. That is worth knowing about the case: `offIsUnchanged` compares two
+renders from the same engine, so it cannot detect an always-on effect by itself. Removing the
+effect instead (`shapedCutoff = cutoff`) leaves `sound`, `levels` and `lfo2` passing and turns
+the case into `on=0.000000`, `env=FAILED`, exit 1. Both mutations reverted.
+
+**Not asserted:** that a louder input moves the filter further than a quiet one - the case
+holds the input level fixed - and the attack and release times, which are fixed in code.
+
 ## What this slice does not do
 
-- **The last one is still inert.** Envelope exists, is saved and interpolates, and drives
-  nothing. Neutrality for it is still "the default is the neutral one", not "the DSP is
-  connected and neutral".
+- **Every parameter now drives something, but one is only placeheld.** Envelope drives the
+  filter cutoff, which is not what the Vortex's ENVELOPE drives per program; that binding is
+  task 4. Until then its neutrality claim is "0 is exactly a factor of 1", not "measured
+  against the original".
 - **Not listened to.** Every number here is a rendered energy, not an ear.
 
 ## Host reset

@@ -122,6 +122,7 @@ private:
     void snapParameters();
     void applyFilterCoefficients(float cutoff, float resonance);
     void applyFeedbackLimit();
+    void followEnvelope(float sample);
 
     int m_sampleRate{44100};
     int m_blockSize{512};
@@ -143,6 +144,13 @@ private:
 
     float m_appliedCutoff{-1.0f};
     float m_appliedResonance{-1.0f};
+
+    // Envelope follower on the input's left channel, with the coefficients that set how
+    // fast it rises and falls. Its sensitivity is a parameter; the follower runs either
+    // way and a sensitivity of 0 leaves the filter where it was.
+    float m_envelope{0.0f};
+    float m_envelopeAttack{0.0f};
+    float m_envelopeRelease{0.0f};
 
     std::vector<float> m_modBuffer;  // LFO output for one chunk, never audio
     std::vector<float> m_modBuffer2; // second LFO, same contract

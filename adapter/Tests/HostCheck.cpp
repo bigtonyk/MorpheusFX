@@ -901,6 +901,61 @@ int main(int argc, char** argv)
         std::printf("lfo2: LFO 2 Depth or Rate not found\n");
     }
 
+    // Envelope is a sensitivity, 0 = off. It has to leave the render bit-identical at 0 and
+    // move it at 1. Samples again: the follower moves the filter, and a filter move is not a
+    // level change that an energy comparison would necessarily catch.
+    bool envelopeWorks = false;
+    juce::AudioProcessorParameter* const envA = findParameter(*plugin, "a15", "A: Envelope");
+    juce::AudioProcessorParameter* const envB = findParameter(*plugin, "b15", "B: Envelope");
+    if (mixA != nullptr && mixB != nullptr && mixPosition != nullptr && modFxA != nullptr &&
+        modFxB != nullptr && echoFxA != nullptr && echoFxB != nullptr && envA != nullptr &&
+        envB != nullptr)
+    {
+        const auto setEnvelope = [&](float amount) {
+            const float norm =
+                MorphFX::normaliseParameter(MorphFX::ParameterId::Envelope, amount);
+            mixA->setValueNotifyingHost(1.0f);
+            mixB->setValueNotifyingHost(1.0f);
+            modFxA->setValueNotifyingHost(1.0f);
+            modFxB->setValueNotifyingHost(1.0f);
+            echoFxA->setValueNotifyingHost(1.0f);
+            echoFxB->setValueNotifyingHost(1.0f);
+            mixPosition->setValueNotifyingHost(0.0f);
+            envA->setValueNotifyingHost(norm);
+            envB->setValueNotifyingHost(norm);
+        };
+
+        // Untouched: the default patch, with the envelope already at its 0 default.
+        processBlocks(kSettleBlocks);
+        std::vector<float> beforeEnvelope;
+        captureWindow(beforeEnvelope);
+        // Written 0 explicitly: the same samples, not merely the same energy.
+        setEnvelope(0.0f);
+        processBlocks(kSettleBlocks);
+        std::vector<float> envelopeOff;
+        captureWindow(envelopeOff);
+        // Full sensitivity: the follower closes the filter on the input's own level.
+        setEnvelope(1.0f);
+        processBlocks(kSettleBlocks);
+        std::vector<float> envelopeOn;
+        captureWindow(envelopeOn);
+
+        const float offDifference = waveformDifference(beforeEnvelope, envelopeOff);
+        const float onDifference = waveformDifference(beforeEnvelope, envelopeOn);
+        const bool offIsUnchanged = offDifference <= 0.0f;
+        const bool onChangesTheSignal = onDifference > 5.0e-2f;
+        envelopeWorks = offIsUnchanged && onChangesTheSignal;
+        std::printf("envelope: off=%.6f on=%.6f%s\n", offDifference, onDifference,
+                    envelopeWorks ? "" : " MISMATCH");
+
+        // Leave it off for the checks that follow.
+        setEnvelope(0.0f);
+    }
+    else
+    {
+        std::printf("envelope: Envelope not found\n");
+    }
+
     // Program automation has to reach the DSP, not just the parameter list: with the
     // morph at A, automating A's delay to 400 ms has to move an impulse's echo to
     // 400 ms. The impulse lands at frame 4800 after the smoothing has settled.
@@ -1111,20 +1166,21 @@ int main(int argc, char** argv)
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
-                " levels=%s lfo2=%s reset=%s programs=%s bank=%s state=%s cutoff=%s"
+                " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s state=%s cutoff=%s"
                 " typed=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
                 mixMorphWorks ? "ok" : "FAILED", pathLevelsWork ? "ok" : "FAILED",
-                secondLfoWorks ? "ok" : "FAILED", resetClearsTail ? "ok" : "FAILED",
+                secondLfoWorks ? "ok" : "FAILED", envelopeWorks ? "ok" : "FAILED",
+                resetClearsTail ? "ok" : "FAILED",
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
-            resetClearsTail && programsAffectAudio && programsLoad && recallsState &&
-            cutoffIsLogarithmic && typedTextParses)
+            envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
+            recallsState && cutoffIsLogarithmic && typedTextParses)
                ? 0
                : 1;
 }
