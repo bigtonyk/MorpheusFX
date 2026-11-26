@@ -9,22 +9,44 @@ constexpr int kSliderHeight = 62;
 constexpr int kCellHeight = kLabelHeight + kSliderHeight + kTextBoxHeight + kRowGap;
 constexpr int kPanelHeading = 18;
 constexpr int kColumns = 3;
+constexpr int kButtonWidth = 52;
+constexpr int kButtonHeight = 26;
+constexpr int kButtonGap = 8;
+constexpr int kTextPadding = 6;
+
+/// The font the label is drawn with, and the one used to measure it.
+juce::Font labelFont()
+{
+    return juce::Font(juce::FontOptions(11.0f));
+}
+
+/// Width the slider's own number strings need at the extremes of its range, so the
+/// text box is sized by the parameter rather than by a number that suits one of them.
+/// The font is the text box's, not the label's: 14 px high, ~13 px tall glyphs.
+int textBoxWidthFor(const juce::Slider& slider)
+{
+    const juce::Font font{juce::FontOptions(13.0f)};
+    const auto width = [&font](double value) {
+        return juce::GlyphArrangement::getStringWidth(font, juce::String(value, 2));
+    };
+    const int widest = juce::roundToInt(
+        juce::jmax(width(slider.getMinimum()), width(slider.getMaximum())));
+    return juce::jmax(44, widest + kTextPadding);
+}
 
 } // namespace
 
 PluginEditor::PluginEditor(PluginProcessor& processor)
     : juce::AudioProcessorEditor(&processor), m_processor(processor)
 {
-    auto& state = m_processor.getValueTreeState();
-
     prepareControl(m_position,
-                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition), state,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphPosition));
     prepareControl(m_curve,
-                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurve), state,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurve),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphCurve));
     prepareControl(m_duration,
-                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphDurationMs), state,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphDurationMs),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphDurationMs));
 
     for (std::size_t side = 0; side < 2; ++side)
@@ -34,7 +56,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         {
             const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
             prepareControl(m_programs[side * kProgramCount + i],
-                           PluginProcessor::programParameterId(id, letter), state,
+                           PluginProcessor::programParameterId(id, letter),
                            PluginProcessor::parameterLabel(id));
         }
     }
@@ -54,21 +76,32 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
 }
 
 void PluginEditor::prepareControl(Control& control, const juce::String& parameterId,
-                                  juce::AudioProcessorValueTreeState& state,
                                   const juce::String& text)
 {
     control.label.setText(text, juce::dontSendNotification);
     control.label.setJustificationType(juce::Justification::centred);
-    control.label.setFont(juce::FontOptions(11.0f));
+    control.label.setFont(labelFont());
+    // Long names shrink instead of clipping: "Filter Resonance" is wider than a third
+    // of a panel at 11 px, and this keeps the layout honest if a name gets longer.
+    control.label.setMinimumHorizontalScale(0.75f);
     control.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     addAndMakeVisible(control.label);
 
     control.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    control.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 62, kTextBoxHeight);
     addAndMakeVisible(control.slider);
 
     control.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        state, parameterId, control.slider);
+        m_processor.getValueTreeState(), parameterId, control.slider);
+
+    // After the attachment: the slider knows its range only once it is bound.
+    control.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false,
+                                   textBoxWidthFor(control.slider), kTextBoxHeight);
+}
+
+void PluginEditor::placeControl(Control& control, juce::Rectangle<int> cell)
+{
+    control.label.setBounds(cell.removeFromTop(kLabelHeight));
+    control.slider.setBounds(cell);
 }
 
 void PluginEditor::paint(juce::Graphics& g)
@@ -98,18 +131,17 @@ void PluginEditor::resized()
     area.removeFromTop(24); // title, drawn in paint
 
     auto morphRow = area.removeFromTop(kCellHeight);
-    auto buttons = morphRow.removeFromRight(52).reduced(0, kCellHeight / 2 - 30);
-    m_morphToA.setBounds(buttons.removeFromTop(26));
-    buttons.removeFromTop(8);
-    m_morphToB.setBounds(buttons.removeFromTop(26));
+    auto buttons = morphRow.removeFromRight(kButtonWidth);
+    buttons = buttons.withSizeKeepingCentre(buttons.getWidth(),
+                                            2 * kButtonHeight + kButtonGap);
+    m_morphToA.setBounds(buttons.removeFromTop(kButtonHeight));
+    buttons.removeFromTop(kButtonGap);
+    m_morphToB.setBounds(buttons.removeFromTop(kButtonHeight));
 
     const int morphWidth = morphRow.getWidth() / 3;
-    Control* const morphControls[] = {&m_position, &m_curve, &m_duration};
-    for (Control* const control : morphControls)
+    for (Control* const control : {&m_position, &m_curve, &m_duration})
     {
-        auto cell = morphRow.removeFromLeft(morphWidth);
-        control->label.setBounds(cell.removeFromTop(kLabelHeight));
-        control->slider.setBounds(cell);
+        placeControl(*control, morphRow.removeFromLeft(morphWidth));
     }
 
     area.removeFromTop(kRowGap);
@@ -118,22 +150,19 @@ void PluginEditor::resized()
     area.removeFromLeft(kRowGap);
     m_panelB = area;
 
-    const auto layOutPrograms = [this](std::size_t side, juce::Rectangle<int> panel) {
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        juce::Rectangle<int> panel = (side == 0) ? m_panelA : m_panelB;
         panel.removeFromTop(kPanelHeading);
         const int cellWidth = panel.getWidth() / kColumns;
         for (std::size_t i = 0; i < kProgramCount; ++i)
         {
             const int column = static_cast<int>(i % kColumns);
             const int row = static_cast<int>(i / kColumns);
-            auto cell = juce::Rectangle<int>(panel.getX() + column * cellWidth,
-                                             panel.getY() + row * kCellHeight, cellWidth,
-                                             kCellHeight);
-            Control& control = m_programs[side * kProgramCount + i];
-            control.label.setBounds(cell.removeFromTop(kLabelHeight));
-            control.slider.setBounds(cell);
+            placeControl(m_programs[side * kProgramCount + i],
+                         juce::Rectangle<int>(panel.getX() + column * cellWidth,
+                                              panel.getY() + row * kCellHeight, cellWidth,
+                                              kCellHeight));
         }
-    };
-
-    layOutPrograms(0, m_panelA);
-    layOutPrograms(1, m_panelB);
+    }
 }

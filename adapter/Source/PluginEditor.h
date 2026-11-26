@@ -13,6 +13,9 @@
 /// The point is reachability, not presentation: everything that is automatable is
 /// also visible and editable here, so a patch can be dialled in without dropping to
 /// the host's generic parameter list.
+///
+/// Fixed size on purpose. The rotaries have pixel dimensions, and a stretched window
+/// would only add empty space between them; a responsive layout is a different job.
 class PluginEditor final : public juce::AudioProcessorEditor
 {
 public:
@@ -32,7 +35,10 @@ private:
     };
 
     void prepareControl(Control& control, const juce::String& parameterId,
-                        juce::AudioProcessorValueTreeState& state, const juce::String& text);
+                        const juce::String& text);
+
+    /// Label on top, rotary filling the rest of the cell.
+    static void placeControl(Control& control, juce::Rectangle<int> cell);
 
     PluginProcessor& m_processor;
 
