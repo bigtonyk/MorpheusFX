@@ -79,9 +79,17 @@ at the pinned `8.0.9` tag and adds `src/Core` as `MorphFXCore`. Build targets ar
 What it does today: `PluginProcessor` owns a `CoreEngine` and a `MorphController`,
 interleaves the host buffer into the core's contract, publishes the automated morph
 controls (position, curve, duration) and runs `advance()`/`process()`; the editor is
-three rotary controls and a timed morph to A or B. Program parameters are derived
-from the A/B configurations and are not automatable yet - that, and persisting those
-configurations in state, is the next piece.
+three rotary controls and a timed morph to A or B.
+
+The A/B programs are automatable as well: every parameter except the three morph
+controls is exposed twice, as `a<id>` and `b<id>`, so a host can automate A's delay
+time and B's feedback independently. Each block folds those values into the controller's
+configurations and `advance()` republishes them for the current position, so editing a
+program is audible without moving the morph. Both configurations are also written into
+the plugin state by id under `MORPHFX_PROGRAMS`; on restore they are read back and
+pushed into the parameters, so the value a host displays is the value the morph uses.
+The program parameters have no controls in the minimal editor - they are reached through
+the host's own parameter list.
 
 ### Build result
 
@@ -106,8 +114,61 @@ Two problems surfaced while getting there, both fixed in the tree:
    Standalone. Every JUCE plugin wrapper links that entry point; `PluginProcessor.cpp`
    now defines it.
 
-**Not yet done:** loading the VST3 in REAPER. The bundle has to be offered to REAPER's
-VST scan (Options > Preferences > Plug-ins > VST > add
-`build\adapter\MorphFX_artefacts\Debug\VST3`, then "Re-scan"), which is task 14 and the
-next step after this one. Nothing in the plugin has been exercised inside a host yet:
-build success is not load success.
+### Host verification
+
+**REAPER scan path.** REAPER had never been run on this profile, so it was launched
+once to create `%APPDATA%\REAPER`, then (with REAPER closed) `vstpath64` in
+`REAPER.ini` was given the artefacts folder. REAPER rewrote the key on exit and kept
+it, appending its own defaults:
+
+```
+vstpath64=C:\Development\MorpheusFX\build\adapter\MorphFX_artefacts\Debug\VST3;%COMMONPROGRAMFILES%\VST3;%LOCALAPPDATA%\Programs\Common\VST3
+```
+
+**Scan result.** On the next launch REAPER scanned the new folder and wrote the plugin
+into its cache (`%APPDATA%\REAPER\reaper-vstplugins64.ini`):
+
+```
+MorphFX.vst3=E0D76224357DDD01,1018394932{ABCDEF019182FAEB4D6678314D667832,MorphFX (MorphFX)
+```
+
+The class id carries the `Mfx1` / `Mfx2` manufacturer and plug-in codes from
+`adapter/CMakeLists.txt`, so the binary REAPER found is the one this tree builds.
+
+**Processing and state, through a host.** `adapter/Tests/HostCheck.cpp` (target
+`MorphFXHostCheck`) loads the same `.vst3` with JUCE's VST3 hosting code and reports:
+
+```
+found: MorphFX (VST3)
+load: ok
+parameters: 22
+  ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass
+process: finite=yes output_energy=39.303238 difference_energy=89.134972
+program automation: echo_energy=0.065280 pre_echo_energy=0.000000
+state: 1537 bytes
+state recall: position=1.0000 (1.0000) curve=0.7800 (0.7800) duration=0.0083 (0.0083) A_delay=0.2000 (0.2000)
+RESULT load=ok process=ok programs=ok state=ok
+```
+
+The state recall line covers all three morph controls and one program parameter, and
+compares them at a normalised tolerance of 1e-4: a 0.01 tolerance on the duration's
+0-30 s range would allow 300 ms of error, which would not tell a recalled value from
+a lost one. The check bites - making `getStateInformation()` save 0.5 and 0.25 instead
+of the live curve and duration produced `curve=0.5000 (0.7800)` and
+`duration=0.2500 (0.0083)` and `state=FAILED`. Note that a mutation there needs a
+rebuild of the `MorphFX_VST3` target: rebuilding only the host check tests the old
+binary.
+
+`program automation` is the check that automation reaches the DSP rather than just the
+parameter list: with the morph at A, automating A's delay to 400 ms moves an impulse's
+echo to 400 ms (energy 0.065 there, nothing before it).
+
+Two things that check turned up: JUCE's VST3 wrapper adds a `Bypass` parameter of its
+own (hence 22, not 21), and the hosted parameters do not implement
+`AudioProcessorParameterWithID`, so a host-side check has to match them by name - the
+ids in `Parameter.h` are the persisted contract and are not what a host surfaces here.
+
+**Still not verified inside REAPER.** The scan proves REAPER instantiates the binary to
+name it, but no REAPER project was opened, no audio was rendered through it, no
+automation lane was written and no project was saved and reloaded. Those are the parts
+of task 14 that still need a person at the machine.

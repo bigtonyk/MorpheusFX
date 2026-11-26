@@ -52,3 +52,23 @@ target_link_libraries(MorphFX PRIVATE
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+# Console check: loads the built VST3 the way a host does and tests instantiation,
+# processing and state recall. No GUI, so it can run in one command.
+juce_add_console_app(MorphFXHostCheck PRODUCT_NAME "MorphFXHostCheck")
+
+target_sources(MorphFXHostCheck PRIVATE Tests/HostCheck.cpp)
+
+target_compile_definitions(MorphFXHostCheck PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(MorphFXHostCheck PRIVATE
+    MorphFXCore
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)

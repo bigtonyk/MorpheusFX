@@ -1,0 +1,333 @@
+// Loads the built MorphFX VST3 the way a host does, then checks the things a host
+// cares about: that it instantiates, that processBlock() changes the audio it is
+// given, that automating a program parameter reaches the DSP, and that state saved
+// from one instance is recalled by another - including the A/B configurations.
+//
+// This is not a substitute for loading it in a DAW: it uses the same VST3 hosting code
+// (JUCE's AudioPluginFormatManager), so it proves the binary loads and behaves outside
+// the build tree, not that a particular host wires it up.
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_events/juce_events.h>
+
+#include "Parameter.h"
+
+#include <cmath>
+#include <cstdio>
+#include <memory>
+
+namespace {
+
+constexpr double kSampleRate = 48000.0;
+constexpr int kBlockSize = 512;
+
+std::unique_ptr<juce::AudioPluginInstance> instantiate(juce::AudioPluginFormatManager& formats,
+                                                       const juce::File& bundle,
+                                                       juce::String& error)
+{
+    juce::VST3PluginFormat vst3;
+    juce::OwnedArray<juce::PluginDescription> types;
+    vst3.findAllTypesForFile(types, bundle.getFullPathName());
+
+    if (types.isEmpty())
+    {
+        error = "no plugin types found in " + bundle.getFullPathName();
+        return nullptr;
+    }
+
+    std::printf("found: %s (%s)\n", types[0]->name.toRawUTF8(),
+                types[0]->pluginFormatName.toRawUTF8());
+
+    std::unique_ptr<juce::AudioPluginInstance> instance;
+    juce::WaitableEvent finished;
+
+    formats.createPluginInstanceAsync(
+        *types[0], kSampleRate, kBlockSize,
+        [&instance, &error, &finished](std::unique_ptr<juce::AudioPluginInstance> created,
+                                       const juce::String& failure) {
+            instance = std::move(created);
+            error = failure;
+            finished.signal();
+        });
+
+    // The async instantiation posts its callback to the message thread, so the
+    // message loop has to run while waiting - a console app has no event loop of
+    // its own.
+    bool completed = false;
+    for (int waited = 0; waited < 30000 && !completed; waited += 10)
+    {
+        completed = finished.wait(10);
+        if (!completed)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+        }
+    }
+
+    if (!completed)
+    {
+        error = "instantiation timed out";
+        return nullptr;
+    }
+
+    return instance;
+}
+
+void dumpParameters(juce::AudioProcessor& processor)
+{
+    for (auto* parameter : processor.getParameters())
+    {
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
+        {
+            std::printf("  parameter id=\"%s\" name=\"%s\"\n", withId->paramID.toRawUTF8(),
+                        withId->getName(64).toRawUTF8());
+        }
+        else
+        {
+            std::printf("  parameter (no id) name=\"%s\"\n",
+                        parameter->getName(64).toRawUTF8());
+        }
+    }
+}
+
+// Hosted parameters are matched by id first and by name second: a host wrapper is
+// allowed to rewrite ids, and the point of the check is the value round trip.
+juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& processor,
+                                             const juce::String& id,
+                                             const juce::String& name)
+{
+    juce::AudioProcessorParameter* byName = nullptr;
+    for (auto* parameter : processor.getParameters())
+    {
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
+        {
+            if (withId->paramID == id)
+            {
+                return parameter;
+            }
+            if (byName == nullptr && withId->paramID.endsWith(id))
+            {
+                byName = parameter;
+            }
+        }
+        if (byName == nullptr && parameter->getName(64) == name)
+        {
+            byName = parameter;
+        }
+    }
+    return byName;
+}
+
+double energyIn(const juce::AudioBuffer<float>& buffer, int startFrame, int numFrames)
+{
+    double energy = 0.0;
+    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+    {
+        for (int frame = startFrame; frame < startFrame + numFrames; ++frame)
+        {
+            const double value = buffer.getSample(channel, frame);
+            energy += value * value;
+        }
+    }
+    return energy;
+}
+
+/// Process `buffer` in place, in host-sized blocks, with a short final block.
+void processAll(juce::AudioProcessor& plugin, juce::AudioBuffer<float>& buffer)
+{
+    for (int offset = 0; offset < buffer.getNumSamples();)
+    {
+        const int frames = juce::jmin(kBlockSize, buffer.getNumSamples() - offset);
+        juce::AudioBuffer<float> block(buffer.getArrayOfWritePointers(),
+                                       buffer.getNumChannels(), offset, frames);
+        juce::MidiBuffer midi;
+        plugin.processBlock(block, midi);
+        offset += frames;
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    // Unbuffered: if a check crashes, the lines before it are still worth reading.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    const juce::ScopedJuceInitialiser_GUI juceInit;
+
+    if (argc < 2)
+    {
+        std::printf("usage: MorphFXHostCheck <path to MorphFX.vst3>\n");
+        return 2;
+    }
+
+    const juce::File bundle{juce::String::fromUTF8(argv[1])};
+    if (!bundle.exists())
+    {
+        std::printf("bundle not found: %s\n", bundle.getFullPathName().toRawUTF8());
+        return 2;
+    }
+
+    juce::AudioPluginFormatManager formats;
+    formats.addDefaultFormats();
+
+    juce::String error;
+    std::unique_ptr<juce::AudioPluginInstance> plugin = instantiate(formats, bundle, error);
+    if (plugin == nullptr)
+    {
+        std::printf("LOAD FAILED: %s\n", error.toRawUTF8());
+        return 1;
+    }
+    std::printf("load: ok\n");
+
+    plugin->enableAllBuses();
+    plugin->prepareToPlay(kSampleRate, kBlockSize);
+    std::printf("parameters: %d\n", plugin->getParameters().size());
+    dumpParameters(*plugin);
+
+    // A block of 1 kHz sine, processed in place: the graph has to change it for the
+    // processing check to mean anything.
+    juce::AudioBuffer<float> buffer(2, kBlockSize);
+    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+    {
+        for (int frame = 0; frame < kBlockSize; ++frame)
+        {
+            const double phase = 2.0 * juce::MathConstants<double>::pi * 1000.0 *
+                                 static_cast<double>(frame) / kSampleRate;
+            buffer.setSample(channel, frame, 0.1f * static_cast<float>(std::sin(phase)));
+        }
+    }
+
+    juce::AudioBuffer<float> input(buffer);
+    juce::MidiBuffer midi;
+    bool finite = true;
+    float outputEnergy = 0.0f;
+    float differenceEnergy = 0.0f;
+
+    for (int block = 0; block < 8; ++block)
+    {
+        buffer.makeCopyOf(input);
+        plugin->processBlock(buffer, midi);
+        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+        {
+            for (int frame = 0; frame < kBlockSize; ++frame)
+            {
+                const float out = buffer.getSample(channel, frame);
+                finite = finite && std::isfinite(out);
+                outputEnergy += out * out;
+                const float delta = out - input.getSample(channel, frame);
+                differenceEnergy += delta * delta;
+            }
+        }
+    }
+
+    std::printf("process: finite=%s output_energy=%.6f difference_energy=%.6f\n",
+                finite ? "yes" : "no", static_cast<double>(outputEnergy),
+                static_cast<double>(differenceEnergy));
+    const bool processes = finite && outputEnergy > 1e-6f && differenceEnergy > 1e-6f;
+
+    // Program automation has to reach the DSP, not just the parameter list: with the
+    // morph at A, automating A's delay to 400 ms has to move an impulse's echo to
+    // 400 ms. The impulse lands at frame 4800 after the smoothing has settled.
+    constexpr int kLeadIn = 4800;
+    constexpr int kTail = 20000;
+    constexpr int kDelayMs = 400;
+    constexpr int kEchoFrame = kLeadIn + (kDelayMs * 48); // 48 frames per ms at 48 kHz
+
+    bool programsAffectAudio = false;
+    juce::AudioProcessorParameter* const position = findParameter(*plugin, "9", "Morph Position");
+    juce::AudioProcessorParameter* const delayA = findParameter(*plugin, "a0", "A: Delay A");
+    if (position != nullptr && delayA != nullptr)
+    {
+        position->setValueNotifyingHost(0.0f);
+        delayA->setValueNotifyingHost(MorphFX::normaliseParameter(
+            MorphFX::ParameterId::DelayTimeAMs, static_cast<float>(kDelayMs)));
+
+        juce::AudioBuffer<float> impulse(2, kLeadIn + kTail);
+        impulse.clear();
+        impulse.setSample(0, kLeadIn, 1.0f);
+        processAll(*plugin, impulse);
+
+        const double echoEnergy = energyIn(impulse, kEchoFrame - 200, 600);
+        const double preEchoEnergy = energyIn(impulse, kLeadIn, 4000);
+        std::printf("program automation: echo_energy=%.6f pre_echo_energy=%.6f\n",
+                    echoEnergy, preEchoEnergy);
+        programsAffectAudio = echoEnergy > 1e-5 && echoEnergy > preEchoEnergy * 4.0;
+    }
+    else
+    {
+        std::printf("program automation: Morph Position or A: Delay A not found\n");
+    }
+
+    // State: every automated control that is set here - all three morph controls and
+    // one program parameter - saved from this instance and restored into a fresh one.
+    bool recallsState = false;
+    juce::AudioProcessorParameter* const curve = findParameter(*plugin, "10", "Morph Curve");
+    juce::AudioProcessorParameter* const duration =
+        findParameter(*plugin, "11", "Morph Duration");
+    if (position != nullptr && curve != nullptr && duration != nullptr && delayA != nullptr)
+    {
+        constexpr float kCurveNormalised = 0.78f;
+        constexpr float kDurationMs = 250.0f;
+        position->setValueNotifyingHost(1.0f);
+        curve->setValueNotifyingHost(kCurveNormalised);
+        const float durationNormalised = MorphFX::normaliseParameter(
+            MorphFX::ParameterId::MorphDurationMs, kDurationMs);
+        duration->setValueNotifyingHost(durationNormalised);
+        const float delayNormalised = MorphFX::normaliseParameter(
+            MorphFX::ParameterId::DelayTimeAMs, static_cast<float>(kDelayMs));
+        delayA->setValueNotifyingHost(delayNormalised);
+
+        juce::MemoryBlock state;
+        plugin->getStateInformation(state);
+        std::printf("state: %d bytes\n", static_cast<int>(state.getSize()));
+
+        juce::String secondError;
+        if (std::unique_ptr<juce::AudioPluginInstance> second =
+                instantiate(formats, bundle, secondError))
+        {
+            second->enableAllBuses();
+            second->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+
+            const auto recalled = [&second](const juce::String& id, const juce::String& name) {
+                auto* parameter = findParameter(*second, id, name);
+                return parameter != nullptr ? parameter->getValue() : -1.0f;
+            };
+            const float positionValue = recalled("9", "Morph Position");
+            const float curveValue = recalled("10", "Morph Curve");
+            const float durationValue = recalled("11", "Morph Duration");
+            const float delayValue = recalled("a0", "A: Delay A");
+
+            std::printf("state recall: position=%.4f (1.0000) curve=%.4f (%.4f)"
+                        " duration=%.4f (%.4f) A_delay=%.4f (%.4f)\n",
+                        static_cast<double>(positionValue),
+                        static_cast<double>(curveValue), static_cast<double>(kCurveNormalised),
+                        static_cast<double>(durationValue), static_cast<double>(durationNormalised),
+                        static_cast<double>(delayValue), static_cast<double>(delayNormalised));
+
+            // Normalised tolerance, deliberately tight: 0.01 of the duration range
+            // would allow 300 ms of error on a 30 s parameter, which would not
+            // distinguish a recalled value from a lost one.
+            constexpr float kTolerance = 1.0e-4f;
+            recallsState = std::abs(positionValue - 1.0f) < kTolerance &&
+                           std::abs(curveValue - kCurveNormalised) < kTolerance &&
+                           std::abs(durationValue - durationNormalised) < kTolerance &&
+                           std::abs(delayValue - delayNormalised) < kTolerance;
+        }
+        else
+        {
+            std::printf("state recall: fresh instance failed to load: %s\n",
+                        secondError.toRawUTF8());
+        }
+    }
+    else
+    {
+        std::printf("state recall: a morph control or A: Delay A not found\n");
+    }
+
+    plugin->releaseResources();
+
+    std::printf("RESULT load=ok process=%s programs=%s state=%s\n",
+                processes ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
+                recallsState ? "ok" : "FAILED");
+    return (processes && programsAffectAudio && recallsState) ? 0 : 1;
+}
