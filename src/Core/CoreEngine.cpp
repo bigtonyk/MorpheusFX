@@ -192,6 +192,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
     const std::size_t slotMix = slot(ParameterId::Mix);
+    const std::size_t slotModFx = slot(ParameterId::ModFxLevel);
+    const std::size_t slotEchoFx = slot(ParameterId::EchoFxLevel);
 
     // The dry path is the input as it arrived. Copied before anything writes to the
     // output, because the adapter processes in place and the two pointers are the same
@@ -225,6 +227,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                     m_smoothers[slotDepth].next();
             const float delayB = m_smoothers[slotDelayB].next();
             const float morph = m_smoothers[slotMorph].next();
+            // Path levels. The modulated delay is the Mod FX portion and the unmodulated
+            // one the echo portion, so each level scales what its path contributes to the
+            // output and nothing else: at unity the multiply is exact, and a muted path
+            // keeps feeding back, so unmuting it does not start from a hole.
+            const float modLevel = m_smoothers[slotModFx].next();
+            const float echoLevel = m_smoothers[slotEchoFx].next();
 
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 const int index = i * m_numChannels + ch;
@@ -238,8 +246,11 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 frameA[ch] = dry + selfA * outA + cross * outB;
                 frameB[ch] = dry + selfB * outB + cross * outA;
 
+                const float levelA = outA * modLevel;
+                const float levelB = outB * echoLevel;
+
                 // Morph crossfade between the two paths (0 = A, 1 = B).
-                output[index] = outA + (outB - outA) * morph;
+                output[index] = levelA + (levelB - levelA) * morph;
             }
 
             m_delayA->pushFrame(frameA);

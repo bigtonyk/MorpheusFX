@@ -593,6 +593,124 @@ int main(int argc, char** argv)
         std::printf("mix morph: A: Mix, B: Mix or Morph Position not found\n");
     }
 
+    // The Classic surface splits the effect into a modulation portion (path A, the delay the
+    // LFO moves) and an echo portion (path B, unmodulated). Each level is a gain on what its
+    // path puts into the output: 1 leaves the render untouched, 0 removes that path, and
+    // neither changes what the path feeds back.
+    bool pathLevelsWork = false;
+    juce::AudioProcessorParameter* const modFxA = findParameter(*plugin, "a13", "A: Mod FX");
+    juce::AudioProcessorParameter* const echoFxA = findParameter(*plugin, "a14", "A: Echo FX");
+    juce::AudioProcessorParameter* const modFxB = findParameter(*plugin, "b13", "B: Mod FX");
+    juce::AudioProcessorParameter* const echoFxB = findParameter(*plugin, "b14", "B: Echo FX");
+    if (mixA != nullptr && mixB != nullptr && mixPosition != nullptr && modFxA != nullptr &&
+        echoFxA != nullptr && modFxB != nullptr && echoFxB != nullptr)
+    {
+        // Per-end levels: the cases below hold both ends equal so the morph cannot be what
+        // moves a level, and the sweeps put them at opposite ends to measure the morph.
+        const auto renderEnds = [&](float modA, float modB, float echoA, float echoB,
+                                    float morph) {
+            mixA->setValueNotifyingHost(1.0f);
+            mixB->setValueNotifyingHost(1.0f);
+            modFxA->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::ModFxLevel, modA));
+            modFxB->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::ModFxLevel, modB));
+            echoFxA->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::EchoFxLevel, echoA));
+            echoFxB->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::EchoFxLevel, echoB));
+            mixPosition->setValueNotifyingHost(morph);
+            return settleAndMeasure(kSettleBlocks);
+        };
+        const auto renderLevels = [&](float mod, float echo, float morph) {
+            return renderEnds(mod, mod, echo, echo, morph);
+        };
+
+        // The mix sweep left both levels at their default, so this is the untouched render
+        // the unity case has to reproduce.
+        const Energies untouched = settleAndMeasure(kSettleBlocks);
+        const Energies unityAtA = renderLevels(1.0f, 1.0f, 0.0f);
+        const Energies modOffAtA = renderLevels(0.0f, 1.0f, 0.0f);
+        const Energies echoOffAtA = renderLevels(1.0f, 0.0f, 0.0f);
+        const Energies unityAtB = renderLevels(1.0f, 1.0f, 1.0f);
+        const Energies echoOffAtB = renderLevels(1.0f, 0.0f, 1.0f);
+        const Energies modOffAtB = renderLevels(0.0f, 1.0f, 1.0f);
+
+        const bool unityIsUnchanged =
+            std::abs(unityAtA.out - untouched.out) <= 1.0e-5f * untouched.out &&
+            std::abs(unityAtA.diff - untouched.diff) <= 1.0e-5f * untouched.diff;
+        const bool modPathSilences = modOffAtA.out <= 1.0e-6f;
+        const bool echoPathSilences = echoOffAtB.out <= 1.0e-6f;
+        // Each level belongs to its own path: muting the path that carries nothing at this
+        // end has to change nothing. A level wired to both paths, or applied after the
+        // crossfade, fails here even though it silences the right end.
+        const bool levelsArePerPath =
+            std::abs(echoOffAtA.out - unityAtA.out) <= 1.0e-5f * unityAtA.out &&
+            std::abs(modOffAtB.out - unityAtB.out) <= 1.0e-5f * unityAtB.out;
+
+        // Ids 13/14 interpolate through the morph like every other parameter, and the cases
+        // above inherit that rather than measuring it. One sweep per level measures it: the
+        // level runs 1 -> 0 across the morph with the other path muted, so the output is one
+        // path's signal scaled by that level alone. Against a reference where the same level
+        // is unity at both ends, the energy ratio is the square of the interpolated level -
+        // energy, not amplitude - so 1 - p and p arrive squared. At the stop where the
+        // crossfade has already removed the swept path there is no reference energy to divide
+        // by, so the ratio is printed as "-" and not asserted.
+        const auto ratio = [](const Energies& at, const Energies& ref) {
+            return ref.out > 0.0f ? at.out / ref.out : 0.0f;
+        };
+        const auto matches = [](float measured, float expected) {
+            return std::abs(measured - expected) <= kMixTolerance * expected + 1.0e-4f;
+        };
+        const auto appendRatio = [](juce::String& list, bool heard, float value) {
+            list << (list.isEmpty() ? "" : "/")
+                 << (heard ? juce::String(value, 4) : juce::String("-"));
+        };
+        bool levelSweepOk = true;
+        juce::String modRatios;
+        juce::String echoRatios;
+        for (const float morph : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
+        {
+            // Mod FX: A at 1, B at 0 -> 1 - p, heard through path A with echo muted.
+            const Energies modRef = renderEnds(1.0f, 1.0f, 0.0f, 0.0f, morph);
+            const Energies modAt = renderEnds(1.0f, 0.0f, 0.0f, 0.0f, morph);
+            // Echo FX: A at 0, B at 1 -> p, heard through path B with mod muted.
+            const Energies echoRef = renderEnds(0.0f, 0.0f, 1.0f, 1.0f, morph);
+            const Energies echoAt = renderEnds(0.0f, 0.0f, 0.0f, 1.0f, morph);
+
+            const bool modHeard = modRef.out > 1.0f;
+            const bool echoHeard = echoRef.out > 1.0f;
+            const float modRatio = ratio(modAt, modRef);
+            const float echoRatio = ratio(echoAt, echoRef);
+            appendRatio(modRatios, modHeard, modRatio);
+            appendRatio(echoRatios, echoHeard, echoRatio);
+            levelSweepOk = levelSweepOk &&
+                           (!modHeard || matches(modRatio, (1.0f - morph) * (1.0f - morph))) &&
+                           (!echoHeard || matches(echoRatio, morph * morph));
+        }
+
+        pathLevelsWork = unityIsUnchanged && modPathSilences && echoPathSilences &&
+                         levelsArePerPath && levelSweepOk;
+        std::printf("levels: unity=%.6f (untouched %.6f) mod_zero=%.6f echo_zero=%.6f"
+                    " other_end=%.6f/%.6f%s\n",
+                    unityAtA.out, untouched.out, modOffAtA.out, echoOffAtB.out,
+                    echoOffAtA.out, modOffAtB.out, pathLevelsWork ? "" : " MISMATCH");
+        std::printf("levels morph: mod=%s ((1-p)^2) echo=%s (p^2)%s\n",
+                    modRatios.toRawUTF8(), echoRatios.toRawUTF8(),
+                    levelSweepOk ? "" : " MISMATCH");
+
+        // Leave both paths at unity for the checks that follow.
+        modFxA->setValueNotifyingHost(1.0f);
+        modFxB->setValueNotifyingHost(1.0f);
+        echoFxA->setValueNotifyingHost(1.0f);
+        echoFxB->setValueNotifyingHost(1.0f);
+        mixPosition->setValueNotifyingHost(0.0f);
+    }
+    else
+    {
+        std::printf("levels: Mod FX or Echo FX not found\n");
+    }
+
     // Program automation has to reach the DSP, not just the parameter list: with the
     // morph at A, automating A's delay to 400 ms has to move an impulse's echo to
     // 400 ms. The impulse lands at frame 4800 after the smoothing has settled.
@@ -803,17 +921,19 @@ int main(int argc, char** argv)
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
-                " reset=%s programs=%s bank=%s state=%s cutoff=%s typed=%s\n",
+                " levels=%s reset=%s programs=%s bank=%s state=%s cutoff=%s typed=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
-                mixMorphWorks ? "ok" : "FAILED", resetClearsTail ? "ok" : "FAILED",
+                mixMorphWorks ? "ok" : "FAILED", pathLevelsWork ? "ok" : "FAILED",
+                resetClearsTail ? "ok" : "FAILED",
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
-            mixPathWorks && mixMorphWorks && resetClearsTail && programsAffectAudio &&
-            programsLoad && recallsState && cutoffIsLogarithmic && typedTextParses)
+            mixPathWorks && mixMorphWorks && pathLevelsWork && resetClearsTail &&
+            programsAffectAudio && programsLoad && recallsState && cutoffIsLogarithmic &&
+            typedTextParses)
                ? 0
                : 1;
 }

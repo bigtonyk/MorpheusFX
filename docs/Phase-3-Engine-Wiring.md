@@ -133,11 +133,73 @@ happen.
 **It bites:** skipping every id at or above `Mix` in `MorphController::publish()` turns the
 sweep into `worst_error=100.00%` and prints `mix=FAILED mixmorph=FAILED`, exit 1. Reverted.
 
+## Path levels (ids 13, 14)
+
+MOD FX LVL and ECHO FX LVL are the levels of the effect's modulation portion and its echo
+portion. This engine's two delay paths are exactly that split: path A is the delay the LFO
+moves, path B is the unmodulated one. So `modFxLevel` is a gain on what path A puts into the
+output, `echoFxLevel` the same for path B, and both are applied after the reads and before
+the morph crossfade.
+
+Neither level touches what its path feeds back. That is deliberate: a level is a mix
+control, not a bypass, so muting a path leaves its tail running and unmuting it does not
+start from a hole, and the cross-feedback matrix stays independent of output levels.
+
+At unity the multiply is exact, so both defaults leave the render bit-identical. The host
+check renders the patch untouched, then with the levels written to 1, and compares:
+
+```
+levels: unity=58.824139 (untouched 58.824139) mod_zero=0.000000 echo_zero=0.000000 other_end=58.824139/52.078476
+```
+
+At position 0 only path A is heard, so a zero Mod FX level silences the output while a zero
+echo level changes nothing (58.824139, the first of the two `other_end` figures). At position
+1 only path B is heard, at 52.078476: zero echo silences, zero mod changes nothing. Every
+render in these cases writes both ends to the same value, so the morph cannot be what moves
+a level; the sweep below is the case that does move one.
+
+That orthogonality is the point of the case. A level wired to both paths, or applied after
+the crossfade, still silences the end it is supposed to silence - but it fails
+`other_end`, which is why the check measures the path that should be unaffected as well.
+
+### The level interpolates
+
+Every render above holds both ends equal, so it inherits the interpolation of ids 13/14 from
+the shared table rather than measuring it. One loop sweeps both levels through the same five
+stops: each level runs 1 -> 0 across the morph with the other path muted, so the output is one
+path's signal scaled by the interpolated level and by the crossfade weight. Compared with a
+reference where the same level is unity at both ends, the ratio of the output energies is the
+square of the interpolated level:
+
+```
+levels morph: mod=1.0000/0.5625/0.2500/0.0625/- ((1-p)^2) echo=-/0.0625/0.2500/0.5625/1.0000 (p^2)
+```
+
+Mod FX sweeps `1 - p` and echo FX sweeps `p`, because the echo sweep puts A at 0 and B at 1
+instead of the other way round. The `-` is the stop where the crossfade has already removed
+the swept path, so there is no reference energy to divide by: it is printed rather than
+silently dropped, and not asserted. The first version of the sweep asserted `1 - p` and `p`
+themselves and failed on every stop - energy is the square of the amplitude, so the
+expectation belonged to the check's arithmetic, not to the wiring.
+
+**What the fixed-end cases cannot see.** Unity, both silences and `other_end` all keep A and B
+equal, so they pass under any interpolation that respects those two endpoints - including one
+that always returns A. The mutation below shows exactly that: every figure on the `levels:`
+line stayed correct and only the sweep failed. They are gain and orthogonality checks; the
+sweep is the interpolation check, and it pins the law only at the five stops, 0.25 apart.
+
+**It bites:** publishing A's value for ids 13 and 14 instead of interpolating them gives
+`mod=1.0000/1.0000/1.0000/1.0000/-` and `echo=-/0.0000/0.0000/0.0000/0.0000`, with the
+`levels:` figures unchanged, `levels=FAILED`, exit 1. Reverted.
+
+**It bites:** dropping `outA * modLevel` back to `outA` turns `mod_zero` into 58.824139 and
+prints `levels=FAILED`, exit 1. Reverted.
+
 ## What this slice does not do
 
-- **The other five are still inert.** Mod FX level, Echo FX level, Envelope, LFO 2 rate
-  and depth exist, are saved and interpolate, and drive nothing. Neutrality for them is
-  still "the defaults are the neutral ones", not "the DSP is connected and neutral".
+- **The other three are still inert.** Envelope, LFO 2 rate and LFO 2 depth exist, are
+  saved and interpolate, and drive nothing. Neutrality for them is still "the defaults are
+  the neutral ones", not "the DSP is connected and neutral".
 - **Not listened to.** Every number here is a rendered energy, not an ear.
 
 ## Host reset
