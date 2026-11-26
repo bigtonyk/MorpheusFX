@@ -38,12 +38,16 @@ target_sources(MorphFX PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
     Source/PluginEditor.cpp
-    Source/PluginEditor.h)
+    Source/PluginEditor.h
+    Source/StandaloneApp.cpp)
 
 target_compile_definitions(MorphFX PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    # The generated standalone window opens the audio device in its constructor, before
+    # any window exists; Source/StandaloneApp.cpp shows the window first instead.
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 target_link_libraries(MorphFX PRIVATE
     MorphFXCore
