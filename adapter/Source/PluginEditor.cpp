@@ -16,6 +16,9 @@ constexpr int kButtonHeight = 26;
 constexpr int kButtonGap = 8;
 constexpr int kTextPadding = 6;
 constexpr int kTextWidthSteps = 256;
+constexpr int kProgramRowHeight = 24;
+constexpr int kProgramLabelWidth = 64;
+constexpr int kProgramChoiceWidth = 180;
 
 /// The font the label is drawn with, and the one used to measure it.
 juce::Font labelFont()
@@ -90,7 +93,45 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     addAndMakeVisible(m_morphToA);
     addAndMakeVisible(m_morphToB);
 
-    setSize(540, 470);
+    // The program list belongs to the host; the editor shows the same list so a program
+    // can be chosen in the standalone, which has no host list to offer.
+    m_programLabel.setText("Program", juce::dontSendNotification);
+    m_programLabel.setFont(juce::FontOptions(12.0f));
+    m_programLabel.setJustificationType(juce::Justification::centredRight);
+    m_programLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    addAndMakeVisible(m_programLabel);
+
+    for (int i = 0; i < m_processor.getNumPrograms(); ++i)
+    {
+        m_programChoice.addItem(m_processor.getProgramName(i), i + 1);
+    }
+    jassert(m_programChoice.getNumItems() == m_processor.getNumPrograms());
+    m_programChoice.setComponentID("programChoice");
+    m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
+                                         juce::dontSendNotification);
+    m_programChoice.onChange = [this] {
+        const int index = m_programChoice.getSelectedItemIndex();
+        if (index >= 0 && index != m_processor.getCurrentProgram())
+        {
+            m_processor.setCurrentProgram(index);
+        }
+    };
+    addAndMakeVisible(m_programChoice);
+
+    // A host can change the program too, so poll rather than leaving the box showing a
+    // program that is no longer loaded.
+    startTimerHz(10);
+
+    setSize(540, 480);
+}
+
+void PluginEditor::timerCallback()
+{
+    const int program = m_processor.getCurrentProgram();
+    if (m_programChoice.getSelectedItemIndex() != program)
+    {
+        m_programChoice.setSelectedItemIndex(program, juce::dontSendNotification);
+    }
 }
 
 void PluginEditor::prepareControl(Control& control, const juce::String& parameterId,
@@ -147,6 +188,11 @@ void PluginEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
     area.removeFromTop(24); // title, drawn in paint
+
+    auto programRow = area.removeFromTop(kProgramRowHeight);
+    m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));
+    m_programChoice.setBounds(programRow.removeFromLeft(kProgramChoiceWidth));
+    area.removeFromTop(kRowGap);
 
     auto morphRow = area.removeFromTop(kCellHeight);
     auto buttons = morphRow.removeFromRight(kButtonWidth);

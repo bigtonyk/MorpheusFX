@@ -52,6 +52,14 @@ which makes an index the least stable thing to keep. User registers (task 6) wil
 selection to survive a reload, and that is where the question has to be answered rather
 than assumed.
 
+The editor shows the list too. A `Program` box sits above the morph controls, filled from
+`getNumPrograms()` and `getProgramName()`, and selecting an entry calls
+`setCurrentProgram()` - the same path a host uses - so a program can be chosen in the
+standalone, which has no host list of its own. A 10 Hz timer copies the processor's
+current program back into the box, so a program change made from the host does not leave
+the box showing the wrong name. The window grew from 470 to 480 px to give the row its own
+24 px instead of squeezing it into an existing gap.
+
 ## The working programs
 
 Two, and provisional: every row is exercised by the host check, and a row no check
@@ -92,6 +100,13 @@ The mutation is easy: making `setCurrentProgram()` record the index and skip the
 parameter writes leaves the previous test's values in place, and the line reads
 `A end 400.00 -> 400.00 ms, B end 375.00 -> 375.00 ms MISMATCH` with `bank=FAILED`.
 
+The editor box was measured in the running standalone, because the native window cannot be
+captured here. A temporary diagnostic in the editor's constructor reported
+`window 540x480`, `combo items=2 selected=0 bounds=72 32 180 24`, and, after selecting item
+1, `current=1 A delay=120.00 ms` - the second program's A-end delay, written through the
+same `setCurrentProgram()` the host check drives. The diagnostic was removed before the
+final build; the layout figure is what the running editor reported, not a screenshot.
+
 ## Not done yet
 
 - The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
@@ -99,5 +114,4 @@ parameter writes leaves the previous test's values in place, and the line reads
 - User registers and editable configurations (task 6): the list is factory-only and
   read-only, and the selection is not persisted (see above).
 - Preset import/export on the versioned common schema (task 7).
-- Choosing a program from the editor; the list is reachable from the host only.
 - Regression tests per Classic configuration (task 8), which need the real inventory.

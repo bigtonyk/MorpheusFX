@@ -7,16 +7,18 @@
 
 #include "PluginProcessor.h"
 
-/// @brief Minimal editor: the three morph controls with timed moves, plus a rotary for
-///        every program parameter of both morph ends.
+/// @brief Minimal editor: a program selector, the three morph controls with timed moves,
+///        plus a rotary for every program parameter of both morph ends.
 ///
 /// The point is reachability, not presentation: everything that is automatable is
 /// also visible and editable here, so a patch can be dialled in without dropping to
-/// the host's generic parameter list.
+/// the host's generic parameter list. The program list is the host's, shown here so the
+/// standalone can choose a program too.
 ///
 /// Fixed size on purpose. The rotaries have pixel dimensions, and a stretched window
 /// would only add empty space between them; a responsive layout is a different job.
-class PluginEditor final : public juce::AudioProcessorEditor
+class PluginEditor final : public juce::AudioProcessorEditor,
+                          private juce::Timer
 {
 public:
     explicit PluginEditor(PluginProcessor& processor);
@@ -26,6 +28,9 @@ public:
     void resized() override;
 
 private:
+    /// Keeps the program box in step with a program change made anywhere else, such as
+    /// the host's program parameter.
+    void timerCallback() override;
     /// One labelled rotary bound to a parameter.
     struct Control
     {
@@ -41,6 +46,9 @@ private:
     static void placeControl(Control& control, juce::Rectangle<int> cell);
 
     PluginProcessor& m_processor;
+
+    juce::Label m_programLabel;
+    juce::ComboBox m_programChoice;
 
     Control m_position;
     Control m_curve;
