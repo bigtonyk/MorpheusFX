@@ -1,8 +1,9 @@
 # Phase 3: the program list
 
 Phase 3's first task is a source/verification matrix for the original program inventory.
-That matrix is not assembled yet, and nothing here uses original program names, ranges or
-timings. What this step builds is the mechanism the matrix will fill: a program list the
+That matrix is now in `Phase-3-Source-Matrix.md`; nothing here uses original program
+names, ranges or timings, and the two working programs below are placeholders it will
+replace. What this step builds is the mechanism the matrix will fill: a program list the
 host can see, in which one program is a complete A/B pair.
 
 ## What a program is
