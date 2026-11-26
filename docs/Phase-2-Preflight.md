@@ -99,6 +99,16 @@ of nine labelled rotaries, one per morph end, each bound to its `a<id>` / `b<id>
 parameter. Editing a rotary is the same path as automation - the parameter changes and
 the next block folds it into the configuration.
 
+Each rotary's text box is sized from the strings its own range can produce. The
+measurement calls the same `parameterText()`, scans the whole travel rather than the two
+endpoints (rounding to two decimals can add a digit at the top of a range), and uses the
+label font JUCE draws a text box with - 15 px, which the box's own label reports, not
+the 14 px box height. Measured from the running editor, the widest string is 59.4 px
+("20000.00", "30000.00") and the boxes come out 44-66 px in 86 px panel cells and
+157 px morph cells, all with the text at its natural width. An earlier version measured
+at 13 px, which left the widest box 2 px narrower than the string it draws - enough for
+JUCE's fitted text to squeeze the digits rather than draw them at size.
+
 Filter Cutoff, LFO Rate and Filter Resonance are laid out by ratio rather than in even
 units. The core parameter table carries a `NormalisationCurve`, `normaliseParameter()`
 and `denormaliseParameter()` honour it, and the adapter builds its `NormalisableRange`
@@ -166,10 +176,10 @@ found: MorphFX (VST3)
 load: ok
 parameters: 22
   ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass
-cutoff mapping: 0.5 -> "632.4555054" (geometric middle 632.46)
+cutoff mapping: 0.5 -> "632.46" (two decimals yes, expected 632.46, geometric middle 632.46)
 process: finite=yes output_energy=39.303238 difference_energy=89.134972
 program automation: echo_energy=0.065280 pre_echo_energy=0.000000
-state: 1190 bytes
+state: 1210 bytes
 state record: single=yes (plugin_state=823 bytes, programs_child=absent, param_entries=present)
 state recall: position=1.0000 (1.0000) curve=0.7800 (0.7800) duration=0.0083 (0.0083) A_delay=0.2000 (0.2000)
 RESULT load=ok process=ok programs=ok state=ok cutoff=ok
@@ -180,7 +190,14 @@ hosted VST3 parameter carries no range object, so the only thing visible from ou
 the string the plugin reports for a normalised value - which is exactly what a host
 displays and stores in an automation lane. Halfway along must read 632.46 Hz, the
 geometric middle of 20 Hz and 20 kHz, not the 10010 Hz a linear travel gives. Building
-the range flat again fails it with `0.5 -> "10010.0000000"` and `cutoff=FAILED`.
+the range flat again fails it with `0.5 -> "10010.00"` and `cutoff=FAILED`.
+
+That string is two decimals because `PluginProcessor::parameterText()` is the text
+function every parameter is built with, plus a matching string-to-value function so a
+value typed into a host's field is honoured rather than rounded away on the way in. The
+default for `AudioParameterFloat` is the raw float, and a host showed it in full:
+`632.4555054` - more digits than a host's value column or a 14 px text box can hold.
+The check therefore asserts the exact string ("632.46"), not just its numeric value.
 
 `state record` is the assertion that the programs are stored once. It has to look inside
 the plugin's own state rather than at the host blob: a hosted VST3 keeps its component

@@ -66,6 +66,11 @@ public:
     ///        small rotary needs no separate legend ("Delay A (ms)").
     static juce::String parameterLabel(MorphFX::ParameterId id);
 
+    /// @brief Text for a value, as a host and the editor's text boxes display it:
+    ///        two decimals. One function so the editor measures its text boxes for
+    ///        exactly the string it will draw.
+    static juce::String parameterText(float value);
+
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return m_state; }
     MorphFX::CoreEngine& getEngine() noexcept { return m_engine; }
     MorphFX::MorphController& getMorphController() noexcept { return m_morph; }

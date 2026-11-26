@@ -105,6 +105,15 @@ juce::String PluginProcessor::parameterLabel(MorphFX::ParameterId id)
     return label;
 }
 
+juce::String PluginProcessor::parameterText(float value)
+{
+    // The default formatting for an AudioParameterFloat is the raw float, which a
+    // host showed as "632.4555054" - more digits than a text box or a value column
+    // can hold. Two decimals is what the range widths warrant, and the unit is on
+    // the parameter's label, so the number alone is the text.
+    return juce::String(value, 2);
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -128,7 +137,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
             });
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{id, 1}, name, range, defaultValue,
-            juce::AudioParameterFloatAttributes().withLabel(info->unit)));
+            juce::AudioParameterFloatAttributes()
+                .withLabel(info->unit)
+                // Now that the text is rounded, a string typed back in has to be
+                // honoured too, or a host's value entry would set something the
+                // text cannot display.
+                .withStringFromValueFunction(
+                    [](float value, int) { return PluginProcessor::parameterText(value); })
+                .withValueFromStringFunction(
+                    [](const juce::String& text) { return text.getFloatValue(); })));
     };
 
     for (const MorphFX::ParameterId id : {MorphFX::ParameterId::MorphPosition,

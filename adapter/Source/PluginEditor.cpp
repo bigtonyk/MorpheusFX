@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include <cmath>
+
 namespace {
 
 constexpr int kLabelHeight = 14;
@@ -13,6 +15,7 @@ constexpr int kButtonWidth = 52;
 constexpr int kButtonHeight = 26;
 constexpr int kButtonGap = 8;
 constexpr int kTextPadding = 6;
+constexpr int kTextWidthSteps = 256;
 
 /// The font the label is drawn with, and the one used to measure it.
 juce::Font labelFont()
@@ -20,17 +23,32 @@ juce::Font labelFont()
     return juce::Font(juce::FontOptions(11.0f));
 }
 
-/// Width the slider's own number strings need at the extremes of its range, so the
-/// text box is sized by the parameter rather than by a number that suits one of them.
-/// The font is the text box's, not the label's: 14 px high, ~13 px tall glyphs.
+/// The font the slider's text box draws with: JUCE builds the box as a plain Label
+/// and draws it in the label default font (15 px), not in a size derived from the
+/// 14 px box. Measuring at the box height instead would under-size every box.
+juce::Font textBoxFont()
+{
+    return juce::Label().getFont();
+}
+
+/// Width the slider's number strings need, measured across the whole travel rather
+/// than at the two endpoints: rounding to two decimals can add a digit ("999.995"
+/// draws as "1000.00"), and a negative sign makes the lower end the wider one.
 int textBoxWidthFor(const juce::Slider& slider)
 {
-    const juce::Font font{juce::FontOptions(13.0f)};
-    const auto width = [&font](double value) {
-        return juce::GlyphArrangement::getStringWidth(font, juce::String(value, 2));
-    };
-    const int widest = juce::roundToInt(
-        juce::jmax(width(slider.getMinimum()), width(slider.getMaximum())));
+    const juce::Font font = textBoxFont();
+    const double minimum = slider.getMinimum();
+    const double maximum = slider.getMaximum();
+    int widest = 0;
+    for (int step = 0; step <= kTextWidthSteps; ++step)
+    {
+        const auto value =
+            static_cast<float>(minimum + (maximum - minimum) * step / kTextWidthSteps);
+        const juce::String text = PluginProcessor::parameterText(value);
+        // Rounded up, so the padding is the padding and not what rounding left of it.
+        const float glyphWidth = juce::GlyphArrangement::getStringWidth(font, text);
+        widest = juce::jmax(widest, static_cast<int>(std::ceil(glyphWidth)));
+    }
     return juce::jmax(44, widest + kTextPadding);
 }
 

@@ -219,16 +219,22 @@ int main(int argc, char** argv)
     //
     // A hosted VST3 parameter carries no range object, so the value at a normalised
     // position is only visible as the string the plugin reports for it - which is
-    // exactly what a host displays and stores in an automation lane.
+    // exactly what a host displays and stores in an automation lane. The plugin
+    // formats two decimals, so the exact string is part of the contract: it has to be
+    // short enough to read in a value column and in the editor's text box.
     bool cutoffIsLogarithmic = false;
     if (auto* const cutoff = findParameter(*plugin, "a7", "A: Filter Cutoff"))
     {
         constexpr float kExpectedMiddleHz = 632.4555f;
+        const juce::String expected = "632.46";
         const juce::String text = cutoff->getText(0.5f, 32);
         const float middle = text.getFloatValue();
-        cutoffIsLogarithmic = std::abs(middle - kExpectedMiddleHz) < 0.5f;
-        std::printf("cutoff mapping: 0.5 -> \"%s\" (geometric middle %.2f)%s\n",
-                    text.toRawUTF8(), static_cast<double>(kExpectedMiddleHz),
+        const bool twoDecimals = text == expected;
+        cutoffIsLogarithmic = twoDecimals && std::abs(middle - kExpectedMiddleHz) < 0.5f;
+        std::printf("cutoff mapping: 0.5 -> \"%s\" (two decimals %s, expected %s,"
+                    " geometric middle %.2f)%s\n",
+                    text.toRawUTF8(), twoDecimals ? "yes" : "no", expected.toRawUTF8(),
+                    static_cast<double>(kExpectedMiddleHz),
                     cutoffIsLogarithmic ? "" : " MISMATCH");
     }
     else
