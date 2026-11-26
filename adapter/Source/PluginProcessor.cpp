@@ -103,7 +103,7 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
     // 9 Deja Vu B: "envelope controls the input/feedback mix", read as path A's feedback
     // gain, the one feedback parameter that side's table row names.
     {"Pair 9",
-     {MorphFX::EnvelopeDestination::EchoFxLevel, -1.0f},
+     {MorphFX::EnvelopeDestination::ModFxLevel, -1.0f},
      {MorphFX::EnvelopeDestination::FeedbackA, 1.0f}},
     // 10 Choir, 11 Shimmer: nothing stated.
     {"Pair 10", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},

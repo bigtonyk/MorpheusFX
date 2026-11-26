@@ -85,11 +85,14 @@ enum class EnvelopeDestination : std::uint8_t {
     FeedbackB = 4,
     CrossFeedback = 5,
     FilterCutoff = 6,
-    EchoFxLevel = 7
+    EchoFxLevel = 7,
+    /// Path A's output level - the counterpart of EchoFxLevel, for a program side that sits
+    /// at the A end of the morph, where path B's level is faded out and cannot be heard.
+    ModFxLevel = 8
 };
 
 /// Number of destinations, including None.
-inline constexpr std::uint32_t kEnvelopeDestinationCount = 8;
+inline constexpr std::uint32_t kEnvelopeDestinationCount = 9;
 
 /// @brief Round a parameter value to a destination, clamped into the enum.
 /// Non-finite input is None.

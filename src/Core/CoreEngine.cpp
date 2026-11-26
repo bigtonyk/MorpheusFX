@@ -211,6 +211,10 @@ void CoreEngine::applyEnvelopeTarget(int frames) {
         // The level's own range is 0..1, so the signed scale is the span.
         move(ParameterId::EchoFxLevel, 1.0f);
         break;
+    case EnvelopeDestination::ModFxLevel:
+        // Path A's level, with the same range and therefore the same span as the echo one.
+        move(ParameterId::ModFxLevel, 1.0f);
+        break;
     case EnvelopeDestination::FilterCutoff: {
         // A cutoff is heard in ratios, so it moves in octaves rather than hertz; a positive
         // amount closes the filter, the direction the placeholder used.

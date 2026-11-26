@@ -266,7 +266,7 @@ parameter defaults to 0, which is the original's "off".
 The parameter it moves is now program data instead of a hard-wired filter:
 
 - `EnvelopeDestination` (18) selects one of `None`, `LfoDepth`, `Lfo2Depth`, `FeedbackA`,
-  `FeedbackB`, `CrossFeedback`, `FilterCutoff`, `EchoFxLevel`.
+  `FeedbackB`, `CrossFeedback`, `FilterCutoff`, `EchoFxLevel`, `ModFxLevel`.
 - `EnvelopeAmount` (19) is signed, so "decreasing glide depth" is representable.
 
 The destination is a `Stepped` parameter: a morph takes the nearer endpoint rather than
@@ -287,13 +287,13 @@ sum below still starts from a legal gain.
 Programs now carry the assignment: `EnvelopeDestination` and `EnvelopeAmount` are program
 parameters (ids 18, 19), so each pair row in the adapter's list names what its side points the
 envelope at, and `Phase-3-Envelope-Target.md` section 5 records the seven sides that have
-evidence and the two that measure as inert.
+evidence and the one that still measures as inert.
 
 The spans are 4 octaves for the cutoff (a positive amount closes it, the direction the
 placeholder used), 1.8 of gain for the three feedback destinations - the parameter's own
 range is ±0.9 and `limitCrossGain()` bounds the cross gain but cannot rescue a self gain, so
-the clamp is what makes a feedback target safe - 2000 ms for either depth, and 1.0 for the
-echo path level. At amount 0, or with no destination, the follower is multiplied by nothing
+the clamp is what makes a feedback target safe - 2000 ms for either depth, and 1.0 for
+either path's level. At amount 0, or with no destination, the follower is multiplied by nothing
 and the sound figures still match the Phase 2 recording to the last digit.
 
 The host check compares samples, not energies, because a filter move is not a level change an

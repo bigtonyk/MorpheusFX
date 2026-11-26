@@ -92,8 +92,8 @@ the parameters both times:
 
 ```
 program list: 18 programs, program 1 "Slapback": A end 120.00 -> 0.00 ms, B end 180.00 -> 375.00 ms
-program envelope: 18 programs, 7 assigned sides [1A depth+1.00 9A echoLevel-1.00 9B feedbackA+1.00 12A depth-1.00 13B cutoff+1.00 14A cutoff+1.00 15A depth+1.00], 29 none
-program envelope audio: 1A=1.623028 9B=0.101188 13B=0.130794 14A=0.233668 15A=1.675085 move, 9A=0.000000 12A=0.000000 still
+program envelope: 18 programs, 7 assigned sides [1A depth+1.00 9A modFx-1.00 9B feedbackA+1.00 12A depth-1.00 13B cutoff+1.00 14A cutoff+1.00 15A depth+1.00], 29 none
+program envelope audio: 1A=1.623028 9A=0.006809 9B=0.101188 13B=0.130794 14A=0.233668 15A=1.675085 move, 12A=0.000000 still
 RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok cutoff=ok typed=ok
 ```
 

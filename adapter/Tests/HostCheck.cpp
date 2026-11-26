@@ -173,6 +173,7 @@ const char* destinationName(MorphFX::EnvelopeDestination destination)
     case MorphFX::EnvelopeDestination::CrossFeedback: return "cross";
     case MorphFX::EnvelopeDestination::FilterCutoff: return "cutoff";
     case MorphFX::EnvelopeDestination::EchoFxLevel: return "echoLevel";
+    case MorphFX::EnvelopeDestination::ModFxLevel: return "modFx";
     }
     return "?";
 }
@@ -1275,7 +1276,7 @@ int main(int argc, char** argv)
         };
         constexpr Assignment kAssignments[] = {
             {2, 'a', MorphFX::EnvelopeDestination::LfoDepth, 1.0f},      // 1 A  Reflexion
-            {10, 'a', MorphFX::EnvelopeDestination::EchoFxLevel, -1.0f}, // 9 A  Deja Vu
+            {10, 'a', MorphFX::EnvelopeDestination::ModFxLevel, -1.0f},  // 9 A  Deja Vu
             {10, 'b', MorphFX::EnvelopeDestination::FeedbackA, 1.0f},    // 9 B  Deja Vu
             {13, 'a', MorphFX::EnvelopeDestination::LfoDepth, -1.0f},    // 12 A Sweep
             {14, 'b', MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}, // 13 B Shadow
@@ -1378,7 +1379,7 @@ int main(int argc, char** argv)
         programWindows(15, 0.0f, 'a', cycloidOff, cycloidOn);     // 14 A cutoff
         programWindows(16, 0.0f, 'a', bleanOff, bleanOn);         // 15 A depth, positive
         programWindows(13, 0.0f, 'a', sweepOff, sweepOn);         // 12 A depth, negative
-        programWindows(10, 0.0f, 'a', dejaVuAOff, dejaVuAOn);     // 9 A  echo level, path B
+        programWindows(10, 0.0f, 'a', dejaVuAOff, dejaVuAOn);     // 9 A  Mod FX level, path A
         programWindows(10, 1.0f, 'b', dejaVuBOff, dejaVuBOn);     // 9 B  feedback A, path A
         programWindows(14, 1.0f, 'b', shadowOff, shadowOn);       // 13 B cutoff
 
@@ -1390,28 +1391,29 @@ int main(int argc, char** argv)
         const float dejaVuBMoved = waveformDifference(dejaVuBOff, dejaVuBOn);
         const float shadowMoved = waveformDifference(shadowOff, shadowOn);
 
-        const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
-                                   shadowMoved > 5.0e-2f && bleanMoved > 5.0e-2f &&
-                                   dejaVuBMoved > 5.0e-2f;
         // Deja Vu B is audible even though its own side fades path A out, because path B's
         // output carries 0.05 of path A through the cross-feed - measured, not assumed: the
         // first version of this check predicted 0 and read 0.101.
         //
-        // Two of the seven are inert here, each for a reason the design record states, and
-        // each number is asserted so a change cannot pass unseen. Deja Vu A's EchoFxLevel is
-        // path B's level and path B is faded out at the A end. Sweep A's negative amount
-        // offsets a depth of 0 downwards, which clamps at the parameter's floor, because the
-        // glide it decreases arrives with the preset dumps.
-        const bool inertSidesStayStill = sweepMoved <= 1.0e-6f && dejaVuAMoved <= 1.0e-6f;
+        // Deja Vu A is a level, and a level change is a gain: its difference energy is the
+        // square of the amplitude it moved, so the 5% amplitude the other cases are held to
+        // is 2.5e-3 here.
+        const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
+                                   shadowMoved > 5.0e-2f && bleanMoved > 5.0e-2f &&
+                                   dejaVuBMoved > 5.0e-2f && dejaVuAMoved > 2.5e-3f;
+        // One of the seven is inert here: Sweep A's negative amount offsets a depth of 0
+        // downwards, which clamps at the parameter's floor, because the glide it decreases
+        // arrives with the preset dumps. Asserted, so a change cannot pass unseen.
+        const bool inertSidesStayStill = sweepMoved <= 1.0e-6f;
         const bool tableComplete = programsSeen == 18 && sidesAssigned == 7 && sidesNone == 29;
 
         std::printf("program envelope: %d programs, %d assigned sides [%s], %d none%s\n",
                     programsSeen, sidesAssigned, assignedText.toRawUTF8(), sidesNone,
                     (valuesMatch && tableComplete) ? "" : " MISMATCH");
-        std::printf("program envelope audio: 1A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f 15A=%.6f"
-                    " move, 9A=%.6f 12A=%.6f still%s\n",
-                    reflexionMoved, dejaVuBMoved, shadowMoved, cycloidMoved, bleanMoved,
-                    dejaVuAMoved, sweepMoved,
+        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f"
+                    " 15A=%.6f move, 12A=%.6f still%s\n",
+                    reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, cycloidMoved,
+                    bleanMoved, sweepMoved,
                     (liveSidesMove && inertSidesStayStill) ? "" : " MISMATCH");
 
         programEnvelopeWorks =

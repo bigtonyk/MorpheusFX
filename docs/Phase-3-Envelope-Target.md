@@ -51,7 +51,8 @@ Only parameters the engine already moves, with the range each one really has in
 | `FeedbackB` | `FeedbackB` | -0.9 .. 0.9 | the same, cross-feed variants |
 | `CrossFeedback` | `CrossFeedback` | -0.9 .. 0.9 | the same where FEEDBACK 2 is a mix (D4) |
 | `FilterCutoff` | `FilterCutoffHz` | 20 .. 20000 Hz | Shadow B, Cycloid A |
-| `EchoFxLevel` | `EchoFxLevel` | 0 .. 1 | Deja Vu A ("envelope-controlled output") |
+| `ModFxLevel` | `ModFxLevel` | 0 .. 1 | Deja Vu A ("envelope-controlled output"): path A's level, which is the one heard at the A end |
+| `EchoFxLevel` | `EchoFxLevel` | 0 .. 1 | path B's level; Deja Vu A used it first and measured exactly zero |
 | `None` | - | - | the default, and every program with no evidence |
 
 The offset law is one line, applied to the destination's value before the engine consumes it:
@@ -96,8 +97,10 @@ asserts it (`state record: single=yes (..., programs_child=absent, ...)`). Cut. 
 travels as parameters, which the existing machinery already saves, restores, automates,
 writes from a program and morphs:
 
-- `ParameterId::EnvelopeDestination = 18`, range 0 .. 7 (one per entry in §2's table), linear
-  normalisation, **stepped** interpolation. Built as a numeric parameter rather than a
+- `ParameterId::EnvelopeDestination = 18`, range 0 .. 8 (one per entry in §2's table), linear
+  normalisation, **stepped** interpolation. The range grew from 0 .. 7 when `ModFxLevel` was
+  added, so a normalised position means a different destination than it did before that;
+  nothing outside this tree has carried one. Built as a numeric parameter rather than a
   choice control, so the editor draws it as a rotary and it shows two decimals.
 - `ParameterId::EnvelopeAmount = 19`, range -1 .. 1, linear, linear interpolation.
 
@@ -138,8 +141,10 @@ crossfade. So:
 - Path-local destinations are applied to their own parameter's target once per chunk
   (`CoreEngine::applyEnvelopeTarget`), so the per-sample loop is unchanged and no destination
   needs a new signal path.
-- `EchoFxLevel` is path B's level specifically; mapping Deja Vu A's "envelope-controlled
-  output" onto it is a substitution, not a reading of the manual.
+- `EchoFxLevel` is path B's level and `ModFxLevel` path A's. Deja Vu A's "envelope-controlled
+  output" points at `ModFxLevel` for that reason: its side is heard where the other path is
+  faded out, and the echo level measured exactly 0.000000 there. `EchoFxLevel` stays a
+  destination for a side with a B-end level to duck, but no program row uses it now.
 - **`CrossFeedback` and both feedback gains.** The offset is clamped to ±0.9 (the
   parameter's range) *before* use. `limitCrossGain()` caps `cross` at 0.9 and at
   `0.95 - max(|selfA|, |selfB|)` per sample, so it bounds cross while self gains stay inside
@@ -165,7 +170,7 @@ names are a legal-review item; the pair-number-to-matrix-row mapping is in the
 | Pair | A | B | Evidence |
 |------|---|---|----------|
 | 1 Reflexion | `LfoDepth` +1 | `None` | "stereo envelope detune"; B unread |
-| 9 Deja Vu | `EchoFxLevel` -1 | `FeedbackA` +1 | "envelope-controlled output"; "input/feedback mix" |
+| 9 Deja Vu | `ModFxLevel` -1 | `FeedbackA` +1 | "envelope-controlled output"; "input/feedback mix" |
 | 12 Sweep | `LfoDepth` **-1** | `None` | "envelope decreasing glide depth" |
 | 13 Shadow | `None` | `FilterCutoff` +1 | "dynamic lo-pass ... master tone control" |
 | 14 Cycloid | `FilterCutoff` +1 | `None` | "dynamic stereo lo-pass across the outputs" |
@@ -185,7 +190,7 @@ Three decisions the table needed, all assumptions, because the manual supplies n
 - **Sign is stated only for Sweep.** The other six take the engine's own direction: a positive
   cutoff amount closes the filter, a positive feedback amount adds feedback, a positive depth
   amount adds modulation. Deja Vu A is negative for a mechanical reason - its destination,
-  `EchoFxLevel`, already sits at 1, so a positive amount would clamp there and never act.
+  `ModFxLevel`, already sits at 1, so a positive amount would clamp there and never act.
 - **Deja Vu B's "input/feedback mix" is `FeedbackA`**, the feedback gain the control matrix
   binds that side's FEEDBACK 1 to.
 
@@ -198,7 +203,7 @@ Each row is a program selected through the host's list, that side's sensitivity 
 | Side | Destination | Measured | Reading |
 |------|-------------|----------|---------|
 | 1 A | depth +1 | 1.623 | the delay moves: this is the detune |
-| 9 A | echo level -1 | **0.000000** | inert: `EchoFxLevel` scales path B, and path B is faded out at the A end |
+| 9 A | Mod FX level -1 | 0.0068 | path A's level drops about 8%: audible, and small because the 0.1-amplitude test tone keeps the follower near the bottom of its range |
 | 9 B | feedback A +1 | 0.101 | audible: path B's output carries 0.05 of path A through the cross-feed |
 | 12 A | depth -1 | **0.000000** | inert: offsetting a depth of 0 downwards clamps at the parameter's floor |
 | 13 B | cutoff +1 | 0.131 | a filter move against a 1 kHz tone, from B's 3500 Hz base |
@@ -209,15 +214,13 @@ The prediction for 9 B was zero - its own side fades path A out - and the measur
 otherwise, because the cross-feed is a path, not a level. The comment in `HostCheck.cpp`
 records that rather than quietly widening a threshold.
 
-The two zeros are asserted, not tolerated: they are what the destination set and the
-placeholder values predict, so a change to either has to edit the check deliberately. They
-are also the two things left to fix:
+The one remaining zero is asserted, not tolerated: it is what the placeholder values predict,
+so a change has to edit the check deliberately. Deja Vu A is the opposite story - pointed at
+`EchoFxLevel` it measured 0.000000, and pointed at `ModFxLevel` (destination 8, added for
+exactly this) it measures 0.0068. That is a level move of about 8% rather than a dramatic one,
+because a 0.1-amplitude test tone drives the follower near the bottom of its range; the point
+is that it is no longer nothing.
 
-- **Deja Vu A needs a path-A level destination.** `EchoFxLevel` is path B's output level, so
-  the A side of a pair cannot reach the output through it. The engine has `ModFxLevel` for
-  path A and no destination for it; adding one (destination 8) is a small slice and is what
-  would make this assignment audible. Section 4 already calls the mapping a substitution; the
-  measurement shows it is also silent.
 - **Sweep A needs a glide to decrease.** A negative amount on a depth of 0 is a no-op by
   construction. The glide is program data the dumps would supply; a non-zero depth on that
   row would be an invented number, which is why it is not there.
