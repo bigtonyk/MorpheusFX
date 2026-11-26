@@ -120,6 +120,9 @@ private:
     void processChunk(const float* input, float* output, int numFrames);
     void syncParameterTargets();
     void snapParameters();
+    /// @brief Point the envelope at its destination by offsetting that parameter's target.
+    ///        Called once per chunk, after the targets are synced.
+    void applyEnvelopeTarget(int frames);
     void applyFilterCoefficients(float cutoff, float resonance);
     void applyFeedbackLimit();
     void followEnvelope(float sample);

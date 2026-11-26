@@ -129,6 +129,15 @@ void test_parameter_interpolation_policies() {
         CHECK(mid >= from && mid <= to);
     }
 
+    // A stepped parameter takes the nearer endpoint: a morph between two destinations
+    // cannot average them into a third behaviour.
+    CHECK(MorphFX::interpolateParameter(ParameterId::EnvelopeDestination, 0.0f, 7.0f, 0.49f) ==
+          0.0f);
+    CHECK(MorphFX::interpolateParameter(ParameterId::EnvelopeDestination, 0.0f, 7.0f, 0.5f) ==
+          7.0f);
+    CHECK(MorphFX::interpolateParameter(ParameterId::EnvelopeDestination, 6.0f, 2.0f, 0.2f) ==
+          6.0f);
+
     // Controller-owned parameters are never interpolated by an A/B morph.
     CHECK(MorphFX::interpolateParameter(ParameterId::MorphPosition, 0.2f, 0.8f, 0.5f) == 0.2f);
     CHECK(MorphFX::interpolateParameter(ParameterId::MorphCurve, 0.2f, 0.8f, 0.5f) == 0.2f);

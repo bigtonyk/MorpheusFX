@@ -19,12 +19,16 @@ constexpr float kMaxFeedbackGain = 0.9f;
 constexpr float kMaxLoopGain = 0.95f;
 // Hard output safety clamp, independent of the feedback limits.
 constexpr float kOutputCeiling = 4.0f;
-// The envelope follower's own times and range are program data that does not exist yet, so
-// they are fixed here: fast to react, slow to let go, and no more than this many octaves of
-// cutoff at full sensitivity.
+// The follower's times are not specified anywhere yet (Phase-3-Source-Matrix.md, item 8), so
+// they are constants: fast to react, slow to let go.
 constexpr float kEnvelopeAttackMs = 10.0f;
 constexpr float kEnvelopeReleaseMs = 150.0f;
-constexpr float kEnvelopeOctaves = 4.0f;
+// How far each destination may travel at full sensitivity and full amount. Four octaves of
+// cutoff is how the filter has always been moved here; the other spans are the parameter's
+// own width, so an amount of 1 reaches an end of its range from the middle.
+constexpr float kEnvelopeCutoffOctaves = 4.0f;
+constexpr float kEnvelopeGainSpan = 1.8f;
+constexpr float kEnvelopeDepthSpanMs = 2000.0f;
 
 std::size_t slot(ParameterId id) {
     return static_cast<std::size_t>(id);
@@ -164,6 +168,61 @@ void CoreEngine::snapParameters() {
     m_appliedResonance = -1.0f;
 }
 
+void CoreEngine::applyEnvelopeTarget(int frames) {
+    // The follower runs per sample, so this reads the level the previous chunk ended on.
+    const float scale = m_smoothers[slot(ParameterId::Envelope)].advance(frames) *
+                        m_envelope *
+                        m_smoothers[slot(ParameterId::EnvelopeAmount)].advance(frames);
+    if (scale == 0.0f) {
+        return;  // off, or aimed at nothing
+    }
+
+    const EnvelopeDestination destination = envelopeDestinationFromValue(
+        m_parameterTargets[slot(ParameterId::EnvelopeDestination)].load(
+            std::memory_order_acquire));
+
+    // Offset the target itself and clamp there, so the ramps stay inside the parameter's
+    // range and the audio loop needs no clamp of its own. The target is the parameter's own
+    // value, not the smoothed one: the smoother is what turns this into a ramp.
+    const auto move = [this, scale](ParameterId id, float span) {
+        const float target = m_parameterTargets[slot(id)].load(std::memory_order_acquire);
+        m_smoothers[slot(id)].setTarget(clampParameterValue(id, target + scale * span));
+    };
+
+    switch (destination) {
+    case EnvelopeDestination::None:
+        break;
+    case EnvelopeDestination::LfoDepth:
+        move(ParameterId::LfoDepthMs, kEnvelopeDepthSpanMs);
+        break;
+    case EnvelopeDestination::Lfo2Depth:
+        move(ParameterId::Lfo2DepthMs, kEnvelopeDepthSpanMs);
+        break;
+    case EnvelopeDestination::FeedbackA:
+        move(ParameterId::FeedbackA, kEnvelopeGainSpan);
+        break;
+    case EnvelopeDestination::FeedbackB:
+        move(ParameterId::FeedbackB, kEnvelopeGainSpan);
+        break;
+    case EnvelopeDestination::CrossFeedback:
+        move(ParameterId::CrossFeedback, kEnvelopeGainSpan);
+        break;
+    case EnvelopeDestination::EchoFxLevel:
+        // The level's own range is 0..1, so the signed scale is the span.
+        move(ParameterId::EchoFxLevel, 1.0f);
+        break;
+    case EnvelopeDestination::FilterCutoff: {
+        // A cutoff is heard in ratios, so it moves in octaves rather than hertz; a positive
+        // amount closes the filter, the direction the placeholder used.
+        const float target = m_parameterTargets[slot(ParameterId::FilterCutoffHz)].load(
+            std::memory_order_acquire);
+        m_smoothers[slot(ParameterId::FilterCutoffHz)].setTarget(clampParameterValue(
+            ParameterId::FilterCutoffHz, target * std::exp2(-scale * kEnvelopeCutoffOctaves)));
+        break;
+    }
+    }
+}
+
 void CoreEngine::applyFilterCoefficients(float cutoff, float resonance) {
     // Coefficient updates run sin/cos, so they only happen when the smoothed
     // value actually moved.
@@ -183,6 +242,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     if (m_processedFrames == 0) {
         snapParameters();
     }
+    // The envelope moves the destination parameter's own target, once per chunk. The
+    // per-sample loop below is the code this engine had before the parameter existed, so
+    // an unselected destination costs nothing per sample.
+    applyEnvelopeTarget(numFrames);
 
     // The LFO rate is part of the oscillator step, so it follows the smoothed
     // value once per chunk; the depth is applied per frame below.
@@ -212,7 +275,6 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotCross = slot(ParameterId::CrossFeedback);
     const std::size_t slotDepth = slot(ParameterId::LfoDepthMs);
     const std::size_t slotDepth2 = slot(ParameterId::Lfo2DepthMs);
-    const std::size_t slotEnvelope = slot(ParameterId::Envelope);
     const std::size_t slotMorph = slot(ParameterId::MorphPosition);
     const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
@@ -231,18 +293,11 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     for (int start = 0; start < numFrames; start += kControlBlockFrames) {
         const int frames = std::min(kControlBlockFrames, numFrames - start);
 
-        // Cutoff and resonance drive biquad coefficients, so they are resolved
+            // Cutoff and resonance drive biquad coefficients, so they are resolved
         // once per control block and then applied to that sub-block.
         const float cutoff = m_smoothers[slotCutoff].advance(frames);
         const float resonance = m_smoothers[slotResonance].advance(frames);
-        // The envelope is a sensitivity, not a processor: it lowers the cutoff with the
-        // input's own level, by up to kEnvelopeOctaves at full sensitivity and a full-scale
-        // envelope. What it drives is still program data; the filter is the placeholder this
-        // slice wires it to. At 0 the factor is exactly 1, so the render is unchanged.
-        const float sensitivity = m_smoothers[slotEnvelope].advance(frames);
-        const float shapedCutoff = std::clamp(
-            cutoff * std::exp2(-sensitivity * m_envelope * kEnvelopeOctaves), 20.0f, 20000.0f);
-        applyFilterCoefficients(shapedCutoff, resonance);
+        applyFilterCoefficients(cutoff, resonance);
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;

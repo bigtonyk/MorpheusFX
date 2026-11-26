@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 18);
+    CHECK(MorphFX::kParameterCount == 20);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -427,6 +427,55 @@ void test_parameter_updates_make_no_allocations() {
     CHECK(allocations == 0);
     std::cout << "[PASS] parameters: setParameter() made " << allocations
               << " allocations\n";
+}
+
+void test_envelope_destination_plumbing() {
+    // The engine half of the envelope's target, without a host or a window: the
+    // destination has to move the parameter it names, the amount has to gate it, and
+    // the paths it does not name have to stay put.
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(48000, 256, 2));
+
+    std::vector<float> input(256 * 2, 0.0f);
+    std::vector<float> output(256 * 2, 0.0f);
+    for (int i = 0; i < 256; ++i) {
+        const float tone =
+            0.5f * std::sin(2.0f * 3.14159265f * 1000.0f * static_cast<float>(i) / 48000.0f);
+        input[static_cast<std::size_t>(i) * 2] = tone;
+        input[static_cast<std::size_t>(i) * 2 + 1] = tone;
+    }
+
+    engine.setParameter(MorphFX::ParameterId::Mix, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::Envelope, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::EnvelopeAmount, 1.0f);
+
+    const auto run = [&](int blocks) {
+        for (int block = 0; block < blocks; ++block) {
+            engine.process(input.data(), output.data(), 256);
+        }
+    };
+
+    // Aimed at nothing: path A's depth stays where it was put.
+    run(200);
+    CHECK_NEAR(engine.getSmoothedParameter(MorphFX::ParameterId::LfoDepthMs), 0.0f, 1e-3f);
+
+    // Aimed at path A's modulation depth: the follower drives it away from zero.
+    engine.setParameter(MorphFX::ParameterId::EnvelopeDestination,
+                        static_cast<float>(MorphFX::EnvelopeDestination::LfoDepth));
+    run(200);
+    const float driven = engine.getSmoothedParameter(MorphFX::ParameterId::LfoDepthMs);
+    CHECK(driven > 20.0f);
+    // Path B's depth is not the destination, so it is untouched.
+    CHECK_NEAR(engine.getSmoothedParameter(MorphFX::ParameterId::Lfo2DepthMs), 0.0f, 1e-3f);
+
+    // Amount 0 asks for nothing, whatever the destination says.
+    engine.setParameter(MorphFX::ParameterId::EnvelopeAmount, 0.0f);
+    run(200);
+    CHECK_NEAR(engine.getSmoothedParameter(MorphFX::ParameterId::LfoDepthMs), 0.0f, 1e-3f);
+
+    std::cout << "[PASS] parameters: envelope destination moves its own target only (driven "
+              << driven << " ms)\n";
 }
 
 void test_parameter_handoff_with_concurrent_writer() {

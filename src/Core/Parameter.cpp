@@ -55,6 +55,13 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
     {ParameterId::Lfo2DepthMs, "lfo2Depth", "ms", 0.0f, 2000.0f, 0.0f, 20.0f,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // A destination is a choice between whole values, so a morph takes the nearer
+    // endpoint rather than averaging two behaviours into one that does not exist.
+    {ParameterId::EnvelopeDestination, "envelopeDestination", "", 0.0f,
+     static_cast<float>(kEnvelopeDestinationCount) - 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Stepped, NormalisationCurve::Linear},
+    {ParameterId::EnvelopeAmount, "envelopeAmount", "", -1.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -113,7 +120,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::Lfo2DepthMs,
+static_assert(kParameterTable.back().id == ParameterId::EnvelopeAmount,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -184,6 +191,10 @@ float interpolateParameter(ParameterId id, float from, float to, float position)
         return to;
     }
 
+    if (info->interpolation == InterpolationPolicy::Stepped) {
+        return (t < 0.5f) ? from : to;
+    }
+
     // A zero or negative endpoint has no ratio, so fall back to a straight line
     // rather than producing NaN or inf.
     if (info->interpolation == InterpolationPolicy::Logarithmic && from > 0.0f &&
@@ -191,6 +202,15 @@ float interpolateParameter(ParameterId id, float from, float to, float position)
         return from * std::pow(to / from, t);
     }
     return from + (to - from) * t;
+}
+
+EnvelopeDestination envelopeDestinationFromValue(float value) {
+    if (!std::isfinite(value)) {
+        return EnvelopeDestination::None;
+    }
+    const int index = static_cast<int>(std::lround(value));
+    const int last = static_cast<int>(kEnvelopeDestinationCount) - 1;
+    return static_cast<EnvelopeDestination>(std::clamp(index, 0, last));
 }
 
 } // namespace MorphFX

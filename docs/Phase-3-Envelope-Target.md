@@ -135,8 +135,9 @@ path A, `Lfo2DepthMs` and `FeedbackB` only on path B, `ModFxLevel` scales A's ou
 `EchoFxLevel` B's, `CrossFeedback` is the shared loop gain, and the filter runs once after the
 crossfade. So:
 
-- Path-local destinations are applied where their value is consumed. No destination needs a
-  new signal path.
+- Path-local destinations are applied to their own parameter's target once per chunk
+  (`CoreEngine::applyEnvelopeTarget`), so the per-sample loop is unchanged and no destination
+  needs a new signal path.
 - `EchoFxLevel` is path B's level specifically; mapping Deja Vu A's "envelope-controlled
   output" onto it is a substitution, not a reading of the manual.
 - **`CrossFeedback` and both feedback gains.** The offset is clamped to ±0.9 (the
@@ -145,11 +146,10 @@ crossfade. So:
   their range: a self gain driven to 0.9 leaves at most 0.05 of cross and the loop stays at
   0.95. What it cannot do is rescue a self gain pushed past 0.9, which is exactly why the
   clamp above is the safety measure and the limiter is not.
-- The cutoff offset is applied where `applyFilterCoefficients()` is called (the placeholder's
-  call site), then clamped to 20 Hz .. 20 kHz. That call is once per chunk, before the
-  sample loop, so the cutoff follows the follower from the previous chunk - up to one chunk
-  of lag, which is the placeholder's existing behaviour and not something this design
-  changes.
+- The cutoff offset is folded into the cutoff parameter's target (clamped to 20 Hz ..
+  20 kHz) rather than applied at `applyFilterCoefficients()`, so the coefficient update sees a
+  normal smoothed cutoff. It resolves once per chunk from the previous chunk's follower, so
+  the cutoff lags the level by up to a chunk - the placeholder's existing behaviour.
 - `destination == None` means the follower is computed and multiplied by nothing; the
   placeholder stops being what the parameter means.
 

@@ -32,10 +32,15 @@ enum class ParameterId : std::uint32_t {
     Envelope = 15,
     Lfo2FrequencyHz = 16,
     Lfo2DepthMs = 17,
-    Count = 18
+    // The envelope's target (Phase 3 task 4's wiring slice). The destination is a
+    // choice the morph cannot interpolate, and the amount says how far it may
+    // move it. Both are program values like the rest of this surface.
+    EnvelopeDestination = 18,
+    EnvelopeAmount = 19,
+    Count = 20
 };
 
-/// Number of addressable parameters (Count itself is not a parameter).
+/// @brief Number of addressable parameters (Count itself is not a parameter).
 inline constexpr std::uint32_t kParameterCount =
     static_cast<std::uint32_t>(ParameterId::Count);
 
@@ -47,7 +52,11 @@ enum class InterpolationPolicy : std::uint8_t {
     /// Straight line between the endpoints.
     Linear = 1,
     /// Constant ratio between two positive endpoints (frequency, Q, time).
-    Logarithmic = 2
+    Logarithmic = 2,
+    /// A choice that has no meaning between its values, so a morph takes the nearer
+    /// endpoint instead of interpolating. Used by parameters that select behaviour
+    /// rather than measure it.
+    Stepped = 3
 };
 
 /// @brief How a parameter's range is laid out across 0..1 for host automation and
@@ -63,6 +72,28 @@ enum class NormalisationCurve : std::uint8_t {
     /// midpoint is the geometric mean. Requires minValue > 0.
     Logarithmic = 1
 };
+
+/// @brief What the envelope follower moves. The parameter value of
+/// ParameterId::EnvelopeDestination is one of these, rounded to the nearest.
+/// None leaves the engine untouched: the follower still runs, but its output is
+/// multiplied by nothing.
+enum class EnvelopeDestination : std::uint8_t {
+    None = 0,
+    LfoDepth = 1,
+    Lfo2Depth = 2,
+    FeedbackA = 3,
+    FeedbackB = 4,
+    CrossFeedback = 5,
+    FilterCutoff = 6,
+    EchoFxLevel = 7
+};
+
+/// Number of destinations, including None.
+inline constexpr std::uint32_t kEnvelopeDestinationCount = 8;
+
+/// @brief Round a parameter value to a destination, clamped into the enum.
+/// Non-finite input is None.
+EnvelopeDestination envelopeDestinationFromValue(float value);
 
 /// @brief Static description of a parameter.
 struct ParameterInfo {
@@ -98,7 +129,8 @@ float denormaliseParameter(ParameterId id, float normalised);
 ///
 /// `position` is the shaped morph position in 0..1 and is clamped. The
 /// endpoints are returned exactly, so a completed morph lands on the configured
-/// value. Parameters with InterpolationPolicy::None return `from` unchanged.
+/// value. Parameters with InterpolationPolicy::None return `from` unchanged, and
+/// a Stepped parameter returns the nearer endpoint.
 float interpolateParameter(ParameterId id, float from, float to, float position);
 
 } // namespace MorphFX

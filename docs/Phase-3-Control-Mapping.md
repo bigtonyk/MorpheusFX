@@ -312,12 +312,16 @@ itself is recorded slice by slice in `Phase-3-Engine-Wiring.md` (Mix first).
 - **Adapter**: six more program parameters become twelve more host parameters (23 -> 35),
   and the editor's program panels grow from nine rotaries per side to fifteen. The editor
   is fixed-size by design; the layout decision (taller window, second column or pages)
-  belongs with the implementation, not silently inherited.
+  belongs with the implementation, not silently inherited. The envelope's target added two
+  more ids (18, 19) after this section was written, so the current figures are 23 -> 39 and
+  seventeen controls per side; see `Phase-3-Envelope-Target.md`.
 - **MorphController**: unchanged. Duration and curve are derived when a program loads and
   written into the two parameters the controller already reads, so the controller keeps
   one duration and one curve and the derivation stays out of the audio thread.
-- **Program data (task 4)**: each program carries the fifteen values plus its echo
-  divisions, tap, RESONANCE role bindings and envelope destination.
+- **Program data (task 4)**: each program carries the seventeen values plus its echo
+  divisions, tap and RESONANCE role bindings. The envelope destination and amount are
+  already among those values (ids 18, 19) rather than a separate record, because the state
+  is the parameter tree alone.
 
 ## How this will be verified
 
@@ -328,7 +332,7 @@ itself is recorded slice by slice in `Phase-3-Engine-Wiring.md` (Mix first).
   reports 35 parameters; the existing host check's `process`, `state` and `cutoff` lines
   are unchanged with defaults, which is the evidence that adding parameters did not change
   the sound.
-- **Task 4 (programs):** loading a program writes all fifteen values and its divisions,
+- **Task 4 (programs):** loading a program writes all seventeen values and its divisions,
   and the host check shows the expected milliseconds for a known tap (d = 4 at 923.08 ms
   -> 230.77 ms). Two checks pin D11: automating `MorphDurationMs` and running blocks must
   leave it where the automation put it, and a tempo change with a morph in flight must

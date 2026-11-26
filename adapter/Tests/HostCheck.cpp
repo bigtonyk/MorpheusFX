@@ -212,9 +212,9 @@ int main(int argc, char** argv)
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // 23 before the Classic surface: three morph controls, nine program parameters
-    // twice, plus the wrapper's Bypass and Program. The six new core ids are program
-    // parameters too, so they arrive twice: 23 + 12 = 35.
-    constexpr int kExpectedParameterCount = 35;
+    // twice, plus the wrapper's Bypass and Program. The eight new core ids are program
+    // parameters too, so they arrive twice: 23 + 16 = 39.
+    constexpr int kExpectedParameterCount = 39;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -234,6 +234,7 @@ int main(int argc, char** argv)
     constexpr NewParameter kNewParameters[] = {
         {12, "Mix", "1.00"},       {13, "Mod FX", "1.00"},     {14, "Echo FX", "1.00"},
         {15, "Envelope", "0.00"},  {16, "LFO 2 Rate", "0.50"}, {17, "LFO 2 Depth", "0.00"},
+        {18, "Envelope Destination", "0.00"}, {19, "Envelope Amount", "0.00"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -901,55 +902,132 @@ int main(int argc, char** argv)
         std::printf("lfo2: LFO 2 Depth or Rate not found\n");
     }
 
-    // Envelope is a sensitivity, 0 = off. It has to leave the render bit-identical at 0 and
-    // move it at 1. Samples again: the follower moves the filter, and a filter move is not a
-    // level change that an energy comparison would necessarily catch.
+    // Envelope is a sensitivity, 0 = off, and what it moves is now a program parameter
+    // rather than a hard-wired filter. Three renders pin that: sensitivity 0 is the
+    // untouched samples; full sensitivity and full amount with no destination selected are
+    // the same samples, which is what proves the old cutoff binding is gone; and the cutoff
+    // destination moves the signal. Samples, not energies: a filter move is not a level
+    // change an energy comparison would necessarily catch.
     bool envelopeWorks = false;
     juce::AudioProcessorParameter* const envA = findParameter(*plugin, "a15", "A: Envelope");
     juce::AudioProcessorParameter* const envB = findParameter(*plugin, "b15", "B: Envelope");
+    juce::AudioProcessorParameter* const envDestA =
+        findParameter(*plugin, "a18", "A: Envelope Destination");
+    juce::AudioProcessorParameter* const envDestB =
+        findParameter(*plugin, "b18", "B: Envelope Destination");
+    juce::AudioProcessorParameter* const envAmountA =
+        findParameter(*plugin, "a19", "A: Envelope Amount");
+    juce::AudioProcessorParameter* const envAmountB =
+        findParameter(*plugin, "b19", "B: Envelope Amount");
     if (mixA != nullptr && mixB != nullptr && mixPosition != nullptr && modFxA != nullptr &&
         modFxB != nullptr && echoFxA != nullptr && echoFxB != nullptr && envA != nullptr &&
-        envB != nullptr)
+        envB != nullptr && envDestA != nullptr && envDestB != nullptr &&
+        envAmountA != nullptr && envAmountB != nullptr)
     {
-        const auto setEnvelope = [&](float amount) {
-            const float norm =
-                MorphFX::normaliseParameter(MorphFX::ParameterId::Envelope, amount);
+        const auto setEnvelope = [&](float sensitivity, MorphFX::EnvelopeDestination destination,
+                                     float amount, float position = 0.0f) {
+            const float destNorm = MorphFX::normaliseParameter(
+                MorphFX::ParameterId::EnvelopeDestination,
+                static_cast<float>(destination));
+            const float amountNorm =
+                MorphFX::normaliseParameter(MorphFX::ParameterId::EnvelopeAmount, amount);
+            const float sensitivityNorm =
+                MorphFX::normaliseParameter(MorphFX::ParameterId::Envelope, sensitivity);
             mixA->setValueNotifyingHost(1.0f);
             mixB->setValueNotifyingHost(1.0f);
             modFxA->setValueNotifyingHost(1.0f);
             modFxB->setValueNotifyingHost(1.0f);
             echoFxA->setValueNotifyingHost(1.0f);
             echoFxB->setValueNotifyingHost(1.0f);
-            mixPosition->setValueNotifyingHost(0.0f);
-            envA->setValueNotifyingHost(norm);
-            envB->setValueNotifyingHost(norm);
+            mixPosition->setValueNotifyingHost(position);
+            envA->setValueNotifyingHost(sensitivityNorm);
+            envB->setValueNotifyingHost(sensitivityNorm);
+            envDestA->setValueNotifyingHost(destNorm);
+            envDestB->setValueNotifyingHost(destNorm);
+            envAmountA->setValueNotifyingHost(amountNorm);
+            envAmountB->setValueNotifyingHost(amountNorm);
         };
 
-        // Untouched: the default patch, with the envelope already at its 0 default.
-        processBlocks(kSettleBlocks);
-        std::vector<float> beforeEnvelope;
-        captureWindow(beforeEnvelope);
-        // Written 0 explicitly: the same samples, not merely the same energy.
-        setEnvelope(0.0f);
-        processBlocks(kSettleBlocks);
-        std::vector<float> envelopeOff;
-        captureWindow(envelopeOff);
-        // Full sensitivity: the follower closes the filter on the input's own level.
-        setEnvelope(1.0f);
-        processBlocks(kSettleBlocks);
-        std::vector<float> envelopeOn;
-        captureWindow(envelopeOn);
+        // Each comparison is against a render of the same patch with the sensitivity at 0,
+        // captured here rather than inherited from an earlier case: the previous version of
+        // this check compared against a baseline the preceding case had left at a different
+        // morph position, and the depth case passed while measuring nothing.
+        const auto capture = [&](float sensitivity,
+                                 MorphFX::EnvelopeDestination destination, float amount,
+                                 float position) {
+            setEnvelope(sensitivity, destination, amount, position);
+            processBlocks(kSettleBlocks);
+            std::vector<float> window;
+            captureWindow(window);
+            return window;
+        };
 
-        const float offDifference = waveformDifference(beforeEnvelope, envelopeOff);
-        const float onDifference = waveformDifference(beforeEnvelope, envelopeOn);
-        const bool offIsUnchanged = offDifference <= 0.0f;
-        const bool onChangesTheSignal = onDifference > 5.0e-2f;
-        envelopeWorks = offIsUnchanged && onChangesTheSignal;
-        std::printf("envelope: off=%.6f on=%.6f%s\n", offDifference, onDifference,
+        const std::vector<float> aOff =
+            capture(0.0f, MorphFX::EnvelopeDestination::None, 0.0f, 0.0f);
+        // Armed but aimed at nothing: still the same samples.
+        const std::vector<float> aNone =
+            capture(1.0f, MorphFX::EnvelopeDestination::None, 1.0f, 0.0f);
+        // Selected but asked for nothing: amount 0 has to leave the samples alone. Without
+        // this line an implementation that ignores EnvelopeAmount passes every other case.
+        const std::vector<float> aAmountZero =
+            capture(1.0f, MorphFX::EnvelopeDestination::FilterCutoff, 0.0f, 0.0f);
+        // Full sensitivity at the cutoff destination: the follower closes the filter on the
+        // input's own level.
+        const std::vector<float> aCutoff =
+            capture(1.0f, MorphFX::EnvelopeDestination::FilterCutoff, 1.0f, 0.0f);
+        // Depth is a time, and this signal is a 1 kHz tone: at 48 kHz every whole
+        // millisecond of delay is a whole number of cycles, so a delay change is invisible
+        // to a window-to-window comparison against another patch. What sees it is movement:
+        // with the LFO running, a non-zero depth makes consecutive windows differ, and a
+        // zero depth leaves them identical because the input repeats every 48 samples and a
+        // window is a whole number of cycles.
+        const auto capturePair = [&](std::vector<float>& first, std::vector<float>& second,
+                                     float sensitivity,
+                                     MorphFX::EnvelopeDestination destination, float amount,
+                                     float position) {
+            setEnvelope(sensitivity, destination, amount, position);
+            processBlocks(kSettleBlocks);
+            captureWindow(first);
+            captureWindow(second);
+        };
+        std::vector<float> aSteadyOne, aSteadyTwo, aDrivenOne, aDrivenTwo, bDrivenOne,
+            bDrivenTwo;
+        capturePair(aSteadyOne, aSteadyTwo, 0.0f, MorphFX::EnvelopeDestination::None, 0.0f,
+                    0.0f);
+        capturePair(aDrivenOne, aDrivenTwo, 1.0f, MorphFX::EnvelopeDestination::LfoDepth,
+                    1.0f, 0.0f);
+        capturePair(bDrivenOne, bDrivenTwo, 1.0f, MorphFX::EnvelopeDestination::LfoDepth,
+                    1.0f, 1.0f);
+
+        const float noneDifference = waveformDifference(aOff, aNone);
+        const float amountZeroDifference = waveformDifference(aOff, aAmountZero);
+        const float cutoffDifference = waveformDifference(aOff, aCutoff);
+        const float steadyMovement = waveformDifference(aSteadyOne, aSteadyTwo);
+        const float depthMovement = waveformDifference(aDrivenOne, aDrivenTwo);
+        const float depthAtB = waveformDifference(bDrivenOne, bDrivenTwo);
+
+        const bool noneIsUnchanged = noneDifference <= 0.0f;
+        const bool amountZeroIsUnchanged = amountZeroDifference <= 0.0f;
+        const bool cutoffChangesTheSignal = cutoffDifference > 5.0e-2f;
+        const bool depthMovesPathA = steadyMovement <= 0.0f && depthMovement > 5.0e-2f;
+        // A crossfade of 1 still evaluates `a + (b - a) * 1`, so the untouched end can
+        // round in the last bits once the other path moved. Below tolerance is the claim.
+        const bool depthSparesPathB = depthAtB <= 1.0e-4f;
+        envelopeWorks = noneIsUnchanged && amountZeroIsUnchanged && cutoffChangesTheSignal &&
+                        depthMovesPathA && depthSparesPathB;
+        std::printf("envelope: none=%.6f amount0=%.6f cutoff=%.6f depth_a=%.6f/%s "
+                    "depth_b=%.6f%s\n",
+                    noneDifference, amountZeroDifference, cutoffDifference, depthMovement,
+                    steadyMovement <= 0.0f ? "still" : "MOVING", depthAtB,
                     envelopeWorks ? "" : " MISMATCH");
+        if (!envelopeWorks) {
+            std::printf("envelope flags: none=%d amount0=%d cutoff=%d depthA=%d depthB=%d\n",
+                        noneIsUnchanged, amountZeroIsUnchanged, cutoffChangesTheSignal,
+                        depthMovesPathA, depthSparesPathB);
+        }
 
-        // Leave it off for the checks that follow.
-        setEnvelope(0.0f);
+        // Leave it off, and back at the A end, for the checks that follow.
+        setEnvelope(0.0f, MorphFX::EnvelopeDestination::None, 0.0f, 0.0f);
     }
     else
     {
@@ -1066,7 +1144,7 @@ int main(int argc, char** argv)
     juce::AudioProcessorParameter* const duration =
         findParameter(*plugin, "11", "Morph Duration");
     // Two of the Classic surface go in as well: a parameter that exists and is never
-    // saved would be a lie about the state carrying all 35.
+    // saved would be a lie about the state carrying all 39.
     juce::AudioProcessorParameter* const mix = findParameter(*plugin, "a12", "A: Mix");
     juce::AudioProcessorParameter* const lfo2Depth =
         findParameter(*plugin, "a17", "A: LFO 2 Depth");

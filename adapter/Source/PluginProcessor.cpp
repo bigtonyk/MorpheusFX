@@ -68,14 +68,15 @@ std::array<Program, 2> buildPrograms()
 
     // Values in the parameter's own unit, in kProgramParameters order: delay A, delay
     // B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
-    // resonance, mix, mod FX, echo FX, envelope, LFO 2 rate, LFO 2 depth - for A,
-    // then the same fifteen for B. The six new ones are neutral: the program has to
-    // sound as it did before they existed.
+    // resonance, mix, mod FX, echo FX, envelope, LFO 2 rate, LFO 2 depth, envelope
+    // destination, envelope amount - for A, then the same seventeen for B. The eight
+    // added since the first two programs are neutral: the program has to sound as it
+    // did before they existed.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f}};
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f}};
 
     return programs;
 }
@@ -147,6 +148,8 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::Envelope: return "Envelope";
     case MorphFX::ParameterId::Lfo2FrequencyHz: return "LFO 2 Rate";
     case MorphFX::ParameterId::Lfo2DepthMs: return "LFO 2 Depth";
+    case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
+    case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

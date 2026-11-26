@@ -67,6 +67,7 @@ void test_parameters_survive_prepare_and_reset();
 void test_reset_clears_the_delay_tail();
 void test_parameter_updates_make_no_allocations();
 void test_parameter_handoff_with_concurrent_writer();
+void test_envelope_destination_plumbing();
 
 int g_testFailures = 0;
 
@@ -498,6 +499,7 @@ int main() {
     test_engine_process_makes_no_allocations();
 
     test_parameter_metadata();
+    test_envelope_destination_plumbing();
     test_parameter_normalisation();
     test_parameter_curves();
     test_parameter_clamping_and_unknown_ids();

@@ -256,50 +256,94 @@ to do with the LFO.
 `lfo2Frequency` gives `period=2.026960`, `lfo2=FAILED`, exit 1, with every other figure in the
 line unchanged. Reverted.
 
-## Envelope (id 15)
+## Envelope destination (ids 15, 18, 19)
 
 `envelope` is the Vortex's dynamic sensitivity: an envelope follower on the left input plus a
 parameter for how much that follower may do. The follower has fixed times here - 10 ms up,
-150 ms down - because the original's times are program data that does not exist yet. The
+150 ms down - because the times are not specified anywhere (source matrix, item 8). The
 parameter defaults to 0, which is the original's "off".
 
-What it drives is program data too (task 4), so this slice binds it to the one thing the engine
-already has that a dynamic sensitivity conventionally moves: the filter cutoff. At sensitivity
-`s` and follower value `e` the cutoff becomes `cutoff * 2^(-4*s*e)`, clamped to 20 Hz - 20 kHz.
-That is a placeholder, recorded as one, not a claim that the Vortex darkens with loud input.
+The parameter it moves is now program data instead of a hard-wired filter:
 
-At 0 the exponent is exactly 0, `exp2(0)` is exactly 1, and the cutoff is the number the engine
-computed before the parameter existed - the sound figures still match the Phase 2 recording to
-the last digit. The host check renders at the A end of the morph with samples, not energies,
-because a filter move is not a level change:
+- `EnvelopeDestination` (18) selects one of `None`, `LfoDepth`, `Lfo2Depth`, `FeedbackA`,
+  `FeedbackB`, `CrossFeedback`, `FilterCutoff`, `EchoFxLevel`.
+- `EnvelopeAmount` (19) is signed, so "decreasing glide depth" is representable.
+
+The destination is a `Stepped` parameter: a morph takes the nearer endpoint rather than
+averaging two behaviours into one that does not exist. The law is
 
 ```
-envelope: off=0.000000 on=0.233799
+offset  = envelope * follower * amount * span(destination)
+target  = clamp(the destination parameter's own target + offset, its range)
 ```
 
-- **0 changes nothing:** writing 0 produces the same samples as the untouched render, difference
-  exactly 0.
-- **1 changes the signal:** full sensitivity moves the window by 23% of its own energy, which is
-  the follower closing the filter on the test tone.
+and it is applied **to the destination's target, once per chunk**, not to the per-sample
+values: `applyEnvelopeTarget()` runs after the targets are synced and points that one
+parameter's ramp at the offset value, so the audio loop is exactly the code the engine had
+before the parameter existed and an unselected destination costs nothing per sample. Clamping
+there is also what keeps the ramps inside the parameter's range, which is why the feedback
+sum below still starts from a legal gain.
 
-**It bites, in two directions.** Ignoring sensitivity - using `2^(-1*e*4)` - makes `sound` fail
-against the recorded figures and makes the envelope case print `off=0.000000 on=0.000000`: an
-effect that is on regardless of the parameter looks the same at 0 and at 1, and only the
-recorded baseline sees it. That is worth knowing about the case: `offIsUnchanged` compares two
-renders from the same engine, so it cannot detect an always-on effect by itself. Removing the
-effect instead (`shapedCutoff = cutoff`) leaves `sound`, `levels` and `lfo2` passing and turns
-the case into `on=0.000000`, `env=FAILED`, exit 1. Both mutations reverted.
+The spans are 4 octaves for the cutoff (a positive amount closes it, the direction the
+placeholder used), 1.8 of gain for the three feedback destinations - the parameter's own
+range is ±0.9 and `limitCrossGain()` bounds the cross gain but cannot rescue a self gain, so
+the clamp is what makes a feedback target safe - 2000 ms for either depth, and 1.0 for the
+echo path level. At amount 0, or with no destination, the follower is multiplied by nothing
+and the sound figures still match the Phase 2 recording to the last digit.
 
-**Not asserted:** that a louder input moves the filter further than a quiet one - the case
-holds the input level fixed - and the attack and release times, which are fixed in code.
+The host check compares samples, not energies, because a filter move is not a level change an
+energy comparison would catch:
+
+```
+envelope: none=0.000000 amount0=0.000000 cutoff=0.233668 depth_a=4.036726/still depth_b=0.000000
+```
+
+- **Armed but aimless changes nothing:** full sensitivity and full amount with destination
+  `None` are the same samples as sensitivity 0. This is the case that proves the old
+  hard-wired cutoff binding is gone; before the destination existed that render moved.
+- **Amount 0 changes nothing:** the cutoff destination selected, sensitivity 1, amount 0.
+  Without this line an implementation that ignores `EnvelopeAmount` passes every other case.
+- **The cutoff destination moves the signal:** 23% of the window's own energy, the follower
+  closing the filter on the test tone.
+- **The destination decides which path:** aimed at `LfoDepth` (path A's modulation depth), the
+  A end's consecutive windows move (`/still` is the same measurement with the envelope at 0,
+  which has to be still for the comparison to mean anything) and the B end's do not.
+
+**Why depth is measured as movement.** A depth is a delay change, and this test signal is a
+1 kHz tone at 48 kHz: one millisecond is exactly one cycle, so *any* whole-millisecond delay
+leaves the waveform identical. An earlier version of this case compared the depth render
+against another patch's window and printed `depth_a=2.33` while measuring nothing - the two
+windows came from different morph positions, which was the whole difference. Consecutive
+windows of the same render cannot be fooled that way: a non-zero depth makes the LFO move the
+delay, and a zero depth leaves the input's 48-sample period repeating exactly.
+
+**It bites, three ways.** Ignoring the destination - always moving the cutoff - gives
+`none=0.233668`, `depth_a=0.000000/still` and fails the core plumbing check as well. Swapping
+the two depths - `LfoDepth` driving B's oscillator and `Lfo2Depth` driving A's - gives
+`depth_a=0.000000/still depth_b=1.439328`: each end fails its own claim. Both reverted.
+
+**The engine half has its own check.** `tests/delay/ParameterTest` points the engine at
+`LfoDepth` with a tone and asks the smoothed depth: it reaches 903.562 ms, path B's depth
+stays 0, and amount 0 brings it back to 0. That is the plumbing without a host, a window or a
+crossfade in the way.
+
+**Not asserted:** that a louder input moves the target further than a quiet one - the case
+holds the input level fixed - and the attack and release times. No program assigns a
+destination yet: all programs still carry `None` and amount 0, which is the next task.
 
 ## What this slice does not do
 
-- **Every parameter now drives something, but one is only placeheld.** Envelope drives the
-  filter cutoff, which is not what the Vortex's ENVELOPE drives per program; that binding is
-  task 4. Until then its neutrality claim is "0 is exactly a factor of 1", not "measured
-  against the original".
-- **Not listened to.** Every number here is a rendered energy, not an ear.
+- **No program uses the envelope.** The destination and amount exist and are wired, but every
+  factory program leaves them neutral, so nothing in the shipped sounds asks the follower to
+  do anything. Assigning targets is a separate change with the evidence table in
+  `Phase-3-Envelope-Target.md`.
+- **One destination per morph position.** Because the controller publishes one value per
+  parameter, a morph between two different destinations steps at the nearer endpoint; a pair
+  whose two sides drive different targets (Blean A detune, B ring-modulated feedback) is only
+  half representable.
+- **The destination is a number, not a chooser.** It is a 0..7 parameter with two decimals of
+  text, so the editor shows it as a rotary; a list control is a UI decision not taken here.
+- **Not listened to.** Every number here is a rendered window difference, not an ear.
 
 ## Host reset
 
