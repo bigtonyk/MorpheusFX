@@ -85,11 +85,19 @@ The A/B programs are automatable as well: every parameter except the three morph
 controls is exposed twice, as `a<id>` and `b<id>`, so a host can automate A's delay
 time and B's feedback independently. Each block folds those values into the controller's
 configurations and `advance()` republishes them for the current position, so editing a
-program is audible without moving the morph. Both configurations are also written into
-the plugin state by id under `MORPHFX_PROGRAMS`; on restore they are read back and
-pushed into the parameters, so the value a host displays is the value the morph uses.
-The program parameters have no controls in the minimal editor - they are reached through
-the host's own parameter list.
+program is audible without moving the morph.
+
+The parameters are the single source of truth, and that includes the two configurations:
+state is the parameter tree alone, with every value under its `a<id>` / `b<id>` id, and
+both configurations are derived from it on load and rebuilt every block. A second copy
+of the programs in the state was tried and removed. It was equal to the parameters by
+construction at save - `getStateInformation()` wrote both from the same two configs -
+and on load it could only overwrite what had just been read, while pushing it back into
+the parameters told the host that eighteen parameters had been edited.
+The editor shows them: three morph rotaries with the timed A/B buttons, then two panels
+of nine labelled rotaries, one per morph end, each bound to its `a<id>` / `b<id>`
+parameter. Editing a rotary is the same path as automation - the parameter changes and
+the next block folds it into the configuration.
 
 ### Build result
 
@@ -145,10 +153,18 @@ parameters: 22
   ... 3 morph controls, 18 program parameters (A: / B: ...), 1 Bypass
 process: finite=yes output_energy=39.303238 difference_energy=89.134972
 program automation: echo_energy=0.065280 pre_echo_energy=0.000000
-state: 1537 bytes
+state: 1190 bytes
+state record: single=yes (plugin_state=808 bytes, programs_child=absent, param_entries=present)
 state recall: position=1.0000 (1.0000) curve=0.7800 (0.7800) duration=0.0083 (0.0083) A_delay=0.2000 (0.2000)
 RESULT load=ok process=ok programs=ok state=ok
 ```
+
+`state record` is the assertion that the programs are stored once. It has to look inside
+the plugin's own state rather than at the host blob: a hosted VST3 keeps its component
+state in `<IComponent>` as "<length>.<base64>", so searching the host blob only ever
+sees the wrapper's XML. The check decodes that level and requires the plugin's state to
+contain no `MORPHFX_PROGRAMS` element; adding one back fails it
+(`plugin_state=827 bytes, programs_child=present`, `state=FAILED`).
 
 The state recall line covers all three morph controls and one program parameter, and
 compares them at a normalised tolerance of 1e-4: a 0.01 tolerance on the duration's

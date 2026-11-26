@@ -7,29 +7,6 @@
 
 namespace {
 
-/// Display name for a parameter. ParameterInfo::name is the stable machine name, so
-/// the labels a host shows are kept here, in the layer that talks to hosts.
-const char* displayName(MorphFX::ParameterId id)
-{
-    switch (id)
-    {
-    case MorphFX::ParameterId::DelayTimeAMs: return "Delay A";
-    case MorphFX::ParameterId::DelayTimeBMs: return "Delay B";
-    case MorphFX::ParameterId::FeedbackA: return "Feedback A";
-    case MorphFX::ParameterId::FeedbackB: return "Feedback B";
-    case MorphFX::ParameterId::CrossFeedback: return "Cross Feedback";
-    case MorphFX::ParameterId::LfoFrequencyHz: return "LFO Rate";
-    case MorphFX::ParameterId::LfoDepthMs: return "LFO Depth";
-    case MorphFX::ParameterId::FilterCutoffHz: return "Filter Cutoff";
-    case MorphFX::ParameterId::FilterResonance: return "Filter Resonance";
-    case MorphFX::ParameterId::MorphPosition: return "Morph Position";
-    case MorphFX::ParameterId::MorphCurve: return "Morph Curve";
-    case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
-    case MorphFX::ParameterId::Count: break;
-    }
-    return "";
-}
-
 /// Default for one side's copy of a program parameter. A starts at the parameter
 /// metadata defaults; B starts somewhere audibly different so a morph is worth
 /// listening to in the prototype.
@@ -92,6 +69,42 @@ juce::String PluginProcessor::programParameterId(MorphFX::ParameterId id, char s
            juce::String(static_cast<int>(id));
 }
 
+juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
+{
+    // ParameterInfo::name is the stable machine name, so the names a host and the
+    // editor show live here, in the layer that talks to them.
+    switch (id)
+    {
+    case MorphFX::ParameterId::DelayTimeAMs: return "Delay A";
+    case MorphFX::ParameterId::DelayTimeBMs: return "Delay B";
+    case MorphFX::ParameterId::FeedbackA: return "Feedback A";
+    case MorphFX::ParameterId::FeedbackB: return "Feedback B";
+    case MorphFX::ParameterId::CrossFeedback: return "Cross Feedback";
+    case MorphFX::ParameterId::LfoFrequencyHz: return "LFO Rate";
+    case MorphFX::ParameterId::LfoDepthMs: return "LFO Depth";
+    case MorphFX::ParameterId::FilterCutoffHz: return "Filter Cutoff";
+    case MorphFX::ParameterId::FilterResonance: return "Filter Resonance";
+    case MorphFX::ParameterId::MorphPosition: return "Morph Position";
+    case MorphFX::ParameterId::MorphCurve: return "Morph Curve";
+    case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
+    case MorphFX::ParameterId::Count: break;
+    }
+    return {};
+}
+
+juce::String PluginProcessor::parameterLabel(MorphFX::ParameterId id)
+{
+    juce::String label = parameterName(id);
+    if (const MorphFX::ParameterInfo* const info = MorphFX::getParameterInfo(id))
+    {
+        if (juce::String(info->unit).isNotEmpty())
+        {
+            label << " (" << info->unit << ")";
+        }
+    }
+    return label;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -111,7 +124,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
                                           MorphFX::ParameterId::MorphCurve,
                                           MorphFX::ParameterId::MorphDurationMs})
     {
-        add(parameterId(id), displayName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
+        add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
     }
 
     for (const MorphFX::ParameterId id : kProgramParameters)
@@ -119,7 +132,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
         for (const char side : {'a', 'b'})
         {
             const juce::String prefix(side == 'a' ? "A: " : "B: ");
-            add(programParameterId(id, side), prefix + displayName(id), id,
+            add(programParameterId(id, side), prefix + parameterName(id), id,
                 defaultForSide(id, side));
         }
     }
@@ -237,73 +250,12 @@ juce::AudioProcessorEditor* PluginProcessor::createEditor()
     return new PluginEditor(*this);
 }
 
-void PluginProcessor::writePrograms(juce::ValueTree& parent,
-                                    const MorphFX::MorphConfiguration& a,
-                                    const MorphFX::MorphConfiguration& b)
-{
-    juce::ValueTree programs("MORPHFX_PROGRAMS");
-
-    const auto writeSide = [](juce::ValueTree& target, const char* name,
-                              const MorphFX::MorphConfiguration& config) {
-        juce::ValueTree side(name);
-        for (const MorphFX::ParameterId id : kProgramParameters)
-        {
-            side.setProperty(juce::Identifier(parameterId(id)), config.get(id), nullptr);
-        }
-        target.appendChild(side, nullptr);
-    };
-
-    writeSide(programs, "A", a);
-    writeSide(programs, "B", b);
-    parent.appendChild(programs, nullptr);
-}
-
-void PluginProcessor::readPrograms(const juce::ValueTree& parent)
-{
-    const juce::ValueTree programs = parent.getChildWithName("MORPHFX_PROGRAMS");
-    if (!programs.isValid())
-    {
-        return;
-    }
-
-    const auto readSide = [this](const juce::ValueTree& source, char side,
-                                 MorphFX::MorphConfiguration& config) {
-        if (!source.isValid())
-        {
-            return;
-        }
-        for (const MorphFX::ParameterId id : kProgramParameters)
-        {
-            const juce::Identifier key(parameterId(id));
-            if (!source.hasProperty(key))
-            {
-                continue;
-            }
-            config.set(id, static_cast<float>(source.getProperty(key)));
-            // Keep the automatable copy in step with the saved configuration, so
-            // the value the host shows is the value the morph will use.
-            if (auto* parameter = m_state.getParameter(programParameterId(id, side)))
-            {
-                parameter->setValueNotifyingHost(parameter->convertTo0to1(config.get(id)));
-            }
-        }
-    };
-
-    readSide(programs.getChildWithName("A"), 'a', m_configA);
-    readSide(programs.getChildWithName("B"), 'b', m_configB);
-    m_morph.setConfigA(m_configA);
-    m_morph.setConfigB(m_configB);
-}
-
 void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    // Record what is actually playing, not what was last restored.
-    syncProgramsFromParameters();
-
-    juce::ValueTree state = m_state.copyState();
-    writePrograms(state, m_configA, m_configB);
-
-    if (auto xml = state.createXml())
+    // The parameters are the state. copyState() flushes the live values into the tree
+    // first, and the two configurations are folded back out of them on load, so there
+    // is no second copy to keep in step.
+    if (auto xml = m_state.copyState().createXml())
     {
         copyXmlToBinary(*xml, destData);
     }
@@ -323,10 +275,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         return;
     }
 
-    // The parameters come first, then the explicit configurations, which are the
-    // canonical record of the two ends and are pushed into the parameters as well.
+    // The restored parameters are the only record, so the configurations are derived
+    // from them rather than read from anywhere else.
     m_state.replaceState(state);
-    readPrograms(state);
+    syncProgramsFromParameters();
 
     if (m_engine.isPrepared())
     {

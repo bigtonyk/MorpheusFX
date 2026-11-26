@@ -14,7 +14,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
+#include <string>
 
 namespace {
 
@@ -115,6 +117,32 @@ juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& processor,
         }
     }
     return byName;
+}
+
+/// The plugin's own state, unwrapped from the VST3 host envelope. A hosted VST3 stores
+/// its component state inside <IComponent> as "<length>.<base64>" (MemoryBlock's text
+/// encoding), so a search of the host blob itself would only ever see the wrapper's
+/// XML, never the plugin's element names.
+juce::MemoryBlock componentStateBytes(const juce::MemoryBlock& hostState)
+{
+    auto head = juce::AudioProcessor::getXmlFromBinary(hostState.getData(),
+                                                      static_cast<int>(hostState.getSize()));
+    if (head == nullptr)
+    {
+        return {};
+    }
+    auto* const component = head->getChildByName("IComponent");
+    if (component == nullptr)
+    {
+        return {};
+    }
+
+    juce::MemoryBlock decoded;
+    if (!decoded.fromBase64Encoding(component->getAllSubText().trim()))
+    {
+        return {};
+    }
+    return decoded;
 }
 
 double energyIn(const juce::AudioBuffer<float>& buffer, int startFrame, int numFrames)
@@ -281,6 +309,21 @@ int main(int argc, char** argv)
         plugin->getStateInformation(state);
         std::printf("state: %d bytes\n", static_cast<int>(state.getSize()));
 
+        // One record: the parameter tree. A second copy of the A/B programs in the
+        // state would be equal to these values at save and could only disagree with
+        // them at load, so its absence is part of the contract, not a detail.
+        const juce::MemoryBlock pluginState = componentStateBytes(state);
+        const std::string pluginText(static_cast<const char*>(pluginState.getData()),
+                                     pluginState.getSize());
+        const bool hasProgramsChild = pluginText.find("MORPHFX_PROGRAMS") != std::string::npos;
+        const bool hasParamEntries = pluginText.find("PARAM") != std::string::npos;
+        const bool singleRecord = !hasProgramsChild && hasParamEntries;
+        std::printf("state record: single=%s (plugin_state=%d bytes, programs_child=%s,"
+                    " param_entries=%s)\n",
+                    singleRecord ? "yes" : "no", static_cast<int>(pluginState.getSize()),
+                    hasProgramsChild ? "present" : "absent",
+                    hasParamEntries ? "present" : "absent");
+
         juce::String secondError;
         if (std::unique_ptr<juce::AudioPluginInstance> second =
                 instantiate(formats, bundle, secondError))
@@ -308,7 +351,8 @@ int main(int argc, char** argv)
             // would allow 300 ms of error on a 30 s parameter, which would not
             // distinguish a recalled value from a lost one.
             constexpr float kTolerance = 1.0e-4f;
-            recallsState = std::abs(positionValue - 1.0f) < kTolerance &&
+            recallsState = singleRecord &&
+                           std::abs(positionValue - 1.0f) < kTolerance &&
                            std::abs(curveValue - kCurveNormalised) < kTolerance &&
                            std::abs(durationValue - durationNormalised) < kTolerance &&
                            std::abs(delayValue - delayNormalised) < kTolerance;

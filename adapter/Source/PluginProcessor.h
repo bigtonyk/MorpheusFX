@@ -24,9 +24,11 @@
 ///   pair whenever one changes, so editing a program is audible without moving the
 ///   morph position.
 ///
-/// Both morph configurations are also written into the plugin state by id, so a
-/// saved project carries the pair independently of whatever automation happened to
-/// be running. See getStateInformation().
+/// The parameters are the single source of truth, and that includes the two
+/// configurations: state is the parameter tree alone (each value under its id), and
+/// both configurations are derived from it on load and rebuilt every block. There is
+/// deliberately no second copy of the programs in the state - a duplicate would be
+/// equal by construction at save and could only disagree with the parameters at load.
 class PluginProcessor final : public juce::AudioProcessor
 {
 public:
@@ -56,6 +58,13 @@ public:
     /// @brief Stable string id for one side's copy of a program parameter:
     ///        "a<id>" or "b<id>".
     static juce::String programParameterId(MorphFX::ParameterId id, char side);
+
+    /// @brief Host-facing name for a parameter, without its unit: "Delay A".
+    static juce::String parameterName(MorphFX::ParameterId id);
+
+    /// @brief Editor label: the name with the unit appended when it has one, so a
+    ///        small rotary needs no separate legend ("Delay A (ms)").
+    static juce::String parameterLabel(MorphFX::ParameterId id);
 
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return m_state; }
     MorphFX::CoreEngine& getEngine() noexcept { return m_engine; }
@@ -92,13 +101,6 @@ private:
     /// Pick up host automation of the A/B program parameters. Values that have not
     /// changed are left alone, so the common case is a compare per parameter.
     void syncProgramsFromParameters();
-
-    /// Write the two configurations into the state, by parameter id.
-    static void writePrograms(juce::ValueTree& parent, const MorphFX::MorphConfiguration& a,
-                             const MorphFX::MorphConfiguration& b);
-
-    /// Read them back, and push them into the parameters so both agree.
-    void readPrograms(const juce::ValueTree& parent);
 
     MorphFX::CoreEngine m_engine;
     MorphFX::MorphController m_morph;

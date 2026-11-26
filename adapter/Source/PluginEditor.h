@@ -2,14 +2,17 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <memory>
 
 #include "PluginProcessor.h"
 
-/// @brief Minimal editor: the three morph controls and a timed move to either end.
+/// @brief Minimal editor: the three morph controls with timed moves, plus a rotary for
+///        every program parameter of both morph ends.
 ///
-/// Deliberately tiny for the prototype phase - no visualisation, no separate
-/// look, nothing that would have to be redone once the real UI lands.
+/// The point is reachability, not presentation: everything that is automatable is
+/// also visible and editable here, so a patch can be dialled in without dropping to
+/// the host's generic parameter list.
 class PluginEditor final : public juce::AudioProcessorEditor
 {
 public:
@@ -20,20 +23,32 @@ public:
     void resized() override;
 
 private:
-    void configureSlider(juce::Slider& slider, const juce::String& suffix);
+    /// One labelled rotary bound to a parameter.
+    struct Control
+    {
+        juce::Label label;
+        juce::Slider slider;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    };
+
+    void prepareControl(Control& control, const juce::String& parameterId,
+                        juce::AudioProcessorValueTreeState& state, const juce::String& text);
 
     PluginProcessor& m_processor;
 
-    juce::Slider m_position;
-    juce::Slider m_curve;
-    juce::Slider m_duration;
+    Control m_position;
+    Control m_curve;
+    Control m_duration;
+
     juce::TextButton m_morphToA{"A"};
     juce::TextButton m_morphToB{"B"};
 
-    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
-    std::unique_ptr<SliderAttachment> m_positionAttachment;
-    std::unique_ptr<SliderAttachment> m_curveAttachment;
-    std::unique_ptr<SliderAttachment> m_durationAttachment;
+    static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;
+    /// A's controls first, then B's, in kProgramParameters order.
+    std::array<Control, 2 * kProgramCount> m_programs{};
+
+    juce::Rectangle<int> m_panelA;
+    juce::Rectangle<int> m_panelB;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginEditor)
 };
