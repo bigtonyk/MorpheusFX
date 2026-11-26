@@ -76,9 +76,22 @@ public:
     ///        small rotary needs no separate legend ("Delay A (ms)").
     static juce::String parameterLabel(MorphFX::ParameterId id);
 
-    /// @brief Text for a value, as a host and the editor's text boxes display it:
-    ///        two decimals. One function so the editor measures its text boxes for
-    ///        exactly the string it will draw.
+    /// @brief Display name of one MorphFX::EnvelopeDestination value: "Filter Cutoff".
+    ///        The parameter's text and the editor's chooser both read this list, so a
+    ///        destination cannot be called one thing in the popup and another in the host.
+    static juce::String envelopeDestinationName(int destination);
+
+    /// @brief Text for a value, as a host and the editor display it. Most parameters show
+    ///        two decimals; the envelope destination shows the destination's name, because
+    ///        "6.00" says nothing about what is being chosen.
+    static juce::String parameterText(MorphFX::ParameterId id, float value);
+
+    /// @brief The inverse of parameterText(): the value a host or a text box entered.
+    ///        A destination accepts its name or its number, so text a host displayed can
+    ///        always be typed back in.
+    static float parameterValueFromText(MorphFX::ParameterId id, const juce::String& text);
+
+    /// @brief Two-decimal text, for the parameters whose value is a number.
     static juce::String parameterText(float value);
 
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return m_state; }

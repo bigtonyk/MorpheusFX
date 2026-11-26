@@ -251,7 +251,7 @@ int main(int argc, char** argv)
     constexpr NewParameter kNewParameters[] = {
         {12, "Mix", "1.00"},       {13, "Mod FX", "1.00"},     {14, "Echo FX", "1.00"},
         {15, "Envelope", "0.00"},  {16, "LFO 2 Rate", "0.50"}, {17, "LFO 2 Depth", "0.00"},
-        {18, "Envelope Destination", "0.00"}, {19, "Envelope Amount", "0.00"},
+        {18, "Envelope Destination", "None"}, {19, "Envelope Amount", "0.00"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -336,6 +336,30 @@ int main(int argc, char** argv)
     {
         std::printf("cutoff mapping: A: Filter Cutoff not found\n");
         std::printf("typed text: A: Filter Cutoff not found\n");
+    }
+
+    // The envelope destination is a chooser in the editor, so the parameter has to speak the
+    // same language: a host shows and stores its text, and "6.00" would put a number where
+    // the chooser shows a word. Both directions are exercised, because a formatter with no
+    // parser shows text that cannot be typed back in - the rule the cutoff's typed-text case
+    // follows above.
+    bool destinationTextWorks = false;
+    if (auto* const destination = findParameter(*plugin, "a18", "A: Envelope Destination"))
+    {
+        const float normalised = MorphFX::normaliseParameter(
+            MorphFX::ParameterId::EnvelopeDestination, 6.0f);
+        const juce::String text = destination->getText(normalised, 32);
+        const float typed = destination->getValueForText("Filter Cutoff");
+        destinationTextWorks =
+            text == "Filter Cutoff" && std::abs(typed - normalised) < 1.0e-4f;
+        std::printf("destination text: \"Filter Cutoff\" at %.4f -> \"%s\", typed back ->"
+                    " %.4f%s\n",
+                    static_cast<double>(normalised), text.toRawUTF8(),
+                    static_cast<double>(typed), destinationTextWorks ? "" : " MISMATCH");
+    }
+    else
+    {
+        std::printf("destination text: A: Envelope Destination not found\n");
     }
 
     // A block of 1 kHz sine, processed in place: the graph has to change it for the
@@ -1434,7 +1458,7 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " state=%s cutoff=%s typed=%s\n",
+                " state=%s cutoff=%s typed=%s desttext=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -1444,11 +1468,13 @@ int main(int argc, char** argv)
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
-                cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
+                cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
+                destinationTextWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
-            programEnvelopeWorks && recallsState && cutoffIsLogarithmic && typedTextParses)
+            programEnvelopeWorks && recallsState && cutoffIsLogarithmic && typedTextParses &&
+            destinationTextWorks)
                ? 0
                : 1;
 }

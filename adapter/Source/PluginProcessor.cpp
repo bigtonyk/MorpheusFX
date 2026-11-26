@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 
 namespace {
@@ -294,6 +295,50 @@ juce::String PluginProcessor::parameterText(float value)
     return juce::String(value, 2);
 }
 
+juce::String PluginProcessor::envelopeDestinationName(int destination)
+{
+    switch (static_cast<MorphFX::EnvelopeDestination>(destination))
+    {
+    case MorphFX::EnvelopeDestination::None: return "None";
+    case MorphFX::EnvelopeDestination::LfoDepth: return "LFO Depth";
+    case MorphFX::EnvelopeDestination::Lfo2Depth: return "LFO 2 Depth";
+    case MorphFX::EnvelopeDestination::FeedbackA: return "Feedback A";
+    case MorphFX::EnvelopeDestination::FeedbackB: return "Feedback B";
+    case MorphFX::EnvelopeDestination::CrossFeedback: return "Cross Feedback";
+    case MorphFX::EnvelopeDestination::FilterCutoff: return "Filter Cutoff";
+    case MorphFX::EnvelopeDestination::EchoFxLevel: return "Echo FX";
+    case MorphFX::EnvelopeDestination::ModFxLevel: return "Mod FX";
+    }
+    // A destination outside the enum has no name; None is what the engine would do with it.
+    return "None";
+}
+
+juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value)
+{
+    if (id == MorphFX::ParameterId::EnvelopeDestination)
+    {
+        return envelopeDestinationName(static_cast<int>(std::lround(value)));
+    }
+    return parameterText(value);
+}
+
+float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juce::String& text)
+{
+    if (id == MorphFX::ParameterId::EnvelopeDestination)
+    {
+        for (int i = 0; i < static_cast<int>(MorphFX::kEnvelopeDestinationCount); ++i)
+        {
+            if (text.trim().equalsIgnoreCase(envelopeDestinationName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    // Everything else - and a destination entered as a number - is the plain float the
+    // parameter's own range converts.
+    return text.getFloatValue();
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -322,10 +367,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
                 // Now that the text is rounded, a string typed back in has to be
                 // honoured too, or a host's value entry would set something the
                 // text cannot display.
-                .withStringFromValueFunction(
-                    [](float value, int) { return PluginProcessor::parameterText(value); })
-                .withValueFromStringFunction(
-                    [](const juce::String& text) { return text.getFloatValue(); })));
+                .withStringFromValueFunction([parameter](float value, int) {
+                    return PluginProcessor::parameterText(parameter, value);
+                })
+                .withValueFromStringFunction([parameter](const juce::String& text) {
+                    return PluginProcessor::parameterValueFromText(parameter, text);
+                })));
     };
 
     for (const MorphFX::ParameterId id : {MorphFX::ParameterId::MorphPosition,

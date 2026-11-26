@@ -19,6 +19,31 @@ constexpr int kTextWidthSteps = 256;
 constexpr int kProgramRowHeight = 24;
 constexpr int kProgramLabelWidth = 64;
 constexpr int kProgramChoiceWidth = 180;
+constexpr int kChoiceHeight = 26;
+constexpr int kChoiceInset = 4;
+
+/// Where a parameter sits in kProgramParameters, so the layout can name the two controls
+/// it has to treat differently instead of counting cells.
+constexpr std::size_t programIndex(MorphFX::ParameterId id)
+{
+    for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+    {
+        if (PluginProcessor::kProgramParameters[i] == id)
+        {
+            return i;
+        }
+    }
+    return PluginProcessor::kProgramParameterCount;
+}
+
+constexpr std::size_t kDestinationIndex =
+    programIndex(MorphFX::ParameterId::EnvelopeDestination);
+constexpr std::size_t kAmountIndex = programIndex(MorphFX::ParameterId::EnvelopeAmount);
+// The chooser gets the width of two cells in the grid's last row and the amount gets the
+// third, which only works while the envelope pair closes the list.
+static_assert(kDestinationIndex + 1 == kAmountIndex &&
+                  kAmountIndex + 1 == PluginProcessor::kProgramParameterCount,
+              "the chooser layout assumes the envelope pair closes kProgramParameters");
 
 /// The font the label is drawn with, and the one used to measure it.
 juce::Font labelFont()
@@ -76,9 +101,14 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         for (std::size_t i = 0; i < kProgramCount; ++i)
         {
             const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
-            prepareControl(m_programs[side * kProgramCount + i],
-                           PluginProcessor::programParameterId(id, letter),
-                           PluginProcessor::parameterLabel(id));
+            const juce::String parameterId = PluginProcessor::programParameterId(id, letter);
+            const juce::String label = PluginProcessor::parameterLabel(id);
+            if (i == kDestinationIndex)
+            {
+                prepareChoice(m_destinations[side], parameterId, label);
+                continue;
+            }
+            prepareControl(m_programs[side * kProgramCount + i], parameterId, label);
         }
     }
 
@@ -160,10 +190,43 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
                                    textBoxWidthFor(control.slider), kTextBoxHeight);
 }
 
+void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId,
+                                 const juce::String& text)
+{
+    choice.label.setText(text, juce::dontSendNotification);
+    choice.label.setJustificationType(juce::Justification::centred);
+    choice.label.setFont(labelFont());
+    choice.label.setMinimumHorizontalScale(0.75f);
+    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    addAndMakeVisible(choice.label);
+
+    // One item per destination, in enum order. ComboBoxAttachment maps the selected index
+    // to a normalised value by index / (items - 1), and this parameter's range is linear, so
+    // item i is destination i and nothing has to convert in between.
+    for (int i = 0; i < static_cast<int>(MorphFX::kEnvelopeDestinationCount); ++i)
+    {
+        choice.box.addItem(PluginProcessor::envelopeDestinationName(i), i + 1);
+    }
+    choice.box.setComponentID(parameterId);
+    addAndMakeVisible(choice.box);
+
+    choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        m_processor.getValueTreeState(), parameterId, choice.box);
+}
+
 void PluginEditor::placeControl(Control& control, juce::Rectangle<int> cell)
 {
     control.label.setBounds(cell.removeFromTop(kLabelHeight));
     control.slider.setBounds(cell);
+}
+
+void PluginEditor::placeChoice(Choice& choice, juce::Rectangle<int> cell)
+{
+    choice.label.setBounds(cell.removeFromTop(kLabelHeight));
+    // A list needs one line where a rotary needs a dial: centre it in the rest of the cell
+    // so the row keeps the grid's height.
+    choice.box.setBounds(
+        cell.withSizeKeepingCentre(cell.getWidth() - kChoiceInset, kChoiceHeight));
 }
 
 void PluginEditor::paint(juce::Graphics& g)
@@ -222,7 +285,9 @@ void PluginEditor::resized()
         juce::Rectangle<int> panel = (side == 0) ? m_panelA : m_panelB;
         panel.removeFromTop(kPanelHeading);
         const int cellWidth = panel.getWidth() / kColumns;
-        for (std::size_t i = 0; i < kProgramCount; ++i)
+        // The rotaries fill the rows above the envelope pair. The chooser below needs two
+        // cells for "Cross Feedback", so it takes them and the amount takes the third.
+        for (std::size_t i = 0; i < kDestinationIndex; ++i)
         {
             const int column = static_cast<int>(i % kColumns);
             const int row = static_cast<int>(i / kColumns);
@@ -231,5 +296,12 @@ void PluginEditor::resized()
                                               panel.getY() + row * kCellHeight, cellWidth,
                                               kCellHeight));
         }
+
+        const int lastRow = static_cast<int>(kDestinationIndex / kColumns);
+        auto envelopeRow = juce::Rectangle<int>(panel.getX(),
+                                                panel.getY() + lastRow * kCellHeight,
+                                                panel.getWidth(), kCellHeight);
+        placeChoice(m_destinations[side], envelopeRow.removeFromLeft(2 * cellWidth));
+        placeControl(m_programs[side * kProgramCount + kAmountIndex], envelopeRow);
     }
 }

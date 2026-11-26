@@ -100,8 +100,14 @@ writes from a program and morphs:
 - `ParameterId::EnvelopeDestination = 18`, range 0 .. 8 (one per entry in §2's table), linear
   normalisation, **stepped** interpolation. The range grew from 0 .. 7 when `ModFxLevel` was
   added, so a normalised position means a different destination than it did before that;
-  nothing outside this tree has carried one. Built as a numeric parameter rather than a
-  choice control, so the editor draws it as a rotary and it shows two decimals.
+  nothing outside this tree has carried one. Still a numeric parameter rather than an
+  `AudioParameterChoice`, so the saved state, the program rows and an automation lane keep the
+  same 0 .. 8 contract, but it no longer reads as a number: its text is the destination's name
+  ("Filter Cutoff", "Echo FX") and a name typed back in parses to its value, so what a host
+  displays can always be entered again. The editor draws it as a chooser - a `ComboBox` of
+  those nine names bound to the same parameter through `ComboBoxAttachment`, which maps the
+  selected index to a normalised value by `index / (items - 1)`; the range is linear, so item
+  *i* is destination *i*.
 - `ParameterId::EnvelopeAmount = 19`, range -1 .. 1, linear, linear interpolation.
 
 Both go into `kProgramParameters` in id order, which makes them program values with no new

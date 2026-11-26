@@ -12,7 +12,8 @@
 ///
 /// The point is reachability, not presentation: everything that is automatable is
 /// also visible and editable here, so a patch can be dialled in without dropping to
-/// the host's generic parameter list. The program list is the host's, shown here so the
+/// the host's generic parameter list. The envelope destination is the one control that is
+/// a list rather than a dial, because its values are names and not numbers. The program list is the host's, shown here so the
 /// standalone can choose a program too.
 ///
 /// Fixed size on purpose. The rotaries have pixel dimensions, and a stretched window
@@ -39,11 +40,28 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
+    /// One labelled chooser bound to the same kind of parameter: the list and the parameter
+    /// share one value, so a selection is saved, automated and morphed like any other.
+    struct Choice
+    {
+        juce::Label label;
+        juce::ComboBox box;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
+    };
+
     void prepareControl(Control& control, const juce::String& parameterId,
                         const juce::String& text);
 
+    /// @brief Build the destination chooser: one item per EnvelopeDestination, in enum
+    ///        order, bound to the numeric parameter through the state tree.
+    void prepareChoice(Choice& choice, const juce::String& parameterId,
+                       const juce::String& text);
+
     /// Label on top, rotary filling the rest of the cell.
     static void placeControl(Control& control, juce::Rectangle<int> cell);
+
+    /// Label on top, the list centred in the rest of the cell.
+    static void placeChoice(Choice& choice, juce::Rectangle<int> cell);
 
     PluginProcessor& m_processor;
 
@@ -58,8 +76,12 @@ private:
     juce::TextButton m_morphToB{"B"};
 
     static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;
-    /// A's controls first, then B's, in kProgramParameters order.
+    /// A's controls first, then B's, in kProgramParameters order. The envelope
+    /// destination's slot stays unused: its control is a Choice, below.
     std::array<Control, 2 * kProgramCount> m_programs{};
+    /// The envelope destination chooser, A then B. No brace initialiser: juce::ComboBox's
+    /// constructor is explicit, so value-initialising the aggregate does not compile.
+    std::array<Choice, 2> m_destinations;
 
     juce::Rectangle<int> m_panelA;
     juce::Rectangle<int> m_panelB;

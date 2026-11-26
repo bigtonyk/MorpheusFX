@@ -346,8 +346,9 @@ destination yet: all programs still carry `None` and amount 0, which is the next
   parameter, a morph between two different destinations steps at the nearer endpoint; a pair
   whose two sides drive different targets (Blean A detune, B ring-modulated feedback) is only
   half representable.
-- **The destination is a number, not a chooser.** It is a 0..7 parameter with two decimals of
-  text, so the editor shows it as a rotary; a list control is a UI decision not taken here.
+- **The destination is a number underneath and a chooser on the surface.** The parameter is
+  still 0..7, so state, program rows and automation are unchanged, but its text is the
+  destination's name and the editor shows the eight names in a `ComboBox` bound to it.
 - **Not listened to.** Every number here is a rendered window difference, not an ear.
 
 ## Host reset
