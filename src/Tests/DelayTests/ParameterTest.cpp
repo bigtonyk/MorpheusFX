@@ -358,6 +358,57 @@ void test_parameters_survive_prepare_and_reset() {
     std::cout << "[PASS] parameters: values survive prepare() and reset()\n";
 }
 
+void test_reset_clears_the_delay_tail() {
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 2));
+    engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 100.0f);
+    engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.0f);
+
+    constexpr int kChannels = 2;
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize) * kChannels, 0.0f);
+    std::vector<float> output(input.size(), 0.0f);
+
+    // Fill the delay line with a tone, then play silence: the line is still full, so the
+    // silence comes out as the tail. This is the state a host's transport locate lands in.
+    for (int block = 0; block < 20; ++block) {
+        for (int i = 0; i < kBlockSize; ++i) {
+            const float phase = 2.0f * 3.14159265f * 1000.0f *
+                                static_cast<float>(block * kBlockSize + i) /
+                                static_cast<float>(kSampleRate);
+            const float value = 0.2f * std::sin(phase);
+            input[static_cast<std::size_t>(i) * kChannels] = value;
+            input[static_cast<std::size_t>(i) * kChannels + 1] = value;
+        }
+        engine.process(input.data(), output.data(), kBlockSize);
+    }
+
+    std::fill(input.begin(), input.end(), 0.0f);
+    double tailEnergy = 0.0;
+    for (int block = 0; block < 5; ++block) {
+        engine.process(input.data(), output.data(), kBlockSize);
+        for (const float value : output) {
+            tailEnergy += static_cast<double>(value) * value;
+        }
+    }
+    CHECK(tailEnergy > 1.0e-3);
+
+    // After reset the same silence is silent, and the values are untouched: reset is about
+    // what the DSP has heard, not about the patch.
+    engine.reset();
+    double resetEnergy = 0.0;
+    for (int block = 0; block < 5; ++block) {
+        engine.process(input.data(), output.data(), kBlockSize);
+        for (const float value : output) {
+            resetEnergy += static_cast<double>(value) * value;
+        }
+    }
+    CHECK(resetEnergy < 1.0e-6);
+    CHECK_NEAR(engine.getDelayTimeA(), 100.0f, 1.0e-4f);
+
+    std::cout << "[PASS] reset: clears the delay tail (" << tailEnergy << " -> "
+              << resetEnergy << ") and keeps the parameter values\n";
+}
+
 void test_parameter_updates_make_no_allocations() {
     MorphFX::CoreEngine engine;
     CHECK(engine.create(kSampleRate, kBlockSize, 2));

@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -376,6 +377,222 @@ int main(int argc, char** argv)
                 static_cast<double>(kRecordedDifferenceEnergy),
                 soundUnchanged ? "" : " CHANGED");
 
+    // Mix: 0 is the input untouched, 1 is the wet path this engine had before the
+    // parameter existed, and the morph interpolates because Mix is an ordinary program
+    // parameter. Each render settles for four blocks first, so the 20 ms mix ramp and
+    // the 30 ms position ramp are out of the way.
+    auto* const mixA = findParameter(*plugin, "a12", "A: Mix");
+    auto* const mixB = findParameter(*plugin, "b12", "B: Mix");
+    auto* const mixPosition = findParameter(*plugin, "9", "Morph Position");
+
+    // One measurement path for both mix blocks. A 512-sample block holds 10 2/3 cycles of
+    // the 1 kHz tone, so a window's energy depends on where in the cycle it starts (about
+    // 0.2% between offsets). Three blocks are a whole number of cycles, so every settle
+    // ends and every twelve-block window begins on a block index divisible by three.
+    struct Energies
+    {
+        float out = 0.0f;
+        float diff = 0.0f;
+    };
+    int renderBlock = 0;
+    const auto processBlocks = [&](int count) {
+        for (int i = 0; i < count; ++i)
+        {
+            buffer.makeCopyOf(input);
+            plugin->processBlock(buffer, midi);
+            ++renderBlock;
+        }
+    };
+    const auto measure = [&]() {
+        while (renderBlock % 3 != 0)
+        {
+            processBlocks(1);
+        }
+        Energies energies;
+        for (int block = 0; block < 12; ++block)
+        {
+            buffer.makeCopyOf(input);
+            plugin->processBlock(buffer, midi);
+            ++renderBlock;
+            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+            {
+                for (int frame = 0; frame < kBlockSize; ++frame)
+                {
+                    const float out = buffer.getSample(channel, frame);
+                    energies.out += out * out;
+                    const float delta = out - input.getSample(channel, frame);
+                    energies.diff += delta * delta;
+                }
+            }
+        }
+        return energies;
+    };
+    // Settle, then measure. `settleBlocks` is the caller's: 33 for the mix block, 80 for
+    // the sweep, past B's 500 ms delay and its feedback tail.
+    const auto settleAndMeasure = [&](int settleBlocks) {
+        while (renderBlock % 3 != 0)
+        {
+            processBlocks(1);
+        }
+        processBlocks(settleBlocks);
+        return measure();
+    };
+    const auto render = [&](float a, float b, float morph, int settleBlocks) {
+        mixA->setValueNotifyingHost(MorphFX::normaliseParameter(MorphFX::ParameterId::Mix, a));
+        mixB->setValueNotifyingHost(MorphFX::normaliseParameter(MorphFX::ParameterId::Mix, b));
+        mixPosition->setValueNotifyingHost(morph);
+        return settleAndMeasure(settleBlocks);
+    };
+
+    // Both mix blocks need the same still patch. B's default LFO depth would modulate the
+    // delay, and the default 0.35 feedback still held about 9% of the previous position's
+    // tone after 853 ms, which read as a mix of 0.91 where 1.0 belonged. With neither, the
+    // patch settles in one delay time and the window measures the mix alone; 80 blocks is
+    // 853 ms, past B's 500 ms delay.
+    constexpr int kSettleBlocks = 80;
+    if (auto* const depthA = findParameter(*plugin, "a6", "A: LFO Depth"))
+    {
+        depthA->setValueNotifyingHost(
+            MorphFX::normaliseParameter(MorphFX::ParameterId::LfoDepthMs, 0.0f));
+    }
+    if (auto* const depthB = findParameter(*plugin, "b6", "B: LFO Depth"))
+    {
+        depthB->setValueNotifyingHost(
+            MorphFX::normaliseParameter(MorphFX::ParameterId::LfoDepthMs, 0.0f));
+    }
+    const char* const feedbackIds[] = {"a2", "a3", "a4", "b2", "b3", "b4"};
+    const char* const feedbackNames[] = {"A: Feedback A", "A: Feedback B", "A: Cross Feedback",
+                                         "B: Feedback A", "B: Feedback B", "B: Cross Feedback"};
+    for (int i = 0; i < 6; ++i)
+    {
+        if (auto* const feedback = findParameter(*plugin, feedbackIds[i], feedbackNames[i]))
+        {
+            feedback->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::FeedbackA, 0.0f));
+        }
+    }
+
+    // Both blocks compare against a wet render of the same patch, so the only error left
+    // is the 0.2% window-to-window difference the alignment above cannot remove; 0.5% is
+    // twenty times the headroom under that, and the measured error is 0.00%.
+    constexpr float kMixTolerance = 5.0e-3f;
+
+    bool mixPathWorks = false;
+    if (mixA != nullptr && mixB != nullptr && mixPosition != nullptr)
+    {
+        const Energies baseline = settleAndMeasure(kSettleBlocks);
+        const Energies wet = render(1.0f, 1.0f, 0.0f, kSettleBlocks);
+        const Energies wetHalf = render(1.0f, 1.0f, 0.5f, kSettleBlocks);
+        const Energies half = render(0.0f, 1.0f, 0.5f, kSettleBlocks);
+        const Energies constLaw = render(0.5f, 0.5f, 0.5f, kSettleBlocks);
+        const Energies dry = render(0.0f, 0.0f, 0.0f, kSettleBlocks);
+
+        // Fixed ends: these three test the path, not the interpolation. An interpolator
+        // broken to always return one end would still pass all of them.
+        const bool mixIsDry = dry.diff <= 1.0e-4f * (dry.out + 1.0f);
+        const bool mixIsWet = std::abs(wet.out - baseline.out) <= 1.0e-5f * baseline.out &&
+                              std::abs(wet.diff - baseline.diff) <= 1.0e-5f * baseline.diff;
+        const float expectedHalf = 0.25f * wetHalf.diff;
+        const bool mixLawAtMidPosition =
+            wetHalf.diff > 1.0f && std::abs(constLaw.diff - expectedHalf) <= kMixTolerance * expectedHalf;
+        // The interpolation assertion: A at 0, B at 1, halfway must be a quarter of the wet
+        // difference energy.
+        const bool mixInterpolates = wetHalf.diff > 1.0f &&
+                                     std::abs(half.diff - expectedHalf) < kMixTolerance * expectedHalf;
+        mixPathWorks = mixIsDry && mixIsWet && mixLawAtMidPosition && mixInterpolates;
+        std::printf("mix: dry=%.6f wet=%.6f (untouched %.6f) half=%.6f (expected %.6f)"
+                    " const_law=%.6f%s\n",
+                    dry.diff, wet.out, baseline.out, half.diff, expectedHalf, constLaw.diff,
+                    mixPathWorks ? "" : " MISMATCH");
+
+        // Leave the patch wet at A for the checks that follow.
+        mixA->setValueNotifyingHost(1.0f);
+        mixB->setValueNotifyingHost(1.0f);
+        mixPosition->setValueNotifyingHost(0.0f);
+    }
+    else
+    {
+        std::printf("mix: A: Mix, B: Mix or Morph Position not found\n");
+    }
+
+    // The appended ids have to interpolate A/B through the host, not only in the core's
+    // own interpolation test. This sweeps the morph position with A's Mix at 0 and B's at
+    // 1, then rides the position to the middle while automating A's Mix to 0.75 mid-ride:
+    // at that moment the applied mix has to be that automated value interpolated against
+    // B at the position reached - 0.875 - not either end and not the pre-automation 0.
+    bool mixMorphWorks = false;
+    if (mixA != nullptr && mixB != nullptr && mixPosition != nullptr)
+    {
+        // LFO depth is already zero at both ends from the mix block above. No feedback
+        // either: with B's 0.35 loop gain the tail of the previous position's
+        // audio is still 9% of the signal after 853 ms of settle, which read as a mix of
+        // 0.91 instead of 1.0 at the B end. A non-recursive patch settles in one delay
+        // time and the window then measures the mix alone.
+        // A shorter settle left the delay line reading the previous position's audio,
+        // which showed up as a mix of 0.60 instead of 0.56 at position 0.75.
+        bool sweepOk = true;
+        float worstError = 0.0f;
+        juce::String ratios;
+        for (const float morph : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
+        {
+            const Energies mixed = render(0.0f, 1.0f, morph, kSettleBlocks);
+            // Wet at the same position, rendered rather than assumed: the morph moves every
+            // other parameter too, so the wet signal is not the same at 0 and 1.
+            const Energies wetAt = render(1.0f, 1.0f, morph, kSettleBlocks);
+            const float expected = morph * morph * wetAt.diff;
+            const float sweepError = std::abs(mixed.diff - expected);
+            ratios << (ratios.isEmpty() ? "" : "/")
+                   << juce::String(wetAt.diff > 0.0f ? mixed.diff / wetAt.diff : 0.0f, 4);
+            if (wetAt.diff > 1.0f)
+            {
+                worstError = std::max(worstError, sweepError / wetAt.diff);
+            }
+            sweepOk = sweepOk && wetAt.diff > 1.0f && sweepError <= kMixTolerance * expected + 1.0e-4f;
+        }
+        sweepOk = sweepOk && worstError <= kMixTolerance;
+
+        // Ride to the middle in host writes, changing A's Mix halfway through: this is
+        // automation of an appended id arriving while the morph is in motion.
+        mixA->setValueNotifyingHost(0.0f);
+        mixB->setValueNotifyingHost(1.0f);
+        for (int step = 0; step <= 10; ++step)
+        {
+            mixPosition->setValueNotifyingHost(static_cast<float>(step) * 0.05f);
+            if (step == 5)
+            {
+                mixA->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::Mix, 0.75f));
+            }
+            processBlocks(2);
+        }
+        const Energies automated = settleAndMeasure(kSettleBlocks);
+        const Energies wetHalf = render(1.0f, 1.0f, 0.5f, kSettleBlocks);
+
+        // A at 0.75, B at 1, position 0.5 -> 0.875 of the travel. This is the stop that tells
+        // interpolating the A/B values apart from following the position, which alone would
+        // sit at 0.5 here - a 3x error, well outside the tolerance.
+        constexpr float kAutomatedMix = 0.875f;
+        const float expectedAutomated = kAutomatedMix * kAutomatedMix * wetHalf.diff;
+        const bool automationOk =
+            wetHalf.diff > 1.0f &&
+            std::abs(automated.diff - expectedAutomated) <= kMixTolerance * expectedAutomated;
+        mixMorphWorks = sweepOk && automationOk;
+        // The four ratios are the measured travel against position squared, then the ride.
+        std::printf("mix morph: sweep=%s ratios=%s (p^2) worst_error=%.2f%% automation=%.6f"
+                    " (expected %.6f)%s\n",
+                    sweepOk ? "ok" : "FAILED", ratios.toRawUTF8(), worstError * 100.0f,
+                    automated.diff, expectedAutomated, mixMorphWorks ? "" : " MISMATCH");
+
+        // Leave the patch wet at A for the checks that follow.
+        mixA->setValueNotifyingHost(1.0f);
+        mixB->setValueNotifyingHost(1.0f);
+        mixPosition->setValueNotifyingHost(0.0f);
+    }
+    else
+    {
+        std::printf("mix morph: A: Mix, B: Mix or Morph Position not found\n");
+    }
+
     // Program automation has to reach the DSP, not just the parameter list: with the
     // morph at A, automating A's delay to 400 ms has to move an impulse's echo to
     // 400 ms. The impulse lands at frame 4800 after the smoothing has settled.
@@ -385,6 +602,7 @@ int main(int argc, char** argv)
     constexpr int kEchoFrame = kLeadIn + (kDelayMs * 48); // 48 frames per ms at 48 kHz
 
     bool programsAffectAudio = false;
+    bool resetClearsTail = false;
     juce::AudioProcessorParameter* const position = findParameter(*plugin, "9", "Morph Position");
     juce::AudioProcessorParameter* const delayA = findParameter(*plugin, "a0", "A: Delay A");
     if (position != nullptr && delayA != nullptr)
@@ -392,6 +610,27 @@ int main(int argc, char** argv)
         position->setValueNotifyingHost(0.0f);
         delayA->setValueNotifyingHost(MorphFX::normaliseParameter(
             MorphFX::ParameterId::DelayTimeAMs, static_cast<float>(kDelayMs)));
+
+        // A host reset has to clear the tail. The mix renders above filled the delay lines
+        // with the test tone, so silence played now still reads back 400 ms of it; after
+        // reset() the same silence must be silent. Parameters are not state: the delay
+        // setting has to survive.
+        const float delaySettingBefore = delayA->getValue();
+        juce::AudioBuffer<float> tail(2, kBlockSize * 10);
+        tail.clear();
+        processAll(*plugin, tail);
+        const double tailBeforeReset = energyIn(tail, 0, tail.getNumSamples());
+        plugin->reset();
+        tail.clear();
+        processAll(*plugin, tail);
+        const double tailAfterReset = energyIn(tail, 0, tail.getNumSamples());
+        resetClearsTail = tailBeforeReset > 1.0e-3 &&
+                          tailAfterReset < 1.0e-4 * tailBeforeReset &&
+                          std::abs(delayA->getValue() - delaySettingBefore) < 1.0e-6f;
+        std::printf("reset: tail_before=%.6f tail_after=%.6f delay_setting_kept=%s%s\n",
+                    tailBeforeReset, tailAfterReset,
+                    std::abs(delayA->getValue() - delaySettingBefore) < 1.0e-6f ? "yes" : "no",
+                    resetClearsTail ? "" : " MISMATCH");
 
         juce::AudioBuffer<float> impulse(2, kLeadIn + kTail);
         impulse.clear();
@@ -563,16 +802,18 @@ int main(int argc, char** argv)
 
     plugin->releaseResources();
 
-    std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s programs=%s"
-                " bank=%s state=%s cutoff=%s typed=%s\n",
+    std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
+                " reset=%s programs=%s bank=%s state=%s cutoff=%s typed=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
-                soundUnchanged ? "ok" : "FAILED", programsAffectAudio ? "ok" : "FAILED",
+                soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
+                mixMorphWorks ? "ok" : "FAILED", resetClearsTail ? "ok" : "FAILED",
+                programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
-            programsAffectAudio && programsLoad && recallsState && cutoffIsLogarithmic &&
-            typedTextParses)
+            mixPathWorks && mixMorphWorks && resetClearsTail && programsAffectAudio &&
+            programsLoad && recallsState && cutoffIsLogarithmic && typedTextParses)
                ? 0
                : 1;
 }

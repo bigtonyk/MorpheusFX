@@ -143,6 +143,9 @@ private:
     float m_appliedResonance{-1.0f};
 
     std::vector<float> m_modBuffer; // LFO output for one chunk, never audio
+    // The input as it arrived, so the dry/wet mix can be applied after the filter
+    // without assuming input and output are different buffers.
+    std::vector<float> m_dryBuffer;
 };
 
 } // namespace MorphFX

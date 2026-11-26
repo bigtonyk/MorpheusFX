@@ -64,6 +64,7 @@ void test_smoothed_value_ramp();
 void test_parameter_smoothing_in_engine();
 void test_feedback_limit_holds_during_a_ramp();
 void test_parameters_survive_prepare_and_reset();
+void test_reset_clears_the_delay_tail();
 void test_parameter_updates_make_no_allocations();
 void test_parameter_handoff_with_concurrent_writer();
 
@@ -504,6 +505,7 @@ int main() {
     test_parameter_smoothing_in_engine();
     test_feedback_limit_holds_during_a_ramp();
     test_parameters_survive_prepare_and_reset();
+    test_reset_clears_the_delay_tail();
     test_parameter_updates_make_no_allocations();
     test_parameter_handoff_with_concurrent_writer();
 

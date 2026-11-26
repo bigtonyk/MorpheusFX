@@ -240,6 +240,15 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     m_morph.apply(m_engine);
 }
 
+void PluginProcessor::reset()
+{
+    // The engine clears its delay lines, LFO, filter and modulation buffer, and snaps the
+    // smoothed parameters to their current targets so the next block does not glide from
+    // the old state. Parameter values live in the tree above it and are untouched: reset
+    // is about what the DSP has heard, not what the patch says.
+    m_engine.reset();
+}
+
 void PluginProcessor::releaseResources()
 {
     m_engine.release();

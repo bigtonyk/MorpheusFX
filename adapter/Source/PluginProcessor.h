@@ -84,6 +84,10 @@ public:
     MorphFX::MorphController& getMorphController() noexcept { return m_morph; }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    /// @brief Clear the DSP state. A host calls this on transport locate or an offline
+    ///        render; without it a delay line plays its old tail into the new position.
+    ///        Parameters are not state and are left untouched.
+    void reset() override;
     void releaseResources() override;
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;

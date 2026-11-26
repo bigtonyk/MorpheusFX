@@ -108,6 +108,10 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
 
 void CoreEngine::allocateBuffers(int blockSize) {
     m_modBuffer.assign(static_cast<std::size_t>(std::max(1, blockSize)), 0.0f);
+    m_dryBuffer.assign(
+        static_cast<std::size_t>(std::max(1, blockSize)) *
+            static_cast<std::size_t>(m_numChannels),
+        0.0f);
 }
 
 void CoreEngine::process(const float* input, float* output, int numSamples) {
@@ -187,6 +191,15 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotMorph = slot(ParameterId::MorphPosition);
     const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
+    const std::size_t slotMix = slot(ParameterId::Mix);
+
+    // The dry path is the input as it arrived. Copied before anything writes to the
+    // output, because the adapter processes in place and the two pointers are the same
+    // buffer.
+    const int chunkSamples = numFrames * m_numChannels;
+    for (int i = 0; i < chunkSamples; ++i) {
+        m_dryBuffer[static_cast<std::size_t>(i)] = input[i];
+    }
 
     for (int start = 0; start < numFrames; start += kControlBlockFrames) {
         const int frames = std::min(kControlBlockFrames, numFrames - start);
@@ -236,6 +249,23 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         const std::size_t sampleOffset =
             static_cast<std::size_t>(start) * m_numChannels;
         m_filter->process(output + sampleOffset, output + sampleOffset, frames);
+
+        // Dry/wet, after the filter so 1 is exactly the wet path this engine had
+        // before Mix existed - the branch keeps that case bit-identical rather than
+        // trusting an arithmetic identity - and 0 is the input untouched.
+        for (int offset = 0; offset < frames; ++offset) {
+            const float mix = m_smoothers[slotMix].next();
+            if (mix >= 1.0f) {
+                continue;
+            }
+            const std::size_t index =
+                sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                const std::size_t at = index + static_cast<std::size_t>(ch);
+                const float dry = m_dryBuffer[at];
+                output[at] = (mix <= 0.0f) ? dry : dry + (output[at] - dry) * mix;
+            }
+        }
     }
 
     const int samples = numFrames * m_numChannels;
