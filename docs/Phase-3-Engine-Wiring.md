@@ -333,15 +333,16 @@ stays 0, and amount 0 brings it back to 0. That is the plumbing without a host, 
 crossfade in the way.
 
 **Not asserted:** that a louder input moves the target further than a quiet one - the case
-holds the input level fixed - and the attack and release times. No program assigns a
-destination yet: all programs still carry `None` and amount 0, which is the next task.
+holds the input level fixed - and the attack and release times. Programs assign destinations
+now: seven sides carry one, with the evidence table in `Phase-3-Envelope-Target.md`, and
+each of the seven is rendered by the host check.
 
 ## What this slice does not do
 
-- **No program uses the envelope.** The destination and amount exist and are wired, but every
-  factory program leaves them neutral, so nothing in the shipped sounds asks the follower to
-  do anything. Assigning targets is a separate change with the evidence table in
-  `Phase-3-Envelope-Target.md`.
+- **Twenty-five sides leave the envelope neutral.** Seven of the thirty-two sides carry an
+  assignment and the rest stay at `None`, amount 0, because the sources name no destination
+  for them - silence is not evidence of a setting. The host check renders each of the seven
+  and asserts that Sweep A's negative amount, offsetting a depth of 0, stays still.
 - **One destination per morph position.** Because the controller publishes one value per
   parameter, a morph between two different destinations steps at the nearer endpoint; a pair
   whose two sides drive different targets (Blean A detune, B ring-modulated feedback) is only

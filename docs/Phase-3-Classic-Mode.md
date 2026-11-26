@@ -43,14 +43,24 @@ The measurement removed something too. The check used to process a silent block 
 values are already in the parameters when the call returns, so the block was unnecessary
 and is gone.
 
-The current selection is not part of saved state. `getStateInformation()` writes the
-parameter tree and nothing else, so a reload restores the sound - the sound is in the
-parameters - but the program list reads Init (program 0) in a fresh instance until the
-user selects again. Persisting an index would add a second piece of state that can
-disagree with the parameters it names, and the entries can move as the inventory grows,
-which makes an index the least stable thing to keep. User registers (task 6) will need a
-selection to survive a reload, and that is where the question has to be answered rather
-than assumed.
+The current selection is part of saved state, and the reason is measurable: ten of the
+eighteen programs store the same all-default values. Pairs 2-8, 10, 11 and 16 differ from
+Init in nothing but an envelope assignment they do not have, so a state loaded from one of
+them cannot be named from its parameters - a match against the table reports Init whichever
+pair was loaded. `getStateInformation()` therefore writes `currentProgram` beside the
+parameter tree and `setStateInformation()` reads it back verbatim.
+
+The earlier version of this page argued the other way: an index is a second piece of state
+that can disagree with the parameters it names. The disagreement it feared is a name that
+would otherwise be wrong for ten of the eighteen programs, and the index is the only thing
+that can name them; a program edited after loading keeps the name of the program it came
+from, the way a host treats any patch edited from a preset. A state written before the
+attribute existed leaves the index where it was and picks one up on its next save.
+
+One cost is accepted rather than solved: the index points into a list whose contents task 4
+replaces, so a project saved today will name a different program once the inventory lands.
+The sound is unaffected - the parameters are the sound - but the name is only as stable as
+the list.
 
 The editor shows the list too. A `Program` box sits above the morph controls, filled from
 `getNumPrograms()` and `getProgramName()`, and selecting an entry calls
@@ -119,6 +129,21 @@ captured here. A temporary diagnostic in the editor's constructor reported
 same `setCurrentProgram()` the host check drives. The diagnostic was removed before the
 final build; the layout figure is what the running editor reported, not a screenshot.
 
+### The program index in the state
+
+Pair 11 is the case worth pinning: its values are Init's, so a recalled name can only come
+from the index. The host check selects it, saves, loads that state into a fresh instance and
+reads the list back:
+
+```
+program index: saved 12 (Pair 11) in 1893 bytes, recalled 12 (Pair 11)
+RESULT load=ok ... progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok
+```
+
+Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` with
+`progindex=FAILED`, while `state` stays `ok`: the parameter values still recall, which is
+exactly why the older state check could not see the loss.
+
 ## Not done yet
 
 - The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
@@ -126,6 +151,6 @@ final build; the layout figure is what the running editor reported, not a screen
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
 - User registers and editable configurations (task 6): the list is factory-only and
-  read-only, and the selection is not persisted (see above).
+  read-only; the selection is persisted as an index (see above).
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.
