@@ -1,12 +1,10 @@
-// Constructs the adapter's processor directly and checks its user program list: what saving
-// a patch does to the list, what the host-facing calls report, whether the programs come
-// back from a state saved in one instance and restored in another, and whether the editor's
-// own program box recalls a saved row's values.
+// Constructs the adapter's processor and editor directly and checks the host program list
+// through them: that a program is written into the parameters absolutely, and that a pick in
+// the editor's program box reaches the same call and moves the control the parameter drives.
 //
-// A hosted VST3 cannot exercise the saving half: AudioProcessor's host-facing surface has no
-// "save the current patch" call, and the list belongs to the processor. That is why this
-// links the processor instead of loading the built plugin - MorphFXHostCheck loads the VST3
-// the way a DAW does, and would have nothing to call here.
+// The editor half needs this binary for the same reason the box exists: a hosted VST3 can be
+// loaded (MorphFXHostCheck does that) but there is no editor to pick in. The list itself is
+// also covered there, through the wrapper a host actually talks to.
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -15,13 +13,13 @@
 
 #include <cmath>
 #include <cstdio>
-#include <memory>
 
 namespace {
 
-constexpr const char* kUserName = "Check User";
-constexpr const char* kRenamed = "Renamed";
-constexpr float kSavedDelayMs = 210.0f;
+constexpr float kInitDelayMs = 0.0f;
+constexpr float kInitBEndDelayMs = 375.0f;
+constexpr float kSlapbackDelayMs = 120.0f;
+constexpr float kSlapbackBEndDelayMs = 180.0f;
 
 bool sameValue(float a, float b)
 {
@@ -33,14 +31,6 @@ float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char s
     return processor.getValueTreeState()
         .getRawParameterValue(PluginProcessor::programParameterId(id, side))
         ->load();
-}
-
-void setParameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char side,
-                       float value)
-{
-    processor.getValueTreeState()
-        .getParameter(PluginProcessor::programParameterId(id, side))
-        ->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
 }
 
 } // namespace
@@ -59,46 +49,47 @@ int main()
     };
 
     PluginProcessor processor;
-    const int factoryPrograms = processor.getNumFactoryPrograms();
+    const int programCount = processor.getNumFactoryPrograms();
 
-    check(factoryPrograms == 18, "the factory list holds eighteen programs");
-    check(processor.getNumPrograms() == factoryPrograms,
-          "a new instance lists only factory programs");
+    check(programCount == 18, "the list holds eighteen programs");
+    check(processor.getNumPrograms() == programCount, "an instance lists every program");
     check(processor.getCurrentProgram() == 0, "a new instance has Init selected");
+    check(processor.getProgramName(0) == "Init", "the first row is named Init");
+    check(processor.getProgramName(1) == "Slapback", "the second row is named Slapback");
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                    kInitDelayMs),
+          "Init holds its own A delay");
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                    kInitBEndDelayMs),
+          "Init holds its own B-end delay");
 
-    // A patch of this check's own: program 1 with one delay changed, so a recall can be told
-    // from the program it was saved out of.
+    // Slapback writes both ends of the pair: 120 ms on A, 180 ms on B. Selecting Init again
+    // has to write 0 ms, not leave the 120 there - that is what shows a selection is
+    // absolute rather than additive.
     processor.setCurrentProgram(1);
-    setParameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', kSavedDelayMs);
+    check(processor.getCurrentProgram() == 1, "selecting a program records it");
     check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    kSavedDelayMs),
-          "the patch to save holds the value written to it");
+                    kSlapbackDelayMs),
+          "Slapback writes its A-end delay");
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                    kSlapbackBEndDelayMs),
+          "Slapback writes its B-end delay");
 
-    const int userIndex = processor.saveUserProgram(kUserName);
-    check(userIndex == factoryPrograms, "a saved program is listed after the factory rows");
-    check(processor.getNumPrograms() == factoryPrograms + 1, "the list grows by one");
-    check(processor.getProgramName(userIndex) == kUserName, "the row carries the name given");
-    check(processor.getCurrentProgram() == userIndex, "saving selects the new row");
-    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    kSavedDelayMs),
-          "saving does not change the patch");
-
-    // Selecting a factory row and back has to write the values, not inherit what is already
-    // in the parameters.
     processor.setCurrentProgram(0);
-    check(!sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                     kSavedDelayMs),
-          "Init holds its own delay");
-    processor.setCurrentProgram(userIndex);
+    check(processor.getCurrentProgram() == 0, "selecting Init records it");
     check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    kSavedDelayMs),
-          "selecting the user program writes its values back");
+                    kInitDelayMs),
+          "selecting Init writes 0 ms over Slapback's 120");
 
-    // The same recall through the editor, which is where a person picks a program. A row
-    // chosen in the popup ends in setSelectedItemIndex (index, sendNotification), so driving
-    // the box that way walks the editor's own handler and the processor call behind it. The
-    // value is then read off the rotary the parameter drives: the attachment updates through
-    // an AsyncUpdater on the message thread, so the loop is pumped between steps.
+    // The rows are this build's, so a host's rename is ignored rather than stored.
+    processor.changeProgramName(1, "Renamed");
+    check(processor.getProgramName(1) == "Slapback", "a program row cannot be renamed");
+
+    // The same selection through the editor. A pick in the popup ends in
+    // setSelectedItemIndex (index, sendNotification), so driving the box that way walks the
+    // editor's own handler and the processor call behind it; the value is read off the
+    // rotary the parameter drives, and the loop is pumped because a parameter reaches a
+    // control through an AsyncUpdater.
     {
         juce::MessageManager& messages = *juce::MessageManager::getInstance();
         PluginEditor editor(processor);
@@ -111,73 +102,43 @@ int main()
 
         if (box != nullptr && delay != nullptr)
         {
-            check(box->getNumItems() == processor.getNumPrograms(),
-                  "the box lists every program the host sees");
-            check(box->getText() == kUserName, "the box names the program that is loaded");
-            check(sameValue(static_cast<float>(delay->getValue()), kSavedDelayMs),
-                  "the delay control shows the saved value");
+            check(box->getNumItems() == programCount, "the box lists every program");
+            check(box->getText() == "Init", "the box names the program that is loaded");
+            check(sameValue(static_cast<float>(delay->getValue()), kInitDelayMs),
+                  "the delay control shows Init's value");
+
+            box->setSelectedItemIndex(1, juce::sendNotification);
+            messages.runDispatchLoopUntil(20);
+            check(processor.getCurrentProgram() == 1, "picking Slapback selects it");
+            check(box->getText() == "Slapback", "the box shows Slapback after the pick");
+            check(sameValue(static_cast<float>(delay->getValue()), kSlapbackDelayMs),
+                  "the delay control follows the pick");
 
             box->setSelectedItemIndex(0, juce::sendNotification);
             messages.runDispatchLoopUntil(20);
-            check(processor.getCurrentProgram() == 0, "picking Init in the box selects Init");
-            check(box->getText() == "Init", "the box shows Init after the pick");
-            check(!sameValue(static_cast<float>(delay->getValue()), kSavedDelayMs),
-                  "the delay control follows Init");
-
-            box->setSelectedItemIndex(userIndex, juce::sendNotification);
-            messages.runDispatchLoopUntil(20);
-            check(processor.getCurrentProgram() == userIndex,
-                  "picking the saved row selects it again");
-            check(box->getText() == kUserName, "the box names the saved row again");
-            check(sameValue(static_cast<float>(delay->getValue()), kSavedDelayMs),
-                  "the delay control shows the saved value again");
+            check(processor.getCurrentProgram() == 0, "picking Init selects it again");
+            check(box->getText() == "Init", "the box names Init again");
+            check(sameValue(static_cast<float>(delay->getValue()), kInitDelayMs),
+                  "the delay control shows Init's value again");
         }
     }
 
-    // Only a user row can be renamed: the factory rows are this build's.
-    processor.changeProgramName(userIndex, kRenamed);
-    check(processor.getProgramName(userIndex) == kRenamed, "a user program can be renamed");
-    processor.changeProgramName(0, kRenamed);
-    check(processor.getProgramName(0) == "Init", "a factory row cannot be renamed");
-
+    // The program index is part of the state, because ten of the eighteen rows store the
+    // same parameter values as Init and no comparison can name them.
     juce::MemoryBlock state;
     processor.getStateInformation(state);
-
     PluginProcessor restored;
     restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    check(restored.getNumPrograms() == factoryPrograms + 1,
-          "a restored state lists the saved program");
-    check(restored.getProgramName(userIndex) == kRenamed, "the restored row keeps its name");
-    check(restored.getCurrentProgram() == userIndex, "the restored index names the user row");
-    restored.setCurrentProgram(0);
-    restored.setCurrentProgram(userIndex);
+    check(restored.getNumPrograms() == programCount, "a restored state lists the same rows");
+    check(restored.getCurrentProgram() == 0, "the restored index names Init");
     check(sameValue(parameterValue(restored, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    kSavedDelayMs),
-          "the restored program writes the values it stored");
+                    kInitDelayMs),
+          "the restored state carries the values");
 
-    // The cap refuses the next save rather than overwriting the first row.
-    int extraSaves = 0;
-    while (processor.saveUserProgram("Filler " + juce::String(extraSaves)) >= 0)
-    {
-        ++extraSaves;
-    }
-    check(extraSaves == static_cast<int>(PluginProcessor::kMaxUserPrograms) - 1,
-          "saving stops at the register count");
-    check(processor.saveUserProgram("Overflow") == -1, "one more save is refused");
-    check(processor.getNumPrograms() ==
-              factoryPrograms + static_cast<int>(PluginProcessor::kMaxUserPrograms),
-          "the list stops growing at the cap");
-    check(processor.getProgramName(factoryPrograms) == kRenamed,
-          "filling the list leaves the first saved row alone");
-
-    std::printf("user program state: %d listed from %d bytes, \"%s\" at %.4f ms\n",
-                restored.getNumPrograms(), static_cast<int>(state.getSize()),
-                restored.getProgramName(restored.getCurrentProgram()).toRawUTF8(),
-                static_cast<double>(
-                    parameterValue(restored, MorphFX::ParameterId::DelayTimeAMs, 'a')));
-    std::printf("user programs: %d factory rows, %d saved, %d listed at the cap\n",
-                factoryPrograms, static_cast<int>(PluginProcessor::kMaxUserPrograms),
-                processor.getNumPrograms());
-    std::printf("RESULT %s\n", failures == 0 ? "userprog=ok" : "userprog=FAILED");
+    std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
+                "%.2f / %.2f ms\n",
+                programCount, static_cast<double>(kInitDelayMs),
+                static_cast<double>(kSlapbackDelayMs), static_cast<double>(kInitDelayMs));
+    std::printf("RESULT %s\n", failures == 0 ? "progbox=ok" : "progbox=FAILED");
     return failures == 0 ? 0 : 1;
 }

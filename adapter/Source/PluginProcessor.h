@@ -117,36 +117,19 @@ public:
     double getTailLengthSeconds() const override { return 4.0; }
 
     /// @brief Host program list. A program is one complete A/B pair, written into the
-    ///        parameters, which stay the single source of truth. The factory rows are
-    ///        working programs until the verified classic inventory replaces them; user
-    ///        programs are saved patches, carried in the state and listed after them.
+    ///        parameters, which stay the single source of truth. These rows are this
+    ///        build's working programs until the verified classic inventory replaces
+    ///        them. The source's user storage is a bank of 32 single-effect registers
+    ///        paired freely; that is a different shape from a pair row and is not built.
     int getNumPrograms() override;
     int getCurrentProgram() override;
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;
     void changeProgramName(int index, const juce::String& newName) override;
 
-    /// @brief Save the current patch as a user program: the seventeen values of both ends
-    ///        as the parameters hold them now, under the name given. Nothing is written to
-    ///        the parameters - they already hold these values - so the sound does not
-    ///        change; the new row is selected, so the host and the editor show its name.
-    /// @return the new program's index, or -1 when the list is full.
-    int saveUserProgram(const juce::String& name);
-
-    /// The rows this build ships. Everything at or after this index is a user program.
+    /// The rows this build ships. The source's user registers are not part of this list:
+    /// they are a bank of their own, not extra program rows.
     int getNumFactoryPrograms() const;
-
-    /// @brief One saved configuration: the same A/B pair shape a factory row has, with the
-    ///        name it was saved under. Carried in the state, so a project keeps the
-    ///        programs it was saved with and a restored state lists them.
-    struct UserProgram
-    {
-        juce::String name;
-        std::array<float, 2 * kProgramParameterCount> values{};
-    };
-
-    /// The source's own register count, used as the cap on saved programs.
-    static constexpr std::size_t kMaxUserPrograms = 32;
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -188,11 +171,4 @@ private:
     /// Index of the program last written into the parameters. Read by the host and by
     /// the VST3 wrapper's program-change parameter, which can arrive on any thread.
     std::atomic<int> m_currentProgram{0};
-
-    /// User programs, in a fixed array rather than a vector: a program change can arrive on
-    /// the processing thread and reads values straight out of a slot, so the storage must
-    /// not move under it. All kMaxUserPrograms slots exist from construction;
-    /// m_numUserPrograms says how many are live and is raised only once a slot is filled.
-    std::array<UserProgram, kMaxUserPrograms> m_userPrograms{};
-    std::atomic<std::size_t> m_numUserPrograms{0};
 };

@@ -8,10 +8,11 @@ host can see, in which one program is a complete A/B pair.
 
 ## What a program is
 
-One program is nine values for end A and nine for end B, in `kProgramParameters` order:
-delay A, delay B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
-resonance. Selecting a program writes those eighteen values into the parameters with
-`setValueNotifyingHost()`, not into a second copy of the configuration. The parameters
+One program is seventeen values for end A and seventeen for end B, in `kProgramParameters`
+order: the two delays and feedbacks, cross feedback, both LFOs' rate and depth, cutoff,
+resonance, the mix and effect levels, the envelope and its destination and amount. Selecting a
+program writes those thirty-four values into the parameters with `setValueNotifyingHost()`, not
+into a second copy of the configuration. The parameters
 stay the single source of truth, so the editor, host automation, saved state and the DSP
 all see the switch - a program adds no state of its own.
 
@@ -144,67 +145,94 @@ Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` wi
 `progindex=FAILED`, while `state` stays `ok`: the parameter values still recall, which is
 exactly why the older state check could not see the loss.
 
-### User programs
+### User registers: the decision, and why the pair bank went
 
-The factory rows are this build's; a saved patch becomes a user program of its own.
-`saveUserProgram()` reads the seventeen values of both ends straight out of the parameters -
-the patch already is those values, so nothing is written - and stores the row under the name
-given. The list the host sees is factory rows first, then user programs in the order they
-were saved, capped at 32, the register count the source matrix records. A rename through
-`changeProgramName()` is kept for a user row and ignored for a factory one.
+The source matrix settles the shape. The original's user space is **32 registers, one effect
+each, paired freely** (S1 p.10: "you can set up your own pairing system in the registers"),
+while its 32 presets are 16 *fixed* A/B pairs. A row saved from this build was neither: a whole
+A/B pair with a name, listed after the factory rows and stored in the project state. It has
+been removed rather than deprecated - `saveUserProgram()`, the editor's Save button and the
+`USERPROGRAMS` state element are gone, and `changeProgramName()` is a no-op again because every
+row is this build's.
 
-The programs travel in the state, as a `USERPROGRAMS` child of the parameter tree: one
-`PROGRAM` element per row, carrying `name` and the 34 values as `p0`..`p33`. Values go out as
-doubles because a float widens exactly and is cast back the same way, so a restored program
-recalls the values it stored rather than a rounded copy. The reader lifts the element out of
-the XML before the state tree sees it; a child the tree does not know would otherwise be
-carried through every `copyState()` from then on.
+Three things made that the right call rather than keeping the bank as a per-project feature:
 
-A hosted VST3 cannot test the saving half: `AudioProcessor`'s host-facing surface has no
-"save the current patch" call, and the list belongs to the processor. `MorphFXProgramCheck`
-therefore links the processor rather than loading the VST3, and drives the same calls the
-editor's Save button does:
+- **Wrong shape for the target.** Task 6 is a bank of 32 single effects and a pairing, not a
+  list of saved pairs. Nothing in a saved pair survives that change except its two halves,
+  which have to be split out anyway; keeping the bank means writing that split as a migration.
+- **Wrong home for a bank.** In the state, the bank is replaced by every project the host
+  opens, rewound by host undo, and costs roughly 250 bytes per row. The original's registers
+  are the unit's; a project should carry the registers it uses, not define the bank.
+- **The index was already on notice.** `currentProgram` points into a list task 4 replaces, so
+  a saved index will name a different program once the inventory lands. Adding saved rows to a
+  list whose positions move multiplies that cost for no benefit.
+
+The factory list, the `currentProgram` index in the state and the editor's program box all
+stay; they are the pair view the source does have. `MorphFXProgramCheck` is now a program-box
+check: it builds the editor off-screen, drives the box with
+`setSelectedItemIndex (index, sendNotification)` - the call a pick in the popup ends in - and
+reads the A delay rotary back, so the pick is checked through the window and not only through
+the processor:
 
 ```
-user program state: 19 listed from 1936 bytes, "Renamed" at 210.0000 ms
-user programs: 18 factory rows, 32 saved, 50 listed at the cap
-RESULT userprog=ok
+program box: 18 rows, "Init" -> "Slapback" -> "Init", A delay 0.00 / 120.00 / 0.00 ms
+RESULT progbox=ok
 ```
 
-Thirty-two cases, exit 0. The ones with teeth are the recall and the cap: a delay of 210 ms
-is written, saved, and then has to come back - after switching to Init and back, and again
-in a fresh instance that loads the state, which also lists the same row under the same name.
-The 33rd save is refused rather than overwriting the first row, which still carries its
-rename. Saving does not touch the parameters - the case checks the delay is still 210 ms
-immediately afterwards - so saving a patch cannot change its sound.
+Twenty-seven cases, exit 0. The ones with teeth are the absolute write (Init's 0 ms over
+Slapback's 120 ms) and the box pick: the processor records the row, the box names it, and the
+rotary moves.
 
-The editor's program box is checked in the same binary. `PluginEditor` is built off-screen over
-the same processor, the box is found by its component id and driven with
-`setSelectedItemIndex (index, sendNotification)` - the call a pick in the popup ends in - and the
-A delay rotary is read back through its attachment, with the message loop pumped between steps
-because a parameter reaches a control through an `AsyncUpdater`. Picking Init moves that rotary
-off 210 ms; picking the saved row puts it back.
-
-Driving it exposed a race in the editor's ten-hertz poll. The box's own change notification is
-delivered asynchronously, so a poll tick between the pick and the notification saw a box naming
-one program and a processor on another, snapped the box back, and the pick was lost before its
-handler ever ran. The poll now keeps the program the box last showed and rewrites the selection
-only when the processor itself has moved - a host program change or a restored state.
+Driving the box also exposed a race in the editor's ten-hertz poll. The box's own change
+notification is delivered asynchronously, so a poll tick between the pick and the notification
+saw a box naming one program and a processor on another, snapped the box back, and the pick was
+lost before its handler ever ran. The poll now keeps the program the box last showed and
+rewrites the selection only when the processor itself has moved - a host program change or a
+restored state.
 
 The running standalone can be driven without a mouse, because UI Automation exposes the box's
-invoke action and the popup's rows as menu items; invoking a row is a pick. From the saved
-program, choosing Slapback changed eighteen of the thirty-five displayed values (the two delays
-from 0.00 to 120.00 and 0.00 to 160.00 ms among them) and choosing the saved program again put
-all thirty-five back to the values they held, with only the box's own name different. A pick
-also survives a restart: closed on Init, the app came back up on Init.
+invoke action and the popup's rows as menu items. Picking Slapback from Init moved seventeen of
+the thirty-five rotaries (A delay 0.00 -> 120.00 ms), and picking Init again put all thirty-five
+back. Closing on Slapback and relaunching brought Slapback back with its values, so the pick
+reaches the state and not only the box.
 
-A pick between two rows that hold the same values moves only the name. The saved row in that
-run is one of the ten factory programs whose values equal Init's, which is why switching between
-those two shows no numeric change at all - the Slapback pick is what makes the recall visible.
+A state written by the removed bank still loads. Its `USERPROGRAMS` element is dropped because
+a child the parameter tree does not know would otherwise be copied through every save; the
+parameters are untouched, so the patch loads and only the saved rows are gone. Nothing shipped
+used the bank, so there is nothing to migrate - but a project saved by the removed build loses
+those extra rows and keeps its sound, and an index pointing past the shortened list leaves the
+selection on Init. Measured on the development machine's own settings file, which still held
+the removed build's row and index: the app came up on Init, the popup listed the eighteen
+factory rows and no saved row, and saving after the reload dropped the element.
 
-Two limits are deliberate. A row is a whole A/B pair, because that is what a program is in
-this build: the source's 32 registers hold one effect each and may be paired freely, which
-is a different model and is not implemented. And the cap refuses rather than recycles.
+#### What task 6 needs
+
+Registers are a storage model of their own, not more program rows, and these requirements hold
+whichever shape ships:
+
+1. **A register type**: 32 slots, each one effect - this build's 17 program parameters and the
+   envelope assignment - not a pair. The source ships them holding a duplicate set of the 32
+   presets (S1 p.10); until task 4's dump exists they can only be neutral, so the bank ships
+   empty or all-Init and says so.
+2. **A pairing**: two register indices, A and B, chosen freely, plus the existing morph
+   position, duration and curve. Selecting a factory program writes a pair into the two
+   current registers; choosing a register per side replaces one end. The parameters stay the
+   single source of truth: a register is written into them, not read at audio time.
+3. **Storage with a version**: registers, the pairing and the selected factory row in the
+   state under a versioned schema (task 7's), so a later change is migrated rather than
+   guessed. This is the one duplicate of the parameters that is justified - it is the bank,
+   not a cached copy of the patch - and it needs its own round-trip check.
+4. **Host-list semantics**: the factory pairs stay the program list; a register pairing needs
+   a name or an indication of its own, or it reads as a program that lost its name.
+   `changeProgramName()` then has a question to answer: registers named by the user, or
+   numbered like the unit.
+5. **Editor work**: a register chooser and a store action per side (overwritten, not appended,
+   so no cap refusal), showing which register each end holds.
+6. **Tests**: register round trip and pairing recall in the state, register independence from
+   the parameter tree, overwrite semantics, and the program box unchanged.
+7. **A decision the matrix does not make**: are the 32 registers global to the plugin or per
+   project? The original's are the unit's, and a plugin has no unit, so project state is the
+   only storage that survives - which is what point 3 assumes.
 
 ## Not done yet
 
@@ -212,9 +240,9 @@ is a different model and is not implemented. And the cap refuses rather than rec
   placeholders the matrix replaces. The inventory and ranges are in
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers (task 6): a patch can be saved as a user program and carried in the state
-  (see above), but the source's model - 32 registers holding one effect, paired freely - is
-  not implemented; a saved row here is a whole A/B pair and the list is capped, not
-  recycled. The selection is persisted as an index (see above).
+- User registers (task 6): the source's model - 32 registers holding one effect, paired
+  freely - is not implemented. The saved-pair bank that stood in for it has been removed (see
+  above), so the program list is factory rows only, and the requirements are listed there.
+  The selection stays persisted as an index.
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.

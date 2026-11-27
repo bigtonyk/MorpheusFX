@@ -69,9 +69,9 @@ target_compile_definitions(MorphFXHostCheck PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
-# Program-list check: constructs the processor directly, because a hosted VST3 has no way
-# to ask for a patch to be saved - the list is the processor's, and a host only carries the
-# state the programs travel in. Linking the sources is what makes the saving half testable.
+# Program-box check: constructs the processor and its editor directly, because a hosted VST3
+# can be loaded but has no editor to pick a program in. Linking the sources is what lets the
+# check drive the box and read the control the parameter drives.
 juce_add_console_app(MorphFXProgramCheck PRODUCT_NAME "MorphFXProgramCheck")
 
 target_sources(MorphFXProgramCheck PRIVATE

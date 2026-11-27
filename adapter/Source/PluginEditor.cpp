@@ -20,7 +20,6 @@ constexpr int kProgramLabelWidth = 64;
 constexpr int kProgramChoiceWidth = 180;
 constexpr int kChoiceHeight = 26;
 constexpr int kChoiceInset = 4;
-constexpr int kProgramButtonWidth = 62;
 
 /// Where a parameter sits in kProgramParameters, so the layout can name the two controls
 /// it has to treat differently instead of counting cells.
@@ -171,11 +170,6 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     };
     addAndMakeVisible(m_programChoice);
 
-    // Saving is the editor's job, not the host's: a host can only save the state the
-    // programs travel in, so this is where a patch becomes a program of its own.
-    m_saveProgram.onClick = [this] { askForProgramName(); };
-    addAndMakeVisible(m_saveProgram);
-
     // A host can change the program too, so poll rather than leaving the box showing a
     // program that is no longer loaded.
     startTimerHz(10);
@@ -198,49 +192,10 @@ void PluginEditor::rebuildProgramList()
     m_shownProgram = m_processor.getCurrentProgram();
 }
 
-void PluginEditor::askForProgramName()
-{
-    const int saved = m_processor.getNumPrograms() - m_processor.getNumFactoryPrograms();
-    auto* window = new juce::AlertWindow("Save program", "Name for the current patch:",
-                                         juce::MessageBoxIconType::NoIcon);
-    window->addTextEditor("name", "User " + juce::String(saved + 1));
-    window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-
-    // The window deletes itself when dismissed; the callback runs before it does, so the
-    // box can still be read from it there.
-    window->enterModalState(
-        true,
-        juce::ModalCallbackFunction::create(
-            [safe = juce::Component::SafePointer<PluginEditor>(this), window](int result) {
-                if (result == 1 && safe != nullptr)
-                {
-                    safe->saveProgram(window->getTextEditorContents("name"));
-                }
-            }),
-        true);
-}
-
-void PluginEditor::saveProgram(const juce::String& name)
-{
-    const int index = m_processor.saveUserProgram(name);
-    if (index < 0)
-    {
-        juce::AlertWindow::showMessageBoxAsync(
-            juce::MessageBoxIconType::WarningIcon, "Save program",
-            "The list is full: " + juce::String(PluginProcessor::kMaxUserPrograms) +
-                " user programs are already saved with this patch.");
-        return;
-    }
-
-    rebuildProgramList();
-    m_programChoice.setSelectedItemIndex(index, juce::dontSendNotification);
-}
-
 void PluginEditor::timerCallback()
 {
-    // A restored state can carry a different number of user programs, so the item count is
-    // checked before the selection is compared against the list.
+    // A restored state can come from a build with a different list, so the item count is
+    // checked before the selection is compared against it.
     if (m_programChoice.getNumItems() != m_processor.getNumPrograms())
     {
         rebuildProgramList();
@@ -352,9 +307,6 @@ void PluginEditor::resized()
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));
     m_programChoice.setBounds(programRow.removeFromLeft(kProgramChoiceWidth));
-    programRow.removeFromLeft(kButtonGap);
-    m_saveProgram.setBounds(programRow.removeFromLeft(kProgramButtonWidth)
-                                .withSizeKeepingCentre(kProgramButtonWidth, 22));
     area.removeFromTop(kRowGap);
 
     auto morphRow = area.removeFromTop(kCellHeight);

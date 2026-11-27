@@ -113,11 +113,13 @@ On the running application, not in a test:
   an empty value. The machine was returned to Windows Audio at 48000 Hz and 480 samples afterwards,
   so the saved setup is now that device; a later launch restores it.
 - The program box can be driven without a mouse. UI Automation exposes the box's invoke action
-  and the popup's rows as menu items, and invoking a row is a pick. From the saved program,
-  choosing Slapback changed eighteen of the thirty-five displayed values; choosing the saved
-  program again put all thirty-five back to the values they held, with only the name different.
-  The app was then closed on Init and came back up on Init, so the pick had reached the
-  processor and the saved state, not only the box.
+  and the popup's rows as menu items, and invoking a row is a pick. From Init, choosing
+  Slapback changed seventeen of the thirty-five rotaries; choosing Init again put all
+  thirty-five back. The app was closed on Slapback and came back up on Slapback with its
+  values, so the pick had reached the processor and the saved state, not only the box.
+- A settings file written before the saved-pair bank was removed still loads: the app came up
+  on Init, the popup listed the eighteen factory rows and no saved row, and the next save
+  dropped the old `USERPROGRAMS` element. Only the extra rows are lost; the parameters load.
 
 Not checked: the file has no automated test - `HostCheck` drives the VST3 and never constructs
 this application - and the device-open delay was observed, not timed per driver. The five-second

@@ -37,11 +37,6 @@ private:
     /// both change how many rows there are.
     void rebuildProgramList();
 
-    /// Ask for a name in a modal box, then save the current patch as a user program.
-    /// A fixed 540 px row has nowhere to type a name, and an unnamed program is not worth
-    /// keeping, so the name is asked for rather than generated silently.
-    void askForProgramName();
-    void saveProgram(const juce::String& name);
     /// One labelled rotary bound to a parameter.
     struct Control
     {
@@ -80,8 +75,6 @@ private:
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};
-    /// Saves the current patch as a user program, kept in the state with the rest of it.
-    juce::TextButton m_saveProgram{"Save"};
 
     Control m_position;
     Control m_curve;
