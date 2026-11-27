@@ -126,17 +126,27 @@ held this plugin, and it will not be zero again once one does.
 
 ### Build result
 
-Configured and built in Debug on this machine, both targets:
+Configured and built in Debug on this machine. The plugin targets and both console
+checks come from the adapter's configure; DelayTest is the core project's own target in
+its own build tree:
 
 ```bat
+:: from the repository root, in a VS developer shell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+
 cmake -S adapter -B build\adapter -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build\adapter --target MorphFX_VST3 MorphFX_Standalone
+cmake --build build\adapter --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck MorphFXProgramCheck
 ```
 
 - VST3 bundle: `build\adapter\MorphFX_artefacts\Debug\VST3\MorphFX.vst3`
   (`Contents\x86_64-win\MorphFX.vst3`).
 - Standalone: `build\adapter\MorphFX_artefacts\Debug\Standalone\MorphFX.exe`, which is
   the host-free smoke test.
+- Host check: `build\adapter\MorphFXHostCheck_artefacts\Debug\MorphFXHostCheck.exe`.
+- Program check: `build\adapter\MorphFXProgramCheck_artefacts\Debug\MorphFXProgramCheck.exe`.
+
+The two checks are separate console binaries, not part of the `.vst3`.
 
 Two problems surfaced while getting there, both fixed in the tree:
 
@@ -146,6 +156,34 @@ Two problems surfaced while getting there, both fixed in the tree:
 2. `LNK2019: unresolved external symbol createPluginFilter` when linking the
    Standalone. Every JUCE plugin wrapper links that entry point; `PluginProcessor.cpp`
    now defines it.
+
+### Test commands
+
+```bat
+:: core
+build\src\Tests\DelayTests\DelayTest.exe
+
+:: adapter, against the plugin this tree just built
+build\adapter\MorphFXHostCheck_artefacts\Debug\MorphFXHostCheck.exe build\adapter\MorphFX_artefacts\Debug\VST3\MorphFX.vst3
+build\adapter\MorphFXProgramCheck_artefacts\Debug\MorphFXProgramCheck.exe
+```
+
+The host check takes the built `.vst3` as its argument and loads it the way a host does;
+the other two construct what they test. Each prints its lines and exits 0 on success.
+
+| Command | What it covers |
+| --- | --- |
+| `DelayTest` | The core alone: delay timing across sample rates, feedback and cross-feedback bounds, filter, LFOs, morph interpolation, the allocation probe and the graph-state handoff. No JUCE, no adapter. |
+| `MorphFXHostCheck <vst3>` | The built plugin through JUCE's VST3 hosting: instantiation, the 39 host parameters, processing and the sound, mix, path levels, the second LFO, the envelope, reset, the program list with its bank and envelope assignments, state recall including the program index, cutoff mapping, typed text and the destination's text. |
+| `MorphFXProgramCheck` | The user program list: saving the current patch as a row, its name, recall after switching to another program, rename, the 32-row cap, and the state round trip into a fresh instance. |
+
+`MorphFXProgramCheck` compiles `PluginProcessor.cpp` and `PluginEditor.cpp` into its own
+console binary rather than loading the plugin, because a hosted VST3 has no way to ask
+for the current patch to be saved - the list belongs to the processor. It needs no host
+and no audio device; see `Phase-3-Classic-Mode.md` for what it measured.
+
+Only `DelayTest` is registered with CTest (`ctest --test-dir build`). The two adapter
+checks are run directly, and the host check needs the path to the bundle it should load.
 
 ### Host verification
 
