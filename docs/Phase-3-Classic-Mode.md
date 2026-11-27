@@ -220,10 +220,11 @@ The dump behind them is task 4's, `kPresetDump` in the processor: sixteen panel 
 preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, ECHO 2 /,
 FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
 1-64, with 0 for a cell no source states. Four controls have their transfer written - MIX,
-MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between - and one
-has a value to carry: the manual quotes Choir B's MIX as 17, which the fill reads as
-16/63 = 0.254. The other 511 cells are unread, not guessed - no
-document prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
+MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between - and two
+have a value to carry: 1A Reflexion's MIX reads 1 from a front panel (the owner's reading,
+27 November 2026), which the fill reads as 0, and the manual quotes Choir B's MIX as 17,
+which it reads as 16/63 = 0.254. The other 510 cells are unread, not guessed - no document
+prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
 sheet's row order - row i is slot i, so a transcribed sheet row lands in the row of the same
 number. The unread rule is enforced at build time rather than by comment: `kPresetDump` must
 have one row per slot (`static_assert`), the columns must be the enum's sixteen
@@ -235,10 +236,10 @@ For the cells no source states, the slots take the handoff's seeds:
 (`juce_add_binary_data`), parsed once at startup into a table of the same shape, and matched to
 the sheet's columns by control name - the handoff lists Echo 1 first and this table lists MIX
 first, so position means nothing. **A cell the dump fills wins over the seed of the same cell**:
-10B plays MIX 17's 16/63, not the handoff's 42, so a reading is never overridden by provisional
-data. The seeds are never written into `kPresetDump`, which stays the verified record: coverage
-still sees one filled cell, and a reading for a cell that already has a seed replaces it in the
-bank without editing the handoff.
+1A plays MIX 1's 0, not the handoff's 39/63, and 10B plays MIX 17's 16/63, not the handoff's
+42, so a reading is never overridden by provisional data. The seeds are never written into
+`kPresetDump`, which stays the verified record: coverage sees two filled cells, and a reading
+for a cell that already has a seed replaces it in the bank without editing the handoff.
 
 The seeds reach only the four controls that have a transfer; the rest of a seeded slot plays the
 engine default until those transfers exist. What the source describes structurally rather than
@@ -269,8 +270,9 @@ two checkable:
    with whatever the fill does, so it cannot stand in for this entry.
 
 The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE are mapped
-(1 = 0, 64 = 1, linear), and only Choir B's MIX has a reading, so the pin table holds one
-entry. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
+(1 = 0, 64 = 1, linear), and two cells have readings - 1A's front-panel MIX = 1 and Choir B's
+manual MIX = 17 - so the pin table holds two entries. The 1A entry is the one that exercises
+the precedence with data read off a unit: its expected value is 0, against a seed of 39/63. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
 resonances stays on the sheet until the tempo input and the per-effect role bindings those
 need exist - transcribing it into the table alone would put a number in a slot that no
 parameter reads.
@@ -364,12 +366,12 @@ register bytes: 1309 with no stored slot, 1962 with 2 stored slots
 RESULT registers=ok
 ```
 
-Seventy cases, exit 0. A slot is read the way a user reaches it - select it into an end,
+Seventy-one cases, exit 0. A slot is read the way a user reaches it - select it into an end,
 then read the parameters - so a slot the selection cannot play fails even when its bytes are
 right. Every slot is also compared with the effect it ships with, so transcribing a sheet row
-cannot make the check wrong about the slots it did not touch; the one value a source quotes is
-read back through the bank instead - slot 26 must play Choir B's 16/63 - so a fill that ignored
-the dump, or a table whose rows moved, fails there. That replaced the check's private look into the slot array, so the accessor behind it
+cannot make the check wrong about the slots it did not touch; the values sources state are read
+back through the bank instead - slot 1 must play 1A's 0 and slot 26 must play Choir B's 16/63 -
+so a fill that ignored the dump, or a table whose rows moved, fails there. That replaced the check's private look into the slot array, so the accessor behind it
 (`getRegisterValues()`) is gone from the processor, and the trivial `getNumRegisters()` went
 with it: callers use `kNumRegisters` and the selection path. The cases that carry weight are the
 pairing (A and B choose different slots, each end plays its own, a factory program clears
@@ -478,7 +480,7 @@ Built: the 32-slot bank, the presets the dump fills it with, free pairing, stori
 either end, the versioned state element with its round trip, the editor's per-side chooser,
 store and summary, and the numbering decision above. Not built:
 
-- **The values the sources do not print.** 511 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
+- **The values the sources do not print.** 510 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
   is the reading sheet, and each transcribed value is one line in `kPresetDump`.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.

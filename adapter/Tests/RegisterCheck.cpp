@@ -107,8 +107,11 @@ struct TranscribedValue
 };
 
 constexpr TranscribedValue kTranscribedValues[]{
-    // 10B Choir: the manual quotes MIX as 17 of 64; 1 = dry and 64 = wet, linear, so
-    // (17 - 1) / 63 = 16/63. The other 511 cells are unread, so they have no pin yet.
+    // 1A Reflexion: MIX reads 1 of 64 from the front panel (owner's reading, 27 November
+    // 2026); 1 = dry and 64 = wet, linear, so (1 - 1) / 63 = 0. The handoff's seed for the
+    // same cell is 40, so the slot must play 0 rather than 39/63.
+    {0, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 0.0f},
+    // 10B Choir: the manual quotes MIX as 17 of 64; (17 - 1) / 63 = 16/63.
     {25, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 16.0f / 63.0f},
 };
 
@@ -174,20 +177,21 @@ int main()
     }
     check(slotMismatches == 0, "every slot plays the effect it ships with");
 
-    // The handoff's seeds fill the cells the dump leaves unread, through the same linear
-    // transfers, so a slot plays a whole preset rather than four empty controls.
+    // The seeds fill the cells no reading covers, through the same linear transfers, so a slot
+    // plays a whole preset rather than four empty controls. 1A's MIX is the exception: the
+    // reading is 1, so the slot plays 0 (fully dry) where the seed would have been 39/63.
     (void) processor.selectRegister('b', 0);
-    check(sameValue(parameterValue(processor, MorphFX::ParameterId::Mix, 'b'), 39.0f / 63.0f) &&
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::Mix, 'b'), 0.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::ModFxLevel, 'b'),
                         41.0f / 63.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::EchoFxLevel, 'b'),
                         17.0f / 63.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::Envelope, 'b'),
                         31.0f / 63.0f),
-          "slot 1 plays the handoff's provisional values");
+          "slot 1 plays its reading for MIX and the handoff's seeds for the rest");
 
-    // And a verified cell wins over a seed in the same slot: the manual's 10B MIX is 17, the
-    // handoff's is 42, so the slot must play 16/63 while the rest of its row stays seeded.
+    // The same precedence on the manual's quote: 10B MIX is 17 where the handoff's is 42, so
+    // the slot must play 16/63 while the rest of its row stays seeded.
     (void) processor.selectRegister('b', 25);
     check(sameValue(parameterValue(processor, MorphFX::ParameterId::Mix, 'b'), 16.0f / 63.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::ModFxLevel, 'b'),

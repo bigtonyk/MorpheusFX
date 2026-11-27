@@ -166,12 +166,16 @@ constexpr ControlTransfer kControlTransfers[]{
 /// 1A-16A and rows 16-31 are 1B-16B - the panel's two banks, in the sheet's row order, so a
 /// transcribed sheet row lands in the row of the same number.
 ///
-/// What is filled is what a source states. The manual's text quotes one stored value - Choir
-/// B's MIX = 17 - and no document prints the rest: 511 of the 512 cells need a person at a
-/// unit reading PARAMETER and VALUE. A cell left at 0 is unread, not a guess; that slot keeps
-/// the engine default for the control until someone reads it and fills the sheet.
+/// What is filled is what a source states. Two cells are read: 1A's MIX = 1 from a front
+/// panel, and Choir B's MIX = 17 quoted by the manual. No document prints the rest: 510 of the
+/// 512 cells need a person at a unit reading PARAMETER and VALUE. A cell left at 0 is unread,
+/// not a guess; that slot keeps the engine default for the control until someone reads it and
+/// fills the sheet.
 constexpr std::array<PresetDump, PluginProcessor::kNumRegisters> kPresetDump{{
-    unread, // 1A
+    // 1A Reflexion: MIX = 1 read from the front panel (owner's reading, 27 November 2026).
+    // Panel 1 is fully dry, so the slot plays 0 where the handoff's seed would have made it
+    // 39/63 - the precedence in `slotPanelValue()`, exercised by a reading rather than a quote.
+    {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, // 1A
     unread, // 2A
     unread, // 3A
     unread, // 4A
