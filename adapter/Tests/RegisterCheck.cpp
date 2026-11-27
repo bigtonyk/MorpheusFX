@@ -94,6 +94,23 @@ int bankRows(const juce::MemoryBlock& state)
     return registers != nullptr ? registers->getNumChildElements() : -1;
 }
 
+/// One value a source states, pinned the way a user reaches it: play the slot, read the
+/// parameter. Every cell transcribed into kPresetDump needs an entry here - a comparison
+/// against shippedRegister() agrees with the fill whatever the fill does, so it cannot stand
+/// in for this.
+struct TranscribedValue
+{
+    int slot;
+    MorphFX::ParameterId parameter;
+    float expected;
+};
+
+constexpr TranscribedValue kTranscribedValues[]{
+    // 10B Choir: the manual quotes MIX as 17 of 64; 1 = dry and 64 = wet, linear, so
+    // (17 - 1) / 63 = 16/63. The other 511 cells are unread, so they have no pin yet.
+    {25, MorphFX::ParameterId::Mix, 16.0f / 63.0f},
+};
+
 std::size_t parameterSlot(MorphFX::ParameterId id)
 {
     for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
@@ -113,8 +130,8 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
 
     int failures = 0;
-    const auto check = [&failures](bool condition, const char* what) {
-        std::printf("[%s] %s\n", condition ? "PASS" : "FAIL", what);
+    const auto check = [&failures](bool condition, const juce::String& what) {
+        std::printf("[%s] %s\n", condition ? "PASS" : "FAIL", what.toRawUTF8());
         if (!condition)
         {
             ++failures;
@@ -158,18 +175,20 @@ int main()
 
     const std::size_t destinationSlot = parameterSlot(MorphFX::ParameterId::EnvelopeDestination);
     const std::size_t amountSlot = parameterSlot(MorphFX::ParameterId::EnvelopeAmount);
-    const std::size_t mixSlot = parameterSlot(MorphFX::ParameterId::Mix);
     const PluginProcessor::Register pairOneA = slotAsPlayed(processor, 'a', 0);
     check(destinationSlot < PluginProcessor::kProgramParameterCount &&
               sameValue(pairOneA[destinationSlot], 1.0f) &&
               sameValue(pairOneA[amountSlot], 1.0f),
           "slot 1 plays preset 1A with the envelope role the sources describe");
-    const PluginProcessor::Register choirB = slotAsPlayed(processor, 'a', 25);
-    // The one value a source quotes, read through the bank - the read a user gets - so a fill
-    // that ignored the dump cannot pass by agreeing with itself.
-    check(mixSlot < PluginProcessor::kProgramParameterCount &&
-              sameValue(choirB[mixSlot], 16.0f / 63.0f),
-          "slot 26 plays Choir B, whose MIX the manual quotes as 17 of 64");
+    // Each transcribed value is read back through the bank, so a fill that stopped applying
+    // the dump - or a reading transcribed into the wrong slot - fails here.
+    for (const TranscribedValue& value : kTranscribedValues)
+    {
+        (void) processor.selectRegister('a', value.slot);
+        check(sameValue(parameterValue(processor, value.parameter, 'a'), value.expected),
+              "slot " + juce::String(value.slot + 1) + " plays the transcribed " +
+                  PluginProcessor::parameterName(value.parameter));
+    }
 
     // Storing an end back into the slot it was selected from writes the effect that slot
     // already holds, so it must not add a row - true whatever that effect is.

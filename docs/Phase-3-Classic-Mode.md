@@ -236,6 +236,23 @@ reaches the slots: the seven sides the matrix records an envelope role for take 
 destination and amount from the pair table, which is why eight of the 32 slots differ from
 neutral.
 
+#### Transcribing a reading
+
+A front-panel value enters the build in three places, and the third is what makes the first
+two checkable:
+
+1. the sheet cell it was read into, `Phase-3-Preset-Sheet.csv`;
+2. `kPresetDump`, row = slot, column = `ControlIndex`;
+3. one `kTranscribedValues` entry in `MorphFXRegisterCheck` - the slot, the parameter, and the
+   engine value the control's transfer produces - which plays the slot and reads the
+   parameter back, the read a user gets. A comparison against `shippedRegister()` would agree
+   with whatever the fill does, so it cannot stand in for this entry.
+
+The transfer is written before the row: today only MIX is mapped (1 = dry, 64 = wet, linear),
+so Choir B's 17 is the only cell with a value to compare and the pin table holds one entry. A
+reading for a control whose transfer does not exist yet stays on the sheet - transcribing it
+into the table alone would put a number in a slot that no parameter reads.
+
 The calls are `selectRegister(side, index)` and `storeRegister(side, index)`. A selection
 writes the slot's seventeen values into that end's parameters with `setValueNotifyingHost()`,
 exactly as a program writes a pair, and records the slot; a store copies the end's current
