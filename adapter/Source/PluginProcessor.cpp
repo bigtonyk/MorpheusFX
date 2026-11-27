@@ -172,9 +172,10 @@ constexpr ControlTransfer kControlTransfers[]{
 /// not a guess; that slot keeps the engine default for the control until someone reads it and
 /// fills the sheet.
 constexpr std::array<PresetDump, PluginProcessor::kNumRegisters> kPresetDump{{
-    // 1A Reflexion: MIX = 1 read from the front panel (owner's reading, 27 November 2026).
-    // Panel 1 is fully dry, so the slot plays 0 where the handoff's seed would have made it
-    // 39/63 - the precedence in `slotPanelValue()`, exercised by a reading rather than a quote.
+    // 1A Reflexion: MIX = 1, the owner's reading of 27 November 2026 (unit and firmware not
+    // recorded). Panel 1 is fully dry, so the slot plays 0 where the handoff's seed would have
+    // made it 39/63 - the precedence in `slotPanelValue()`, exercised by a reading rather than
+    // a quote.
     {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, // 1A
     unread, // 2A
     unread, // 3A

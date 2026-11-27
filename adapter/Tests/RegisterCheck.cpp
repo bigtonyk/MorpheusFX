@@ -107,9 +107,9 @@ struct TranscribedValue
 };
 
 constexpr TranscribedValue kTranscribedValues[]{
-    // 1A Reflexion: MIX reads 1 of 64 from the front panel (owner's reading, 27 November
-    // 2026); 1 = dry and 64 = wet, linear, so (1 - 1) / 63 = 0. The handoff's seed for the
-    // same cell is 40, so the slot must play 0 rather than 39/63.
+    // 1A Reflexion: MIX reads 1 of 64 (owner's reading, 27 November 2026; unit and firmware
+    // not recorded); 1 = dry and 64 = wet, linear, so (1 - 1) / 63 = 0. The handoff's seed for
+    // the same cell is 40, so the slot must play 0 rather than 39/63.
     {0, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 0.0f},
     // 10B Choir: the manual quotes MIX as 17 of 64; (17 - 1) / 63 = 16/63.
     {25, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 16.0f / 63.0f},

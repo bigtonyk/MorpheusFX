@@ -221,8 +221,9 @@ preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, EC
 FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
 1-64, with 0 for a cell no source states. Four controls have their transfer written - MIX,
 MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between - and two
-have a value to carry: 1A Reflexion's MIX reads 1 from a front panel (the owner's reading,
-27 November 2026), which the fill reads as 0, and the manual quotes Choir B's MIX as 17,
+have a value to carry: 1A Reflexion's MIX reads 1 (the owner's reading, 27 November 2026;
+unit and firmware not recorded), which the fill reads as 0, and the manual quotes Choir B's
+MIX as 17,
 which it reads as 16/63 = 0.254. The other 510 cells are unread, not guessed - no document
 prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
 sheet's row order - row i is slot i, so a transcribed sheet row lands in the row of the same
@@ -272,7 +273,8 @@ two checkable:
 The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE are mapped
 (1 = 0, 64 = 1, linear), and two cells have readings - 1A's front-panel MIX = 1 and Choir B's
 manual MIX = 17 - so the pin table holds two entries. The 1A entry is the one that exercises
-the precedence with data read off a unit: its expected value is 0, against a seed of 39/63. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
+the precedence with a supplied reading rather than a quote: its expected value is 0, against a
+seed of 39/63. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
 resonances stays on the sheet until the tempo input and the per-effect role bindings those
 need exist - transcribing it into the table alone would put a number in a slot that no
 parameter reads.
