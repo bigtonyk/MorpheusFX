@@ -181,6 +181,26 @@ int main()
               sameValue(pairOneA[destinationSlot], 1.0f) &&
               sameValue(pairOneA[amountSlot], 1.0f),
           "slot 1 plays preset 1A with the envelope role the sources describe");
+    // The linear transfers, at the three points that pin a straight line: 1 -> 0, 17 -> 16/63
+    // and 64 -> 1. A control that needs tempo or a role binding has no transfer and says -1.
+    const auto transferIsLinear = [](PluginProcessor::PresetControl control) {
+        return sameValue(PluginProcessor::presetControlValue(control, 1), 0.0f) &&
+               sameValue(PluginProcessor::presetControlValue(control, 17), 16.0f / 63.0f) &&
+               sameValue(PluginProcessor::presetControlValue(control, 64), 1.0f);
+    };
+    check(transferIsLinear(PluginProcessor::PresetControl::ModFxLevel),
+          "MOD FX LVL turns panel 1-64 into 0-1, linearly");
+    check(transferIsLinear(PluginProcessor::PresetControl::EchoFxLevel),
+          "ECHO FX LVL turns panel 1-64 into 0-1, linearly");
+    check(transferIsLinear(PluginProcessor::PresetControl::Envelope),
+          "ENVELOPE turns panel 1-64 into 0-1, linearly");
+    check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 17),
+                    -1.0f) &&
+              sameValue(
+                  PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Resonance1, 17),
+                  -1.0f),
+          "the controls that need tempo or a role binding have no transfer yet");
+
     // Each transcribed value is read back through the bank, so a fill that stopped applying
     // the dump - or a reading transcribed into the wrong slot - fails here.
     for (const TranscribedValue& value : kTranscribedValues)

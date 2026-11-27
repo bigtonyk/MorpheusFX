@@ -178,6 +178,13 @@ public:
     ///        every filled cell with a read-back through the bank.
     static int presetDumpCell(std::size_t slot, PresetControl control);
 
+    /// @brief The engine value one panel reading becomes through its control's transfer, or
+    ///        -1 for a control whose transfer this build does not have yet. The linear
+    ///        controls (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE; the
+    ///        echo divisions, morph rates, feedbacks, depths and resonances wait for the
+    ///        tempo input and the per-effect role bindings.
+    static float presetControlValue(PresetControl control, int panelValue);
+
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
     ///        effect. Nothing is cached or stored, so the text cannot drift from the bank.

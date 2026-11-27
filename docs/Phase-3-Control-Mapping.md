@@ -276,6 +276,11 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Assumption (unit) |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
 
+Implemented so far: rows 1, 3, 4 and 6, as `PluginProcessor::presetControlValue` - the adapter's
+preset fill applies them to a dump reading, so a reading for those four controls has an engine
+value to pin through the bank. Rows 5 and 7-16 wait for the tempo input and the per-effect role
+bindings they name, and until then a reading for them cannot be transcribed.
+
 ## Deviations ledger
 
 Collected in one place, because each of these will be audible or visible somewhere:

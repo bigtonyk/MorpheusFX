@@ -142,6 +142,22 @@ static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
 
 constexpr PresetDump unread{};
 
+/// The controls whose transfer this build applies: panel 1 to 0 and 64 to 1, linear between
+/// (`Phase-3-Control-Mapping.md` rows 1, 3, 4 and 6). Each entry names the parameter the
+/// reading lands in, so a reading reaches the same slot values a store would.
+struct ControlTransfer
+{
+    PresetControl control;
+    MorphFX::ParameterId parameter;
+};
+
+constexpr ControlTransfer kControlTransfers[]{
+    {PresetControl::Mix, MorphFX::ParameterId::Mix},
+    {PresetControl::ModFxLevel, MorphFX::ParameterId::ModFxLevel},
+    {PresetControl::EchoFxLevel, MorphFX::ParameterId::EchoFxLevel},
+    {PresetControl::Envelope, MorphFX::ParameterId::Envelope},
+};
+
 /// Phase 3 task 4's preset dump: one row per slot, row i being slot i. Rows 0-15 are presets
 /// 1A-16A and rows 16-31 are 1B-16B - the panel's two banks, in the sheet's row order, so a
 /// transcribed sheet row lands in the row of the same number.
@@ -316,11 +332,16 @@ PluginProcessor::Register presetEffect(std::size_t slot)
 
     const bool bSide = slot >= kPairCount;
     const std::size_t pair = bSide ? slot - kPairCount : slot;
-    // MIX is the one control with a decided transfer and a quoted preset value: 1 = dry,
-    // 64 = wet, linear between them (`Phase-3-Control-Mapping.md`, row 1).
-    if (const int mix = kPresetDump[slot][controlColumn(PresetControl::Mix)]; mix > 0)
+    // Every control with a decided transfer takes its reading through it; a control without
+    // one has nowhere in the slot to put the number and is left at the neutral value.
+    for (const ControlTransfer& transfer : kControlTransfers)
     {
-        values[programSlot(MorphFX::ParameterId::Mix)] = static_cast<float>(mix - 1) / 63.0f;
+        const int reading = kPresetDump[slot][controlColumn(transfer.control)];
+        if (reading > 0)
+        {
+            values[programSlot(transfer.parameter)] =
+                PluginProcessor::presetControlValue(transfer.control, reading);
+        }
     }
 
     const EnvelopeAssignment& assignment =
@@ -655,6 +676,19 @@ int PluginProcessor::presetDumpCell(std::size_t slot, PresetControl control)
         return 0;
     }
     return kPresetDump[slot][controlColumn(control)];
+}
+
+float PluginProcessor::presetControlValue(PresetControl control, int panelValue)
+{
+    for (const ControlTransfer& transfer : kControlTransfers)
+    {
+        if (transfer.control == control)
+        {
+            // One law for all four: the panel's 1 is the parameter's 0 and its 64 is 1.
+            return (static_cast<float>(panelValue) - 1.0f) / 63.0f;
+        }
+    }
+    return -1.0f;
 }
 
 juce::String PluginProcessor::describeRegister(int index) const

@@ -219,9 +219,10 @@ slot 16+n holds nB, the two banks the front panel numbers.
 The dump behind them is task 4's, `kPresetDump` in the processor: sixteen panel values per
 preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, ECHO 2 /,
 FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
-1-64, with 0 for a cell no source states. What it extracts today is one stored value: the
-manual quotes Choir B's MIX as 17, and the fill reads it through the mapped control (1 = dry,
-64 = wet, linear, so 16/63 = 0.254). The other 511 cells are unread, not guessed - no
+1-64, with 0 for a cell no source states. Four controls have their transfer written - MIX,
+MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between - and one
+has a value to carry: the manual quotes Choir B's MIX as 17, which the fill reads as
+16/63 = 0.254. The other 511 cells are unread, not guessed - no
 document prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
 sheet's row order - row i is slot i, so a transcribed sheet row lands in the row of the same
 number. The unread rule is enforced at build time rather than by comment: `kPresetDump` must
@@ -248,10 +249,12 @@ two checkable:
    parameter back, the read a user gets. A comparison against `shippedRegister()` would agree
    with whatever the fill does, so it cannot stand in for this entry.
 
-The transfer is written before the row: today only MIX is mapped (1 = dry, 64 = wet, linear),
-so Choir B's 17 is the only cell with a value to compare and the pin table holds one entry. A
-reading for a control whose transfer does not exist yet stays on the sheet - transcribing it
-into the table alone would put a number in a slot that no parameter reads.
+The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE are mapped
+(1 = 0, 64 = 1, linear), and only Choir B's MIX has a reading, so the pin table holds one
+entry. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
+resonances stays on the sheet until the tempo input and the per-effect role bindings those
+need exist - transcribing it into the table alone would put a number in a slot that no
+parameter reads.
 
 The coverage is enforced too: the check walks every cell of `kPresetDump` through
 `presetDumpCell()` and fails, naming the slot, the column and the value, if a filled cell has no
