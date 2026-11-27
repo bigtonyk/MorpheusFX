@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Write docs/Phase-3-Preset-Candidates.csv from the handoff JSON.
+
+The candidates are provisional seeds, not readings: the file exists so a hardware capture can be
+compared against an estimate, and nothing here is ever transcribed into kPresetDump.
+
+Usage, from the repository root (standard library only, no dependencies):
+
+    python tools/make_preset_candidates.py
+
+Rows and columns follow docs/Phase-3-Preset-Sheet.csv: preset, side, pair, the sixteen controls
+in the sheet's order, then a source column naming the JSON. The JSON numbers its parameters from
+Echo 1 and lists A and B interleaved, so values are matched by control name and by (preset
+number, bank) rather than by position.
+
+The script refuses to write anything it cannot vouch for: a sheet column the JSON does not name,
+a value outside 1-64, or a row whose label disagrees with its side or pair column stops it.
+"""
+
+import csv
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SHEET = ROOT / "docs" / "Phase-3-Preset-Sheet.csv"
+HANDOFF = ROOT / "docs" / "vortex-preset-agent-handoff" / "vortex-factory-presets-provisional.json"
+OUTPUT = ROOT / "docs" / "Phase-3-Preset-Candidates.csv"
+
+SOURCE = "provisional-json"
+
+
+def key(name):
+    """Compare control names across the two files: 'Mod FX Level' and 'MOD FX LVL' are one."""
+    return name.lower().replace(" ", "").replace("/", "").replace("level", "lvl")
+
+
+def main():
+    with SHEET.open(encoding="utf-8", newline="") as f:
+        sheet = list(csv.reader(f))
+    with HANDOFF.open(encoding="utf-8") as f:
+        handoff = json.load(f)
+
+    header, rows = sheet[0], sheet[1:]
+    controls = header[3:]
+    json_names = {key(name): name for name in handoff["parameterOrder"]}
+
+    unknown = [c for c in controls if key(c) not in json_names]
+    if unknown:
+        raise SystemExit("sheet columns the JSON does not name: %s" % ", ".join(unknown))
+
+    presets = {(p["presetNumber"], p["bank"]): p for p in handoff["presets"]}
+
+    out = []
+    for label, side, pair, *_ in rows:
+        number, bank = int(label[:-1]), label[-1]
+        if number != int(pair) or bank != side:
+            raise SystemExit(f"row {label} disagrees with its side or pair column")
+
+        preset = presets[(number, bank)]
+        values = [preset["parameters"][json_names[key(c)]] for c in controls]
+        outside = [v for v in values if not 1 <= v <= 64]
+        if outside:
+            raise SystemExit(f"{label} has {outside[0]} outside 1-64")
+
+        out.append([label, side, pair] + [str(v) for v in values] + [SOURCE])
+
+    with OUTPUT.open("w", encoding="utf-8", newline="\n") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(header + ["source"])
+        writer.writerows(out)
+
+    print(f"wrote {OUTPUT.relative_to(ROOT)}: {len(out)} rows, {len(header) + 1} columns")
+
+
+if __name__ == "__main__":
+    main()

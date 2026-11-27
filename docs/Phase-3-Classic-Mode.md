@@ -262,7 +262,10 @@ rows and 16 columns, in the same order, filled from
 `provisional-json` on every row. Those numbers are seeds the handoff calls speculative, not
 readings, and one of them contradicts a reading: the file's 10B MIX is 42 where the manual says
 17. Nothing in it is transcribed - the cells exist to be compared with a real reading when one
-arrives, and the reading wins.
+arrives, and the reading wins. Regenerate it with `python tools/make_preset_candidates.py`
+(`tools/README.md` has the details); the script refuses a sheet column the JSON does not name, a
+value outside 1-64, or a row whose label disagrees with its side or pair column, and it produces
+the same bytes every run.
 
 The coverage is enforced too: the check walks every cell of `kPresetDump` through
 `presetDumpCell()` and fails, naming the slot, the column and the value, if a filled cell has no
