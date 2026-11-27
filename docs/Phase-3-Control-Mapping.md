@@ -224,7 +224,7 @@ writer:
 |---|---|---|
 | Program load (host program parameter, editor box) or state recall | overwritten with values derived from the program's two rates | recomputed from the divisions and the current tap, written to both sides |
 | Host automation or editor edit | applies immediately, persists | applies immediately, persists |
-| Tempo change | untouched (the rates are in seconds) | recomputed and rewritten, overwriting what is in the parameters |
+| Tempo change | untouched (the rates are in seconds) | recomputed and rewritten on an unpaired end; a register-paired end is left alone |
 | Morph in progress | not restarted; position untouched | endpoints replaced, position untouched; the 20 ms ramp takes the step |
 
 **Loading a program** is authoritative and happens once: it writes both morph ends'

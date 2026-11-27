@@ -424,6 +424,7 @@ drives the playhead path for one block with a `FixedPlayHead`:
 [PASS] a program without divisions keeps its milliseconds
 [PASS] no division is -1, and the resolver clamps to the delay range
 [PASS] a playhead's tempo reaches the resolve through the message thread
+[PASS] a tempo change leaves a register-paired end alone
 ```
 
 The first loads Pair 1 at 120 bpm and reads 62.50 and 125.00 ms on both sides; the second moves
@@ -431,8 +432,10 @@ the tempo to 65 bpm and reads 115.38 and 230.77; the third moves Slapback to 90 
 120 and 240 ms untouched; the fourth pins division 0 as -1 and a 20 bpm tap (3000 ms) clamped to
 2000. The fifth gives the processor a playhead reporting 120 bpm, runs one prepared block and
 pumps the message loop, then reads 62.50 - the whole hop, capture in the block and the parameter
-write outside it, not only the resolver. `registers=ok`, `progbox=ok` and every host line are
-unchanged.
+write outside it, not only the resolver. The sixth pairs slot 1 into A while Pair 1 is current,
+moves the tempo from 120 to 65 and finds A's 0/0 untouched while B re-resolves to 115.38/230.77,
+which is what makes the skip per end rather than per change. `registers=ok`, `progbox=ok` and
+every host line are unchanged.
 
 **What this slice does not do.**
 
@@ -440,8 +443,9 @@ unchanged.
   ECHO 1/2, because a register slot holds milliseconds fixed when the slot is filled; a reading
   for those columns needs a tempo-aware fill and a rule for what a slot means after a tempo
   change. The program path above is the half that does not depend on a reading.
-- **A tempo change rewrites both ends' delays from the current program,** as D11 says, even if
-  an end was paired to a register. A register is a stored effect in milliseconds; nothing
-  re-resolves it.
+- **A tempo change follows the program only on an end that is not paired to a register.** A
+  register is a stored effect in milliseconds, so the paired end is left exactly as the user
+  selected it while the other end re-resolves. A program load is unaffected: it clears the
+  pairing and writes both ends.
 - **No tap-tempo control.** The tap is the host's quarter note; 65 bpm is the fallback.
 - **Nothing is listened to.** These are parameter reads, not renders.

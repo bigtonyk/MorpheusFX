@@ -239,8 +239,12 @@ private:
     void refreshTempo();
 
     /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
-    /// program without divisions keeps the milliseconds its row stores.
-    void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm);
+    /// program without divisions keeps the milliseconds its row stores. With
+    /// `skipRegisterPairedSides`, an end the user paired to a register is not written: a tempo
+    /// change must not replace their effect, while a program load (which clears the pairing)
+    /// still writes both ends.
+    void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
+                             bool skipRegisterPairedSides);
 
     /// Publish the automated morph targets into the engine. Control thread work per
     /// block: atomic stores, no allocation.

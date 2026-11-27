@@ -781,7 +781,7 @@ void PluginProcessor::setCurrentProgram(int index)
     // A program's echo divisions resolve against the tempo in force now; a row without
     // divisions keeps the milliseconds it stores, which is the free mode D7 leaves open.
     const double bpm = m_hostBpm.load(std::memory_order_relaxed);
-    writeDelayDivisions(program.divisions, bpm);
+    writeDelayDivisions(program.divisions, bpm, false);
     m_resolvedBpm.store(bpm, std::memory_order_relaxed);
 
     m_currentProgram.store(index, std::memory_order_relaxed);
@@ -812,7 +812,8 @@ float PluginProcessor::delayMsForDivision(int division, double bpm)
                         tapMs / static_cast<float>(division));
 }
 
-void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm)
+void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
+                                          bool skipRegisterPairedSides)
 {
     const std::size_t firstLine = programSlot(MorphFX::ParameterId::DelayTimeAMs);
     const std::size_t secondLine = programSlot(MorphFX::ParameterId::DelayTimeBMs);
@@ -822,6 +823,15 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
 
     for (std::size_t side = 0; side < 2; ++side)
     {
+        // A tempo change leaves a register-paired end alone: the register is the user's
+        // effect, and its milliseconds are not the current program's divisions. A program
+        // load passes false - it clears the pairing and has always written both ends.
+        if (skipRegisterPairedSides &&
+            m_registerForSide[side].load(std::memory_order_relaxed) >= 0)
+        {
+            continue;
+        }
+
         for (std::size_t line = 0; line < 2; ++line)
         {
             const int division = divisions[2 * side + line];
@@ -859,7 +869,7 @@ void PluginProcessor::refreshTempo()
     const int index = m_currentProgram.load(std::memory_order_relaxed);
     if (juce::isPositiveAndBelow(index, getNumPrograms()))
     {
-        writeDelayDivisions(kPrograms[static_cast<std::size_t>(index)].divisions, bpm);
+        writeDelayDivisions(kPrograms[static_cast<std::size_t>(index)].divisions, bpm, true);
     }
 }
 

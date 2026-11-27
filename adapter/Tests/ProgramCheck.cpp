@@ -168,6 +168,26 @@ int main()
         processor.setPlayHead(nullptr);
         processor.releaseResources();
 
+        // A tempo change follows the program only on an end the user has not paired to a
+        // register. A's slot 1 holds the neutral delays (0/0), so writing B's division result
+        // into it would be visible; B stays unpaired and must re-resolve.
+        check(processor.selectRegister('a', 0),
+              "a register can be paired while a program with divisions is current");
+        const float pairedDelayA =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const float pairedDelayB =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a');
+        processor.setHostTempo(65.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        pairedDelayA) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                            pairedDelayB) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            divisionMs(65.0, 8)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            divisionMs(65.0, 4)),
+              "a tempo change leaves a register-paired end alone");
+
         // Leave the instance the editor block expects: Init, at the default tempo.
         processor.setCurrentProgram(0);
         processor.setHostTempo(65.0);
