@@ -11,7 +11,9 @@
 #include <juce_events/juce_events.h>
 
 #include "Parameter.h"
+#include "PluginProcessor.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -145,6 +147,76 @@ juce::MemoryBlock componentStateBytes(const juce::MemoryBlock& hostState)
         return {};
     }
     return decoded;
+}
+
+/// The plugin's state put back inside the host's envelope at <IComponent>: what a host reads
+/// when it opens a project, and the only level at which a path can be built that the plugin
+/// itself would never write.
+juce::MemoryBlock hostStateWithPluginState(const juce::MemoryBlock& hostState,
+                                           const juce::XmlElement& pluginXml)
+{
+    auto hostXml = juce::AudioProcessor::getXmlFromBinary(hostState.getData(),
+                                                         static_cast<int>(hostState.getSize()));
+    if (hostXml == nullptr)
+    {
+        return {};
+    }
+    auto* const component = hostXml->getChildByName("IComponent");
+    if (component == nullptr)
+    {
+        return {};
+    }
+
+    juce::MemoryBlock pluginBytes;
+    juce::AudioProcessor::copyXmlToBinary(pluginXml, pluginBytes);
+    // setText() only works on text elements, so the old text child is removed and the new one
+    // added; the wrapper reads the element's sub-text, which is exactly that child.
+    component->deleteAllTextElements();
+    component->addTextElement(pluginBytes.toBase64Encoding());
+
+    juce::MemoryBlock modified;
+    juce::AudioProcessor::copyXmlToBinary(*hostXml, modified);
+    return modified;
+}
+
+/// Compare the register rows two plugin states carry, by index and value. `nullptr` is a
+/// failure: a state that came through the host must always save its bank.
+bool banksEqual(const juce::XmlElement* first, const juce::XmlElement* second)
+{
+    const juce::XmlElement* const a = first != nullptr ? first->getChildByName("REGISTERS") : nullptr;
+    const juce::XmlElement* const b =
+        second != nullptr ? second->getChildByName("REGISTERS") : nullptr;
+    if (a == nullptr || b == nullptr || a->getNumChildElements() != b->getNumChildElements())
+    {
+        return false;
+    }
+
+    for (int i = 0; i < a->getNumChildElements(); ++i)
+    {
+        const juce::XmlElement* const row = a->getChildElement(i);
+        const int index = row->getIntAttribute("index", -1);
+        const juce::XmlElement* other = nullptr;
+        for (int j = 0; j < b->getNumChildElements(); ++j)
+        {
+            if (b->getChildElement(j)->getIntAttribute("index", -1) == index)
+            {
+                other = b->getChildElement(j);
+            }
+        }
+        if (other == nullptr)
+        {
+            return false;
+        }
+        for (std::size_t p = 0; p < PluginProcessor::kProgramParameterCount; ++p)
+        {
+            const juce::String key = "p" + juce::String(static_cast<int>(p));
+            if (row->getDoubleAttribute(key, -1.0e9) != other->getDoubleAttribute(key, -1.0e9))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 double energyIn(const juce::AudioBuffer<float>& buffer, int startFrame, int numFrames)
@@ -1491,11 +1563,209 @@ int main(int argc, char** argv)
         plugin->setCurrentProgram(0);
     }
 
+    // The bank's three state paths, through the host's state handling rather than the
+    // processor's: a hosted VST3 keeps the component's bytes base64-encoded under
+    // <IComponent>, so each path is built by editing the plugin state and putting it back into
+    // the wrapper, then handed to a fresh instance's setStateInformation() - the call a host
+    // makes when it opens a project. What comes back is read from that instance's next save,
+    // because a hosted plugin exposes no bank of its own.
+    bool registerStatePaths = false;
+    {
+        juce::String baselineError, missingError, futureError, truncatedError;
+        auto baseline = instantiate(formats, bundle, baselineError);
+        auto missing = instantiate(formats, bundle, missingError);
+        auto future = instantiate(formats, bundle, futureError);
+        auto truncated = instantiate(formats, bundle, truncatedError);
+
+        if (baseline != nullptr && missing != nullptr && future != nullptr && truncated != nullptr)
+        {
+            for (juce::AudioProcessor* const instance :
+                 {baseline.get(), missing.get(), future.get(), truncated.get()})
+            {
+                instance->enableAllBuses();
+            }
+
+            // A value the load must overwrite: if it survives, setStateInformation() never
+            // reached the instance and nothing else below says anything about the bank.
+            auto* const missingProbe = findParameter(*missing, "a0", "A: Delay A");
+            if (missingProbe != nullptr)
+            {
+                missingProbe->setValueNotifyingHost(0.9f);
+            }
+
+            // The neutral register is Init's A end, which is what a fresh instance holds, and a
+            // row stores denormalised values in kProgramParameters order - so the expectation
+            // comes from the same table the writer uses, not from a repeated list of ids.
+            std::array<float, PluginProcessor::kProgramParameterCount> neutral{};
+            bool neutralRead = true;
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+                // Hosted VST3 parameters carry no id this check can match, so the name is the
+                // lookup: "A: " plus the machine name the adapter gives the parameter.
+                auto* const parameter = findParameter(
+                    *baseline, PluginProcessor::programParameterId(id, 'a'),
+                    "A: " + PluginProcessor::parameterName(id));
+                if (parameter == nullptr)
+                {
+                    neutralRead = false;
+                    continue;
+                }
+                neutral[i] = MorphFX::denormaliseParameter(id, parameter->getValue());
+            }
+
+            juce::MemoryBlock baseState;
+            baseline->getStateInformation(baseState);
+            const juce::MemoryBlock basePlugin = componentStateBytes(baseState);
+            const std::unique_ptr<juce::XmlElement> baseXml =
+                juce::AudioProcessor::getXmlFromBinary(basePlugin.getData(),
+                                                       static_cast<int>(basePlugin.getSize()));
+
+            const auto savedPluginXml = [](const juce::MemoryBlock& hostState) {
+                const juce::MemoryBlock pluginBytes = componentStateBytes(hostState);
+                return juce::AudioProcessor::getXmlFromBinary(
+                    pluginBytes.getData(), static_cast<int>(pluginBytes.getSize()));
+            };
+
+            const auto buildPath = [&baseState, &baseXml](auto&& edit, juce::MemoryBlock& out) {
+                if (baseXml == nullptr)
+                {
+                    return false;
+                }
+                auto modified = std::make_unique<juce::XmlElement>(*baseXml);
+                edit(*modified);
+                out = hostStateWithPluginState(baseState, *modified);
+                return out.getSize() > 0;
+            };
+
+            juce::MemoryBlock missingState, futureState, truncatedState;
+            const bool built =
+                buildPath(
+                    [](juce::XmlElement& xml) {
+                        if (auto* registers = xml.getChildByName("REGISTERS"))
+                        {
+                            xml.removeChildElement(registers, true);
+                        }
+                    },
+                    missingState) &&
+                buildPath(
+                    [](juce::XmlElement& xml) {
+                        if (auto* registers = xml.getChildByName("REGISTERS"))
+                        {
+                            registers->setAttribute("version", 2);
+                            registers->deleteAllChildElements();
+                            auto* row = registers->createNewChildElement("REGISTER");
+                            row->setAttribute("index", 5);
+                            row->setAttribute("p0", 300.0);
+                        }
+                    },
+                    futureState) &&
+                buildPath(
+                    [](juce::XmlElement& xml) {
+                        if (auto* registers = xml.getChildByName("REGISTERS"))
+                        {
+                            registers->deleteAllChildElements();
+                            auto* row = registers->createNewChildElement("REGISTER");
+                            row->setAttribute("index", 5);
+                            row->setAttribute("p0", 300.0);
+                        }
+                    },
+                    truncatedState);
+
+            const auto roundTrip = [&savedPluginXml](juce::AudioProcessor& instance,
+                                                     const juce::MemoryBlock& state) {
+                instance.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+                juce::MemoryBlock resaved;
+                instance.getStateInformation(resaved);
+                return savedPluginXml(resaved);
+            };
+
+            // Hosted parameters are matched by name: a wrapped VST3 parameter carries no id
+            // this check can rely on. `a0` is the one the probe above set, so these values
+            // recalling also proves the load reached the instance.
+            const auto recallsParameters = [&baseline](juce::AudioProcessor& instance) {
+                const std::pair<const char*, const char*> wanted[] = {
+                    {"9", "Morph Position"}, {"a0", "A: Delay A"}, {"a12", "A: Mix"}};
+                bool ok = true;
+                for (const auto& [id, name] : wanted)
+                {
+                    auto* const expected = findParameter(*baseline, id, name);
+                    auto* const actual = findParameter(instance, id, name);
+                    ok = ok && expected != nullptr && actual != nullptr &&
+                         std::abs(expected->getValue() - actual->getValue()) < 1.0e-4f;
+                }
+                return ok;
+            };
+
+            const std::unique_ptr<juce::XmlElement> missingXml =
+                roundTrip(*missing, missingState);
+            const std::unique_ptr<juce::XmlElement> futureXml = roundTrip(*future, futureState);
+            const std::unique_ptr<juce::XmlElement> truncatedXml =
+                roundTrip(*truncated, truncatedState);
+
+            // No element, and a version this build does not know: both must leave the bank as
+            // the instance started, so the next save matches the baseline's bank exactly. That
+            // is also what proves the unknown version's row was not adopted.
+            const bool missingPath =
+                recallsParameters(*missing) && banksEqual(baseXml.get(), missingXml.get());
+            const bool futurePath =
+                recallsParameters(*future) && banksEqual(baseXml.get(), futureXml.get());
+
+            bool truncatedPath = recallsParameters(*truncated);
+            bool keepsValue = false;
+            bool fillsNeutral = neutralRead;
+            int truncatedRows = 0;
+            if (truncatedXml != nullptr)
+            {
+                if (auto* registers = truncatedXml->getChildByName("REGISTERS"))
+                {
+                    truncatedRows = registers->getNumChildElements();
+                    for (int i = 0; i < registers->getNumChildElements(); ++i)
+                    {
+                        auto* const row = registers->getChildElement(i);
+                        if (row->getIntAttribute("index", -1) != 5)
+                        {
+                            continue;
+                        }
+                        keepsValue =
+                            std::abs(row->getDoubleAttribute("p0", -1.0) - 300.0) < 1.0e-3;
+                        for (std::size_t p = 1; p < PluginProcessor::kProgramParameterCount; ++p)
+                        {
+                            const juce::String key = "p" + juce::String(static_cast<int>(p));
+                            if (!row->hasAttribute(key) ||
+                                std::abs(row->getDoubleAttribute(key, -1.0e9) -
+                                         static_cast<double>(neutral[p])) > 1.0e-3)
+                            {
+                                fillsNeutral = false;
+                            }
+                        }
+                    }
+                }
+            }
+            truncatedPath = truncatedPath && keepsValue && fillsNeutral;
+
+            registerStatePaths =
+                built && neutralRead && missingPath && futurePath && truncatedPath;
+            std::printf("register state: missing=%s unknown_version=%s truncated=%s"
+                        " (neutral read=%s, kept %s, filled %s, truncated rows=%d)\n",
+                        missingPath ? "ok" : "FAILED", futurePath ? "ok" : "FAILED",
+                        truncatedPath ? "ok" : "FAILED", neutralRead ? "yes" : "no",
+                        keepsValue ? "yes" : "no", fillsNeutral ? "yes" : "no",
+                        truncatedRows);
+        }
+        else
+        {
+            std::printf("register state: an instance failed to load: %s %s %s %s\n",
+                        baselineError.toRawUTF8(), missingError.toRawUTF8(),
+                        futureError.toRawUTF8(), truncatedError.toRawUTF8());
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s\n",
+                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s regstate=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -1507,13 +1777,14 @@ int main(int argc, char** argv)
                 programEnvelopeWorks ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
-                destinationTextWorks ? "ok" : "FAILED");
+                destinationTextWorks ? "ok" : "FAILED",
+                registerStatePaths ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
             programEnvelopeWorks && recallsState && programIndexSurvives &&
-            cutoffIsLogarithmic && typedTextParses &&
-            destinationTextWorks)
+            cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
+            registerStatePaths)
                ? 0
                : 1;
 }

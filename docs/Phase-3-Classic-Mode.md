@@ -139,7 +139,7 @@ reads the list back:
 
 ```
 program index: saved 12 (Pair 11) in 1944 bytes, recalled 12 (Pair 11)
-RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok
+RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok regstate=ok
 ```
 
 Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` with
@@ -308,6 +308,20 @@ the unknown layout cannot leak forward; and a `REGISTER` row carrying only `p0` 
 value and reads the rest as neutral rather than as zero or a stale slot. The check was also
 run against two deliberate breaks: pairing not recorded failed six cases and storing not
 copying failed ten, the editor block among them, before both were restored.
+
+The same three paths are driven through the host's own state handling as well, because the
+check above calls `setStateInformation()` directly and a host reaches it through the VST3
+wrapper. `MorphFXHostCheck` builds each path at the wrapper's level - a hosted VST3 keeps the
+component's bytes base64-encoded under `<IComponent>` - and hands it to a fresh instance's
+`setStateInformation()`: no element, `version="2"` carrying a 300 ms row, and a row carrying
+only `p0`. The instance's next save is the read, because a hosted plugin has no bank API: the
+two ignored states must write back exactly the bank the instance started with, and the
+truncated one must write back slot 5 with `p0` at 300 and its other sixteen values at the
+neutral ones - taken from `kProgramParameters` and the instance's own defaults rather than a
+repeated list. The check also sets the A delay before the load, so a state that never applied
+would not pass as recalled. `regstate=ok` is that line, and it bites: accepting `version="2"`
+in the reader failed the unknown-version path, and defaulting a truncated row's missing
+values to zero instead of neutral failed the truncated one.
 
 A project that stored nothing pays 1261 bytes for the parameters and the pairing element; the
 two stored slots add 701 bytes to it (1962), and the host check, which stores no register,

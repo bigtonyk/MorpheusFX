@@ -61,7 +61,15 @@ target_link_libraries(MorphFX PRIVATE
 # processing and state recall. No GUI, so it can run in one command.
 juce_add_console_app(MorphFXHostCheck PRODUCT_NAME "MorphFXHostCheck")
 
-target_sources(MorphFXHostCheck PRIVATE Tests/HostCheck.cpp)
+# The processor is linked only for its parameter table and names: a hosted VST3 exposes no
+# ids the check can rely on, so the expected register values are built from the same
+# kProgramParameters and parameterName() the writer uses rather than a repeated list.
+target_sources(MorphFXHostCheck PRIVATE
+    Tests/HostCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_include_directories(MorphFXHostCheck PRIVATE Source)
 
 target_compile_definitions(MorphFXHostCheck PRIVATE
     JUCE_PLUGINHOST_VST3=1

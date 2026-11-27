@@ -290,8 +290,15 @@ int main()
                       !storeA->isEnabled() && !storeB->isEnabled(),
                   "neither end names a register at first, and there is nothing to store into");
 
+            // The box's change is asynchronous: pump until its handler has run, rather than
+            // for a fixed time that a loaded machine can outrun.
             boxA->setSelectedItemIndex(4, juce::sendNotification);
-            messages.runDispatchLoopUntil(100);
+            for (int attempt = 0; attempt < 100 && uiProcessor.getRegisterForSide('a') != 4;
+                 ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            messages.runDispatchLoopUntil(50);
             check(uiProcessor.getRegisterForSide('a') == 4 && boxA->getText() == "Register 5",
                   "a pick pairs the slot and A's chooser names it");
             check(storeA->isEnabled(), "a named register can be stored into");
@@ -307,8 +314,14 @@ int main()
             check(sameValue(written[0], 250.0f),
                   "Store writes the end's edited effect into the chosen slot");
 
+            // The chooser is cleared by the editor's poll, not by the program call: wait for
+            // the poll to show it instead of assuming a fixed number of ticks.
             uiProcessor.setCurrentProgram(0);
-            messages.runDispatchLoopUntil(300);
+            for (int attempt = 0; attempt < 100 && boxA->getSelectedItemIndex() != -1; ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            messages.runDispatchLoopUntil(50);
             check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1 &&
                       !storeA->isEnabled(),
                   "a factory program clears both choosers and disables the store");

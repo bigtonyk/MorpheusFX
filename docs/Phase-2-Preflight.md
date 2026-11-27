@@ -176,14 +176,17 @@ the other commands construct what they test. Each prints its lines and exits 0 o
 | Command | What it covers |
 | --- | --- |
 | `DelayTest` | The core alone: delay timing across sample rates, feedback and cross-feedback bounds, filter, LFOs, morph interpolation, the allocation probe and the graph-state handoff. No JUCE, no adapter. |
-| `MorphFXHostCheck <vst3>` | The built plugin through JUCE's VST3 hosting: instantiation, the 39 host parameters, processing and the sound, mix, path levels, the second LFO, the envelope, reset, the program list with its bank and envelope assignments, state recall including the program index, cutoff mapping, typed text and the destination's text. |
+| `MorphFXHostCheck <vst3>` | The built plugin through JUCE's VST3 hosting: instantiation, the 39 host parameters, processing and the sound, mix, path levels, the second LFO, the envelope, reset, the program list with its bank and envelope assignments, state recall including the program index, cutoff mapping, typed text, the destination's text, and the register bank's three state paths through the VST3 wrapper: no element, an unknown version, and a truncated slot. |
 | `MorphFXProgramCheck` | The factory program list and the editor's program box: a selection writes the row's values into the parameters absolutely, a pick in the box reaches the same call and moves the controls, no row can be renamed, and the program index survives the state round trip. |
 | `MorphFXRegisterCheck` | The user bank: 32 neutral single-effect slots, free A/B pairing, storing either end into a slot, refused bad input, the versioned `REGISTERS` element round-tripping slots and pairing into a fresh instance, only slots that differ from the neutral effect being written, the editor's per-side chooser and store (a pick pairs the slot, an edited end stores into it, and a factory program clears both choosers), and the state paths the writer never produces: a missing element, an unknown version and a truncated slot. |
 
 `MorphFXProgramCheck` compiles `PluginProcessor.cpp` and `PluginEditor.cpp` into its own
 console binary rather than loading the plugin, because a hosted VST3 can be loaded but has
 no editor to pick a program in; `MorphFXRegisterCheck` does the same to build the editor
-and drive its register controls. It needs no host and no audio device; see
+and drive its register controls. `MorphFXHostCheck` also compiles the processor and editor,
+but only for their parameter table and names: hosted VST3 parameters carry no id it can
+match, so the expected register values come from the same `kProgramParameters` and
+`parameterName()` the writer uses. It needs no host and no audio device; see
 `Phase-3-Classic-Mode.md` for what it measured.
 
 Only `DelayTest` is registered with CTest (`ctest --test-dir build`). The two adapter
