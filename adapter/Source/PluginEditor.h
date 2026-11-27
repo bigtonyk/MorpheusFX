@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 
 #include "PluginProcessor.h"
@@ -28,6 +29,10 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+
+    /// Rebuild one end's item texts from the bank, as opening its list does. Public because
+    /// the register check has to read the text a user would see without opening a modal list.
+    void refreshRegisterItems(std::size_t side);
 
 private:
     /// Keeps the program box in step with a program change made anywhere else, such as
@@ -55,6 +60,15 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
     };
 
+    /// A chooser whose item texts are rebuilt just before the list is shown, so a slot's
+    /// summary is read at popup time: it cannot drift from the bank and is never stored.
+    class RegisterBox final : public juce::ComboBox
+    {
+    public:
+        std::function<void()> onAboutToShow;
+        void showPopup() override;
+    };
+
     /// One end's register controls. The chooser names the slot the end is playing and loads
     /// that slot when picked; Store writes whatever the end holds now back into it, which is
     /// how an edited effect is kept. The box has no selection when the end came from a
@@ -62,7 +76,7 @@ private:
     struct RegisterChoice
     {
         juce::Label label;
-        juce::ComboBox box;
+        RegisterBox box;
         juce::TextButton store{"Store"};
         /// The slot the box last showed or committed; -1 when the end is not from the bank.
         int shown{-1};

@@ -150,6 +150,12 @@ public:
     ///        contents, and out-of-range slots return the neutral effect.
     static Register shippedRegister(std::size_t slot);
 
+    /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
+    ///        for the pair's two echoes, "empty" for a slot still holding the neutral
+    ///        effect. Nothing is cached or stored, so the text cannot drift from the bank.
+    ///        An out-of-range index returns an empty string.
+    juce::String describeRegister(int index) const;
+
     /// @brief Pair one end freely: write that register's seventeen values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor
     ///        and the DSP read, so the bank adds storage and no second copy of the patch.

@@ -629,6 +629,37 @@ PluginProcessor::Register PluginProcessor::shippedRegister(std::size_t slot)
     return presetEffect(slot);
 }
 
+juce::String PluginProcessor::describeRegister(int index) const
+{
+    if (!juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
+    {
+        return {};
+    }
+
+    const Register& values = m_registers[static_cast<std::size_t>(index)];
+    const Register neutral = neutralEffect();
+    // "Empty" is the neutral effect at the resolution the state writer uses: a slot holding
+    // a value it was stored with is not empty, and a slot still carrying Init is.
+    bool empty = true;
+    for (std::size_t i = 0; i < kProgramParameterCount && empty; ++i)
+    {
+        auto* const parameter = m_programParameters[0][i];
+        const float interval =
+            parameter != nullptr ? parameter->getNormalisableRange().interval : 0.0f;
+        const float tolerance = interval > 0.0f ? 0.5f * interval + 1.0e-6f : 1.0e-6f;
+        empty = std::abs(values[i] - neutral[i]) <= tolerance;
+    }
+    if (empty)
+    {
+        return "empty";
+    }
+
+    const auto delayA = values[programSlot(MorphFX::ParameterId::DelayTimeAMs)];
+    const auto delayB = values[programSlot(MorphFX::ParameterId::DelayTimeBMs)];
+    return juce::String(juce::roundToInt(delayA)) + "/" + juce::String(juce::roundToInt(delayB)) +
+           " ms";
+}
+
 int PluginProcessor::getRegisterForSide(char side) const
 {
     const int which = sideIndex(side);

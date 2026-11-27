@@ -249,6 +249,20 @@ int main()
     check(state.getSize() > freshState.getSize() + 300,
           "the two stored slots add their values to the state");
 
+    // The chooser's summary is built from the slot when it is asked for: the neutral effect
+    // reads as empty, anything else as the pair's two echoes.
+    processor.setCurrentProgram(0);
+    check(processor.storeRegister('a', 9), "the neutral effect stores into a slot");
+    check(processor.describeRegister(9) == "empty",
+          "a slot holding the neutral effect describes as empty");
+    processor.setCurrentProgram(1);
+    check(processor.storeRegister('a', 12), "Slapback stores for the summary");
+    check(processor.describeRegister(12) == "120/160 ms",
+          "a stored slot describes its two echoes");
+    check(processor.describeRegister(static_cast<int>(PluginProcessor::kNumRegisters)).isEmpty() &&
+              processor.describeRegister(-1).isEmpty(),
+          "an index outside the bank has no description");
+
     // The state paths this build's writer never produces. A writer and a reader that agreed
     // only on this build's own output would still pass everything above.
     //
@@ -385,6 +399,21 @@ int main()
             const PluginProcessor::Register written = slotAsPlayed(uiProcessor, 'b', 4);
             check(sameValue(written[0], 250.0f),
                   "Store writes the end's edited effect into the chosen slot");
+
+            // The list's text is built when it opens: the slot's summary is read then, and
+            // the refresh must not touch the state.
+            juce::MemoryBlock beforeRefresh;
+            uiProcessor.getStateInformation(beforeRefresh);
+            editor.refreshRegisterItems(0);
+            juce::MemoryBlock afterRefresh;
+            uiProcessor.getStateInformation(afterRefresh);
+            check(beforeRefresh == afterRefresh, "the summary is not stored in the state");
+            // Only the A delay was edited before the store, so the B echo is still the
+            // neutral 0 ms the slot was loaded with.
+            check(uiProcessor.describeRegister(4) == "250/0 ms",
+                  "the slot describes the echoes it was stored with");
+            check(boxA->getItemText(4) == "Register 5 - 250/0 ms",
+                  "opening the list names the slot's two echoes");
 
             // The chooser is cleared by the editor's poll, not by the program call: wait for
             // the poll to show it instead of assuming a fixed number of ticks.

@@ -282,7 +282,7 @@ The box follows the processor the way the program box does: the 10 Hz timer only
 the selection when the processor's pairing moved - a factory program clearing it, a restored
 state bringing it back - because the box's own change is asynchronous and snapping it back
 would drop the pick before its handler ran. The register row costs 24 px at the top of each
-panel, so the window is now 540x798.
+panel, and the summary needs room beside the number, so the window is now 620x798.
 
 This row is the standalone's only way into the bank, so the check builds the editor
 off-screen and drives it, and the same sequence was run in the running standalone through UI
@@ -388,24 +388,27 @@ selecting each one first:
 The summary is built when the popup opens, from the values, and is never stored: it cannot
 drift from the bank, needs no migration, and says what is in the slot rather than what someone
 typed. The displayed number is one-based - `Register 5` is slot index 4, the value the pairing
-stores - the same offset this document and the check already use. Not built: the suffix
-itself. Most slots still hold the neutral effect - 24 of the 32 - while eight carry a value a
-source states, so the list would read `empty` for most registers today and say something
-only for those eight. It needs a read of a slot's values, and the shape is
-`describeRegister(index)` returning the summary string - not the reference accessor the
-review removed, which handed out the live array.
+stores - the same offset this document and the check already use.
+
+The suffix is built. `describeRegister(index)` on the processor returns `empty` for a slot
+still within half a parameter step of the neutral effect - the resolution the state writer
+already uses - and otherwise the two echoes as `<a>/<b> ms`, rounded from the slot's own
+values; an index outside the bank returns nothing. It reads the slot each time it is called
+and caches nothing. The chooser is a `ComboBox` whose `showPopup()` rebuilds its item texts
+first, so the number alone is what the box holds between openings, the bank is re-read every
+time the list opens, and a store made while the list is open appears the next time it does.
+The text never reaches the state, which the check verifies by comparing a save taken before
+and after a refresh. Most slots still hold the neutral effect - 24 of the 32 today - so most
+items read `empty`; the eight a source fills read `0/0 ms` until echoes are stored in them.
 
 #### What remains for task 6
 
 Built: the 32-slot bank, the presets the dump fills it with, free pairing, storing from
-either end, the versioned state element with its round trip, the editor's per-side chooser
-and store, and the numbering decision above. Not built:
+either end, the versioned state element with its round trip, the editor's per-side chooser,
+store and summary, and the numbering decision above. Not built:
 
 - **The values the sources do not print.** 511 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
   is the reading sheet, and each transcribed value is one line in `kPresetDump`.
-- **The chooser's summary.** Showing the slot's contents beside the number, as decided above:
-  `describeRegister(index)` on the processor and the item text built when the popup opens.
-  The slots differ now - eight of the 32 - so there is something to summarise.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.
 

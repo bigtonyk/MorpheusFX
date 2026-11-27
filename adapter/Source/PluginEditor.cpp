@@ -22,7 +22,7 @@ constexpr int kChoiceHeight = 26;
 constexpr int kChoiceInset = 4;
 constexpr int kRegisterRowHeight = 24;
 constexpr int kRegisterLabelWidth = 44;
-constexpr int kRegisterChoiceWidth = 142;
+constexpr int kRegisterChoiceWidth = 190;
 constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
 constexpr int kRegisterStoreHeight = 20;
@@ -193,7 +193,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
     // getting narrower, so the text-box measurement still holds. The register row costs
     // one more row of 24 px at the top of each panel.
-    setSize(540, 798);
+    setSize(620, 798);
 }
 
 void PluginEditor::rebuildProgramList()
@@ -307,11 +307,13 @@ void PluginEditor::prepareRegisterChoice(std::size_t side)
     addAndMakeVisible(choice.label);
 
     // Item i is slot i, named the way the unit numbers its registers, so the display and
-    // the docs agree while the bank's indices stay zero-based.
+    // the docs agree while the bank's indices stay zero-based. The summaries are added when
+    // the list opens, not here: what is on disk and in the state is the number alone.
     for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
     {
         choice.box.addItem("Register " + juce::String(slot + 1), slot + 1);
     }
+    choice.box.onAboutToShow = [this, side] { refreshRegisterItems(side); };
     choice.box.setTextWhenNothingSelected("No register");
     choice.box.setComponentID(isA ? "registerA" : "registerB");
     // The title is what a screen reader and a UI automation client read: the items stay the
@@ -345,6 +347,32 @@ void PluginEditor::prepareRegisterChoice(std::size_t side)
         }
     };
     addAndMakeVisible(choice.store);
+}
+
+void PluginEditor::RegisterBox::showPopup()
+{
+    if (onAboutToShow)
+    {
+        onAboutToShow();
+    }
+    juce::ComboBox::showPopup();
+}
+
+void PluginEditor::refreshRegisterItems(std::size_t side)
+{
+    RegisterBox& box = m_registerChoices[side].box;
+    const int selected = box.getSelectedItemIndex();
+    // Clearing keeps the item ids, so the box still names the same slot when the list is
+    // rebuilt underneath it; the selection is restored without a second change message.
+    box.clear(juce::dontSendNotification);
+    for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
+    {
+        const juce::String summary = m_processor.describeRegister(slot);
+        box.addItem("Register " + juce::String(slot + 1) +
+                        (summary.isNotEmpty() ? " - " + summary : juce::String()),
+                    slot + 1);
+    }
+    box.setSelectedItemIndex(selected, juce::dontSendNotification);
 }
 
 void PluginEditor::placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row)
