@@ -685,16 +685,41 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // state before it publishes the values. The index is written beside them.
         xml->setAttribute("currentProgram", m_currentProgram.load(std::memory_order_relaxed));
 
-        // The user bank: 32 slots and the pairing, under a version so a later layout can be
-        // migrated rather than guessed. Every slot is written, neutral or not: task 4 fills
-        // them with presets, and omitting the neutral ones would make "neutral" and "this
-        // build never wrote the bank" the same thing.
+        // The user bank: the pairing and the slots that differ from the neutral effect,
+        // under a version so a later layout can be migrated rather than guessed. A slot the
+        // loader never sees is neutral by construction - it starts the bank from the same
+        // effect - so a project that stored nothing carries no slot values at all, and one
+        // that stored two carries two rows.
         auto* registers = xml->createNewChildElement("REGISTERS");
         registers->setAttribute("version", 1);
         registers->setAttribute("a", m_registerForSide[0].load(std::memory_order_relaxed));
         registers->setAttribute("b", m_registerForSide[1].load(std::memory_order_relaxed));
+        const Register neutral = neutralEffect();
         for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
         {
+            const Register& values = m_registers[slot];
+            bool differs = false;
+            for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+            {
+                // A patch written through the parameters is quantised to the parameter's
+                // step, so Init stored into a slot differs from the built defaults by that
+                // step while being the same effect. Compare at that resolution, or the
+                // bank's own starting effect would be written back as if it were user data.
+                auto* const parameter = m_programParameters[0][i];
+                const float interval = parameter != nullptr
+                                           ? parameter->getNormalisableRange().interval
+                                           : 0.0f;
+                // Half a step: snapping to the nearest legal value moves a default by no
+                // more than that, and a whole step would call neighbouring choices equal.
+                const float tolerance = interval > 0.0f ? 0.5f * interval + 1.0e-6f
+                                                         : 1.0e-6f;
+                differs = differs || std::abs(values[i] - neutral[i]) > tolerance;
+            }
+            if (!differs)
+            {
+                continue;
+            }
+
             auto* child = registers->createNewChildElement("REGISTER");
             child->setAttribute("index", static_cast<int>(slot));
             for (std::size_t i = 0; i < kProgramParameterCount; ++i)
@@ -702,7 +727,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                 // Floats widen to doubles exactly and are read back the same way, so a
                 // restored slot recalls the values it stored, not a rounded copy.
                 child->setAttribute("p" + juce::String(static_cast<int>(i)),
-                                    static_cast<double>(m_registers[slot][i]));
+                                    static_cast<double>(values[i]));
             }
         }
 

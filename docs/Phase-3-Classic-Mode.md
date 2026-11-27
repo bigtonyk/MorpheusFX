@@ -137,15 +137,15 @@ from the index. The host check selects it, saves, loads that state into a fresh 
 reads the list back:
 
 ```
-program index: saved 12 (Pair 11) in 9839 bytes, recalled 12 (Pair 11)
+program index: saved 12 (Pair 11) in 1944 bytes, recalled 12 (Pair 11)
 RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok
 ```
 
 Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` with
 `progindex=FAILED`, while `state` stays `ok`: the parameter values still recall, which is
-exactly why the older state check could not see the loss. The byte count now includes the
-register bank written in full; the same check reported 1893 bytes before the bank existed,
-and the index result is unchanged.
+exactly why the older state check could not see the loss. The byte count includes the
+trimmed `REGISTERS` element, empty here: the same check reported 1893 bytes before the bank
+existed and 9839 while every slot was written, and the index result is unchanged throughout.
 
 ### User registers: the decision, and why the pair bank went
 
@@ -233,30 +233,39 @@ The bank travels in the state as a versioned `REGISTERS` element:
 </REGISTERS>
 ```
 
-Every slot is written, neutral or not. Omitting the neutral ones would make "this slot is
-neutral" and "this build never wrote the bank" the same state, and task 4 fills all 32 with
-presets anyway. Values are doubles for the same reason the removed bank used them: a float
-widens exactly and reads back the same. On load the element is lifted out before the
-parameter tree sees it; a version this build does not know, or no element at all, leaves
-every slot neutral rather than guessing. The restored pairing is a record, not an
-instruction: the state's parameters are the patch, so loading does not write the slots over
-them - the same rule the `currentProgram` index follows. A register selection leaves that
-index alone too, so the patch keeps the name of the row it was last loaded from, the way an
-edit does.
+Only the slots that differ from the neutral effect are written. The loader starts every slot
+neutral, so a slot it never sees is the starting effect by construction: a project that
+stored nothing carries the pairing and no slot values at all, and one that stored two carries
+two rows. The comparison is made at the resolution of the parameters - a patch written
+through them is quantised to each parameter's step, so Init stored into a slot differs from
+the built defaults by up to half a step while being the same effect. Comparing exactly would
+write the bank's own starting effect back as if it were user data.
+
+Values are doubles for the same reason the removed bank used them: a float widens exactly and
+reads back the same. On load the element is lifted out before the parameter tree sees it; a
+version this build does not know, or no element at all, leaves every slot neutral rather than
+guessing. The restored pairing is a record, not an instruction: the state's parameters are
+the patch, so loading does not write the slots over them - the same rule the `currentProgram`
+index follows. A register selection leaves that index alone too, so the patch keeps the name
+of the row it was last loaded from, the way an edit does.
 
 `MorphFXRegisterCheck` links the processor, because a host has no call into the bank and can
 only carry the state, and drives the same calls:
 
 ```
-register state: 32 slots, paired A=5 B=31, 7503 bytes, slot 31 A delay 180.00 ms
+register state: 32 slots, paired A=5 B=31, slot 31 A delay 180.00 ms
+register bytes: 1309 with no stored slot, 1962 with two
 RESULT registers=ok
 ```
 
-Thirty cases, exit 0. The ones with teeth are the pairing (A and B choose different slots and
-each end plays its own), the store (it copies and does not select; a factory program clears
-the pairing), and the round trip: slot 5 holds Slapback's A end, slot 31 its B end, and a
-fresh instance reads both plus the pairing back. The state grows from 1.9 KB to 7.5 KB when a
-bank is written in full; the host check's saved state, which now carries one, reports 9.8 KB.
+Thirty-four cases, exit 0. The ones with teeth are the pairing (A and B choose different slots
+and each end plays its own), the store (it copies and does not select; a factory program
+clears the pairing), the round trip: slot 5 holds Slapback's A end, slot 31 its B end, and a
+fresh instance reads both plus the pairing back, and the sizes: an empty bank writes no slot
+rows, a slot stored from the neutral patch is not written either, and two stored slots add
+their values. A project that stored nothing pays 1309 bytes for the pairing element; before
+the trimming every save carried all 32 slots and the same state was 7503 bytes. The host
+check, which stores no register, reports 1944 bytes.
 
 #### What remains for task 6
 

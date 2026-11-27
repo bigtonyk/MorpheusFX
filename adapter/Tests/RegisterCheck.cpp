@@ -81,6 +81,17 @@ int main()
     }
     check(allNeutral, "every slot starts at the neutral effect");
 
+    // A bank nobody has stored into carries the pairing and no slot values: the loader starts
+    // every slot neutral, so writing them would only repeat the default effect.
+    juce::MemoryBlock neutralState;
+    processor.getStateInformation(neutralState);
+    check(processor.storeRegister('a', 3), "the neutral effect can be stored into a slot");
+    juce::MemoryBlock neutralStoredState;
+    processor.getStateInformation(neutralStoredState);
+    check(neutralStoredState.getSize() == neutralState.getSize(),
+          "a slot holding the neutral effect is not written");
+    check(neutralState.getSize() < 4096, "a bank nobody stored into stays near the size of the parameters");
+
     // The source's free pairing: each end chooses its own slot, and choosing one for A does
     // not touch B.
     check(processor.selectRegister('a', 5), "a register can be chosen for end A");
@@ -140,15 +151,19 @@ int main()
           "slot 31 keeps its delay");
     check(sameValue(restored.getRegisterValues(0)[0], neutral[0]),
           "a slot nobody stored into is still neutral");
+    check(state.getSize() > neutralState.getSize() + 300,
+          "the two stored slots add their values to the state");
     check(sameValue(parameterValue(restored, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                     kSlapbackDelayMs),
           "the restored state plays the bank's effect");
 
-    std::printf("register state: %d slots, paired A=%d B=%d, %d bytes, slot 31 A delay "
-                "%.2f ms\n",
+    std::printf("register state: %d slots, paired A=%d B=%d, slot 31 A delay %.2f ms\n",
                 restored.getNumRegisters(), restored.getRegisterForSide('a'),
-                restored.getRegisterForSide('b'), static_cast<int>(state.getSize()),
+                restored.getRegisterForSide('b'),
                 static_cast<double>(restored.getRegisterValues(31)[0]));
+    std::printf("register bytes: %d with no stored slot, %d with two\n",
+                static_cast<int>(neutralState.getSize()),
+                static_cast<int>(state.getSize()));
     std::printf("RESULT %s\n", failures == 0 ? "registers=ok" : "registers=FAILED");
     return failures == 0 ? 0 : 1;
 }
