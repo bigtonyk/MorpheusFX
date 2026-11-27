@@ -85,8 +85,9 @@ ones - the original inventory and its naming are a legal-review item.
 
 Program 0 is built from the same `defaultForSide()` values the parameters are created
 with, so a fresh instance reports what program 0 holds and nothing drifts if those
-defaults change. Programs are read-only: `changeProgramName()` is a no-op until user
-registers exist to give it something writable.
+defaults change. Programs are read-only: `changeProgramName()` is a no-op, and stays one -
+the user registers that exist now are numbered, not named (see the register names decision
+below).
 
 The sixteen pair rows exist to carry the envelope assignment that
 `Phase-3-Envelope-Target.md` section 5 works out: ids 18 and 19 on each side, seven sides
@@ -253,11 +254,11 @@ of the row it was last loaded from, the way an edit does.
 
 Each panel carries the bank at its top: a `Register` chooser listing the 32 slots in the
 unit's numbering, and a `Store` button beside it. Picking a slot loads it into that end and
-records the pairing - the same two calls the check drives below. The name stays after an
+records the pairing - the same two calls the check drives below. The number stays after an
 edit, so the end still says which register it came from while its knobs hold something else;
-`Store` writes that something else back into the named slot, which is how a patch is kept.
-With no slot named - a new instance, or an end loaded from a factory program - the box reads
-`No register` and `Store` stays disabled, because there is nowhere to write. Slot i is
+`Store` writes that something else back into that slot, which is how a patch is kept. With no
+slot shown - a new instance, or an end loaded from a factory program - the box reads `No
+register` and `Store` stays disabled, because there is nowhere to write. Slot i is
 shown as Register i+1, so the box naming `Register 5` means the pairing index is 4.
 
 The box follows the processor the way the program box does: the 10 Hz timer only rewrites
@@ -312,18 +313,64 @@ A project that stored nothing pays 1261 bytes for the parameters and the pairing
 two stored slots add 701 bytes to it (1962), and the host check, which stores no register,
 reports 1944 bytes.
 
+#### Register names: numbers, decided
+
+The open question was whether a register gets a user name. It does not: the bank and its
+chooser stay numbered, for three reasons.
+
+- **A name is the one thing that cannot ship.** The 32 slots will hold the source's presets,
+  and `Phase-3-Source-Matrix.md` item 7 is explicit: those names are Lexicon's, the review has
+  not happened, and none of them may appear in shipped UI or docs until it does. A name field
+  invites exactly that - the obvious thing to type into it is the preset's own name - and from
+  then on that text travels in project state, screenshots and support mail. A number is a
+  position, which is the bank's structure and borrowed from no one.
+- **A name would be the only part of a register that is not the effect.** Everything else in a
+  slot is the seventeen parameter values: copied out of an end on store, written into the
+  parameters on select. A name needs a field in `REGISTERS`, a version question of its own, a
+  rename path, and a rule for whether storing over a slot keeps its old name. None of that is
+  in the source's use of the bank, and task 6 exists to make the presets reachable.
+- **The review can still reorder the bank.** Task 4's inventory is provisional. Because a
+  register is identified by its position, a reviewed inventory can replace what sits in slot
+  5 without touching the chooser, the state or the check; a stored name would outlive the
+  contents it named.
+
+Nothing follows for the state: `REGISTERS` gains no attribute, `version` stays 1, and there is
+no new element. `changeProgramName()` keeps ignoring renames and the host program list stays
+the factory pairs, so the editor's chooser is the only place a register appears. If user names
+become a requirement later, the smallest shape is a name beside the number under a new
+version, with the number still the identifier and the legal review still governing what a
+name may default to; nothing in this decision forecloses that.
+
+**What the chooser shows instead of a name.** The number stays the identifier, and beside it a
+short summary generated from the slot's own values, so two slots can be told apart without
+selecting each one first:
+
+- `Register 5 - 120/160 ms` - the A and B delay times, the first two program parameters and
+  the pair's signature.
+- `Register 5 - empty` - a slot still holding the effect the bank starts with, the same slots
+  the state writer omits.
+
+The summary is built when the popup opens, from the values, and is never stored: it cannot
+drift from the bank, needs no migration, and says what is in the slot rather than what someone
+typed. The displayed number is one-based - `Register 5` is slot index 4, the value the pairing
+stores - the same offset this document and the check already use. Not built: the suffix
+itself. Every slot holds the same neutral effect until task 4, so every item would read
+`empty`, and the editor work waits for contents worth summarising. It needs a read of a slot's
+values, and the shape is `describeRegister(index)` returning the summary string - not the
+reference accessor the review removed, which handed out the live array.
+
 #### What remains for task 6
 
 Built: the 32-slot bank, neutral defaults, free pairing, storing from either end, the
-versioned state element with its round trip, and the editor's per-side chooser and store. Not
-built:
+versioned state element with its round trip, the editor's per-side chooser and store, and the
+numbering decision above. Not built:
 
 - **The values.** Task 4's dump of the 32 presets, which is what the source ships in these
   slots; until then every slot is the neutral effect, so a chooser selects and stores the
   same thing everywhere.
-- **Names.** The source numbers its registers; this build has no name field, and the decision
-  is still open between user names and numbers. The chooser shows the number, which is why
-  it can only show `Register 5`, not what is in it.
+- **The chooser's summary.** Showing the slot's contents beside the number, as decided above:
+  `describeRegister(index)` on the processor and the item text built when the popup opens.
+  Worth doing once task 4 gives the slots different contents.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.
 
@@ -333,8 +380,9 @@ built:
   placeholders the matrix replaces. The inventory and ranges are in
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers (task 6): the 32-slot bank, the free pairing, the versioned state element
-  and the per-side chooser and store are in place (see above); the original values wait on
-  task 4. The selection stays persisted as an index.
+- User registers (task 6): the 32-slot bank, the free pairing, the versioned state element,
+  the per-side chooser and store, and the numbering decision are in place (see above); the
+  original values and the chooser's contents summary wait on task 4. The selection stays
+  persisted as an index.
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.
