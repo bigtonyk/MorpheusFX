@@ -20,6 +20,12 @@ constexpr int kProgramLabelWidth = 64;
 constexpr int kProgramChoiceWidth = 180;
 constexpr int kChoiceHeight = 26;
 constexpr int kChoiceInset = 4;
+constexpr int kRegisterRowHeight = 24;
+constexpr int kRegisterLabelWidth = 44;
+constexpr int kRegisterChoiceWidth = 142;
+constexpr int kRegisterGap = 4;
+constexpr int kRegisterStoreWidth = 58;
+constexpr int kRegisterStoreHeight = 20;
 
 /// Where a parameter sits in kProgramParameters, so the layout can name the two controls
 /// it has to treat differently instead of counting cells.
@@ -170,14 +176,24 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     };
     addAndMakeVisible(m_programChoice);
 
+    // The source's user bank: each end names the register it is playing, and Store writes
+    // the end's current effect back into it. The chooser is the stand-in for the unit's
+    // register display, so an end loaded from a factory program says so rather than naming
+    // a register it never touched.
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        prepareRegisterChoice(side);
+    }
+
     // A host can change the program too, so poll rather than leaving the box showing a
     // program that is no longer loaded.
     startTimerHz(10);
 
     // Seventeen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
-    // getting narrower, so the text-box measurement still holds.
-    setSize(540, 768);
+    // getting narrower, so the text-box measurement still holds. The register row costs
+    // one more row of 24 px at the top of each panel.
+    setSize(540, 798);
 }
 
 void PluginEditor::rebuildProgramList()
@@ -210,6 +226,21 @@ void PluginEditor::timerCallback()
     {
         m_shownProgram = program;
         m_programChoice.setSelectedItemIndex(program, juce::dontSendNotification);
+    }
+
+    // Each end's register box follows the processor the same way, for the same reason: a
+    // factory program clears the pairing and a restored state brings one back, while a pick
+    // of the box's own is already recorded by its handler before this runs.
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const int slot = m_processor.getRegisterForSide(side == 0 ? 'a' : 'b');
+        RegisterChoice& choice = m_registerChoices[side];
+        if (slot != choice.shown)
+        {
+            choice.shown = slot;
+            choice.box.setSelectedItemIndex(slot, juce::dontSendNotification);
+            choice.store.setEnabled(slot >= 0);
+        }
     }
 }
 
@@ -261,6 +292,70 @@ void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId
 
     choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         m_processor.getValueTreeState(), parameterId, choice.box);
+}
+
+void PluginEditor::prepareRegisterChoice(std::size_t side)
+{
+    RegisterChoice& choice = m_registerChoices[side];
+    const char letter = (side == 0) ? 'a' : 'b';
+    const bool isA = letter == 'a';
+
+    choice.label.setText("Register", juce::dontSendNotification);
+    choice.label.setFont(labelFont());
+    choice.label.setJustificationType(juce::Justification::centredRight);
+    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    addAndMakeVisible(choice.label);
+
+    // Item i is slot i, named the way the unit numbers its registers, so the display and
+    // the docs agree while the bank's indices stay zero-based.
+    for (int slot = 0; slot < m_processor.getNumRegisters(); ++slot)
+    {
+        choice.box.addItem("Register " + juce::String(slot + 1), slot + 1);
+    }
+    choice.box.setTextWhenNothingSelected("No register");
+    choice.box.setComponentID(isA ? "registerA" : "registerB");
+    // The title is what a screen reader and a UI automation client read: the items stay the
+    // unit's numbering, the control says which end it belongs to.
+    choice.box.setTitle(isA ? "Register A" : "Register B");
+    addAndMakeVisible(choice.box);
+
+    choice.box.onChange = [this, side] {
+        RegisterChoice& picked = m_registerChoices[side];
+        const int slot = picked.box.getSelectedItemIndex();
+        if (slot < 0)
+        {
+            return;
+        }
+        // Recorded before the write: the poll must not snap the box back while the
+        // asynchronous change is still on its way.
+        picked.shown = slot;
+        m_processor.selectRegister(side == 0 ? 'a' : 'b', slot);
+        picked.store.setEnabled(true);
+    };
+
+    choice.store.setComponentID(isA ? "storeA" : "storeB");
+    choice.store.setTitle(isA ? "Store A" : "Store B");
+    choice.store.setTooltip("Store this end's effect in the register it names");
+    choice.store.setEnabled(false);
+    choice.store.onClick = [this, side] {
+        const int slot = m_registerChoices[side].box.getSelectedItemIndex();
+        if (slot >= 0)
+        {
+            m_processor.storeRegister(side == 0 ? 'a' : 'b', slot);
+        }
+    };
+    addAndMakeVisible(choice.store);
+}
+
+void PluginEditor::placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row)
+{
+    choice.label.setBounds(row.removeFromLeft(kRegisterLabelWidth));
+    choice.box.setBounds(row.removeFromLeft(kRegisterChoiceWidth));
+    row.removeFromLeft(kRegisterGap);
+    // A store is one line of text, not a dial: keep it centred in the row's height.
+    choice.store.setBounds(row.removeFromLeft(kRegisterStoreWidth)
+                               .withSizeKeepingCentre(kRegisterStoreWidth,
+                                                      kRegisterStoreHeight));
 }
 
 void PluginEditor::placeControl(Control& control, juce::Rectangle<int> cell)
@@ -333,6 +428,9 @@ void PluginEditor::resized()
     {
         juce::Rectangle<int> panel = (side == 0) ? m_panelA : m_panelB;
         panel.removeFromTop(kPanelHeading);
+        placeRegisterChoice(m_registerChoices[side],
+                            panel.removeFromTop(kRegisterRowHeight));
+        panel.removeFromTop(kRowGap);
         const int cellWidth = panel.getWidth() / kColumns;
         // The rotaries fill the rows above the envelope pair. The chooser below needs two
         // cells for "Cross Feedback", so it takes them and the amount takes the third.

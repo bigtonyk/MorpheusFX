@@ -101,7 +101,9 @@ target_sources(MorphFXRegisterCheck PRIVATE
 
 target_compile_definitions(MorphFXRegisterCheck PRIVATE
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
+    JUCE_USE_CURL=0
+    # The editor block pumps the message loop to let the chooser's asynchronous change run.
+    JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_include_directories(MorphFXRegisterCheck PRIVATE Source)
 

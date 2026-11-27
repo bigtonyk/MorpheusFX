@@ -7,8 +7,9 @@
 
 #include "PluginProcessor.h"
 
-/// @brief Minimal editor: a program selector, the three morph controls with timed moves,
-///        plus a rotary for every program parameter of both morph ends.
+/// @brief Minimal editor: a program selector, a register chooser and store for each end,
+///        the three morph controls with timed moves, plus a rotary for every program
+///        parameter of both morph ends.
 ///
 /// The point is reachability, not presentation: everything that is automatable is
 /// also visible and editable here, so a patch can be dialled in without dropping to
@@ -54,6 +55,19 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
     };
 
+    /// One end's register controls. The chooser names the slot the end is playing and loads
+    /// that slot when picked; Store writes whatever the end holds now back into it, which is
+    /// how an edited effect is kept. The box has no selection when the end came from a
+    /// factory program rather than the bank.
+    struct RegisterChoice
+    {
+        juce::Label label;
+        juce::ComboBox box;
+        juce::TextButton store{"Store"};
+        /// The slot the box last showed or committed; -1 when the end is not from the bank.
+        int shown{-1};
+    };
+
     void prepareControl(Control& control, const juce::String& parameterId,
                         const juce::String& text);
 
@@ -62,11 +76,18 @@ private:
     void prepareChoice(Choice& choice, const juce::String& parameterId,
                        const juce::String& text);
 
+    /// @brief Build one end's register chooser and store button: 32 items numbered like the
+    ///        unit, the store disabled until a slot is chosen.
+    void prepareRegisterChoice(std::size_t side);
+
     /// Label on top, rotary filling the rest of the cell.
     static void placeControl(Control& control, juce::Rectangle<int> cell);
 
     /// Label on top, the list centred in the rest of the cell.
     static void placeChoice(Choice& choice, juce::Rectangle<int> cell);
+
+    /// Label, chooser and store button across one row.
+    static void placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row);
 
     PluginProcessor& m_processor;
 
@@ -90,6 +111,8 @@ private:
     /// The envelope destination chooser, A then B. No brace initialiser: juce::ComboBox's
     /// constructor is explicit, so value-initialising the aggregate does not compile.
     std::array<Choice, 2> m_destinations;
+    /// The user bank, one chooser and store per end, A then B.
+    std::array<RegisterChoice, 2> m_registerChoices;
 
     juce::Rectangle<int> m_panelA;
     juce::Rectangle<int> m_panelB;

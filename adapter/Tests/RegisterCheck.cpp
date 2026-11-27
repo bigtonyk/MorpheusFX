@@ -5,8 +5,10 @@
 // The bank belongs to the processor and has no host-facing call - a VST3 host can only carry
 // the state it is written into - so this links the processor, like ProgramCheck does. Task 4
 // provides the original preset values; until then every slot holds the neutral effect, and
-// what is checked is the mechanism, not the contents.
+// what is checked is the mechanism, not the contents. The last block drives the editor's
+// chooser and store, because that is the only way a standalone user reaches the bank.
 
+#include "PluginEditor.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -135,6 +137,55 @@ int main()
     check(!processor.selectRegister('c', 0), "an unknown side is refused");
     check(!processor.storeRegister('b', -1), "a negative slot is refused");
     check(processor.getRegisterForSide('a') == 5, "a refused choice leaves the pairing alone");
+
+    // The editor's per-side chooser and store.
+    {
+        PluginProcessor uiProcessor;
+        juce::MessageManager& messages = *juce::MessageManager::getInstance();
+        PluginEditor editor(uiProcessor);
+
+        auto* const boxA = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("registerA"));
+        auto* const boxB = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("registerB"));
+        auto* const storeA = dynamic_cast<juce::Button*>(editor.findChildWithID("storeA"));
+        auto* const storeB = dynamic_cast<juce::Button*>(editor.findChildWithID("storeB"));
+        check(boxA != nullptr && boxB != nullptr && storeA != nullptr && storeB != nullptr,
+              "the editor has a register chooser and a store for each end");
+
+        if (boxA != nullptr && boxB != nullptr && storeA != nullptr && storeB != nullptr)
+        {
+            check(boxA->getNumItems() == uiProcessor.getNumRegisters(),
+                  "A's chooser lists the whole bank");
+            check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1,
+                  "neither end names a register before one is chosen");
+            check(!storeA->isEnabled() && !storeB->isEnabled(),
+                  "there is nothing to store into until a register is named");
+
+            boxA->setSelectedItemIndex(4, juce::sendNotification);
+            messages.runDispatchLoopUntil(30);
+            check(uiProcessor.getRegisterForSide('a') == 4,
+                  "a pick in A's chooser pairs that slot");
+            check(boxA->getText() == "Register 5", "A's chooser names the slot it is playing");
+            check(uiProcessor.getRegisterForSide('b') == -1, "B is untouched by A's pick");
+            check(storeA->isEnabled(), "a named register can be stored into");
+
+            // Edit the end, then store: the chooser keeps naming the slot, and the slot takes
+            // what the end holds now rather than what was loaded into it.
+            auto* const delay = uiProcessor.getValueTreeState().getParameter(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a'));
+            delay->setValueNotifyingHost(delay->convertTo0to1(250.0f));
+            storeA->triggerClick();
+            messages.runDispatchLoopUntil(30);
+            check(sameValue(uiProcessor.getRegisterValues(4)[0], 250.0f),
+                  "Store writes the end's edited effect into the chosen slot");
+            check(uiProcessor.getRegisterForSide('a') == 4, "storing keeps the end paired");
+
+            uiProcessor.setCurrentProgram(0);
+            messages.runDispatchLoopUntil(150);
+            check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1,
+                  "a factory program clears both choosers");
+            check(!storeA->isEnabled(), "and disables the store again");
+        }
+    }
 
     // The bank and the pairing travel in the state, under a version.
     check(processor.selectRegister('b', 31), "B pairs with the slot it stored");

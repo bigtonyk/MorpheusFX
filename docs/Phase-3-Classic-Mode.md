@@ -249,6 +249,33 @@ the patch, so loading does not write the slots over them - the same rule the `cu
 index follows. A register selection leaves that index alone too, so the patch keeps the name
 of the row it was last loaded from, the way an edit does.
 
+### The editor's register controls
+
+Each panel carries the bank at its top: a `Register` chooser listing the 32 slots in the
+unit's numbering, and a `Store` button beside it. Picking a slot loads it into that end and
+records the pairing - the same two calls the check drives below. The name stays after an
+edit, so the end still says which register it came from while its knobs hold something else;
+`Store` writes that something else back into the named slot, which is how a patch is kept.
+With no slot named - a new instance, or an end loaded from a factory program - the box reads
+`No register` and `Store` stays disabled, because there is nowhere to write. Slot i is
+shown as Register i+1, so the box naming `Register 5` means the pairing index is 4.
+
+The box follows the processor the way the program box does: the 10 Hz timer only rewrites
+the selection when the processor's pairing moved - a factory program clearing it, a restored
+state bringing it back - because the box's own change is asynchronous and snapping it back
+would drop the pick before its handler ran. The register row costs 24 px at the top of each
+panel, so the window is now 540x798.
+
+This row is the standalone's only way into the bank, so the check builds the editor
+off-screen and drives it, and the same sequence was run in the running standalone through UI
+Automation. In the check: `Register 5` in A's chooser pairs slot 4 and makes the box read
+`Register 5`, editing the A delay and invoking `Store A` puts 250 ms into the slot, and a
+factory program clears both choosers and disables the stores. In the standalone, starting
+from `Slapback` (A delay 120.00 ms): the chooser loaded slot 5 (A delay 0.00, the neutral
+slot), the delay was set to 250.00 and stored, `Init` cleared the box and disabled the
+store, and choosing `Register 5` again brought 250.00 back - which is the bank doing its job
+in the app, not only in the check.
+
 `MorphFXRegisterCheck` links the processor, because a host has no call into the bank and can
 only carry the state, and drives the same calls:
 
@@ -258,26 +285,27 @@ register bytes: 1309 with no stored slot, 1962 with two
 RESULT registers=ok
 ```
 
-Thirty-four cases, exit 0. The ones with teeth are the pairing (A and B choose different slots
+Forty-six cases, exit 0. The ones with teeth are the pairing (A and B choose different slots
 and each end plays its own), the store (it copies and does not select; a factory program
 clears the pairing), the round trip: slot 5 holds Slapback's A end, slot 31 its B end, and a
-fresh instance reads both plus the pairing back, and the sizes: an empty bank writes no slot
+fresh instance reads both plus the pairing back, the sizes: an empty bank writes no slot
 rows, a slot stored from the neutral patch is not written either, and two stored slots add
-their values. A project that stored nothing pays 1309 bytes for the pairing element; before
+their values, and the editor block described above. A project that stored nothing pays 1309 bytes for the pairing element; before
 the trimming every save carried all 32 slots and the same state was 7503 bytes. The host
 check, which stores no register, reports 1944 bytes.
 
 #### What remains for task 6
 
-Built: the 32-slot bank, neutral defaults, free pairing, storing from either end, and the
-versioned state element with its round trip. Not built:
+Built: the 32-slot bank, neutral defaults, free pairing, storing from either end, the
+versioned state element with its round trip, and the editor's per-side chooser and store. Not
+built:
 
 - **The values.** Task 4's dump of the 32 presets, which is what the source ships in these
-  slots; until then every slot is the neutral effect.
-- **The editor.** A register chooser and store action per side. The bank is currently
-  reachable only from code, so the standalone cannot yet choose or store a register.
+  slots; until then every slot is the neutral effect, so a chooser selects and stores the
+  same thing everywhere.
 - **Names.** The source numbers its registers; this build has no name field, and the decision
-  is still open between user names and numbers.
+  is still open between user names and numbers. The chooser shows the number, which is why
+  it can only show `Register 5`, not what is in it.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.
 
@@ -287,8 +315,8 @@ versioned state element with its round trip. Not built:
   placeholders the matrix replaces. The inventory and ranges are in
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers (task 6): the 32-slot bank, the free pairing and the versioned state
-  element are in place (see above); the original values wait on task 4, and the editor's
-  chooser and store action are not built. The selection stays persisted as an index.
+- User registers (task 6): the 32-slot bank, the free pairing, the versioned state element
+  and the per-side chooser and store are in place (see above); the original values wait on
+  task 4. The selection stays persisted as an index.
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.
