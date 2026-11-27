@@ -137,7 +137,7 @@ reads the list back:
 
 ```
 program index: saved 12 (Pair 11) in 1893 bytes, recalled 12 (Pair 11)
-RESULT load=ok ... progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok
+RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok
 ```
 
 Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` with
