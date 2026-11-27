@@ -182,8 +182,19 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // a register it never touched.
     for (std::size_t side = 0; side < 2; ++side)
     {
+        juce::Label& heading = m_panelHeadings[side];
+        heading.setText(side == 0 ? "A - morph end" : "B - morph end",
+                        juce::dontSendNotification);
+        heading.setFont(juce::FontOptions(12.0f));
+        heading.setJustificationType(juce::Justification::centred);
+        heading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        heading.setComponentID(side == 0 ? "panelHeadingA" : "panelHeadingB");
+        addAndMakeVisible(heading);
+
         prepareRegisterChoice(side);
     }
+
+    refreshPanelHeadings();
 
     // A host can change the program too, so poll rather than leaving the box showing a
     // program that is no longer loaded.
@@ -240,6 +251,25 @@ void PluginEditor::timerCallback()
             choice.shown = slot;
             choice.box.setSelectedItemIndex(slot, juce::dontSendNotification);
             choice.store.setEnabled(slot >= 0);
+        }
+    }
+
+    refreshPanelHeadings();
+}
+
+void PluginEditor::refreshPanelHeadings()
+{
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const int slot = m_processor.getRegisterForSide(side == 0 ? 'a' : 'b');
+        const bool provisional =
+            slot >= 0 && m_processor.registerIsProvisional(static_cast<std::size_t>(slot));
+        const juce::String heading =
+            (side == 0 ? "A - morph end" : "B - morph end") +
+            (provisional ? " (provisional)" : juce::String());
+        if (m_panelHeadings[side].getText() != heading)
+        {
+            m_panelHeadings[side].setText(heading, juce::dontSendNotification);
         }
     }
 }
@@ -414,12 +444,8 @@ void PluginEditor::paint(juce::Graphics& g)
     g.fillRoundedRectangle(m_panelA.expanded(2).toFloat(), 4.0f);
     g.fillRoundedRectangle(m_panelB.expanded(2).toFloat(), 4.0f);
 
-    g.setColour(juce::Colours::lightgrey);
-    g.setFont(juce::FontOptions(12.0f));
-    g.drawText("A - morph end", m_panelA.getX(), m_panelA.getY(), m_panelA.getWidth(),
-               kPanelHeading, juce::Justification::centred);
-    g.drawText("B - morph end", m_panelB.getX(), m_panelB.getY(), m_panelB.getWidth(),
-               kPanelHeading, juce::Justification::centred);
+    // The two headings are labels, not paint: the provisional note belongs to the selected
+    // slot and changes under the heading, so it has to be a component.
 }
 
 void PluginEditor::resized()
@@ -455,7 +481,7 @@ void PluginEditor::resized()
     for (std::size_t side = 0; side < 2; ++side)
     {
         juce::Rectangle<int> panel = (side == 0) ? m_panelA : m_panelB;
-        panel.removeFromTop(kPanelHeading);
+        m_panelHeadings[side].setBounds(panel.removeFromTop(kPanelHeading));
         placeRegisterChoice(m_registerChoices[side],
                             panel.removeFromTop(kRegisterRowHeight));
         panel.removeFromTop(kRowGap);

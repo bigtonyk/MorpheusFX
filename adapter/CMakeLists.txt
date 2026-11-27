@@ -22,6 +22,13 @@ FetchContent_MakeAvailable(JUCE)
 # JUCE, and the adapter is the only target that knows JUCE exists.
 add_subdirectory(../src/Core ${CMAKE_BINARY_DIR}/morphfx-core)
 
+# The handoff's provisional preset values, embedded so a slot can be filled without reading a
+# file at run time. It is not a reading: the dump in Source/PluginProcessor.cpp holds the values
+# a source states, and a verified cell there wins over a seed here. Regenerate the CSV beside it
+# with tools/make_preset_candidates.py.
+juce_add_binary_data(MorphFXPresetSeeds SOURCES
+    ../docs/vortex-preset-agent-handoff/vortex-factory-presets-provisional.json)
+
 juce_add_plugin(MorphFX
     COMPANY_NAME "MorphFX"
     PLUGIN_MANUFACTURER_CODE Mfx1
@@ -51,6 +58,7 @@ target_compile_definitions(MorphFX PUBLIC
 
 target_link_libraries(MorphFX PRIVATE
     MorphFXCore
+    MorphFXPresetSeeds
     juce::juce_audio_utils
     juce::juce_gui_basics
     PUBLIC
@@ -117,6 +125,7 @@ target_include_directories(MorphFXRegisterCheck PRIVATE Source)
 
 target_link_libraries(MorphFXRegisterCheck PRIVATE
     MorphFXCore
+    MorphFXPresetSeeds
     juce::juce_audio_utils
     juce::juce_gui_basics
     PUBLIC
@@ -125,6 +134,7 @@ target_link_libraries(MorphFXRegisterCheck PRIVATE
 
 target_link_libraries(MorphFXProgramCheck PRIVATE
     MorphFXCore
+    MorphFXPresetSeeds
     juce::juce_audio_utils
     juce::juce_gui_basics
     PUBLIC
@@ -133,6 +143,7 @@ target_link_libraries(MorphFXProgramCheck PRIVATE
 
 target_link_libraries(MorphFXHostCheck PRIVATE
     MorphFXCore
+    MorphFXPresetSeeds
     juce::juce_audio_utils
     juce::juce_gui_basics
     PUBLIC

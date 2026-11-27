@@ -137,13 +137,20 @@ public:
     /// @brief The source's user bank: 32 registers, each one effect - the seventeen program
     ///        parameters in kProgramParameters order - with the two ends paired freely from
     ///        it. The slots ship holding the 32 presets in panel order (slot n is nA, slot
-    ///        16+n is nB), filled from task 4's dump wherever a source states a value.
+    ///        16+n is nB), filled from task 4's dump wherever a source states a value and, for
+    ///        the cells it does not, from the handoff's provisional seeds.
     static constexpr std::size_t kNumRegisters = 32;
     using Register = std::array<float, kProgramParameterCount>;
 
     /// @brief The slot one end is playing, or -1 when that end does not come from the bank:
     ///        a new instance, or a factory program selected since.
     int getRegisterForSide(char side) const;
+
+    /// @brief Whether a slot still plays the provisional factory data it ships with: the
+    ///        handoff's seeds, unedited. A slot a user has stored into is their effect, and a
+    ///        slot whose mapped cells all come from verified readings is no longer provisional;
+    ///        every slot is provisional today, because only one cell has a reading.
+    bool registerIsProvisional(std::size_t slot) const;
 
     /// @brief The effect a slot ships with, as the dump fills it. A selection plays the same
     ///        values through the parameters; this is for callers that need the slot's own

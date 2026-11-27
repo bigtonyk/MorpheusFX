@@ -174,6 +174,35 @@ int main()
     }
     check(slotMismatches == 0, "every slot plays the effect it ships with");
 
+    // The handoff's seeds fill the cells the dump leaves unread, through the same linear
+    // transfers, so a slot plays a whole preset rather than four empty controls.
+    (void) processor.selectRegister('b', 0);
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::Mix, 'b'), 39.0f / 63.0f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::ModFxLevel, 'b'),
+                        41.0f / 63.0f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::EchoFxLevel, 'b'),
+                        17.0f / 63.0f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::Envelope, 'b'),
+                        31.0f / 63.0f),
+          "slot 1 plays the handoff's provisional values");
+
+    // And a verified cell wins over a seed in the same slot: the manual's 10B MIX is 17, the
+    // handoff's is 42, so the slot must play 16/63 while the rest of its row stays seeded.
+    (void) processor.selectRegister('b', 25);
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::Mix, 'b'), 16.0f / 63.0f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::ModFxLevel, 'b'),
+                        49.0f / 63.0f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::EchoFxLevel, 'b'),
+                        15.0f / 63.0f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::Envelope, 'b'),
+                        55.0f / 63.0f),
+          "a reading wins over the seed of the same cell (10B MIX 17, not 42)");
+
+    check(processor.registerIsProvisional(0) && processor.registerIsProvisional(25),
+          "a slot still playing its shipped values is provisional");
+    check(!processor.registerIsProvisional(PluginProcessor::kNumRegisters),
+          "a slot outside the bank is not provisional");
+
     const std::size_t destinationSlot = parameterSlot(MorphFX::ParameterId::EnvelopeDestination);
     const std::size_t amountSlot = parameterSlot(MorphFX::ParameterId::EnvelopeAmount);
     const PluginProcessor::Register pairOneA = slotAsPlayed(processor, 'a', 0);
@@ -324,6 +353,8 @@ int main()
     check(processor.storeRegister('a', 9), "the neutral effect stores into a slot");
     check(processor.describeRegister(9) == "empty",
           "a slot holding the neutral effect describes as empty");
+    check(!processor.registerIsProvisional(9),
+          "a slot a user has stored into is no longer provisional");
     processor.setCurrentProgram(1);
     check(processor.storeRegister('a', 12), "Slapback stores for the summary");
     check(processor.describeRegister(12) == "120/160 ms",
@@ -434,8 +465,15 @@ int main()
         auto* const boxB = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("registerB"));
         auto* const storeA = dynamic_cast<juce::Button*>(editor.findChildWithID("storeA"));
         auto* const storeB = dynamic_cast<juce::Button*>(editor.findChildWithID("storeB"));
-        check(boxA != nullptr && boxB != nullptr && storeA != nullptr && storeB != nullptr,
-              "the editor has a register chooser and a store for each end");
+        auto* const headingA = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingA"));
+        check(boxA != nullptr && boxB != nullptr && storeA != nullptr && storeB != nullptr &&
+                  headingA != nullptr,
+              "the editor has a register chooser, a store and a heading for each end");
+        if (headingA != nullptr)
+        {
+            check(headingA->getText() == "A - morph end",
+                  "an end that is not from the bank carries no provisional note");
+        }
 
         if (boxA != nullptr && boxB != nullptr && storeA != nullptr && storeB != nullptr)
         {
@@ -457,6 +495,12 @@ int main()
             check(uiProcessor.getRegisterForSide('a') == 4 && boxA->getText() == "Register 5",
                   "a pick pairs the slot and A's chooser names it");
             check(storeA->isEnabled(), "a named register can be stored into");
+            editor.refreshPanelHeadings();
+            if (headingA != nullptr)
+            {
+                check(headingA->getText() == "A - morph end (provisional)",
+                      "the heading names a slot holding provisional factory data");
+            }
 
             // Edit the end, then store: the slot takes what the end holds now rather than what
             // was loaded into it.
@@ -468,6 +512,12 @@ int main()
             const PluginProcessor::Register written = slotAsPlayed(uiProcessor, 'b', 4);
             check(sameValue(written[0], 250.0f),
                   "Store writes the end's edited effect into the chosen slot");
+            editor.refreshPanelHeadings();
+            if (headingA != nullptr)
+            {
+                check(headingA->getText() == "A - morph end",
+                      "and the note goes once the slot holds the user's own effect");
+            }
 
             // The list's text is built when it opens: the slot's summary is read then, and
             // the refresh must not touch the state.

@@ -230,12 +230,28 @@ have one row per slot (`static_assert`), the columns must be the enum's sixteen
 (`static_assert`), and every cell must be 0 or 1-64 (`static_assert` over the table), so a
 typo in a transcription fails the build instead of becoming a setting.
 
-A slot the dump has nothing for holds the neutral effect - Init's A end, built from the same
-defaults the parameters are created with - so an unread preset is the effect the bank already
-had. What the source describes structurally rather than quoting as a panel value still
-reaches the slots: the seven sides the matrix records an envelope role for take their
-destination and amount from the pair table, which is why eight of the 32 slots differ from
-neutral.
+For the cells no source states, the slots take the handoff's seeds:
+`vortex-preset-agent-handoff/vortex-factory-presets-provisional.json` is embedded by the build
+(`juce_add_binary_data`), parsed once at startup into a table of the same shape, and matched to
+the sheet's columns by control name - the handoff lists Echo 1 first and this table lists MIX
+first, so position means nothing. **A cell the dump fills wins over the seed of the same cell**:
+10B plays MIX 17's 16/63, not the handoff's 42, so a reading is never overridden by provisional
+data. The seeds are never written into `kPresetDump`, which stays the verified record: coverage
+still sees one filled cell, and a reading for a cell that already has a seed replaces it in the
+bank without editing the handoff.
+
+The seeds reach only the four controls that have a transfer; the rest of a seeded slot plays the
+engine default until those transfers exist. What the source describes structurally rather than
+quoting as a panel value still reaches the slots: the seven sides the matrix records an envelope
+role for take their destination and amount from the pair table, which is why eight of the 32
+slots differ from neutral even where a seed does not reach a parameter.
+
+Provisional is said out loud, not implied. Each panel's heading - now a label rather than painted
+text - reads `A - morph end (provisional)` while that end plays a slot still holding its shipped
+values, and drops the note when the end is not from the bank or the slot has been stored into,
+because the slot is then the user's effect and not factory data. `registerIsProvisional()` is the
+one rule behind both the heading and the checks: the slot equals what it ships with and at least
+one mapped control takes a seed.
 
 #### Transcribing a reading
 

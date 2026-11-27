@@ -2,6 +2,10 @@
 
 #include "PluginEditor.h"
 
+// The handoff JSON, embedded by juce_add_binary_data so a slot can be filled without reading a
+// file at run time.
+#include "BinaryData.h"
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -305,6 +309,119 @@ std::array<Program, kProgramCount> buildPrograms()
 
 const std::array<Program, kProgramCount> kPrograms = buildPrograms();
 
+/// The handoff's control names in the form this file compares them by: lower case, letters and
+/// digits only, with "level" folded to "lvl", so "ECHO FX LVL" and "Echo FX Level" are one
+/// key. The names, not the positions, are what match: the handoff lists Echo 1 first and the
+/// sheet lists MIX first.
+juce::String controlKey(const juce::String& name)
+{
+    const juce::String folded = name.toLowerCase().replace("level", "lvl");
+    juce::String key;
+    for (const auto character : folded)
+    {
+        if (juce::CharacterFunctions::isLetterOrDigit(character))
+        {
+            key << character;
+        }
+    }
+    return key;
+}
+
+std::pair<const char*, PresetControl> controlKeys[]{
+    {"mix", PresetControl::Mix},
+    {"output", PresetControl::Output},
+    {"modfxlvl", PresetControl::ModFxLevel},
+    {"echofxlvl", PresetControl::EchoFxLevel},
+    {"morphab", PresetControl::MorphRate},
+    {"envelope", PresetControl::Envelope},
+    {"echo1", PresetControl::Echo1},
+    {"echo2", PresetControl::Echo2},
+    {"feedback1", PresetControl::Feedback1},
+    {"feedback2", PresetControl::Feedback2},
+    {"rate1", PresetControl::Rate1},
+    {"depth1", PresetControl::Depth1},
+    {"resonance1", PresetControl::Resonance1},
+    {"rate2", PresetControl::Rate2},
+    {"depth2", PresetControl::Depth2},
+    {"resonance2", PresetControl::Resonance2},
+};
+
+/// One row of the handoff's JSON, parsed into the sheet's columns. Provisional seeds, not
+/// readings: the file says so itself, and one of its cells - 10B's MIX, 42 - contradicts the
+/// manual's 17, which is why the verified dump is consulted first.
+std::array<PresetDump, PluginProcessor::kNumRegisters> parseSeedDump()
+{
+    std::array<PresetDump, PluginProcessor::kNumRegisters> rows{};
+
+    const juce::var document = juce::JSON::parse(juce::String::fromUTF8(
+        BinaryData::vortexfactorypresetsprovisional_json,
+        BinaryData::vortexfactorypresetsprovisional_jsonSize));
+    const juce::Array<juce::var>* const presets = document["presets"].getArray();
+    if (presets == nullptr)
+    {
+        jassertfalse; // the JSON is embedded by the build, so this is a broken checkout
+        return rows;
+    }
+
+    int filled = 0;
+    for (const juce::var& preset : *presets)
+    {
+        const int number = static_cast<int>(preset["presetNumber"]);
+        const juce::String bank = preset["bank"].toString();
+        if (!juce::isPositiveAndBelow(number - 1, static_cast<int>(kPairCount)) ||
+            (bank != "A" && bank != "B"))
+        {
+            continue;
+        }
+
+        // The bank numbers slots the way the panel does: nA is slot n - 1, nB is 16 + n - 1.
+        const std::size_t slot =
+            (bank == "B" ? kPairCount : 0) + static_cast<std::size_t>(number - 1);
+        PresetDump& row = rows[slot];
+        if (const auto* const parameters = preset["parameters"].getDynamicObject())
+        {
+            for (const auto& property : parameters->getProperties())
+            {
+                const juce::String key = controlKey(property.name.toString());
+                const int value = static_cast<int>(property.value);
+                for (const auto& known : controlKeys)
+                {
+                    if (key == known.first)
+                    {
+                        if (value >= 1 && value <= 64)
+                        {
+                            row[controlColumn(known.second)] = value;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        ++filled;
+    }
+
+
+
+    jassert(filled == static_cast<int>(PluginProcessor::kNumRegisters));
+    return rows;
+}
+
+/// The handoff's seeds, parsed once. A function-local static so the parse and the one
+/// allocation happen before the audio thread ever asks, on whichever thread constructs first.
+const std::array<PresetDump, PluginProcessor::kNumRegisters>& seedDump()
+{
+    static const std::array<PresetDump, PluginProcessor::kNumRegisters> rows = parseSeedDump();
+    return rows;
+}
+
+/// The panel value a slot's control is played at: a verified reading where task 4's dump has
+/// one, else the handoff's seed, else 0 for a cell nothing states.
+int slotPanelValue(std::size_t slot, PresetControl control)
+{
+    const std::size_t column = controlColumn(control);
+    return kPresetDump[slot][column] != 0 ? kPresetDump[slot][column] : seedDump()[slot][column];
+}
+
 /// The effect a slot holds when nothing about its preset is known: Init's A end, built from
 /// the same defaults the parameters are created with, so the bank and a fresh instance agree
 /// by construction.
@@ -336,7 +453,7 @@ PluginProcessor::Register presetEffect(std::size_t slot)
     // one has nowhere in the slot to put the number and is left at the neutral value.
     for (const ControlTransfer& transfer : kControlTransfers)
     {
-        const int reading = kPresetDump[slot][controlColumn(transfer.control)];
+        const int reading = slotPanelValue(slot, transfer.control);
         if (reading > 0)
         {
             values[programSlot(transfer.parameter)] =
@@ -689,6 +806,37 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue)
         }
     }
     return -1.0f;
+}
+
+bool PluginProcessor::registerIsProvisional(std::size_t slot) const
+{
+    if (slot >= kNumRegisters)
+    {
+        return false;
+    }
+
+    // A slot a user has stored into is their own effect, not the factory data: what it holds
+    // is compared with what it ships with, as the store wrote it.
+    const Register shipped = presetEffect(slot);
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        if (std::abs(m_registers[slot][i] - shipped[i]) > 1.0e-6f)
+        {
+            return false;
+        }
+    }
+
+    // Provisional means a value the slot plays came from the handoff rather than a reading.
+    // A control with no transfer plays nothing, so its seed does not make the slot provisional.
+    for (const ControlTransfer& transfer : kControlTransfers)
+    {
+        const std::size_t column = controlColumn(transfer.control);
+        if (kPresetDump[slot][column] == 0 && seedDump()[slot][column] > 0)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 juce::String PluginProcessor::describeRegister(int index) const

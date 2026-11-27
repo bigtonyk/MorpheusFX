@@ -34,6 +34,10 @@ public:
     /// the register check has to read the text a user would see without opening a modal list.
     void refreshRegisterItems(std::size_t side);
 
+    /// Put each panel's heading in step with the bank: an end playing a provisional factory
+    /// slot says so in its heading. Public for the same reason as refreshRegisterItems().
+    void refreshPanelHeadings();
+
 private:
     /// Keeps the program box in step with a program change made anywhere else, such as
     /// the host's program parameter.
@@ -62,6 +66,7 @@ private:
 
     /// A chooser whose item texts are rebuilt just before the list is shown, so a slot's
     /// summary is read at popup time: it cannot drift from the bank and is never stored.
+    /// The panel heading beside it is what names the factory data as provisional.
     class RegisterBox final : public juce::ComboBox
     {
     public:
@@ -127,6 +132,10 @@ private:
     std::array<Choice, 2> m_destinations;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
+
+    /// The two panel headings, drawn as labels rather than paint so the provisional note can
+    /// change with the selected slot and a check can read it.
+    std::array<juce::Label, 2> m_panelHeadings;
 
     juce::Rectangle<int> m_panelA;
     juce::Rectangle<int> m_panelB;
