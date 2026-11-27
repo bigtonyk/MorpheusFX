@@ -312,16 +312,19 @@ copying failed ten, the editor block among them, before both were restored.
 The same three paths are driven through the host's own state handling as well, because the
 check above calls `setStateInformation()` directly and a host reaches it through the VST3
 wrapper. `MorphFXHostCheck` builds each path at the wrapper's level - a hosted VST3 keeps the
-component's bytes base64-encoded under `<IComponent>` - and hands it to a fresh instance's
+component's bytes base64-encoded under `<IComponent>` - and hands it to an instance's
 `setStateInformation()`: no element, `version="2"` carrying a 300 ms row, and a row carrying
-only `p0`. The instance's next save is the read, because a hosted plugin has no bank API: the
-two ignored states must write back exactly the bank the instance started with, and the
-truncated one must write back slot 5 with `p0` at 300 and its other sixteen values at the
-neutral ones - taken from `kProgramParameters` and the instance's own defaults rather than a
-repeated list. The check also sets the A delay before the load, so a state that never applied
-would not pass as recalled. `regstate=ok` is that line, and it bites: accepting `version="2"`
-in the reader failed the unknown-version path, and defaulting a truncated row's missing
-values to zero instead of neutral failed the truncated one.
+only `p0`. The instance's next save is the read, because a hosted plugin has no bank API. The
+two ignored states are loaded over an instance that already holds a slot, so a load that
+skipped the reset cannot pass by having done nothing, and their banks must come back as the
+baseline's - compared as the writer emits the element, pairing attributes and rows together.
+The truncated one must write back slot 5 with `p0` at 300, its other sixteen values at the
+neutral ones (taken from `kProgramParameters` and the instance's own defaults rather than a
+repeated list), and no rows beyond the baseline's plus that one. The check also moves the A
+delay before each load, so a state that never applied cannot pass as recalled. `regstate=ok`
+is that line, and it bites: accepting `version="2"` in the reader failed the unknown-version
+path, defaulting a truncated row's missing values to zero failed the truncated one, and
+dropping the reset before the element is looked up failed both ignored paths.
 
 A project that stored nothing pays 1261 bytes for the parameters and the pairing element; the
 two stored slots add 701 bytes to it (1962), and the host check, which stores no register,

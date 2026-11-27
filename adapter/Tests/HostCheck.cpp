@@ -152,16 +152,11 @@ juce::MemoryBlock componentStateBytes(const juce::MemoryBlock& hostState)
 /// The plugin's state put back inside the host's envelope at <IComponent>: what a host reads
 /// when it opens a project, and the only level at which a path can be built that the plugin
 /// itself would never write.
-juce::MemoryBlock hostStateWithPluginState(const juce::MemoryBlock& hostState,
+juce::MemoryBlock hostStateWithPluginState(const juce::XmlElement& hostXml,
                                            const juce::XmlElement& pluginXml)
 {
-    auto hostXml = juce::AudioProcessor::getXmlFromBinary(hostState.getData(),
-                                                         static_cast<int>(hostState.getSize()));
-    if (hostXml == nullptr)
-    {
-        return {};
-    }
-    auto* const component = hostXml->getChildByName("IComponent");
+    auto modified = std::make_unique<juce::XmlElement>(hostXml);
+    auto* const component = modified->getChildByName("IComponent");
     if (component == nullptr)
     {
         return {};
@@ -174,49 +169,25 @@ juce::MemoryBlock hostStateWithPluginState(const juce::MemoryBlock& hostState,
     component->deleteAllTextElements();
     component->addTextElement(pluginBytes.toBase64Encoding());
 
-    juce::MemoryBlock modified;
-    juce::AudioProcessor::copyXmlToBinary(*hostXml, modified);
-    return modified;
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary(*modified, state);
+    return state;
 }
 
-/// Compare the register rows two plugin states carry, by index and value. `nullptr` is a
-/// failure: a state that came through the host must always save its bank.
-bool banksEqual(const juce::XmlElement* first, const juce::XmlElement* second)
+/// The REGISTERS element of a plugin state, or nullptr when the state has none.
+const juce::XmlElement* bankOf(const juce::XmlElement* pluginXml)
 {
-    const juce::XmlElement* const a = first != nullptr ? first->getChildByName("REGISTERS") : nullptr;
-    const juce::XmlElement* const b =
-        second != nullptr ? second->getChildByName("REGISTERS") : nullptr;
-    if (a == nullptr || b == nullptr || a->getNumChildElements() != b->getNumChildElements())
-    {
-        return false;
-    }
+    return pluginXml != nullptr ? pluginXml->getChildByName("REGISTERS") : nullptr;
+}
 
-    for (int i = 0; i < a->getNumChildElements(); ++i)
-    {
-        const juce::XmlElement* const row = a->getChildElement(i);
-        const int index = row->getIntAttribute("index", -1);
-        const juce::XmlElement* other = nullptr;
-        for (int j = 0; j < b->getNumChildElements(); ++j)
-        {
-            if (b->getChildElement(j)->getIntAttribute("index", -1) == index)
-            {
-                other = b->getChildElement(j);
-            }
-        }
-        if (other == nullptr)
-        {
-            return false;
-        }
-        for (std::size_t p = 0; p < PluginProcessor::kProgramParameterCount; ++p)
-        {
-            const juce::String key = "p" + juce::String(static_cast<int>(p));
-            if (row->getDoubleAttribute(key, -1.0e9) != other->getDoubleAttribute(key, -1.0e9))
-            {
-                return false;
-            }
-        }
-    }
-    return true;
+/// Two states writing the same bank: the element as the writer emits it, pairing attributes
+/// and rows together. Nothing is re-listed here, so a field the writer adds cannot be missed
+/// by a comparison that only names the fields it knew about.
+bool sameBank(const juce::XmlElement* first, const juce::XmlElement* second)
+{
+    const juce::XmlElement* const a = bankOf(first);
+    const juce::XmlElement* const b = bankOf(second);
+    return a != nullptr && b != nullptr && a->isEquivalentTo(b, true);
 }
 
 double energyIn(const juce::AudioBuffer<float>& buffer, int startFrame, int numFrames)
@@ -1620,6 +1591,9 @@ int main(int argc, char** argv)
             const std::unique_ptr<juce::XmlElement> baseXml =
                 juce::AudioProcessor::getXmlFromBinary(basePlugin.getData(),
                                                        static_cast<int>(basePlugin.getSize()));
+            const std::unique_ptr<juce::XmlElement> baseHostXml =
+                juce::AudioProcessor::getXmlFromBinary(baseState.getData(),
+                                                       static_cast<int>(baseState.getSize()));
 
             const auto savedPluginXml = [](const juce::MemoryBlock& hostState) {
                 const juce::MemoryBlock pluginBytes = componentStateBytes(hostState);
@@ -1627,14 +1601,14 @@ int main(int argc, char** argv)
                     pluginBytes.getData(), static_cast<int>(pluginBytes.getSize()));
             };
 
-            const auto buildPath = [&baseState, &baseXml](auto&& edit, juce::MemoryBlock& out) {
-                if (baseXml == nullptr)
+            const auto buildPath = [&baseHostXml, &baseXml](auto&& edit, juce::MemoryBlock& out) {
+                if (baseXml == nullptr || baseHostXml == nullptr)
                 {
                     return false;
                 }
                 auto modified = std::make_unique<juce::XmlElement>(*baseXml);
                 edit(*modified);
-                out = hostStateWithPluginState(baseState, *modified);
+                out = hostStateWithPluginState(*baseHostXml, *modified);
                 return out.getSize() > 0;
             };
 
@@ -1680,22 +1654,39 @@ int main(int argc, char** argv)
                 return savedPluginXml(resaved);
             };
 
-            // Hosted parameters are matched by name: a wrapped VST3 parameter carries no id
-            // this check can rely on. `a0` is the one the probe above set, so these values
-            // recalling also proves the load reached the instance.
-            const auto recallsParameters = [&baseline](juce::AudioProcessor& instance) {
-                const std::pair<const char*, const char*> wanted[] = {
-                    {"9", "Morph Position"}, {"a0", "A: Delay A"}, {"a12", "A: Mix"}};
-                bool ok = true;
-                for (const auto& [id, name] : wanted)
+            // A fresh instance holds the same defaults as the baseline, so "the parameters
+            // recalled" cannot tell a load from a no-op. One value is moved away from its
+            // default before each load and has to come back, which is what says the state
+            // reached the component; the bank rows then say what the reader did with it.
+            const juce::String probeName("A: Delay A");
+            const float probeTarget = [&baseline, &probeName] {
+                auto* const parameter = findParameter(*baseline, "a0", probeName);
+                return parameter != nullptr ? parameter->getValue() : -1.0f;
+            }();
+            const float probeValue = probeTarget > 0.5f ? 0.1f : 0.9f;
+            const auto probe = [&probeName](juce::AudioProcessor& instance, float value) {
+                if (auto* parameter = findParameter(instance, "a0", probeName))
                 {
-                    auto* const expected = findParameter(*baseline, id, name);
-                    auto* const actual = findParameter(instance, id, name);
-                    ok = ok && expected != nullptr && actual != nullptr &&
-                         std::abs(expected->getValue() - actual->getValue()) < 1.0e-4f;
+                    parameter->setValueNotifyingHost(value);
                 }
-                return ok;
             };
+            const auto probeRecalled = [&probeName, probeTarget](juce::AudioProcessor& instance) {
+                auto* const parameter = findParameter(instance, "a0", probeName);
+                return parameter != nullptr &&
+                       std::abs(parameter->getValue() - probeTarget) < 1.0e-4f;
+            };
+            // The two ignored paths are loaded over an instance that already holds a slot, so
+            // "the bank is unchanged" cannot be satisfied by a reader that never touched the
+            // bank: a load that skipped the reset would keep this row.
+            const auto seed = [](juce::AudioProcessor& instance, const juce::MemoryBlock& state) {
+                instance.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+            };
+            seed(*missing, truncatedState);
+            seed(*future, truncatedState);
+
+            probe(*missing, probeValue);
+            probe(*future, probeValue);
+            probe(*truncated, probeValue);
 
             const std::unique_ptr<juce::XmlElement> missingXml =
                 roundTrip(*missing, missingState);
@@ -1707,11 +1698,11 @@ int main(int argc, char** argv)
             // the instance started, so the next save matches the baseline's bank exactly. That
             // is also what proves the unknown version's row was not adopted.
             const bool missingPath =
-                recallsParameters(*missing) && banksEqual(baseXml.get(), missingXml.get());
+                probeRecalled(*missing) && sameBank(baseXml.get(), missingXml.get());
             const bool futurePath =
-                recallsParameters(*future) && banksEqual(baseXml.get(), futureXml.get());
+                probeRecalled(*future) && sameBank(baseXml.get(), futureXml.get());
 
-            bool truncatedPath = recallsParameters(*truncated);
+            bool truncatedPath = probeRecalled(*truncated);
             bool keepsValue = false;
             bool fillsNeutral = neutralRead;
             int truncatedRows = 0;
@@ -1742,16 +1733,33 @@ int main(int argc, char** argv)
                     }
                 }
             }
-            truncatedPath = truncatedPath && keepsValue && fillsNeutral;
+            // The row the truncated state named is the only one the starting bank did not
+            // have; every other row must still be there.
+            int baseRows = 0;
+            int baseHasSlot5 = 0;
+            if (auto* const registers = bankOf(baseXml.get()))
+            {
+                baseRows = registers->getNumChildElements();
+                for (int i = 0; i < registers->getNumChildElements(); ++i)
+                {
+                    if (registers->getChildElement(i)->getIntAttribute("index", -1) == 5)
+                    {
+                        baseHasSlot5 = 1;
+                    }
+                }
+            }
+            const bool rowsMatch = truncatedRows == baseRows + (baseHasSlot5 == 0 ? 1 : 0);
+
+            truncatedPath = truncatedPath && keepsValue && fillsNeutral && rowsMatch;
 
             registerStatePaths =
                 built && neutralRead && missingPath && futurePath && truncatedPath;
             std::printf("register state: missing=%s unknown_version=%s truncated=%s"
-                        " (neutral read=%s, kept %s, filled %s, truncated rows=%d)\n",
+                        " (neutral read=%s, kept=%s, filled=%s, rows %d of %d+1)\n",
                         missingPath ? "ok" : "FAILED", futurePath ? "ok" : "FAILED",
                         truncatedPath ? "ok" : "FAILED", neutralRead ? "yes" : "no",
                         keepsValue ? "yes" : "no", fillsNeutral ? "yes" : "no",
-                        truncatedRows);
+                        truncatedRows, baseRows);
         }
         else
         {
