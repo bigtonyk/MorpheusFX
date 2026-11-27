@@ -34,11 +34,11 @@
 /// slots the user has stored are written: every other slot is the preset it ships with, and
 /// that preset is rebuilt from the build's own table on load, so a later reading or a changed
 /// seed still reaches a slot the project never touched.
-class PluginProcessor final : public juce::AudioProcessor
+class PluginProcessor final : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     PluginProcessor();
-    ~PluginProcessor() override = default;
+    ~PluginProcessor() override;
 
     /// Program parameters are every id except this group; they are the ones the
     /// controller owns and the ones that are not part of a morph end.
@@ -191,10 +191,23 @@ public:
 
     /// @brief The engine value one panel reading becomes through its control's transfer, or
     ///        -1 for a control whose transfer this build does not have yet. The linear
-    ///        controls (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE; the
-    ///        echo divisions, morph rates, feedbacks, depths and resonances wait for the
-    ///        tempo input and the per-effect role bindings.
+    ///        controls (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE. The
+    ///        echo divisions are resolved for programs (delayMsForDivision()), but the preset
+    ///        fill still has no tempo-aware transfer, so a slot keeps the milliseconds it was
+    ///        filled with; the morph rates, feedbacks, depths and resonances wait for the
+    ///        per-effect role bindings.
     static float presetControlValue(PresetControl control, int panelValue);
+
+    /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided
+    ///        by `division`, clamped to the delay parameter's range. 0 means no division, and
+    ///        with no tempo there is nothing to resolve, so both return -1.
+    static float delayMsForDivision(int division, double bpm);
+
+    /// @brief Record the tempo divisions resolve against and re-resolve the current program's
+    ///        echoes when it changed. processBlock feeds it from the playhead (through
+    ///        handleAsyncUpdate, so no parameter is written on the audio thread); it is public
+    ///        because a console check has no playhead to drive.
+    void setHostTempo(double bpm);
 
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
@@ -219,6 +232,16 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
 private:
+    void handleAsyncUpdate() override;
+
+    /// Rewrite the current program's delay parameters if the tempo moved since the last
+    /// resolve. Message thread only: it calls setValueNotifyingHost().
+    void refreshTempo();
+
+    /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
+    /// program without divisions keeps the milliseconds its row stores.
+    void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm);
+
     /// Publish the automated morph targets into the engine. Control thread work per
     /// block: atomic stores, no allocation.
     void publishAutomatedParameters();
@@ -283,4 +306,12 @@ private:
     /// The slot each end was last selected from, or -1. Atomic for the same reason as the
     /// program index: a selection can arrive while a block is running.
     std::array<std::atomic<int>, 2> m_registerForSide{};
+
+    /// The host tempo, or the manual's 65 bpm default when the playhead reports none.
+    /// Written from the block, read by the message-thread resolve.
+    std::atomic<double> m_hostBpm{65.0};
+
+    /// The tempo the current program's delays were last resolved at, so a block that sees the
+    /// same tempo does not queue work every time.
+    std::atomic<double> m_resolvedBpm{65.0};
 };

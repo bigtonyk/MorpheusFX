@@ -275,9 +275,10 @@ The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOP
 manual MIX = 17 - so the pin table holds two entries. The 1A entry is the one that exercises
 the precedence with a supplied reading rather than a quote: its expected value is 0, against a
 seed of 39/63. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
-resonances stays on the sheet until the tempo input and the per-effect role bindings those
-need exist - transcribing it into the table alone would put a number in a slot that no
-parameter reads.
+resonances stays on the sheet until a tempo-aware preset fill and the per-effect role bindings
+those need exist - transcribing it into the table alone would put a number in a slot that no
+parameter reads. The programs resolve echo divisions against the host tempo already
+(`Phase-3-Engine-Wiring.md`); the bank's slots still hold milliseconds fixed at fill time.
 
 `Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
 rows and 16 columns, in the same order, filled from

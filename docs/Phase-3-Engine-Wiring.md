@@ -392,3 +392,56 @@ resets inside `CoreEngine::reset()` leaves 50.79 and fails the check with exit 1
 The override is still worth having: a standalone or in-process host can call reset without
 doing a setActive cycle, and relying on a re-prepare - which reallocates the engine - is a
 side effect no host promises.
+
+## Echo divisions and the host tempo (ids 0, 1)
+
+D7's law is now in the adapter: a program may carry four divisions - A's two lines, then B's -
+and a load resolves them against the host's tempo. The tap is a quarter note, so
+
+    delayMs = (60000 / bpm) / division
+
+clamped to the delay parameter's 0-2000 ms. At the manual's default 65 bpm that is 923.08 ms for
+division 1, the documented maximum; at 120 bpm the same division is 500 ms.
+
+**Where the tempo comes from.** `processBlock()` reads `AudioPlayHead::getPosition()->getBpm()`
+into an atomic and does nothing else with it. A changed tempo triggers an `AsyncUpdater`, and the
+resolve runs on the message thread, because writing a delay parameter needs
+`setValueNotifyingHost()`, which is not an audio-thread call. The playhead is only valid inside a
+block, which is why the value is captured there and acted on elsewhere. No playhead, or no BPM,
+leaves the manual's 65 bpm in place.
+
+**What a program carries.** `Program` gained four integers. 0 means the line keeps the
+milliseconds the row stores - the free mode D7 leaves open - so a program without a division is
+untouched by a tempo change. Pair 1 carries 8 and 4 on both sides as working values, not a
+reading: the sheet's ECHO columns are unread and a seed is not program data.
+
+**What is verified.** `MorphFXProgramCheck` sets the tempo directly with `setHostTempo()`, and
+drives the playhead path for one block with a `FixedPlayHead`:
+
+```
+[PASS] a program's divisions resolve against the tempo in force at load
+[PASS] a tempo change re-resolves them
+[PASS] a program without divisions keeps its milliseconds
+[PASS] no division is -1, and the resolver clamps to the delay range
+[PASS] a playhead's tempo reaches the resolve through the message thread
+```
+
+The first loads Pair 1 at 120 bpm and reads 62.50 and 125.00 ms on both sides; the second moves
+the tempo to 65 bpm and reads 115.38 and 230.77; the third moves Slapback to 90 bpm and finds its
+120 and 240 ms untouched; the fourth pins division 0 as -1 and a 20 bpm tap (3000 ms) clamped to
+2000. The fifth gives the processor a playhead reporting 120 bpm, runs one prepared block and
+pumps the message loop, then reads 62.50 - the whole hop, capture in the block and the parameter
+write outside it, not only the resolver. `registers=ok`, `progbox=ok` and every host line are
+unchanged.
+
+**What this slice does not do.**
+
+- **No preset cell becomes transcribable.** `presetControlValue()` still has no transfer for
+  ECHO 1/2, because a register slot holds milliseconds fixed when the slot is filled; a reading
+  for those columns needs a tempo-aware fill and a rule for what a slot means after a tempo
+  change. The program path above is the half that does not depend on a reading.
+- **A tempo change rewrites both ends' delays from the current program,** as D11 says, even if
+  an end was paired to a register. A register is a stored effect in milliseconds; nothing
+  re-resolves it.
+- **No tap-tempo control.** The tap is the host's quarter note; 65 bpm is the fallback.
+- **Nothing is listened to.** These are parameter reads, not renders.

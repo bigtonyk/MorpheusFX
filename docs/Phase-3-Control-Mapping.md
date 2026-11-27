@@ -278,8 +278,12 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 
 Implemented so far: rows 1, 3, 4 and 6, as `PluginProcessor::presetControlValue` - the adapter's
 preset fill applies them to a dump reading, so a reading for those four controls has an engine
-value to pin through the bank. Rows 5 and 7-16 wait for the tempo input and the per-effect role
-bindings they name, and until then a reading for them cannot be transcribed.
+value to pin through the bank. Rows 7 and 8 have their law in the program path instead:
+`PluginProcessor::delayMsForDivision()` resolves a program's divisions against the host tempo
+(65 bpm when it reports none) and a tempo change re-resolves them, while the preset fill still
+has no transfer for those columns because a slot holds milliseconds fixed at fill time. Rows 5
+and 9-16 wait for the per-effect role bindings they name, and until then a reading for them
+cannot be transcribed.
 
 ## Deviations ledger
 

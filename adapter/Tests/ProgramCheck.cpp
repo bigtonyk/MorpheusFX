@@ -33,6 +33,21 @@ float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char s
         ->load();
 }
 
+/// A playhead a check can move. The tempo is the only field the adapter reads: it captures it
+/// in processBlock and resolves on the message thread, which is what this drives.
+class FixedPlayHead final : public juce::AudioPlayHead
+{
+public:
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm(bpm);
+        return info;
+    }
+
+    double bpm = 65.0;
+};
+
 } // namespace
 
 int main()
@@ -84,6 +99,79 @@ int main()
     // The rows are this build's, so a host's rename is ignored rather than stored.
     processor.changeProgramName(1, "Renamed");
     check(processor.getProgramName(1) == "Slapback", "a program row cannot be renamed");
+
+    // A program's echo divisions resolve against the tempo in force when it loads, and a
+    // tempo change re-resolves them. Pair 1 carries working divisions of 8 and 4 on both
+    // sides - not a reading - so the expected times are the tap (one quarter note) divided by
+    // the division: 500 / 8 = 62.5 ms at 120 bpm and 923.08 / 8 = 115.38 ms at 65 bpm. A row
+    // without divisions, Slapback, keeps its milliseconds through the same tempo change.
+    {
+        const auto divisionMs = [](double bpm, int division) {
+            return static_cast<float>(60000.0 / bpm / division);
+        };
+        processor.setHostTempo(120.0);
+        processor.setCurrentProgram(2);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        divisionMs(120.0, 8)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                            divisionMs(120.0, 4)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            divisionMs(120.0, 8)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            divisionMs(120.0, 4)),
+              "a program's divisions resolve against the tempo in force at load");
+
+        processor.setHostTempo(65.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        divisionMs(65.0, 8)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            divisionMs(65.0, 4)),
+              "a tempo change re-resolves them");
+
+        processor.setCurrentProgram(1);
+        processor.setHostTempo(90.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        kSlapbackDelayMs) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            240.0f),
+              "a program without divisions keeps its milliseconds");
+
+        check(sameValue(PluginProcessor::delayMsForDivision(0, 120.0), -1.0f) &&
+                  sameValue(PluginProcessor::delayMsForDivision(1, 20.0), 2000.0f),
+              "no division is -1, and the resolver clamps to the delay range");
+
+        // The block path: the tempo is captured in processBlock and the parameters are written
+        // on the message thread, because setValueNotifyingHost() is not an audio-thread call.
+        juce::MessageManager* const messages = juce::MessageManager::getInstance();
+        FixedPlayHead playHead;
+        processor.setHostTempo(65.0);
+        processor.setCurrentProgram(2);
+        processor.setPlayHead(&playHead);
+        processor.prepareToPlay(48000.0, 512);
+        {
+            juce::AudioBuffer<float> buffer(2, 512);
+            juce::MidiBuffer midi;
+            playHead.bpm = 120.0;
+            processor.processBlock(buffer, midi);
+            for (int attempt = 0;
+                 attempt < 100 &&
+                 !sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            divisionMs(120.0, 8));
+                 ++attempt)
+            {
+                messages->runDispatchLoopUntil(10);
+            }
+        }
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        divisionMs(120.0, 8)),
+              "a playhead's tempo reaches the resolve through the message thread");
+        processor.setPlayHead(nullptr);
+        processor.releaseResources();
+
+        // Leave the instance the editor block expects: Init, at the default tempo.
+        processor.setCurrentProgram(0);
+        processor.setHostTempo(65.0);
+    }
 
     // The same selection through the editor. A pick in the popup ends in
     // setSelectedItemIndex (index, sendNotification), so driving the box that way walks the

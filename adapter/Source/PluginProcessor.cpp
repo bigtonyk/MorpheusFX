@@ -53,6 +53,10 @@ struct Program
 {
     const char* name;
     std::array<float, kProgramValueCount> values; ///< A's values, then B's
+
+    /// Echo divisions against the tap: A's two lines, then B's. 0 means the row keeps the
+    /// milliseconds it stores - the free mode D7 leaves open for a program without one.
+    std::array<int, 4> divisions{};
 };
 
 /// @brief What one side of a pair asks the envelope to move, and how far.
@@ -309,6 +313,12 @@ std::array<Program, kProgramCount> buildPrograms()
             kPairPrograms[pair].b.amount;
     }
 
+    // Pair 1 carries the echo divisions the tempo path is exercised through. They are working
+    // values, not a reading: the preset sheet's ECHO columns are unread, and a seed is not
+    // program data. Against the manual's default quarter-note tap (65 bpm, 923.08 ms) they
+    // resolve to 115.38 and 230.77 ms, and the same divisions follow the host from there.
+    programs[2].divisions = {8, 4, 8, 4};
+
     return programs;
 }
 
@@ -504,6 +514,12 @@ PluginProcessor::PluginProcessor()
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
     syncProgramsFromParameters();
+}
+
+PluginProcessor::~PluginProcessor()
+{
+    // A queued tempo resolve would otherwise run against a half-destroyed processor.
+    cancelPendingUpdate();
 }
 
 juce::String PluginProcessor::parameterId(MorphFX::ParameterId id)
@@ -747,7 +763,8 @@ void PluginProcessor::setCurrentProgram(int index)
     // thread from the edit controller's program parameter, outside processBlock(); a
     // host that automates the Program parameter instead delivers it from a block. This
     // stores an atomic and writes parameters either way, and takes no lock of its own.
-    const float* values = kPrograms[static_cast<std::size_t>(index)].values.data();
+    const Program& program = kPrograms[static_cast<std::size_t>(index)];
+    const float* values = program.values.data();
     for (std::size_t side = 0; side < 2; ++side)
     {
         for (std::size_t i = 0; i < kProgramParameterCount; ++i)
@@ -761,6 +778,12 @@ void PluginProcessor::setCurrentProgram(int index)
         }
     }
 
+    // A program's echo divisions resolve against the tempo in force now; a row without
+    // divisions keeps the milliseconds it stores, which is the free mode D7 leaves open.
+    const double bpm = m_hostBpm.load(std::memory_order_relaxed);
+    writeDelayDivisions(program.divisions, bpm);
+    m_resolvedBpm.store(bpm, std::memory_order_relaxed);
+
     m_currentProgram.store(index, std::memory_order_relaxed);
 
     // The ends now hold a row from the table, not a slot from the bank: whatever pairing was
@@ -771,6 +794,78 @@ void PluginProcessor::setCurrentProgram(int index)
 int PluginProcessor::getNumFactoryPrograms() const
 {
     return static_cast<int>(kPrograms.size());
+}
+
+float PluginProcessor::delayMsForDivision(int division, double bpm)
+{
+    if (division <= 0 || bpm <= 0.0)
+    {
+        return -1.0f;
+    }
+
+    // The tap is the host's quarter note; the manual's default is 65 bpm, which makes a
+    // division of 1 the 923 ms maximum it documents. The parameter's own range is the clamp,
+    // so a slow tap with a short division cannot become a delay the engine refuses.
+    const auto* const info = MorphFX::getParameterInfo(MorphFX::ParameterId::DelayTimeAMs);
+    const float tapMs = static_cast<float>(60000.0 / bpm);
+    return juce::jlimit(info->minValue, info->maxValue,
+                        tapMs / static_cast<float>(division));
+}
+
+void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm)
+{
+    const std::size_t firstLine = programSlot(MorphFX::ParameterId::DelayTimeAMs);
+    const std::size_t secondLine = programSlot(MorphFX::ParameterId::DelayTimeBMs);
+    const std::array<MorphFX::ParameterId, 2> lines{MorphFX::ParameterId::DelayTimeAMs,
+                                                    MorphFX::ParameterId::DelayTimeBMs};
+    const std::array<std::size_t, 2> slots{firstLine, secondLine};
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        for (std::size_t line = 0; line < 2; ++line)
+        {
+            const int division = divisions[2 * side + line];
+            if (division <= 0)
+            {
+                continue;
+            }
+            if (auto* parameter = m_programParameters[side][slots[line]])
+            {
+                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
+                    lines[line], delayMsForDivision(division, bpm)));
+            }
+        }
+    }
+}
+
+void PluginProcessor::setHostTempo(double bpm)
+{
+    if (bpm <= 0.0)
+    {
+        return;
+    }
+    m_hostBpm.store(bpm, std::memory_order_relaxed);
+    refreshTempo();
+}
+
+void PluginProcessor::refreshTempo()
+{
+    const double bpm = m_hostBpm.load(std::memory_order_relaxed);
+    if (m_resolvedBpm.exchange(bpm, std::memory_order_relaxed) == bpm)
+    {
+        return;
+    }
+
+    const int index = m_currentProgram.load(std::memory_order_relaxed);
+    if (juce::isPositiveAndBelow(index, getNumPrograms()))
+    {
+        writeDelayDivisions(kPrograms[static_cast<std::size_t>(index)].divisions, bpm);
+    }
+}
+
+void PluginProcessor::handleAsyncUpdate()
+{
+    refreshTempo();
 }
 
 int PluginProcessor::sideIndex(char side)
@@ -973,6 +1068,24 @@ void PluginProcessor::publishAutomatedParameters()
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     const juce::ScopedNoDenormals noDenormals;
+
+    // The playhead is only valid in a block, so the tempo is recorded here and the parameters
+    // it resolves are written on the message thread: setValueNotifyingHost() is not for the
+    // audio thread. triggerAsyncUpdate() coalesces, so a moving tempo costs one flag.
+    if (auto* const head = getPlayHead())
+    {
+        if (const auto position = head->getPosition())
+        {
+            if (const auto bpm = position->getBpm())
+            {
+                if (*bpm > 0.0 &&
+                    m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
+                {
+                    triggerAsyncUpdate();
+                }
+            }
+        }
+    }
 
     const int channels = buffer.getNumChannels();
     const int frames = buffer.getNumSamples();
