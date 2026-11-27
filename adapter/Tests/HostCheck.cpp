@@ -1564,26 +1564,14 @@ int main(int argc, char** argv)
                 missingProbe->setValueNotifyingHost(0.9f);
             }
 
-            // The neutral register is Init's A end, which is what a fresh instance holds, and a
-            // row stores denormalised values in kProgramParameters order - so the expectation
-            // comes from the same table the writer uses, not from a repeated list of ids.
-            std::array<float, PluginProcessor::kProgramParameterCount> neutral{};
-            bool neutralRead = true;
-            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
-            {
-                const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
-                // Hosted VST3 parameters carry no id this check can match, so the name is the
-                // lookup: "A: " plus the machine name the adapter gives the parameter.
-                auto* const parameter = findParameter(
-                    *baseline, PluginProcessor::programParameterId(id, 'a'),
-                    "A: " + PluginProcessor::parameterName(id));
-                if (parameter == nullptr)
-                {
-                    neutralRead = false;
-                    continue;
-                }
-                neutral[i] = MorphFX::denormaliseParameter(id, parameter->getValue());
-            }
+            // A truncated row's missing attributes fall back to the effect its slot ships
+            // with, and the dump is where that effect comes from: the expectation is read
+            // through the same function that builds the bank, not re-derived here. Slot 5 is
+            // preset 6A, which no source fills today, so it currently equals the neutral
+            // effect - the check must not depend on that staying true.
+            constexpr int kTruncatedSlot = 5;
+            const PluginProcessor::Register shipped =
+                PluginProcessor::shippedRegister(kTruncatedSlot);
 
             juce::MemoryBlock baseState;
             baseline->getStateInformation(baseState);
@@ -1629,7 +1617,7 @@ int main(int argc, char** argv)
                             registers->setAttribute("version", 2);
                             registers->deleteAllChildElements();
                             auto* row = registers->createNewChildElement("REGISTER");
-                            row->setAttribute("index", 5);
+                            row->setAttribute("index", kTruncatedSlot);
                             row->setAttribute("p0", 300.0);
                         }
                     },
@@ -1640,7 +1628,7 @@ int main(int argc, char** argv)
                         {
                             registers->deleteAllChildElements();
                             auto* row = registers->createNewChildElement("REGISTER");
-                            row->setAttribute("index", 5);
+                            row->setAttribute("index", kTruncatedSlot);
                             row->setAttribute("p0", 300.0);
                         }
                     },
@@ -1704,7 +1692,7 @@ int main(int argc, char** argv)
 
             bool truncatedPath = probeRecalled(*truncated);
             bool keepsValue = false;
-            bool fillsNeutral = neutralRead;
+            bool fillsNeutral = true;
             int truncatedRows = 0;
             if (truncatedXml != nullptr)
             {
@@ -1714,7 +1702,7 @@ int main(int argc, char** argv)
                     for (int i = 0; i < registers->getNumChildElements(); ++i)
                     {
                         auto* const row = registers->getChildElement(i);
-                        if (row->getIntAttribute("index", -1) != 5)
+                        if (row->getIntAttribute("index", -1) != kTruncatedSlot)
                         {
                             continue;
                         }
@@ -1725,7 +1713,7 @@ int main(int argc, char** argv)
                             const juce::String key = "p" + juce::String(static_cast<int>(p));
                             if (!row->hasAttribute(key) ||
                                 std::abs(row->getDoubleAttribute(key, -1.0e9) -
-                                         static_cast<double>(neutral[p])) > 1.0e-3)
+                                         static_cast<double>(shipped[p])) > 1.0e-3)
                             {
                                 fillsNeutral = false;
                             }
@@ -1753,13 +1741,12 @@ int main(int argc, char** argv)
             truncatedPath = truncatedPath && keepsValue && fillsNeutral && rowsMatch;
 
             registerStatePaths =
-                built && neutralRead && missingPath && futurePath && truncatedPath;
+                built && missingPath && futurePath && truncatedPath;
             std::printf("register state: missing=%s unknown_version=%s truncated=%s"
-                        " (neutral read=%s, kept=%s, filled=%s, rows %d of %d+1)\n",
+                        " (kept=%s, filled=%s, rows %d of %d+1)\n",
                         missingPath ? "ok" : "FAILED", futurePath ? "ok" : "FAILED",
-                        truncatedPath ? "ok" : "FAILED", neutralRead ? "yes" : "no",
-                        keepsValue ? "yes" : "no", fillsNeutral ? "yes" : "no",
-                        truncatedRows, baseRows);
+                        truncatedPath ? "ok" : "FAILED", keepsValue ? "yes" : "no",
+                        fillsNeutral ? "yes" : "no", truncatedRows, baseRows);
         }
         else
         {

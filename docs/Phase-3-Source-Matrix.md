@@ -3,9 +3,10 @@
 The Classic inventory cannot be implemented from memory or from program names. This
 matrix records what the sources actually establish about the original Lexicon Vortex -
 its 32 presets in 16 A/B pairs, its 16 shared parameters and their ranges - and marks
-every entry with how it is known. Nothing here is implemented in the plugin yet; the two
-working programs in `docs/Phase-3-Classic-Mode.md` are placeholders that this matrix will
-replace.
+every entry with how it is known. The pairs and the seven envelope roles reach the plugin
+through the register bank and the pair programs; the 512 stored values below are not in the
+plugin, because no source prints them, and the two working programs in
+`docs/Phase-3-Classic-Mode.md` are still placeholders.
 
 Accessed 2026-11-26. "Original" below means the Lexicon Vortex, not this project.
 
@@ -171,7 +172,9 @@ Ordered by what blocks most work:
    only the printed manual; item 7 needs a reviewer.
 2. **Preset parameter dumps.** Read all 16 values for each of the 32 presets from the front
    panel (PARAMETER knob + VALUE display, values 1-64). There is no MIDI port, so this is
-   manual and slow: 512 numbers. Only a person at a unit can do it.
+   manual and slow: 512 numbers. Only a person at a unit can do it. The reading sheet is
+   `Phase-3-Preset-Sheet.csv`; one transcribed row becomes one entry in the adapter's
+   `kPresetDump`.
 3. **Number-to-name confirmation for pairs 1, 7 and 16**, plus the panel's row-to-number
    mapping - from the printed manual (p.2, p.10) or the unit.
 4. **The processing path per preset** - from the printed p.6 chart, which the extraction

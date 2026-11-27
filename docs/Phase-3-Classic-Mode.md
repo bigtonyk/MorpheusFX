@@ -212,10 +212,26 @@ factory rows and no saved row, and saving after the reload dropped the element.
 
 Task 6 starts with the storage the source actually has. `PluginProcessor` holds
 `kNumRegisters` = 32 slots, each a `Register` - the seventeen program parameters of one
-effect, in `kProgramParameters` order - and the two ends are paired freely from it. Every
-slot starts at the neutral effect: Init's A end, built from the same defaults the parameters
-are created with. Task 4's 512-value dump is what replaces that; until then "neutral" is all
-any slot holds.
+effect, in `kProgramParameters` order - and the two ends are paired freely from it. The slots
+ship holding the original's 32 presets in the panel's own order: slot n holds preset nA and
+slot 16+n holds nB, the two banks the front panel numbers.
+
+The dump behind them is task 4's, `kPresetDump` in the processor: sixteen panel values per
+preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, ECHO 2 /,
+FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
+1-64, with 0 for a cell no source states. What it extracts today is one stored value: the
+manual quotes Choir B's MIX as 17, and the fill reads it through the mapped control (1 = dry,
+64 = wet, linear, so 16/63 = 0.254). The other 511 cells are unread, not guessed - no
+document prints the presets' stored values, so they have to be read off a front panel. The
+sheet for that is `Phase-3-Preset-Sheet.csv`, one row per preset in the same order; a value
+transcribed from it becomes a cell in `kPresetDump`.
+
+A slot the dump has nothing for holds the neutral effect - Init's A end, built from the same
+defaults the parameters are created with - so an unread preset is the effect the bank already
+had. What the source describes structurally rather than quoting as a panel value still
+reaches the slots: the seven sides the matrix records an envelope role for take their
+destination and amount from the pair table, which is why eight of the 32 slots differ from
+neutral.
 
 The calls are `selectRegister(side, index)` and `storeRegister(side, index)`. A selection
 writes the slot's seventeen values into that end's parameters with `setValueNotifyingHost()`,
@@ -234,18 +250,19 @@ The bank travels in the state as a versioned `REGISTERS` element:
 </REGISTERS>
 ```
 
-Only the slots that differ from the neutral effect are written. The loader starts every slot
-neutral, so a slot it never sees is the starting effect by construction: a project that
-stored nothing carries the pairing and no slot values at all, and one that stored two carries
-two rows. The comparison is made at the resolution of the parameters - a patch written
-through them is quantised to each parameter's step, so Init stored into a slot differs from
-the built defaults by up to half a step while being the same effect. Comparing exactly would
-write the bank's own starting effect back as if it were user data.
+Only the slots that differ from the effect they ship with are written. The loader starts
+every slot from the same dump, so a slot it never sees is the preset by construction: a
+project that stored nothing carries the pairing and no slot values at all, and one that
+stored two carries two rows. The 32 presets add nothing to a state - they are factory
+content, not project data. The comparison is made at the resolution of the parameters - a
+patch written through them is quantised to each parameter's step, so a preset stored back
+into its own slot differs from the shipped values by up to half a step while being the same
+effect. Comparing exactly would write the bank's own contents back as if they were user data.
 
 Values are doubles for the same reason the removed bank used them: a float widens exactly and
 reads back the same. On load the element is lifted out before the parameter tree sees it; a
-version this build does not know, or no element at all, leaves every slot neutral rather than
-guessing. The restored pairing is a record, not an instruction: the state's parameters are
+version this build does not know, or no element at all, leaves every slot holding its preset
+rather than guessing. The restored pairing is a record, not an instruction: the state's parameters are
 the patch, so loading does not write the slots over them - the same rule the `currentProgram`
 index follows. A register selection leaves that index alone too, so the patch keeps the name
 of the row it was last loaded from, the way an edit does.
@@ -282,7 +299,7 @@ only carry the state, and drives the same calls:
 
 ```
 register state: 32 slots, paired A=5 B=31, slot 31 A delay 180.00 ms
-register bytes: 1261 with no stored slot, 1962 with two
+register bytes: 1260 with no stored slot, 1962 with two
 RESULT registers=ok
 ```
 
@@ -319,15 +336,16 @@ two ignored states are loaded over an instance that already holds a slot, so a l
 skipped the reset cannot pass by having done nothing, and their banks must come back as the
 baseline's - compared as the writer emits the element, pairing attributes and rows together.
 The truncated one must write back slot 5 with `p0` at 300, its other sixteen values at the
-neutral ones (taken from `kProgramParameters` and the instance's own defaults rather than a
-repeated list), and no rows beyond the baseline's plus that one. The check also moves the A
+effect that slot ships with (read through `shippedRegister()`, so a preset filled in later
+makes the row's missing values different without making the check wrong), and no rows beyond the baseline's plus that one - the baseline's being none,
+because the presets the bank ships with are not written. The check also moves the A
 delay before each load, so a state that never applied cannot pass as recalled. `regstate=ok`
 is that line, and it bites: accepting `version="2"` in the reader failed the unknown-version
 path, defaulting a truncated row's missing values to zero failed the truncated one, and
 dropping the reset before the element is looked up failed both ignored paths.
 
-A project that stored nothing pays 1261 bytes for the parameters and the pairing element; the
-two stored slots add 701 bytes to it (1962), and the host check, which stores no register,
+A project that stored nothing pays 1260 bytes for the parameters and the pairing element; the
+two stored slots add 702 bytes to it (1962), and the host check, which stores no register,
 reports 1944 bytes.
 
 #### Register names: numbers, decided
@@ -371,23 +389,23 @@ The summary is built when the popup opens, from the values, and is never stored:
 drift from the bank, needs no migration, and says what is in the slot rather than what someone
 typed. The displayed number is one-based - `Register 5` is slot index 4, the value the pairing
 stores - the same offset this document and the check already use. Not built: the suffix
-itself. Every slot holds the same neutral effect until task 4, so every item would read
-`empty`, and the editor work waits for contents worth summarising. It needs a read of a slot's
-values, and the shape is `describeRegister(index)` returning the summary string - not the
-reference accessor the review removed, which handed out the live array.
+itself. Most slots still hold the neutral effect - 24 of the 32 - while eight carry a value a
+source states, so the list would read `empty` for most registers today and say something
+only for those eight. It needs a read of a slot's values, and the shape is
+`describeRegister(index)` returning the summary string - not the reference accessor the
+review removed, which handed out the live array.
 
 #### What remains for task 6
 
-Built: the 32-slot bank, neutral defaults, free pairing, storing from either end, the
-versioned state element with its round trip, the editor's per-side chooser and store, and the
-numbering decision above. Not built:
+Built: the 32-slot bank, the presets the dump fills it with, free pairing, storing from
+either end, the versioned state element with its round trip, the editor's per-side chooser
+and store, and the numbering decision above. Not built:
 
-- **The values.** Task 4's dump of the 32 presets, which is what the source ships in these
-  slots; until then every slot is the neutral effect, so a chooser selects and stores the
-  same thing everywhere.
+- **The values the sources do not print.** 511 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
+  is the reading sheet, and each transcribed value is one line in `kPresetDump`.
 - **The chooser's summary.** Showing the slot's contents beside the number, as decided above:
   `describeRegister(index)` on the processor and the item text built when the popup opens.
-  Worth doing once task 4 gives the slots different contents.
+  The slots differ now - eight of the 32 - so there is something to summarise.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.
 
@@ -397,9 +415,9 @@ numbering decision above. Not built:
   placeholders the matrix replaces. The inventory and ranges are in
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers (task 6): the 32-slot bank, the free pairing, the versioned state element,
-  the per-side chooser and store, and the numbering decision are in place (see above); the
-  original values and the chooser's contents summary wait on task 4. The selection stays
-  persisted as an index.
+- User registers (task 6): the 32-slot bank, the presets it ships with, the free pairing, the
+  versioned state element, the per-side chooser and store, and the numbering decision are in
+  place (see above). Unread panel values and the chooser's contents summary remain. The
+  selection stays persisted as an index.
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.

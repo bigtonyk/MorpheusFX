@@ -4,9 +4,9 @@
 //
 // The bank has no host-facing read, so a slot's contents are read the way a user reaches
 // them: select the slot into an end and look at the parameters. That also means the check
-// fails if a slot is written but the selection cannot play it. Task 4 provides the original
-// preset values; until then every slot holds the neutral effect, and what is checked is the
-// mechanism, not the contents.
+// fails if a slot is written but the selection cannot play it. The slots ship holding the 32
+// presets, filled only where a source states a value; this check reads those documented
+// cells back and treats a preset with nothing read as the neutral effect it holds.
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -68,6 +68,28 @@ void loadXml(PluginProcessor& processor, const juce::XmlElement& xml)
     processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
 }
 
+/// Rows in the state's REGISTERS element, or -1 when the state has none.
+int bankRows(const juce::MemoryBlock& state)
+{
+    const std::unique_ptr<juce::XmlElement> xml = juce::AudioProcessor::getXmlFromBinary(
+        state.getData(), static_cast<int>(state.getSize()));
+    const juce::XmlElement* registers =
+        xml != nullptr ? xml->getChildByName("REGISTERS") : nullptr;
+    return registers != nullptr ? registers->getNumChildElements() : -1;
+}
+
+std::size_t parameterSlot(MorphFX::ParameterId id)
+{
+    for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+    {
+        if (PluginProcessor::kProgramParameters[i] == id)
+        {
+            return i;
+        }
+    }
+    return PluginProcessor::kProgramParameterCount;
+}
+
 } // namespace
 
 int main()
@@ -94,7 +116,10 @@ int main()
     processor.setCurrentProgram(0);
     readSide(processor, 'a', neutral);
 
-    bool allNeutral = true;
+    // The bank ships with the presets rather than one effect repeated. Only the cells a
+    // source states are filled, so the slots carrying a documented envelope role or Choir
+    // B's quoted MIX differ from the neutral effect and every other slot still holds it.
+    int presetSlots = 0;
     for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
     {
         const PluginProcessor::Register played = slotAsPlayed(processor, 'b', slot);
@@ -102,11 +127,28 @@ int main()
         {
             if (!sameValue(played[i], neutral[i]))
             {
-                allNeutral = false;
+                ++presetSlots;
+                break;
             }
         }
     }
-    check(allNeutral, "every slot starts at the neutral effect");
+    check(presetSlots == 8, "the dump puts eight slots' documented values into the bank");
+
+    const std::size_t destinationSlot = parameterSlot(MorphFX::ParameterId::EnvelopeDestination);
+    const std::size_t amountSlot = parameterSlot(MorphFX::ParameterId::EnvelopeAmount);
+    const std::size_t mixSlot = parameterSlot(MorphFX::ParameterId::Mix);
+    const PluginProcessor::Register pairOneA = slotAsPlayed(processor, 'a', 0);
+    check(destinationSlot < PluginProcessor::kProgramParameterCount &&
+              sameValue(pairOneA[destinationSlot], 1.0f) &&
+              sameValue(pairOneA[amountSlot], 1.0f),
+          "slot 1 plays preset 1A with the envelope role the sources describe");
+    const PluginProcessor::Register choirB = slotAsPlayed(processor, 'a', 25);
+    check(mixSlot < PluginProcessor::kProgramParameterCount &&
+              sameValue(choirB[mixSlot], 16.0f / 63.0f),
+          "slot 26 is Choir B, whose MIX the manual quotes as 17 of 64");
+    const PluginProcessor::Register unreadPreset = slotAsPlayed(processor, 'a', 5);
+    check(sameValue(unreadPreset[0], neutral[0]),
+          "a preset no source quotes holds the neutral effect");
 
     // A bank nobody has stored into writes the pairing and no slot values: the loader starts
     // every slot neutral, so writing them would only repeat the default effect. Both states
@@ -114,6 +156,10 @@ int main()
     // difference between the two sizes is the row a store would add.
     juce::MemoryBlock neutralState;
     processor.getStateInformation(neutralState);
+    // The presets are factory content, not user data: a slot still holding the effect it
+    // ships with is not written, so a project that stored nothing carries no rows however
+    // many slots the dump fills.
+    check(bankRows(neutralState) == 0, "a bank nobody has stored into saves no rows");
     check(processor.storeRegister('a', 3), "the neutral effect can be stored into a slot");
     juce::MemoryBlock neutralStoredState;
     processor.getStateInformation(neutralStoredState);
@@ -178,8 +224,9 @@ int main()
           "slot 5 keeps both delay values");
     const PluginProcessor::Register restored31 = slotAsPlayed(restored, 'b', 31);
     check(sameValue(restored31[0], kSlapbackBEndDelayMs), "slot 31 keeps its delay");
-    const PluginProcessor::Register restoredEmpty = slotAsPlayed(restored, 'a', 0);
-    check(sameValue(restoredEmpty[0], neutral[0]), "a slot nobody stored into is still neutral");
+    const PluginProcessor::Register restoredEmpty = slotAsPlayed(restored, 'a', 7);
+    check(sameValue(restoredEmpty[0], neutral[0]),
+          "a slot nobody stored into still holds the preset it ships with");
     check(state.getSize() > neutralState.getSize() + 300,
           "the two stored slots add their values to the state");
 
@@ -200,6 +247,10 @@ int main()
         }
         check(aged.getRegisterForSide('a') == -1 && aged.getRegisterForSide('b') == -1,
               "a state without the element leaves both ends unpaired");
+        juce::MemoryBlock agedState;
+        aged.getStateInformation(agedState);
+        check(bankRows(agedState) == bankRows(neutralState),
+              "and leaves the bank as the unit ships");
         check(sameValue(parameterValue(aged, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                         kSlapbackDelayMs),
               "while its parameters still recall");
@@ -237,8 +288,8 @@ int main()
             resavedXml != nullptr ? resavedXml->getChildByName("REGISTERS") : nullptr;
         check(resavedRegisters != nullptr &&
                   resavedRegisters->getIntAttribute("version", 0) == 1 &&
-                  resavedRegisters->getNumChildElements() == 0,
-              "a save after the unknown version writes this build's empty bank");
+                  resavedRegisters->getNumChildElements() == bankRows(neutralState),
+              "a save after the unknown version writes this build's own bank");
     }
 
     // A row the writer always fills completely, with values missing: the reader falls back to

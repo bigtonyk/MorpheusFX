@@ -136,14 +136,19 @@ public:
 
     /// @brief The source's user bank: 32 registers, each one effect - the seventeen program
     ///        parameters in kProgramParameters order - with the two ends paired freely from
-    ///        it. Task 4's dump fills the slots with the original presets; until then every
-    ///        slot holds the neutral effect the parameters are built with, Init's A end.
+    ///        it. The slots ship holding the 32 presets in panel order (slot n is nA, slot
+    ///        16+n is nB), filled from task 4's dump wherever a source states a value.
     static constexpr std::size_t kNumRegisters = 32;
     using Register = std::array<float, kProgramParameterCount>;
 
     /// @brief The slot one end is playing, or -1 when that end does not come from the bank:
     ///        a new instance, or a factory program selected since.
     int getRegisterForSide(char side) const;
+
+    /// @brief The effect a slot ships with, as the dump fills it. A selection plays the same
+    ///        values through the parameters; this is for callers that need the slot's own
+    ///        contents, and out-of-range slots return the neutral effect.
+    static Register shippedRegister(std::size_t slot);
 
     /// @brief Pair one end freely: write that register's seventeen values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor
@@ -172,9 +177,10 @@ private:
     /// 0 for 'a', 1 for 'b', -1 for anything else.
     static int sideIndex(char side);
 
-    /// Every slot back to the neutral effect. Called at construction, and on load before a
-    /// state's registers are read, so a state without them leaves the bank neutral.
-    void fillRegistersWithNeutralEffect();
+    /// Every slot back to the effect its preset ships with. Called at construction, and on
+    /// load before a state's registers are read, so a state without them leaves the bank as
+    /// the unit ships rather than keeping whatever the instance was playing.
+    void fillRegistersFromPresetDump();
 
     /// Both ends back to "not from the bank": a factory program, or a state being loaded.
     void clearRegisterPairing();

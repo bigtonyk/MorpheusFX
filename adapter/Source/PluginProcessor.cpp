@@ -121,6 +121,71 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
     {"Pair 16", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
 }};
 
+/// One preset as the front panel shows it: the sixteen controls, each 1-64, and 0 where no
+/// source gives a value. 0 is outside the panel's range, so it cannot be a setting.
+struct PresetDump
+{
+    std::array<int, 16> controls{};
+};
+
+/// Panel order, which is also the order `docs/Phase-3-Preset-Sheet.csv` asks for.
+enum ControlIndex : std::size_t
+{
+    ControlMix = 0,
+    ControlOutput,
+    ControlModLevel,
+    ControlEchoLevel,
+    ControlMorphRate,
+    ControlEnvelope,
+    ControlEcho1,
+    ControlEcho2,
+    ControlFeedback1,
+    ControlFeedback2,
+    ControlRate1,
+    ControlDepth1,
+    ControlResonance1,
+    ControlRate2,
+    ControlDepth2,
+    ControlResonance2
+};
+
+/// A pair's two presets: nA and nB, as the panel's two banks number them.
+struct PairDump
+{
+    PresetDump a;
+    PresetDump b;
+};
+
+/// Phase 3 task 4's preset dump, in the bank's slot order: slot n holds preset nA and slot
+/// 16+n holds nB, matching the panel's two banks of sixteen.
+///
+/// What is filled is what a source states. The manual's text quotes one stored value - Choir
+/// B's MIX = 17 - and no document prints the rest: 511 of the 512 cells need a person at a
+/// unit reading PARAMETER and VALUE. A cell left at 0 is unread, not a guess; that slot keeps
+/// the engine default for the control until someone reads it and fills the sheet.
+constexpr PresetDump unread{};
+constexpr std::array<PairDump, 16> kPresetDump{{
+    // 1: "stereo envelope detune into dual echoes" - no stored value is quoted.
+    {unread, unread},
+    {unread, unread}, // 2 Atmosphere
+    {unread, unread}, // 3 Orbits
+    {unread, unread}, // 4 Centrifuge
+    {unread, unread}, // 5 Aerosol
+    {unread, unread}, // 6 Mosaic
+    {unread, unread}, // 7 Maze
+    {unread, unread}, // 8 Duo
+    {unread, unread}, // 9 Deja Vu
+    // 10 Choir: B's MIX is the one stored value the manual quotes - 17, described there as
+    // nearly dry, which is what the 1 = dry / 64 = wet transfer makes it.
+    {unread, PresetDump{{17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}},
+    {unread, unread}, // 11 Shimmer
+    {unread, unread}, // 12 Sweep
+    {unread, unread}, // 13 Shadow
+    {unread, unread}, // 14 Cycloid
+    {unread, unread}, // 15 Bleen
+    {unread, unread}, // 16 Fractal
+}};
+
 /// @brief Index of a program parameter in kProgramParameters.
 ///        The order is positional data the editor and the programs read, so the pair rows
 ///        address the two envelope ids through it instead of repeating their positions.
@@ -201,9 +266,9 @@ std::array<Program, kProgramCount> buildPrograms()
 
 const std::array<Program, kProgramCount> kPrograms = buildPrograms();
 
-/// The effect every register holds until task 4's preset dump replaces it: Init's A end,
-/// built from the same defaults the parameters are created with, so the bank and a fresh
-/// instance agree by construction.
+/// The effect a slot holds when nothing about its preset is known: Init's A end, built from
+/// the same defaults the parameters are created with, so the bank and a fresh instance agree
+/// by construction.
 PluginProcessor::Register neutralEffect()
 {
     PluginProcessor::Register values{};
@@ -211,6 +276,35 @@ PluginProcessor::Register neutralEffect()
     {
         values[i] = defaultForSide(PluginProcessor::kProgramParameters[i], 'a');
     }
+    return values;
+}
+
+/// The effect one slot ships with: the neutral effect, then every value the dump has for the
+/// preset that slot holds, in the parameter each control maps to. A control the sources do not
+/// quote stays neutral, and the pair's documented envelope assignment is program data rather
+/// than a panel reading, so it comes from the pair table.
+PluginProcessor::Register presetEffect(std::size_t slot)
+{
+    PluginProcessor::Register values = neutralEffect();
+    const bool bSide = slot >= PluginProcessor::kNumRegisters / 2;
+    const std::size_t pair = bSide ? slot - PluginProcessor::kNumRegisters / 2 : slot;
+    if (pair >= 16)
+    {
+        return values;
+    }
+
+    const PresetDump& dump = bSide ? kPresetDump[pair].b : kPresetDump[pair].a;
+    // MIX is the one control with a decided transfer and a quoted preset value: 1 = dry,
+    // 64 = wet, linear between them (`Phase-3-Control-Mapping.md`, row 1).
+    if (const int mix = dump.controls[ControlMix]; mix > 0)
+    {
+        values[programSlot(MorphFX::ParameterId::Mix)] = static_cast<float>(mix - 1) / 63.0f;
+    }
+
+    const EnvelopeAssignment& assignment =
+        bSide ? kPairPrograms[pair].b : kPairPrograms[pair].a;
+    values[kDestinationSlot] = static_cast<float>(assignment.destination);
+    values[kAmountSlot] = assignment.amount;
     return values;
 }
 
@@ -223,7 +317,7 @@ PluginProcessor::PluginProcessor()
       m_state(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
     clearRegisterPairing();
-    fillRegistersWithNeutralEffect();
+    fillRegistersFromPresetDump();
 
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
     m_curveValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurve));
@@ -519,13 +613,17 @@ int PluginProcessor::sideIndex(char side)
     return side == 'a' ? 0 : (side == 'b' ? 1 : -1);
 }
 
-void PluginProcessor::fillRegistersWithNeutralEffect()
+void PluginProcessor::fillRegistersFromPresetDump()
 {
-    const Register neutral = neutralEffect();
-    for (auto& slot : m_registers)
+    for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
     {
-        slot = neutral;
+        m_registers[slot] = presetEffect(slot);
     }
+}
+
+PluginProcessor::Register PluginProcessor::shippedRegister(std::size_t slot)
+{
+    return presetEffect(slot);
 }
 
 int PluginProcessor::getRegisterForSide(char side) const
@@ -683,17 +781,17 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
 
         // The user bank: the pairing and the slots that differ from the neutral effect,
         // under a version so a later layout can be migrated rather than guessed. A slot the
-        // loader never sees is neutral by construction - it starts the bank from the same
-        // effect - so a project that stored nothing carries no slot values at all, and one
-        // that stored two carries two rows.
+        // loader never sees is the one its preset ships with - the bank is built from the same
+        // dump at construction and on load - so a project that stored nothing carries no slot
+        // values at all, and one that stored two carries two more rows.
         auto* registers = xml->createNewChildElement("REGISTERS");
         registers->setAttribute("version", 1);
         registers->setAttribute("a", m_registerForSide[0].load(std::memory_order_relaxed));
         registers->setAttribute("b", m_registerForSide[1].load(std::memory_order_relaxed));
-        const Register neutral = neutralEffect();
         for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
         {
             const Register& values = m_registers[slot];
+            const Register shipped = presetEffect(slot);
             bool differs = false;
             for (std::size_t i = 0; i < kProgramParameterCount; ++i)
             {
@@ -709,7 +807,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                 // more than that, and a whole step would call neighbouring choices equal.
                 const float tolerance = interval > 0.0f ? 0.5f * interval + 1.0e-6f
                                                          : 1.0e-6f;
-                differs = differs || std::abs(values[i] - neutral[i]) > tolerance;
+                differs = differs || std::abs(values[i] - shipped[i]) > tolerance;
             }
             if (!differs)
             {
@@ -739,10 +837,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         return;
     }
 
-    // The bank is lifted out of the tree below and starts neutral, so a state written before
-    // it existed - or by a version this build does not know - leaves every slot at the
-    // neutral effect instead of guessing at a layout it has never seen.
-    fillRegistersWithNeutralEffect();
+    // The bank is lifted out of the tree below and starts as the unit ships, so a state
+    // written before it existed - or by a version this build does not know - leaves every
+    // slot holding its own preset instead of guessing at a layout it has never seen.
+    fillRegistersFromPresetDump();
     clearRegisterPairing();
     if (auto* registers = xml->getChildByName("REGISTERS"))
     {
