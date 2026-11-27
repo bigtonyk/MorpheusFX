@@ -14,9 +14,11 @@ Echo 1 and lists A and B interleaved, so values are matched by control name and 
 number, bank) rather than by position.
 
 The script refuses to write anything it cannot vouch for: a sheet column the JSON does not name,
-a value outside 1-64, a row whose field count disagrees with the header, or a row whose label
-disagrees with its side or pair column stops it. The field count matters because a row one cell
-short still parses, and the last control's value would then have no column to land in.
+a value outside 1-64, a row whose field count disagrees with the header, a sheet that does not
+hold the 32 preset labels exactly once, or a row whose label disagrees with its side or pair
+column stops it. The field count matters because a row one cell short still parses, and the last
+control's value would then have no column to land in; a missing or duplicated row still parses
+too, and would produce a short candidates file or double a preset.
 """
 
 import csv
@@ -50,20 +52,38 @@ def main():
     if unknown:
         raise SystemExit("sheet columns the JSON does not name: %s" % ", ".join(unknown))
 
-    presets = {(p["presetNumber"], p["bank"]): p for p in handoff["presets"]}
-
-    out = []
+    # A short row still parses - the missing cell is simply absent - so the last control's
+    # value would have no column and a later transcription would land under the wrong header.
+    # Compare against the header rather than assuming nineteen columns.
     for row_number, row in enumerate(rows, start=2):
-        # A short row still parses - the missing cell is simply absent - so the last control's
-        # value would have no column and a later transcription would land under the wrong
-        # header. Compare against the header rather than assuming nineteen columns.
         if len(row) != len(header):
             raise SystemExit(
                 f"row {row_number} ({row[0] if row else 'empty'}) has {len(row)} fields, "
                 f"header has {len(header)}"
             )
 
-        label, side, pair, *_ = row
+    # A deleted or duplicated row also parses, and still names presets the JSON can fill, so
+    # the file would come out a row short or with one preset twice and nothing would notice.
+    # The sheet is the sixteen A rows and sixteen B rows, each exactly once.
+    expected = {f"{number}{bank}" for number in range(1, 17) for bank in ("A", "B")}
+    labels = [row[0] for row in rows]
+    repeated = sorted({label for label in labels if labels.count(label) > 1})
+    missing = sorted(expected - set(labels))
+    unexpected = sorted(set(labels) - expected)
+    if repeated or missing or unexpected:
+        problems = []
+        if missing:
+            problems.append("missing " + ", ".join(missing))
+        if repeated:
+            problems.append("duplicate " + ", ".join(repeated))
+        if unexpected:
+            problems.append("unexpected " + ", ".join(unexpected))
+        raise SystemExit("sheet labels are not the 32 presets: " + "; ".join(problems))
+
+    presets = {(p["presetNumber"], p["bank"]): p for p in handoff["presets"]}
+
+    out = []
+    for label, side, pair, *_ in rows:
         number, bank = int(label[:-1]), label[-1]
         if number != int(pair) or bank != side:
             raise SystemExit(f"row {label} disagrees with its side or pair column")
