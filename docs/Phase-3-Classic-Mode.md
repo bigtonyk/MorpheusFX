@@ -144,13 +144,53 @@ Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` wi
 `progindex=FAILED`, while `state` stays `ok`: the parameter values still recall, which is
 exactly why the older state check could not see the loss.
 
+### User programs
+
+The factory rows are this build's; a saved patch becomes a user program of its own.
+`saveUserProgram()` reads the seventeen values of both ends straight out of the parameters -
+the patch already is those values, so nothing is written - and stores the row under the name
+given. The list the host sees is factory rows first, then user programs in the order they
+were saved, capped at 32, the register count the source matrix records. A rename through
+`changeProgramName()` is kept for a user row and ignored for a factory one.
+
+The programs travel in the state, as a `USERPROGRAMS` child of the parameter tree: one
+`PROGRAM` element per row, carrying `name` and the 34 values as `p0`..`p33`. Values go out as
+doubles because a float widens exactly and is cast back the same way, so a restored program
+recalls the values it stored rather than a rounded copy. The reader lifts the element out of
+the XML before the state tree sees it; a child the tree does not know would otherwise be
+carried through every `copyState()` from then on.
+
+A hosted VST3 cannot test the saving half: `AudioProcessor`'s host-facing surface has no
+"save the current patch" call, and the list belongs to the processor. `MorphFXProgramCheck`
+therefore links the processor rather than loading the VST3, and drives the same calls the
+editor's Save button does:
+
+```
+user program state: 19 listed from 1936 bytes, "Renamed" at 210.0000 ms
+user programs: 18 factory rows, 32 saved, 50 listed at the cap
+RESULT userprog=ok
+```
+
+Twenty-one cases, exit 0. The ones with teeth are the recall and the cap: a delay of 210 ms
+is written, saved, and then has to come back - after switching to Init and back, and again
+in a fresh instance that loads the state, which also lists the same row under the same name.
+The 33rd save is refused rather than overwriting the first row, which still carries its
+rename. Saving does not touch the parameters - the case checks the delay is still 210 ms
+immediately afterwards - so saving a patch cannot change its sound.
+
+Two limits are deliberate. A row is a whole A/B pair, because that is what a program is in
+this build: the source's 32 registers hold one effect each and may be paired freely, which
+is a different model and is not implemented. And the cap refuses rather than recycles.
+
 ## Not done yet
 
 - The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
   placeholders the matrix replaces. The inventory and ranges are in
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers and editable configurations (task 6): the list is factory-only and
-  read-only; the selection is persisted as an index (see above).
+- User registers (task 6): a patch can be saved as a user program and carried in the state
+  (see above), but the source's model - 32 registers holding one effect, paired freely - is
+  not implemented; a saved row here is a whole A/B pair and the list is capped, not
+  recycled. The selection is persisted as an index (see above).
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.

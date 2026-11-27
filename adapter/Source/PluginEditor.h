@@ -32,6 +32,16 @@ private:
     /// Keeps the program box in step with a program change made anywhere else, such as
     /// the host's program parameter.
     void timerCallback() override;
+
+    /// Rebuild the box from the processor's list: saving a program and restoring a state
+    /// both change how many rows there are.
+    void rebuildProgramList();
+
+    /// Ask for a name in a modal box, then save the current patch as a user program.
+    /// A fixed 540 px row has nowhere to type a name, and an unnamed program is not worth
+    /// keeping, so the name is asked for rather than generated silently.
+    void askForProgramName();
+    void saveProgram(const juce::String& name);
     /// One labelled rotary bound to a parameter.
     struct Control
     {
@@ -67,6 +77,8 @@ private:
 
     juce::Label m_programLabel;
     juce::ComboBox m_programChoice;
+    /// Saves the current patch as a user program, kept in the state with the rest of it.
+    juce::TextButton m_saveProgram{"Save"};
 
     Control m_position;
     Control m_curve;

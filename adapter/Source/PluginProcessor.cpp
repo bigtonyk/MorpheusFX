@@ -435,7 +435,8 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 
 int PluginProcessor::getNumPrograms()
 {
-    return static_cast<int>(kPrograms.size());
+    return getNumFactoryPrograms() +
+           static_cast<int>(m_numUserPrograms.load(std::memory_order_relaxed));
 }
 
 int PluginProcessor::getCurrentProgram()
@@ -449,12 +450,28 @@ const juce::String PluginProcessor::getProgramName(int index)
     {
         return {};
     }
-    return kPrograms[static_cast<std::size_t>(index)].name;
+    const auto factoryCount = kPrograms.size();
+    const auto program = static_cast<std::size_t>(index);
+    if (program < factoryCount)
+    {
+        return kPrograms[program].name;
+    }
+    return m_userPrograms[program - factoryCount].name;
 }
 
-void PluginProcessor::changeProgramName(int, const juce::String&)
+void PluginProcessor::changeProgramName(int index, const juce::String& newName)
 {
-    // The factory programs are fixed; renaming arrives with user registers.
+    // The factory rows are this build's, so only a user program can be renamed. The name
+    // goes into the state beside its values, so a host that renames one gets it back.
+    const auto factoryCount = static_cast<std::size_t>(getNumFactoryPrograms());
+    const auto program = static_cast<std::size_t>(index);
+    if (index < 0 || program < factoryCount ||
+        program - factoryCount >= m_numUserPrograms.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+
+    m_userPrograms[program - factoryCount].name = newName;
 }
 
 void PluginProcessor::setCurrentProgram(int index)
@@ -470,7 +487,11 @@ void PluginProcessor::setCurrentProgram(int index)
     // thread from the edit controller's program parameter, outside processBlock(); a
     // host that automates the Program parameter instead delivers it from a block. This
     // stores an atomic and writes parameters either way, and takes no lock of its own.
-    const Program& program = kPrograms[static_cast<std::size_t>(index)];
+    const auto factoryCount = static_cast<std::size_t>(getNumFactoryPrograms());
+    const auto program = static_cast<std::size_t>(index);
+    const float* values = program < factoryCount
+                              ? kPrograms[program].values.data()
+                              : m_userPrograms[program - factoryCount].values.data();
     for (std::size_t side = 0; side < 2; ++side)
     {
         for (std::size_t i = 0; i < kProgramParameterCount; ++i)
@@ -479,12 +500,46 @@ void PluginProcessor::setCurrentProgram(int index)
             {
                 parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
                     kProgramParameters[i],
-                    program.values[side * kProgramParameterCount + i]));
+                    values[side * kProgramParameterCount + i]));
             }
         }
     }
 
     m_currentProgram.store(index, std::memory_order_relaxed);
+}
+
+int PluginProcessor::getNumFactoryPrograms() const
+{
+    return static_cast<int>(kPrograms.size());
+}
+
+int PluginProcessor::saveUserProgram(const juce::String& name)
+{
+    const auto count = m_numUserPrograms.load(std::memory_order_relaxed);
+    if (count >= kMaxUserPrograms)
+    {
+        return -1;
+    }
+
+    // The parameters already are the patch, so nothing is written to them here: the values
+    // are read from the ones the host and the editor share, and the new row is selected so
+    // the name on screen is the one just saved.
+    UserProgram& program = m_userPrograms[count];
+    program.name =
+        name.isNotEmpty() ? name : "User " + juce::String(static_cast<int>(count) + 1);
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        program.values[i] = m_programA[i]->load(std::memory_order_relaxed);
+        program.values[kProgramParameterCount + i] =
+            m_programB[i]->load(std::memory_order_relaxed);
+    }
+
+    // Published after the values are in place: a program change on another thread may read
+    // this slot as soon as the count includes it.
+    m_numUserPrograms.store(count + 1, std::memory_order_relaxed);
+    const int index = getNumFactoryPrograms() + static_cast<int>(count);
+    m_currentProgram.store(index, std::memory_order_relaxed);
+    return index;
 }
 
 void PluginProcessor::syncProgramsFromParameters()
@@ -579,6 +634,27 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // eighteen programs store the same all-default values, and a host can restore a
         // state before it publishes the values. The index is written beside them.
         xml->setAttribute("currentProgram", m_currentProgram.load(std::memory_order_relaxed));
+        // User programs travel with the state, so a project carries the patches saved in it
+        // and a restored state lists them in the same order.
+        const auto userPrograms = m_numUserPrograms.load(std::memory_order_relaxed);
+        if (userPrograms > 0)
+        {
+            auto* programs = xml->createNewChildElement("USERPROGRAMS");
+            for (std::size_t i = 0; i < userPrograms; ++i)
+            {
+                const UserProgram& program = m_userPrograms[i];
+                auto* child = programs->createNewChildElement("PROGRAM");
+                child->setAttribute("name", program.name);
+                for (std::size_t value = 0; value < program.values.size(); ++value)
+                {
+                    // Floats widen to doubles exactly and are read back the same way, so a
+                    // saved program recalls the values it stored, not a rounded copy.
+                    child->setAttribute("p" + juce::String(static_cast<int>(value)),
+                                        static_cast<double>(program.values[value]));
+                }
+            }
+        }
+
         copyXmlToBinary(*xml, destData);
     }
 }
@@ -589,6 +665,34 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (xml == nullptr)
     {
         return;
+    }
+
+    // The user programs are read out and the element removed first: the tree below is the
+    // APVTS's own, and a child it does not know would be carried through every copyState()
+    // from then on, duplicating what this writes back.
+    m_numUserPrograms.store(0, std::memory_order_relaxed);
+    if (auto* programs = xml->getChildByName("USERPROGRAMS"))
+    {
+        for (int childIndex = 0; childIndex < programs->getNumChildElements(); ++childIndex)
+        {
+            auto* child = programs->getChildElement(childIndex);
+            const auto count = m_numUserPrograms.load(std::memory_order_relaxed);
+            if (child == nullptr || !child->hasTagName("PROGRAM") || count >= kMaxUserPrograms)
+            {
+                continue;
+            }
+
+            UserProgram& program = m_userPrograms[count];
+            program.name = child->getStringAttribute("name");
+            for (std::size_t value = 0; value < program.values.size(); ++value)
+            {
+                program.values[value] = static_cast<float>(child->getDoubleAttribute(
+                    "p" + juce::String(static_cast<int>(value)), 0.0));
+            }
+            m_numUserPrograms.store(count + 1, std::memory_order_relaxed);
+        }
+
+        xml->removeChildElement(programs, true);
     }
 
     const juce::ValueTree state = juce::ValueTree::fromXml(*xml);

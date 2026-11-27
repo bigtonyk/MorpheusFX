@@ -69,6 +69,31 @@ target_compile_definitions(MorphFXHostCheck PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
+# Program-list check: constructs the processor directly, because a hosted VST3 has no way
+# to ask for a patch to be saved - the list is the processor's, and a host only carries the
+# state the programs travel in. Linking the sources is what makes the saving half testable.
+juce_add_console_app(MorphFXProgramCheck PRODUCT_NAME "MorphFXProgramCheck")
+
+target_sources(MorphFXProgramCheck PRIVATE
+    Tests/ProgramCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_compile_definitions(MorphFXProgramCheck PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+# The check includes the processor's header rather than a copy of its declarations.
+target_include_directories(MorphFXProgramCheck PRIVATE Source)
+
+target_link_libraries(MorphFXProgramCheck PRIVATE
+    MorphFXCore
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
 target_link_libraries(MorphFXHostCheck PRIVATE
     MorphFXCore
     juce::juce_audio_utils
