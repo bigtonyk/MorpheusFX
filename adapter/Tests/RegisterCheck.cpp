@@ -101,6 +101,7 @@ int bankRows(const juce::MemoryBlock& state)
 struct TranscribedValue
 {
     int slot;
+    PluginProcessor::PresetControl control;
     MorphFX::ParameterId parameter;
     float expected;
 };
@@ -108,7 +109,7 @@ struct TranscribedValue
 constexpr TranscribedValue kTranscribedValues[]{
     // 10B Choir: the manual quotes MIX as 17 of 64; 1 = dry and 64 = wet, linear, so
     // (17 - 1) / 63 = 16/63. The other 511 cells are unread, so they have no pin yet.
-    {25, MorphFX::ParameterId::Mix, 16.0f / 63.0f},
+    {25, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 16.0f / 63.0f},
 };
 
 std::size_t parameterSlot(MorphFX::ParameterId id)
@@ -189,6 +190,37 @@ int main()
               "slot " + juce::String(value.slot + 1) + " plays the transcribed " +
                   PluginProcessor::parameterName(value.parameter));
     }
+
+    // A reading cannot land in the dump without a read-back: every filled cell needs an entry
+    // above, whether its control has a transfer yet or not. Without this, a transcribed cell
+    // would change the bank with nothing checking it.
+    int unpinnedCells = 0;
+    for (std::size_t slot = 0; slot < PluginProcessor::kNumRegisters; ++slot)
+    {
+        for (std::size_t column = 0;
+             column < static_cast<std::size_t>(PluginProcessor::PresetControl::Count); ++column)
+        {
+            const auto control = static_cast<PluginProcessor::PresetControl>(column);
+            const int panelValue = PluginProcessor::presetDumpCell(slot, control);
+            if (panelValue == 0)
+            {
+                continue;
+            }
+
+            bool pinned = false;
+            for (const TranscribedValue& value : kTranscribedValues)
+            {
+                pinned = pinned || (value.slot == static_cast<int>(slot) && value.control == control);
+            }
+            if (!pinned)
+            {
+                std::printf("unpinned: slot %d, control column %d, value %d\n",
+                            static_cast<int>(slot) + 1, static_cast<int>(column) + 1, panelValue);
+                ++unpinnedCells;
+            }
+        }
+    }
+    check(unpinnedCells == 0, "every value in the preset dump has a bank read-back");
 
     // Storing an end back into the slot it was selected from writes the effect that slot
     // already holds, so it must not add a row - true whatever that effect is.

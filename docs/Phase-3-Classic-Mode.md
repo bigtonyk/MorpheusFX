@@ -253,6 +253,12 @@ so Choir B's 17 is the only cell with a value to compare and the pin table holds
 reading for a control whose transfer does not exist yet stays on the sheet - transcribing it
 into the table alone would put a number in a slot that no parameter reads.
 
+The coverage is enforced too: the check walks every cell of `kPresetDump` through
+`presetDumpCell()` and fails, naming the slot, the column and the value, if a filled cell has no
+`kTranscribedValues` entry. So a reading cannot be added to the table without a read-back, and a
+cell whose control has no transfer cannot be transcribed at all, because there is no entry that
+could pass.
+
 The calls are `selectRegister(side, index)` and `storeRegister(side, index)`. A selection
 writes the slot's seventeen values into that end's parameters with `setValueNotifyingHost()`,
 exactly as a program writes a pair, and records the slot; a store copies the end's current

@@ -150,6 +150,34 @@ public:
     ///        contents, and out-of-range slots return the neutral effect.
     static Register shippedRegister(std::size_t slot);
 
+    /// @brief Task 4's preset sheet: the panel's sixteen controls, in the sheet's column
+    ///        order. The bank is built from these cells.
+    enum class PresetControl : std::size_t
+    {
+        Mix = 0,
+        Output,
+        ModFxLevel,
+        EchoFxLevel,
+        MorphRate,
+        Envelope,
+        Echo1,
+        Echo2,
+        Feedback1,
+        Feedback2,
+        Rate1,
+        Depth1,
+        Resonance1,
+        Rate2,
+        Depth2,
+        Resonance2,
+        Count
+    };
+
+    /// @brief One cell of the dump: the panel value a source states, or 0 where no source
+    ///        states one. Out-of-range slots return 0. Read by the register check, which pairs
+    ///        every filled cell with a read-back through the bank.
+    static int presetDumpCell(std::size_t slot, PresetControl control);
+
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
     ///        effect. Nothing is cached or stored, so the text cannot drift from the bank.

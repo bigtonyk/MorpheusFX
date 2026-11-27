@@ -121,35 +121,21 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
     {"Pair 16", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
 }};
 
+using PresetControl = PluginProcessor::PresetControl;
+
+constexpr std::size_t controlColumn(PresetControl control)
+{
+    return static_cast<std::size_t>(control);
+}
+
 /// The panel's sixteen controls, in the column order `docs/Phase-3-Preset-Sheet.csv` uses.
-constexpr std::size_t kControlCount = 16;
+constexpr std::size_t kControlCount = controlColumn(PresetControl::Count);
+static_assert(controlColumn(PresetControl::Resonance2) + 1 == kControlCount,
+              "every control has a column, and the sheet's order is the enum's order");
 
 /// One preset as the front panel shows it: sixteen controls, each 1-64, and 0 where no
 /// source gives a value. 0 is outside the panel's range, so it cannot be a setting.
 using PresetDump = std::array<int, kControlCount>;
-
-/// Where each control sits in a row. The names are the panel's, not the parameters'.
-enum ControlIndex : std::size_t
-{
-    ControlMix = 0,
-    ControlOutput,
-    ControlModLevel,
-    ControlEchoLevel,
-    ControlMorphRate,
-    ControlEnvelope,
-    ControlEcho1,
-    ControlEcho2,
-    ControlFeedback1,
-    ControlFeedback2,
-    ControlRate1,
-    ControlDepth1,
-    ControlResonance1,
-    ControlRate2,
-    ControlDepth2,
-    ControlResonance2
-};
-static_assert(static_cast<std::size_t>(ControlResonance2) + 1 == kControlCount,
-              "every control has a column, and the sheet's order is this enum's order");
 
 static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
               "the bank is the two preset banks, one slot per pair and side");
@@ -332,7 +318,7 @@ PluginProcessor::Register presetEffect(std::size_t slot)
     const std::size_t pair = bSide ? slot - kPairCount : slot;
     // MIX is the one control with a decided transfer and a quoted preset value: 1 = dry,
     // 64 = wet, linear between them (`Phase-3-Control-Mapping.md`, row 1).
-    if (const int mix = kPresetDump[slot][ControlMix]; mix > 0)
+    if (const int mix = kPresetDump[slot][controlColumn(PresetControl::Mix)]; mix > 0)
     {
         values[programSlot(MorphFX::ParameterId::Mix)] = static_cast<float>(mix - 1) / 63.0f;
     }
@@ -660,6 +646,15 @@ void PluginProcessor::fillRegistersFromPresetDump()
 PluginProcessor::Register PluginProcessor::shippedRegister(std::size_t slot)
 {
     return presetEffect(slot);
+}
+
+int PluginProcessor::presetDumpCell(std::size_t slot, PresetControl control)
+{
+    if (slot >= kPresetDump.size() || controlColumn(control) >= kControlCount)
+    {
+        return 0;
+    }
+    return kPresetDump[slot][controlColumn(control)];
 }
 
 juce::String PluginProcessor::describeRegister(int index) const
