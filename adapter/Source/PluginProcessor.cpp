@@ -201,6 +201,19 @@ std::array<Program, kProgramCount> buildPrograms()
 
 const std::array<Program, kProgramCount> kPrograms = buildPrograms();
 
+/// The effect every register holds until task 4's preset dump replaces it: Init's A end,
+/// built from the same defaults the parameters are created with, so the bank and a fresh
+/// instance agree by construction.
+PluginProcessor::Register neutralEffect()
+{
+    PluginProcessor::Register values{};
+    for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+    {
+        values[i] = defaultForSide(PluginProcessor::kProgramParameters[i], 'a');
+    }
+    return values;
+}
+
 } // namespace
 
 PluginProcessor::PluginProcessor()
@@ -209,6 +222,10 @@ PluginProcessor::PluginProcessor()
                                .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       m_state(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
+    m_registerForSide[0].store(-1, std::memory_order_relaxed);
+    m_registerForSide[1].store(-1, std::memory_order_relaxed);
+    fillRegistersWithNeutralEffect();
+
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
     m_curveValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurve));
     m_durationValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphDurationMs));
@@ -487,11 +504,92 @@ void PluginProcessor::setCurrentProgram(int index)
     }
 
     m_currentProgram.store(index, std::memory_order_relaxed);
+
+    // The ends now hold a row from the table, not a slot from the bank: whatever pairing was
+    // recorded no longer names what is playing.
+    m_registerForSide[0].store(-1, std::memory_order_relaxed);
+    m_registerForSide[1].store(-1, std::memory_order_relaxed);
 }
 
 int PluginProcessor::getNumFactoryPrograms() const
 {
     return static_cast<int>(kPrograms.size());
+}
+
+int PluginProcessor::sideIndex(char side)
+{
+    return side == 'a' ? 0 : (side == 'b' ? 1 : -1);
+}
+
+void PluginProcessor::fillRegistersWithNeutralEffect()
+{
+    const Register neutral = neutralEffect();
+    for (auto& slot : m_registers)
+    {
+        slot = neutral;
+    }
+}
+
+int PluginProcessor::getRegisterForSide(char side) const
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return -1;
+    }
+    return m_registerForSide[static_cast<std::size_t>(which)].load(std::memory_order_relaxed);
+}
+
+const PluginProcessor::Register& PluginProcessor::getRegisterValues(int index) const
+{
+    jassert(juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)));
+    const auto slot = static_cast<std::size_t>(
+        juce::jlimit(0, static_cast<int>(kNumRegisters) - 1, index));
+    return m_registers[slot];
+}
+
+bool PluginProcessor::selectRegister(char side, int index)
+{
+    const int which = sideIndex(side);
+    if (which < 0 || !juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
+    {
+        return false;
+    }
+
+    // One effect, written into the parameters exactly as a program writes a pair: they stay
+    // the single copy the host, the editor and the DSP read.
+    const Register& values = m_registers[static_cast<std::size_t>(index)];
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        if (auto* parameter = m_programParameters[static_cast<std::size_t>(which)][i])
+        {
+            parameter->setValueNotifyingHost(
+                MorphFX::normaliseParameter(kProgramParameters[i], values[i]));
+        }
+    }
+
+    m_registerForSide[static_cast<std::size_t>(which)].store(index,
+                                                             std::memory_order_relaxed);
+    return true;
+}
+
+bool PluginProcessor::storeRegister(char side, int index)
+{
+    const int which = sideIndex(side);
+    if (which < 0 || !juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
+    {
+        return false;
+    }
+
+    // The end's parameters already are the effect, so a store reads the same values the
+    // host and the editor share. Storing does not select: the end keeps its pairing.
+    const auto& source = which == 0 ? m_programA : m_programB;
+    Register& slot = m_registers[static_cast<std::size_t>(index)];
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        slot[i] = source[i]->load(std::memory_order_relaxed);
+    }
+    return true;
 }
 
 void PluginProcessor::syncProgramsFromParameters()
@@ -586,6 +684,28 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // eighteen programs store the same all-default values, and a host can restore a
         // state before it publishes the values. The index is written beside them.
         xml->setAttribute("currentProgram", m_currentProgram.load(std::memory_order_relaxed));
+
+        // The user bank: 32 slots and the pairing, under a version so a later layout can be
+        // migrated rather than guessed. Every slot is written, neutral or not: task 4 fills
+        // them with presets, and omitting the neutral ones would make "neutral" and "this
+        // build never wrote the bank" the same thing.
+        auto* registers = xml->createNewChildElement("REGISTERS");
+        registers->setAttribute("version", 1);
+        registers->setAttribute("a", m_registerForSide[0].load(std::memory_order_relaxed));
+        registers->setAttribute("b", m_registerForSide[1].load(std::memory_order_relaxed));
+        for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
+        {
+            auto* child = registers->createNewChildElement("REGISTER");
+            child->setAttribute("index", static_cast<int>(slot));
+            for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+            {
+                // Floats widen to doubles exactly and are read back the same way, so a
+                // restored slot recalls the values it stored, not a rounded copy.
+                child->setAttribute("p" + juce::String(static_cast<int>(i)),
+                                    static_cast<double>(m_registers[slot][i]));
+            }
+        }
+
         copyXmlToBinary(*xml, destData);
     }
 }
@@ -596,6 +716,51 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (xml == nullptr)
     {
         return;
+    }
+
+    // The bank is lifted out of the tree below and starts neutral, so a state written before
+    // it existed - or by a version this build does not know - leaves every slot at the
+    // neutral effect instead of guessing at a layout it has never seen.
+    fillRegistersWithNeutralEffect();
+    m_registerForSide[0].store(-1, std::memory_order_relaxed);
+    m_registerForSide[1].store(-1, std::memory_order_relaxed);
+    if (auto* registers = xml->getChildByName("REGISTERS"))
+    {
+        if (registers->getIntAttribute("version", 0) == 1)
+        {
+            const auto readPairing = [registers](const char* attribute) {
+                const int index = registers->getIntAttribute(attribute, -1);
+                return juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters))
+                           ? index
+                           : -1;
+            };
+            m_registerForSide[0].store(readPairing("a"), std::memory_order_relaxed);
+            m_registerForSide[1].store(readPairing("b"), std::memory_order_relaxed);
+
+            for (int childIndex = 0; childIndex < registers->getNumChildElements(); ++childIndex)
+            {
+                auto* child = registers->getChildElement(childIndex);
+                const int index = child != nullptr && child->hasTagName("REGISTER")
+                                      ? child->getIntAttribute("index", -1)
+                                      : -1;
+                if (!juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
+                {
+                    continue;
+                }
+
+                Register& slot = m_registers[static_cast<std::size_t>(index)];
+                for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+                {
+                    // The neutral value is the fallback, so a missing attribute reads as
+                    // neutral rather than as zero.
+                    slot[i] = static_cast<float>(child->getDoubleAttribute(
+                        "p" + juce::String(static_cast<int>(i)),
+                        static_cast<double>(slot[i])));
+                }
+            }
+        }
+
+        xml->removeChildElement(registers, true);
     }
 
     // A state written by the removed saved-pair bank still carries a USERPROGRAMS child.

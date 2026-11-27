@@ -27,8 +27,10 @@
 /// The parameters are the single source of truth, and that includes the two
 /// configurations: state is the parameter tree alone (each value under its id), and
 /// both configurations are derived from it on load and rebuilt every block. There is
-/// deliberately no second copy of the programs in the state - a duplicate would be
-/// equal by construction at save and could only disagree with the parameters at load.
+/// deliberately no second copy of a program in the state - a duplicate would be equal by
+/// construction at save and could only disagree with the parameters at load. The one
+/// duplicate is the user register bank, which is user data rather than a copy of what is
+/// playing: it is written beside the tree and restored without being applied over it.
 class PluginProcessor final : public juce::AudioProcessor
 {
 public:
@@ -131,6 +133,34 @@ public:
     /// they are a bank of their own, not extra program rows.
     int getNumFactoryPrograms() const;
 
+    /// @brief The source's user bank: 32 registers, each one effect - the seventeen program
+    ///        parameters in kProgramParameters order - with the two ends paired freely from
+    ///        it. Task 4's dump fills the slots with the original presets; until then every
+    ///        slot holds the neutral effect the parameters are built with, Init's A end.
+    static constexpr std::size_t kNumRegisters = 32;
+    using Register = std::array<float, kProgramParameterCount>;
+
+    int getNumRegisters() const { return static_cast<int>(kNumRegisters); }
+
+    /// @brief The slot one end is playing, or -1 when that end does not come from the bank:
+    ///        a new instance, or a factory program selected since.
+    int getRegisterForSide(char side) const;
+
+    /// @brief Pair one end freely: write that register's seventeen values into the side's
+    ///        parameters and record the slot. The parameters stay what the host, the editor
+    ///        and the DSP read, so the bank adds storage and no second copy of the patch.
+    /// @return false for a side other than 'a'/'b' or a slot outside the bank.
+    bool selectRegister(char side, int index);
+
+    /// @brief Store one end's current effect into a slot, overwriting it. Registers are
+    ///        recycled, not appended, so there is no cap to hit. The end keeps playing what
+    ///        it played; the slot is a copy, not a selection.
+    /// @return false for a side other than 'a'/'b' or a slot outside the bank.
+    bool storeRegister(char side, int index);
+
+    /// The seventeen values a slot holds, in kProgramParameters order.
+    const Register& getRegisterValues(int index) const;
+
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
@@ -142,6 +172,13 @@ private:
     /// Pick up host automation of the A/B program parameters. Values that have not
     /// changed are left alone, so the common case is a compare per parameter.
     void syncProgramsFromParameters();
+
+    /// 0 for 'a', 1 for 'b', -1 for anything else.
+    static int sideIndex(char side);
+
+    /// Every slot back to the neutral effect. Called at construction, and on load before a
+    /// state's registers are read, so a state without them leaves the bank neutral.
+    void fillRegistersWithNeutralEffect();
 
     MorphFX::CoreEngine m_engine;
     MorphFX::MorphController m_morph;
@@ -171,4 +208,12 @@ private:
     /// Index of the program last written into the parameters. Read by the host and by
     /// the VST3 wrapper's program-change parameter, which can arrive on any thread.
     std::atomic<int> m_currentProgram{0};
+
+    /// The user bank. Fixed storage, like the program table it sits beside: a store on the
+    /// message thread and a read from a block must not race on a reallocation.
+    std::array<Register, kNumRegisters> m_registers{};
+
+    /// The slot each end was last selected from, or -1. Atomic for the same reason as the
+    /// program index: a selection can arrive while a block is running.
+    std::array<std::atomic<int>, 2> m_registerForSide{};
 };

@@ -136,7 +136,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 
 cmake -S adapter -B build\adapter -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build\adapter --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck MorphFXProgramCheck
+cmake --build build\adapter --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck MorphFXProgramCheck MorphFXRegisterCheck
 ```
 
 - VST3 bundle: `build\adapter\MorphFX_artefacts\Debug\VST3\MorphFX.vst3`
@@ -145,8 +145,9 @@ cmake --build build\adapter --target MorphFX_VST3 MorphFX_Standalone MorphFXHost
   the host-free smoke test.
 - Host check: `build\adapter\MorphFXHostCheck_artefacts\Debug\MorphFXHostCheck.exe`.
 - Program check: `build\adapter\MorphFXProgramCheck_artefacts\Debug\MorphFXProgramCheck.exe`.
+- Register check: `build\adapter\MorphFXRegisterCheck_artefacts\Debug\MorphFXRegisterCheck.exe`.
 
-The two checks are separate console binaries, not part of the `.vst3`.
+The checks are separate console binaries, not part of the `.vst3`.
 
 Two problems surfaced while getting there, both fixed in the tree:
 
@@ -166,16 +167,18 @@ build\src\Tests\DelayTests\DelayTest.exe
 :: adapter, against the plugin this tree just built
 build\adapter\MorphFXHostCheck_artefacts\Debug\MorphFXHostCheck.exe build\adapter\MorphFX_artefacts\Debug\VST3\MorphFX.vst3
 build\adapter\MorphFXProgramCheck_artefacts\Debug\MorphFXProgramCheck.exe
+build\adapter\MorphFXRegisterCheck_artefacts\Debug\MorphFXRegisterCheck.exe
 ```
 
 The host check takes the built `.vst3` as its argument and loads it the way a host does;
-the other two construct what they test. Each prints its lines and exits 0 on success.
+the other commands construct what they test. Each prints its lines and exits 0 on success.
 
 | Command | What it covers |
 | --- | --- |
 | `DelayTest` | The core alone: delay timing across sample rates, feedback and cross-feedback bounds, filter, LFOs, morph interpolation, the allocation probe and the graph-state handoff. No JUCE, no adapter. |
 | `MorphFXHostCheck <vst3>` | The built plugin through JUCE's VST3 hosting: instantiation, the 39 host parameters, processing and the sound, mix, path levels, the second LFO, the envelope, reset, the program list with its bank and envelope assignments, state recall including the program index, cutoff mapping, typed text and the destination's text. |
 | `MorphFXProgramCheck` | The factory program list and the editor's program box: a selection writes the row's values into the parameters absolutely, a pick in the box reaches the same call and moves the controls, no row can be renamed, and the program index survives the state round trip. |
+| `MorphFXRegisterCheck` | The user bank: 32 neutral single-effect slots, free A/B pairing, storing either end into a slot, refused bad input, and the versioned `REGISTERS` element round-tripping slots and pairing into a fresh instance. |
 
 `MorphFXProgramCheck` compiles `PluginProcessor.cpp` and `PluginEditor.cpp` into its own
 console binary rather than loading the plugin, because a hosted VST3 can be loaded but has

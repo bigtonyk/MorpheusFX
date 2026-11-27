@@ -137,13 +137,15 @@ from the index. The host check selects it, saves, loads that state into a fresh 
 reads the list back:
 
 ```
-program index: saved 12 (Pair 11) in 1893 bytes, recalled 12 (Pair 11)
+program index: saved 12 (Pair 11) in 9839 bytes, recalled 12 (Pair 11)
 RESULT load=ok params=ok newparams=ok process=ok sound=ok mix=ok mixmorph=ok levels=ok lfo2=ok env=ok reset=ok programs=ok bank=ok progenv=ok state=ok progindex=ok cutoff=ok typed=ok desttext=ok
 ```
 
 Removing the `setAttribute` call turns that into `recalled 0 (Init) MISMATCH` with
 `progindex=FAILED`, while `state` stays `ok`: the parameter values still recall, which is
-exactly why the older state check could not see the loss.
+exactly why the older state check could not see the loss. The byte count now includes the
+register bank written in full; the same check reported 1893 bytes before the bank existed,
+and the index result is unchanged.
 
 ### User registers: the decision, and why the pair bank went
 
@@ -205,34 +207,70 @@ selection on Init. Measured on the development machine's own settings file, whic
 the removed build's row and index: the app came up on Init, the popup listed the eighteen
 factory rows and no saved row, and saving after the reload dropped the element.
 
-#### What task 6 needs
+### The register bank
 
-Registers are a storage model of their own, not more program rows, and these requirements hold
-whichever shape ships:
+Task 6 starts with the storage the source actually has. `PluginProcessor` holds
+`kNumRegisters` = 32 slots, each a `Register` - the seventeen program parameters of one
+effect, in `kProgramParameters` order - and the two ends are paired freely from it. Every
+slot starts at the neutral effect: Init's A end, built from the same defaults the parameters
+are created with. Task 4's 512-value dump is what replaces that; until then "neutral" is all
+any slot holds.
 
-1. **A register type**: 32 slots, each one effect - this build's 17 program parameters and the
-   envelope assignment - not a pair. The source ships them holding a duplicate set of the 32
-   presets (S1 p.10); until task 4's dump exists they can only be neutral, so the bank ships
-   empty or all-Init and says so.
-2. **A pairing**: two register indices, A and B, chosen freely, plus the existing morph
-   position, duration and curve. Selecting a factory program writes a pair into the two
-   current registers; choosing a register per side replaces one end. The parameters stay the
-   single source of truth: a register is written into them, not read at audio time.
-3. **Storage with a version**: registers, the pairing and the selected factory row in the
-   state under a versioned schema (task 7's), so a later change is migrated rather than
-   guessed. This is the one duplicate of the parameters that is justified - it is the bank,
-   not a cached copy of the patch - and it needs its own round-trip check.
-4. **Host-list semantics**: the factory pairs stay the program list; a register pairing needs
-   a name or an indication of its own, or it reads as a program that lost its name.
-   `changeProgramName()` then has a question to answer: registers named by the user, or
-   numbered like the unit.
-5. **Editor work**: a register chooser and a store action per side (overwritten, not appended,
-   so no cap refusal), showing which register each end holds.
-6. **Tests**: register round trip and pairing recall in the state, register independence from
-   the parameter tree, overwrite semantics, and the program box unchanged.
-7. **A decision the matrix does not make**: are the 32 registers global to the plugin or per
-   project? The original's are the unit's, and a plugin has no unit, so project state is the
-   only storage that survives - which is what point 3 assumes.
+The calls are `selectRegister(side, index)` and `storeRegister(side, index)`. A selection
+writes the slot's seventeen values into that end's parameters with `setValueNotifyingHost()`,
+exactly as a program writes a pair, and records the slot; a store copies the end's current
+effect into a slot, overwriting it, and does not change what is playing. Registers are
+recycled rather than appended, so there is no cap and nothing to refuse. Selecting a factory
+program clears the pairing, because its ends no longer come from the bank - the pairing would
+otherwise name a slot that is not playing.
+
+The bank travels in the state as a versioned `REGISTERS` element:
+
+```xml
+<REGISTERS version="1" a="5" b="31">
+  <REGISTER index="0" p0="0.0" p1="0.0" ... p16="0.0"/>
+  ... one per slot ...
+</REGISTERS>
+```
+
+Every slot is written, neutral or not. Omitting the neutral ones would make "this slot is
+neutral" and "this build never wrote the bank" the same state, and task 4 fills all 32 with
+presets anyway. Values are doubles for the same reason the removed bank used them: a float
+widens exactly and reads back the same. On load the element is lifted out before the
+parameter tree sees it; a version this build does not know, or no element at all, leaves
+every slot neutral rather than guessing. The restored pairing is a record, not an
+instruction: the state's parameters are the patch, so loading does not write the slots over
+them - the same rule the `currentProgram` index follows. A register selection leaves that
+index alone too, so the patch keeps the name of the row it was last loaded from, the way an
+edit does.
+
+`MorphFXRegisterCheck` links the processor, because a host has no call into the bank and can
+only carry the state, and drives the same calls:
+
+```
+register state: 32 slots, paired A=5 B=31, 7503 bytes, slot 31 A delay 180.00 ms
+RESULT registers=ok
+```
+
+Thirty cases, exit 0. The ones with teeth are the pairing (A and B choose different slots and
+each end plays its own), the store (it copies and does not select; a factory program clears
+the pairing), and the round trip: slot 5 holds Slapback's A end, slot 31 its B end, and a
+fresh instance reads both plus the pairing back. The state grows from 1.9 KB to 7.5 KB when a
+bank is written in full; the host check's saved state, which now carries one, reports 9.8 KB.
+
+#### What remains for task 6
+
+Built: the 32-slot bank, neutral defaults, free pairing, storing from either end, and the
+versioned state element with its round trip. Not built:
+
+- **The values.** Task 4's dump of the 32 presets, which is what the source ships in these
+  slots; until then every slot is the neutral effect.
+- **The editor.** A register chooser and store action per side. The bank is currently
+  reachable only from code, so the standalone cannot yet choose or store a register.
+- **Names.** The source numbers its registers; this build has no name field, and the decision
+  is still open between user names and numbers.
+- **A host-list indication.** The program list stays the factory pairs; a project playing a
+  register pairing has no name in it, and `changeProgramName()` still ignores renames.
 
 ## Not done yet
 
@@ -240,9 +278,8 @@ whichever shape ships:
   placeholders the matrix replaces. The inventory and ranges are in
   `Phase-3-Source-Matrix.md` and the control mapping is decided in
   `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers (task 6): the source's model - 32 registers holding one effect, paired
-  freely - is not implemented. The saved-pair bank that stood in for it has been removed (see
-  above), so the program list is factory rows only, and the requirements are listed there.
-  The selection stays persisted as an index.
+- User registers (task 6): the 32-slot bank, the free pairing and the versioned state
+  element are in place (see above); the original values wait on task 4, and the editor's
+  chooser and store action are not built. The selection stays persisted as an index.
 - Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.

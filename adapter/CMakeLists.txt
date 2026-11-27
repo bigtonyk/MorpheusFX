@@ -89,6 +89,30 @@ target_compile_definitions(MorphFXProgramCheck PRIVATE
 # The check includes the processor's header rather than a copy of its declarations.
 target_include_directories(MorphFXProgramCheck PRIVATE Source)
 
+# Register check: the bank is storage the processor owns, and a host can only carry the
+# state it is written into, so there is no host-facing call to test through the VST3.
+# Linking the processor is what makes storing and pairing testable.
+juce_add_console_app(MorphFXRegisterCheck PRODUCT_NAME "MorphFXRegisterCheck")
+
+target_sources(MorphFXRegisterCheck PRIVATE
+    Tests/RegisterCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_compile_definitions(MorphFXRegisterCheck PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_include_directories(MorphFXRegisterCheck PRIVATE Source)
+
+target_link_libraries(MorphFXRegisterCheck PRIVATE
+    MorphFXCore
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
 target_link_libraries(MorphFXProgramCheck PRIVATE
     MorphFXCore
     juce::juce_audio_utils
