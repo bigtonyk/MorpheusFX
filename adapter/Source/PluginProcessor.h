@@ -156,10 +156,11 @@ public:
     ///        provisional today, because only one cell has a reading.
     bool registerIsProvisional(std::size_t slot) const;
 
-    /// @brief The effect a slot ships with, as the dump fills it. A selection plays the same
-    ///        values through the parameters; this is for callers that need the slot's own
+    /// @brief The effect a slot ships with, as the dump fills it against `bpm` (default: the
+    ///        manual's 65 bpm tap, the tempo the build starts with). A selection plays the
+    ///        same values through the parameters; this is for callers that need the slot's own
     ///        contents, and out-of-range slots return the neutral effect.
-    static Register shippedRegister(std::size_t slot);
+    static Register shippedRegister(std::size_t slot, double bpm = 65.0);
 
     /// @brief Task 4's preset sheet: the panel's sixteen controls, in the sheet's column
     ///        order. The bank is built from these cells.
@@ -191,12 +192,12 @@ public:
 
     /// @brief The engine value one panel reading becomes through its control's transfer, or
     ///        -1 for a control whose transfer this build does not have yet. The linear
-    ///        controls (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE. The
-    ///        echo divisions are resolved for programs (delayMsForDivision()), but the preset
-    ///        fill still has no tempo-aware transfer, so a slot keeps the milliseconds it was
-    ///        filled with; the morph rates, feedbacks, depths and resonances wait for the
-    ///        per-effect role bindings.
-    static float presetControlValue(PresetControl control, int panelValue);
+    ///        controls (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE; ECHO 1
+    ///        and ECHO 2 are divisions of the tap and resolve as (60000 / bpm) / value, so the
+    ///        same reading is a different number of milliseconds at a different tempo. The
+    ///        morph rates, feedbacks, depths and resonances wait for the per-effect role
+    ///        bindings.
+    static float presetControlValue(PresetControl control, int panelValue, double bpm);
 
     /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided
     ///        by `division`, clamped to the delay parameter's range. 0 means no division, and
@@ -261,6 +262,10 @@ private:
     /// load before a state's registers are read, so a state without them leaves the bank as
     /// the unit ships rather than keeping whatever the instance was playing.
     void fillRegistersFromPresetDump();
+
+    /// Re-derive every slot the project does not own at `bpm`, leaving the stored ones as the
+    /// user stored them. The bank's echo readings are divisions, so this follows a tempo change.
+    void refillShippedRegisters(double bpm);
 
     /// Both ends back to "not from the bank": a factory program, or a state being loaded.
     void clearRegisterPairing();

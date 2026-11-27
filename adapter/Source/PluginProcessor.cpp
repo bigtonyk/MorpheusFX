@@ -150,7 +150,7 @@ static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
 
 constexpr PresetDump unread{};
 
-/// The controls whose transfer this build applies: panel 1 to 0 and 64 to 1, linear between
+/// The linear controls whose transfer this build applies: panel 1 to 0 and 64 to 1
 /// (`Phase-3-Control-Mapping.md` rows 1, 3, 4 and 6). Each entry names the parameter the
 /// reading lands in, so a reading reaches the same slot values a store would.
 struct ControlTransfer
@@ -166,21 +166,35 @@ constexpr ControlTransfer kControlTransfers[]{
     {PresetControl::Envelope, MorphFX::ParameterId::Envelope},
 };
 
+/// The two echo columns, whose panel value is a division of the tap rather than a 1-64 level.
+/// Unlike the linear four they are filled from the dump alone, never from a seed: see
+/// `presetEffect`.
+struct EchoTransfer
+{
+    PresetControl control;
+    MorphFX::ParameterId parameter;
+};
+
+constexpr EchoTransfer kEchoTransfers[]{
+    {PresetControl::Echo1, MorphFX::ParameterId::DelayTimeAMs},
+    {PresetControl::Echo2, MorphFX::ParameterId::DelayTimeBMs},
+};
+
 /// Phase 3 task 4's preset dump: one row per slot, row i being slot i. Rows 0-15 are presets
 /// 1A-16A and rows 16-31 are 1B-16B - the panel's two banks, in the sheet's row order, so a
 /// transcribed sheet row lands in the row of the same number.
 ///
-/// What is filled is what a source states. Two cells are read: 1A's MIX = 1 from a front
-/// panel, and Choir B's MIX = 17 quoted by the manual. No document prints the rest: 510 of the
-/// 512 cells need a person at a unit reading PARAMETER and VALUE. A cell left at 0 is unread,
+/// What is filled is what a source states. Three cells are read: 1A's MIX = 1 and ECHO 1 = 32
+/// from a front panel, and Choir B's MIX = 17 quoted by the manual. No document prints the
+/// rest: 509 of the 512 cells need a person at a unit reading PARAMETER and VALUE. A cell left at 0 is unread,
 /// not a guess; that slot keeps the engine default for the control until someone reads it and
 /// fills the sheet.
 constexpr std::array<PresetDump, PluginProcessor::kNumRegisters> kPresetDump{{
-    // 1A Reflexion: MIX = 1, the owner's reading of 27 November 2026 (unit and firmware not
-    // recorded). Panel 1 is fully dry, so the slot plays 0 where the handoff's seed would have
-    // made it 39/63 - the precedence in `slotPanelValue()`, exercised by a reading rather than
-    // a quote.
-    {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, // 1A
+    // 1A Reflexion: MIX = 1 and ECHO 1 = 32, the owner's readings of 27 November 2026 (unit and
+    // firmware not recorded). Panel 1 is fully dry, so MIX plays 0 where the handoff's seed
+    // would have made it 39/63 - the precedence in `slotPanelValue()`, exercised by a reading
+    // rather than a quote. ECHO 1 is a division, so the slot's A delay is (60000 / bpm) / 32.
+    {1, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, // 1A
     unread, // 2A
     unread, // 3A
     unread, // 4A
@@ -454,7 +468,10 @@ PluginProcessor::Register neutralEffect()
 /// preset that slot holds, in the parameter each control maps to. A control the sources do not
 /// quote stays neutral, and the pair's documented envelope assignment is program data rather
 /// than a panel reading, so it comes from the pair table.
-PluginProcessor::Register presetEffect(std::size_t slot)
+///
+/// The echo columns resolve against `bpm` at fill time. They read the dump only: a seed's echo
+/// value is a speculative division, and resolving it would retune every slot's delay.
+PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
 {
     PluginProcessor::Register values = neutralEffect();
     if (slot >= PluginProcessor::kNumRegisters)
@@ -472,7 +489,17 @@ PluginProcessor::Register presetEffect(std::size_t slot)
         if (reading > 0)
         {
             values[programSlot(transfer.parameter)] =
-                PluginProcessor::presetControlValue(transfer.control, reading);
+                PluginProcessor::presetControlValue(transfer.control, reading, bpm);
+        }
+    }
+
+    for (const EchoTransfer& echo : kEchoTransfers)
+    {
+        const int division = PluginProcessor::presetDumpCell(slot, echo.control);
+        if (division > 0)
+        {
+            values[programSlot(echo.parameter)] =
+                PluginProcessor::delayMsForDivision(division, bpm);
         }
     }
 
@@ -871,6 +898,11 @@ void PluginProcessor::refreshTempo()
     {
         writeDelayDivisions(kPrograms[static_cast<std::size_t>(index)].divisions, bpm, true);
     }
+
+    // The bank's echo readings are divisions too: the slots the project does not own follow
+    // the new tempo. A playing end's parameters are not rewritten - the write above skipped a
+    // paired end - so a re-selection is what makes the re-derived values audible.
+    refillShippedRegisters(bpm);
 }
 
 void PluginProcessor::handleAsyncUpdate()
@@ -890,15 +922,25 @@ void PluginProcessor::fillRegistersFromPresetDump()
     // is what makes a changed seed table, or a newly verified reading, reach every slot the
     // project never stored into.
     m_registerStored.fill(false);
+    refillShippedRegisters(m_hostBpm.load(std::memory_order_relaxed));
+}
+
+void PluginProcessor::refillShippedRegisters(double bpm)
+{
     for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
     {
-        m_registers[slot] = presetEffect(slot);
+        // A stored slot is the user's effect in milliseconds; a tempo change has no claim on
+        // it. Only the slots the project does not own follow the build's reading and tempo.
+        if (!m_registerStored[slot])
+        {
+            m_registers[slot] = presetEffect(slot, bpm);
+        }
     }
 }
 
-PluginProcessor::Register PluginProcessor::shippedRegister(std::size_t slot)
+PluginProcessor::Register PluginProcessor::shippedRegister(std::size_t slot, double bpm)
 {
-    return presetEffect(slot);
+    return presetEffect(slot, bpm);
 }
 
 int PluginProcessor::presetDumpCell(std::size_t slot, PresetControl control)
@@ -910,8 +952,15 @@ int PluginProcessor::presetDumpCell(std::size_t slot, PresetControl control)
     return kPresetDump[slot][controlColumn(control)];
 }
 
-float PluginProcessor::presetControlValue(PresetControl control, int panelValue)
+float PluginProcessor::presetControlValue(PresetControl control, int panelValue, double bpm)
 {
+    if (control == PresetControl::Echo1 || control == PresetControl::Echo2)
+    {
+        // The panel value is the division of a quarter-note tap, so the engine value depends
+        // on the tempo in force, not on a fixed curve.
+        return delayMsForDivision(panelValue, bpm);
+    }
+
     for (const ControlTransfer& transfer : kControlTransfers)
     {
         if (transfer.control == control)

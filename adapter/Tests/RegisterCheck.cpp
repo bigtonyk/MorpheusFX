@@ -111,6 +111,11 @@ constexpr TranscribedValue kTranscribedValues[]{
     // not recorded); 1 = dry and 64 = wet, linear, so (1 - 1) / 63 = 0. The handoff's seed for
     // the same cell is 40, so the slot must play 0 rather than 39/63.
     {0, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 0.0f},
+    // 1A Reflexion: ECHO 1 reads 32 (owner's reading, 27 November 2026; unit and firmware not
+    // recorded). The value is a division of the tap, so at the 65 bpm the build starts with it
+    // is (60000 / 65) / 32 = 28.846 ms - a reading the bank can only carry with a tempo.
+    {0, PluginProcessor::PresetControl::Echo1, MorphFX::ParameterId::DelayTimeAMs,
+     60'000.0f / 65.0f / 32.0f},
     // 10B Choir: the manual quotes MIX as 17 of 64; (17 - 1) / 63 = 16/63.
     {25, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 16.0f / 63.0f},
 };
@@ -215,11 +220,12 @@ int main()
               sameValue(pairOneA[amountSlot], 1.0f),
           "slot 1 plays preset 1A with the envelope role the sources describe");
     // The linear transfers, at the three points that pin a straight line: 1 -> 0, 17 -> 16/63
-    // and 64 -> 1. A control that needs tempo or a role binding has no transfer and says -1.
+    // and 64 -> 1. The echo columns are not linear - their panel value is a division of the
+    // tap - and the controls that need a role binding have no transfer and say -1.
     const auto transferIsLinear = [](PluginProcessor::PresetControl control) {
-        return sameValue(PluginProcessor::presetControlValue(control, 1), 0.0f) &&
-               sameValue(PluginProcessor::presetControlValue(control, 17), 16.0f / 63.0f) &&
-               sameValue(PluginProcessor::presetControlValue(control, 64), 1.0f);
+        return sameValue(PluginProcessor::presetControlValue(control, 1, 65.0), 0.0f) &&
+               sameValue(PluginProcessor::presetControlValue(control, 17, 65.0), 16.0f / 63.0f) &&
+               sameValue(PluginProcessor::presetControlValue(control, 64, 65.0), 1.0f);
     };
     check(transferIsLinear(PluginProcessor::PresetControl::ModFxLevel),
           "MOD FX LVL turns panel 1-64 into 0-1, linearly");
@@ -227,12 +233,20 @@ int main()
           "ECHO FX LVL turns panel 1-64 into 0-1, linearly");
     check(transferIsLinear(PluginProcessor::PresetControl::Envelope),
           "ENVELOPE turns panel 1-64 into 0-1, linearly");
-    check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 17),
+    check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Echo1, 32,
+                                                       65.0),
+                    60'000.0f / 65.0f / 32.0f) &&
+              sameValue(PluginProcessor::presetControlValue(
+                            PluginProcessor::PresetControl::Echo2, 8, 120.0),
+                        60'000.0f / 120.0f / 8.0f),
+          "an echo reading resolves as a division of the tempo's tap");
+    check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 17,
+                                                       65.0),
                     -1.0f) &&
-              sameValue(
-                  PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Resonance1, 17),
-                  -1.0f),
-          "the controls that need tempo or a role binding have no transfer yet");
+              sameValue(PluginProcessor::presetControlValue(
+                            PluginProcessor::PresetControl::Resonance1, 17, 65.0),
+                        -1.0f),
+          "the controls that need a role binding have no transfer yet");
 
     // Each transcribed value is read back through the bank, so a fill that stopped applying
     // the dump - or a reading transcribed into the wrong slot - fails here.
@@ -488,6 +502,30 @@ int main()
             }
         }
         check(missingFilled, "and reads the values it lacks as the effect the slot ships with");
+    }
+
+    // A slot's echo reading is a division, so an un-stored slot follows the tempo; a slot the
+    // user stored is the effect they stored, in milliseconds, and a tempo change leaves it -
+    // and the parameters of an end it is paired to - exactly as they play.
+    {
+        PluginProcessor tempo;
+        const float at65 = 60'000.0f / 65.0f / 32.0f;
+        const float at120 = 60'000.0f / 120.0f / 32.0f;
+        tempo.setCurrentProgram(2); // Pair 1's 8/4 divisions, so an unpaired end moves too.
+        (void) tempo.selectRegister('a', 0);
+        check(sameValue(parameterValue(tempo, MorphFX::ParameterId::DelayTimeAMs, 'a'), at65),
+              "an un-stored slot plays its echo reading at the tempo in force");
+        tempo.setHostTempo(120.0);
+        check(sameValue(parameterValue(tempo, MorphFX::ParameterId::DelayTimeAMs, 'a'), at65),
+              "a tempo change leaves a paired end's delay as it plays");
+        (void) tempo.selectRegister('a', 0);
+        check(sameValue(parameterValue(tempo, MorphFX::ParameterId::DelayTimeAMs, 'a'), at120),
+              "and selecting it again plays the slot at the new tempo");
+        check(tempo.storeRegister('a', 3), "the 120 bpm effect stores into a slot");
+        tempo.setHostTempo(65.0);
+        (void) tempo.selectRegister('b', 3);
+        check(sameValue(parameterValue(tempo, MorphFX::ParameterId::DelayTimeAMs, 'b'), at120),
+              "a stored slot keeps the effect it was stored with when the tempo moves");
     }
 
     // The editor's per-side chooser and store.

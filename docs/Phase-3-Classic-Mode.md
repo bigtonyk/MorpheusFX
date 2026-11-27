@@ -219,12 +219,13 @@ slot 16+n holds nB, the two banks the front panel numbers.
 The dump behind them is task 4's, `kPresetDump` in the processor: sixteen panel values per
 preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, ECHO 2 /,
 FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
-1-64, with 0 for a cell no source states. Four controls have their transfer written - MIX,
-MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between - and two
-have a value to carry: 1A Reflexion's MIX reads 1 (the owner's reading, 27 November 2026;
-unit and firmware not recorded), which the fill reads as 0, and the manual quotes Choir B's
-MIX as 17,
-which it reads as 16/63 = 0.254. The other 510 cells are unread, not guessed - no document
+1-64, with 0 for a cell no source states. Six controls have their transfer written: MIX,
+MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between; and ECHO 1
+and ECHO 2, each a division of the tap, (60000 / bpm) / value. Three cells have a value to
+carry: 1A Reflexion's MIX reads 1 and its ECHO 1 reads 32 (the owner's readings, 27 November
+2026; unit and firmware not recorded), which the fill reads as 0 and as 28.85 ms at the 65 bpm
+the build starts with, and the manual quotes Choir B's MIX as 17,
+which it reads as 16/63 = 0.254. The other 509 cells are unread, not guessed - no document
 prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
 sheet's row order - row i is slot i, so a transcribed sheet row lands in the row of the same
 number. The unread rule is enforced at build time rather than by comment: `kPresetDump` must
@@ -239,11 +240,12 @@ the sheet's columns by control name - the handoff lists Echo 1 first and this ta
 first, so position means nothing. **A cell the dump fills wins over the seed of the same cell**:
 1A plays MIX 1's 0, not the handoff's 39/63, and 10B plays MIX 17's 16/63, not the handoff's
 42, so a reading is never overridden by provisional data. The seeds are never written into
-`kPresetDump`, which stays the verified record: coverage sees two filled cells, and a reading
+`kPresetDump`, which stays the verified record: coverage sees three filled cells, and a reading
 for a cell that already has a seed replaces it in the bank without editing the handoff.
 
-The seeds reach only the four controls that have a transfer; the rest of a seeded slot plays the
-engine default until those transfers exist. What the source describes structurally rather than
+The seeds reach only the four linear controls. The echo columns resolve from the dump alone: a
+seed's echo value is a speculative division, and resolving it at the tempo would retune every
+slot's delay, so a slot whose echo cell no source states keeps the neutral milliseconds. What the source describes structurally rather than
 quoting as a panel value still reaches the slots: the seven sides the matrix records an envelope
 role for take their destination and amount from the pair table, which is why eight of the 32
 slots differ from neutral even where a seed does not reach a parameter.
@@ -271,14 +273,17 @@ two checkable:
    with whatever the fill does, so it cannot stand in for this entry.
 
 The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE are mapped
-(1 = 0, 64 = 1, linear), and two cells have readings - 1A's front-panel MIX = 1 and Choir B's
-manual MIX = 17 - so the pin table holds two entries. The 1A entry is the one that exercises
-the precedence with a supplied reading rather than a quote: its expected value is 0, against a
-seed of 39/63. A reading for the echo divisions, the morph rates, the feedbacks, the depths or the
-resonances stays on the sheet until a tempo-aware preset fill and the per-effect role bindings
-those need exist - transcribing it into the table alone would put a number in a slot that no
-parameter reads. The programs resolve echo divisions against the host tempo already
-(`Phase-3-Engine-Wiring.md`); the bank's slots still hold milliseconds fixed at fill time.
+(1 = 0, 64 = 1, linear), ECHO 1 and ECHO 2 as divisions of the tap, and three cells have
+readings - 1A's front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin
+table holds three entries. The 1A MIX entry is the one that exercises the precedence with a
+supplied reading rather than a quote: its expected value is 0, against a seed of 39/63. The
+ECHO 1 entry pins a value only a tempo can produce: 28.85 ms at the 65 bpm the build starts
+with, read back from the selected slot's A delay. An echo reading reaches the bank now - a
+slot's cell is resolved at fill time, an un-stored slot follows a tempo change, a playing end's
+parameters are not rewritten, and a stored slot keeps the milliseconds it was stored with
+(`Phase-3-Engine-Wiring.md`). A reading for the morph rates, the feedbacks, the depths or the
+resonances stays on the sheet until the per-effect role bindings those need exist -
+transcribing it into the table alone would put a number in a slot that no parameter reads.
 
 `Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
 rows and 16 columns, in the same order, filled from
@@ -483,7 +488,7 @@ Built: the 32-slot bank, the presets the dump fills it with, free pairing, stori
 either end, the versioned state element with its round trip, the editor's per-side chooser,
 store and summary, and the numbering decision above. Not built:
 
-- **The values the sources do not print.** 510 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
+- **The values the sources do not print.** 509 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
   is the reading sheet, and each transcribed value is one line in `kPresetDump`.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.

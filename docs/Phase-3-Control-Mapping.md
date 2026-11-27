@@ -276,12 +276,15 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Assumption (unit) |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
 
-Implemented so far: rows 1, 3, 4 and 6, as `PluginProcessor::presetControlValue` - the adapter's
-preset fill applies them to a dump reading, so a reading for those four controls has an engine
-value to pin through the bank. Rows 7 and 8 have their law in the program path instead:
-`PluginProcessor::delayMsForDivision()` resolves a program's divisions against the host tempo
-(65 bpm when it reports none) and a tempo change re-resolves them, while the preset fill still
-has no transfer for those columns because a slot holds milliseconds fixed at fill time. Rows 5
+Implemented so far: rows 1, 3, 4, 6, 7 and 8, as `PluginProcessor::presetControlValue` - the
+adapter's preset fill applies them to a dump reading, so a reading for those controls has an
+engine value to pin through the bank. Rows 7 and 8 are implemented twice:
+`delayMsForDivision()` resolves a program's divisions against the host tempo (65 bpm when it
+reports none) and a tempo change re-resolves them on an unpaired end; the preset fill resolves
+a slot's cell the same way at fill time, a tempo change re-derives the slots the project has
+not stored into, a playing end's parameters are not rewritten, and a stored slot keeps its
+milliseconds. The echo transfer reads the dump only - a seed's echo value is a speculative
+division. Rows 5
 and 9-16 wait for the per-effect role bindings they name, and until then a reading for them
 cannot be transcribed.
 

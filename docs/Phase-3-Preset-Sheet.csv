@@ -1,5 +1,5 @@
 preset,side,pair,MIX,OUTPUT,MOD FX LVL,ECHO FX LVL,MORPH A/B,ENVELOPE,ECHO 1 /,ECHO 2 /,FEEDBACK 1,FEEDBACK 2,RATE 1,DEPTH 1,RESONANCE 1,RATE 2,DEPTH 2,RESONANCE 2
-1A,A,1,1,,,,,,,,,,,,,,,
+1A,A,1,1,,,,,,32,,,,,,,,,
 2A,A,2,,,,,,,,,,,,,,,,
 3A,A,3,,,,,,,,,,,,,,,,
 4A,A,4,,,,,,,,,,,,,,,,

@@ -439,10 +439,13 @@ every host line are unchanged.
 
 **What this slice does not do.**
 
-- **No preset cell becomes transcribable.** `presetControlValue()` still has no transfer for
-  ECHO 1/2, because a register slot holds milliseconds fixed when the slot is filled; a reading
-  for those columns needs a tempo-aware fill and a rule for what a slot means after a tempo
-  change. The program path above is the half that does not depend on a reading.
+- **Echo readings reach the bank through a tempo, and the slots have a rule.** A slot's ECHO 1/2
+  cell is a division resolved at fill time against the tempo in force: 1A's 32 is 28.85 ms at
+  65 bpm and 15.63 ms at 120. A tempo change re-derives every slot the project has not stored
+  into, but a playing end's parameters are left alone - a register-paired end is not rewritten -
+  so the new value is heard on the next selection. A stored slot keeps the milliseconds it was
+  stored with, whatever the tempo does. The echo transfer reads the dump only: a seed's echo
+  value is a speculative division and does not reach a slot.
 - **A tempo change follows the program only on an end that is not paired to a register.** A
   register is a stored effect in milliseconds, so the paired end is left exactly as the user
   selected it while the other end re-resolves. A program load is unaffected: it clears the
