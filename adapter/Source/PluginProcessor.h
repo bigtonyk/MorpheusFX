@@ -122,7 +122,8 @@ public:
     ///        parameters, which stay the single source of truth. These rows are this
     ///        build's working programs until the verified classic inventory replaces
     ///        them. The source's user storage is a bank of 32 single-effect registers
-    ///        paired freely; that is a different shape from a pair row and is not built.
+    ///        paired freely; that is a different shape from a pair row, so it is a bank of
+    ///        its own beside this list rather than extra rows in it.
     int getNumPrograms() override;
     int getCurrentProgram() override;
     void setCurrentProgram(int index) override;
@@ -140,8 +141,6 @@ public:
     static constexpr std::size_t kNumRegisters = 32;
     using Register = std::array<float, kProgramParameterCount>;
 
-    int getNumRegisters() const { return static_cast<int>(kNumRegisters); }
-
     /// @brief The slot one end is playing, or -1 when that end does not come from the bank:
     ///        a new instance, or a factory program selected since.
     int getRegisterForSide(char side) const;
@@ -157,9 +156,6 @@ public:
     ///        it played; the slot is a copy, not a selection.
     /// @return false for a side other than 'a'/'b' or a slot outside the bank.
     bool storeRegister(char side, int index);
-
-    /// The seventeen values a slot holds, in kProgramParameters order.
-    const Register& getRegisterValues(int index) const;
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -179,6 +175,9 @@ private:
     /// Every slot back to the neutral effect. Called at construction, and on load before a
     /// state's registers are read, so a state without them leaves the bank neutral.
     void fillRegistersWithNeutralEffect();
+
+    /// Both ends back to "not from the bank": a factory program, or a state being loaded.
+    void clearRegisterPairing();
 
     MorphFX::CoreEngine m_engine;
     MorphFX::MorphController m_morph;

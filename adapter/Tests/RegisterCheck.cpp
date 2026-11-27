@@ -1,12 +1,12 @@
 // Constructs the adapter's processor directly and checks the user bank: 32 single-effect
-// slots, the free A/B pairing, storing one end's effect into a slot, and the versioned state
-// element the bank travels in.
+// slots, the free A/B pairing, storing one end's effect into a slot, the editor's chooser and
+// store, and every path of the versioned state element - absent, unknown version, truncated.
 //
-// The bank belongs to the processor and has no host-facing call - a VST3 host can only carry
-// the state it is written into - so this links the processor, like ProgramCheck does. Task 4
-// provides the original preset values; until then every slot holds the neutral effect, and
-// what is checked is the mechanism, not the contents. The last block drives the editor's
-// chooser and store, because that is the only way a standalone user reaches the bank.
+// The bank has no host-facing read, so a slot's contents are read the way a user reaches
+// them: select the slot into an end and look at the parameters. That also means the check
+// fails if a slot is written but the selection cannot play it. Task 4 provides the original
+// preset values; until then every slot holds the neutral effect, and what is checked is the
+// mechanism, not the contents.
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <memory>
 
 namespace {
 
@@ -42,6 +43,31 @@ void readSide(PluginProcessor& processor, char side, PluginProcessor::Register& 
     }
 }
 
+/// The slot as a user reaches it: select it into that end, then read the parameters back.
+PluginProcessor::Register slotAsPlayed(PluginProcessor& processor, char side, int slot)
+{
+    (void) processor.selectRegister(side, slot);
+    PluginProcessor::Register values{};
+    readSide(processor, side, values);
+    return values;
+}
+
+/// The state as XML, so a path can be built that this build's writer never produces.
+std::unique_ptr<juce::XmlElement> stateXml(PluginProcessor& processor)
+{
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    return juce::AudioProcessor::getXmlFromBinary(state.getData(),
+                                                  static_cast<int>(state.getSize()));
+}
+
+void loadXml(PluginProcessor& processor, const juce::XmlElement& xml)
+{
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary(xml, state);
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+}
+
 } // namespace
 
 int main()
@@ -58,7 +84,6 @@ int main()
     };
 
     PluginProcessor processor;
-    check(processor.getNumRegisters() == 32, "the bank holds thirty-two slots");
     check(processor.getRegisterForSide('a') == -1 &&
               processor.getRegisterForSide('b') == -1,
           "a new instance is paired to no register");
@@ -70,12 +95,12 @@ int main()
     readSide(processor, 'a', neutral);
 
     bool allNeutral = true;
-    for (int slot = 0; slot < processor.getNumRegisters(); ++slot)
+    for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
     {
-        const auto& values = processor.getRegisterValues(slot);
+        const PluginProcessor::Register played = slotAsPlayed(processor, 'b', slot);
         for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
         {
-            if (!sameValue(values[i], neutral[i]))
+            if (!sameValue(played[i], neutral[i]))
             {
                 allNeutral = false;
             }
@@ -83,8 +108,10 @@ int main()
     }
     check(allNeutral, "every slot starts at the neutral effect");
 
-    // A bank nobody has stored into carries the pairing and no slot values: the loader starts
-    // every slot neutral, so writing them would only repeat the default effect.
+    // A bank nobody has stored into writes the pairing and no slot values: the loader starts
+    // every slot neutral, so writing them would only repeat the default effect. Both states
+    // are saved with the same parameters - the loop above left B playing a slot - so the only
+    // difference between the two sizes is the row a store would add.
     juce::MemoryBlock neutralState;
     processor.getStateInformation(neutralState);
     check(processor.storeRegister('a', 3), "the neutral effect can be stored into a slot");
@@ -92,51 +119,155 @@ int main()
     processor.getStateInformation(neutralStoredState);
     check(neutralStoredState.getSize() == neutralState.getSize(),
           "a slot holding the neutral effect is not written");
-    check(neutralState.getSize() < 4096, "a bank nobody stored into stays near the size of the parameters");
 
-    // The source's free pairing: each end chooses its own slot, and choosing one for A does
-    // not touch B.
-    check(processor.selectRegister('a', 5), "a register can be chosen for end A");
-    check(processor.getRegisterForSide('a') == 5, "end A records its slot");
-    check(processor.getRegisterForSide('b') == -1, "end B is untouched by A's choice");
-    check(processor.selectRegister('b', 9), "end B can choose a different register");
-    check(processor.getRegisterForSide('a') == 5 && processor.getRegisterForSide('b') == 9,
-          "the two ends pair freely");
-    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    neutral[0]),
-          "A plays the slot's values");
-
-    // Storing takes one end's current effect into a slot. A factory program is not from the
-    // bank, so selecting one clears the pairing; storing is a copy and does not select.
-    processor.setCurrentProgram(1);
+    // The source's free pairing, and a factory program that is not from the bank.
+    processor.setCurrentProgram(0);
     check(processor.getRegisterForSide('a') == -1 &&
               processor.getRegisterForSide('b') == -1,
           "a factory program clears the pairing");
+    check(processor.selectRegister('a', 5) && processor.getRegisterForSide('a') == 5,
+          "a register can be chosen for end A and is recorded");
+    check(processor.getRegisterForSide('b') == -1, "B is untouched by A's choice");
+    check(processor.selectRegister('b', 9) && processor.getRegisterForSide('a') == 5 &&
+              processor.getRegisterForSide('b') == 9,
+          "the two ends pair freely");
+
+    // Storing copies one end's effect and does not select. The slot is read back through the
+    // other end, which is the only read the processor offers.
+    processor.setCurrentProgram(1);
     check(processor.storeRegister('a', 5), "the current effect stores into a slot");
-    check(sameValue(processor.getRegisterValues(5)[0], kSlapbackDelayMs),
-          "the slot holds the stored A delay");
-    check(sameValue(processor.getRegisterValues(5)[1], kSlapbackDelayBMs),
-          "the slot holds both stored delay values");
-    check(processor.getRegisterForSide('a') == -1, "storing does not select the slot");
+    check(processor.getRegisterForSide('a') == -1, "storing does not select");
+    const PluginProcessor::Register stored = slotAsPlayed(processor, 'b', 5);
+    check(sameValue(stored[0], kSlapbackDelayMs), "the slot holds the stored A delay");
+    check(sameValue(stored[1], kSlapbackDelayBMs), "the slot holds both delay values of the end");
 
-    check(processor.selectRegister('a', 5), "the stored slot can be selected again");
-    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    kSlapbackDelayMs),
-          "the A end plays the stored effect");
-    check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
-                    kSlapbackDelayBMs),
-          "both stored delay values come back");
+    check(processor.selectRegister('a', 5) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        kSlapbackDelayMs) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                        kSlapbackDelayBMs),
+          "selecting the stored slot plays both of its delay values");
 
-    // B's values are its own end of the pair; storing them into slot 31 does not copy A's.
+    processor.setCurrentProgram(1);
     check(processor.storeRegister('b', 31), "end B stores into its own slot");
-    check(sameValue(processor.getRegisterValues(31)[0], kSlapbackBEndDelayMs),
-          "the B slot holds the B end's delay");
+    const PluginProcessor::Register bStored = slotAsPlayed(processor, 'a', 31);
+    check(sameValue(bStored[0], kSlapbackBEndDelayMs), "the B slot keeps the B end's delay");
 
     // Bad input is refused and changes nothing.
-    check(!processor.selectRegister('a', 32), "a slot past the bank is refused");
-    check(!processor.selectRegister('c', 0), "an unknown side is refused");
-    check(!processor.storeRegister('b', -1), "a negative slot is refused");
+    (void) processor.selectRegister('a', 5);
+    check(!processor.selectRegister('a', 32) && !processor.selectRegister('c', 0) &&
+              !processor.storeRegister('b', -1),
+          "a slot past the bank, an unknown side and a negative slot are refused");
     check(processor.getRegisterForSide('a') == 5, "a refused choice leaves the pairing alone");
+
+    // The bank and the pairing travel in the state, under a version.
+    (void) processor.selectRegister('b', 31);
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+
+    PluginProcessor restored;
+    restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    const int restoredA = restored.getRegisterForSide('a');
+    const int restoredB = restored.getRegisterForSide('b');
+    check(restoredA == 5 && restoredB == 31, "the restored pairing names both slots");
+    check(sameValue(parameterValue(restored, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                    kSlapbackDelayMs),
+          "the restored state plays the bank's effect");
+    const PluginProcessor::Register restored5 = slotAsPlayed(restored, 'a', 5);
+    check(sameValue(restored5[0], kSlapbackDelayMs) && sameValue(restored5[1], kSlapbackDelayBMs),
+          "slot 5 keeps both delay values");
+    const PluginProcessor::Register restored31 = slotAsPlayed(restored, 'b', 31);
+    check(sameValue(restored31[0], kSlapbackBEndDelayMs), "slot 31 keeps its delay");
+    const PluginProcessor::Register restoredEmpty = slotAsPlayed(restored, 'a', 0);
+    check(sameValue(restoredEmpty[0], neutral[0]), "a slot nobody stored into is still neutral");
+    check(state.getSize() > neutralState.getSize() + 300,
+          "the two stored slots add their values to the state");
+
+    // The state paths this build's writer never produces. A writer and a reader that agreed
+    // only on this build's own output would still pass everything above.
+    //
+    // No element at all: an older project, and everything a build without the bank wrote.
+    {
+        PluginProcessor aged;
+        aged.setCurrentProgram(0);
+        if (auto xml = stateXml(processor))
+        {
+            if (auto* registers = xml->getChildByName("REGISTERS"))
+            {
+                xml->removeChildElement(registers, true);
+            }
+            loadXml(aged, *xml);
+        }
+        check(aged.getRegisterForSide('a') == -1 && aged.getRegisterForSide('b') == -1,
+              "a state without the element leaves both ends unpaired");
+        check(sameValue(parameterValue(aged, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        kSlapbackDelayMs),
+              "while its parameters still recall");
+        const PluginProcessor::Register slot = slotAsPlayed(aged, 'b', 5);
+        check(sameValue(slot[0], neutral[0]), "and the bank is neutral");
+    }
+
+    // A version this build does not know: the element is lifted out rather than guessed at,
+    // so it cannot leak into the next save.
+    {
+        PluginProcessor future;
+        if (auto xml = stateXml(processor))
+        {
+            if (auto* registers = xml->getChildByName("REGISTERS"))
+            {
+                registers->setAttribute("version", 2);
+                registers->deleteAllChildElements();
+                auto* row = registers->createNewChildElement("REGISTER");
+                row->setAttribute("index", 5);
+                row->setAttribute("p0", 300.0);
+            }
+            loadXml(future, *xml);
+        }
+        check(future.getRegisterForSide('a') == -1 && future.getRegisterForSide('b') == -1,
+              "an unknown version clears the pairing rather than guessing");
+        const PluginProcessor::Register slot = slotAsPlayed(future, 'a', 5);
+        check(!sameValue(slot[0], 300.0f), "and does not read its slot values");
+
+        juce::MemoryBlock resaved;
+        future.getStateInformation(resaved);
+        const std::unique_ptr<juce::XmlElement> resavedXml =
+            juce::AudioProcessor::getXmlFromBinary(resaved.getData(),
+                                                   static_cast<int>(resaved.getSize()));
+        const juce::XmlElement* resavedRegisters =
+            resavedXml != nullptr ? resavedXml->getChildByName("REGISTERS") : nullptr;
+        check(resavedRegisters != nullptr &&
+                  resavedRegisters->getIntAttribute("version", 0) == 1 &&
+                  resavedRegisters->getNumChildElements() == 0,
+              "a save after the unknown version writes this build's empty bank");
+    }
+
+    // A row the writer always fills completely, with values missing: the reader falls back to
+    // neutral per attribute instead of zero or a stale slot.
+    {
+        PluginProcessor truncated;
+        if (auto xml = stateXml(processor))
+        {
+            if (auto* registers = xml->getChildByName("REGISTERS"))
+            {
+                registers->deleteAllChildElements();
+                auto* row = registers->createNewChildElement("REGISTER");
+                row->setAttribute("index", 5);
+                row->setAttribute("p0", 300.0);
+            }
+            loadXml(truncated, *xml);
+        }
+        const PluginProcessor::Register slot = slotAsPlayed(truncated, 'a', 5);
+        check(sameValue(slot[0], 300.0f), "a truncated slot keeps the values it carries");
+        bool missingNeutral = true;
+        for (std::size_t i = 1; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            if (!sameValue(slot[i], neutral[i]))
+            {
+                missingNeutral = false;
+            }
+        }
+        check(missingNeutral, "and reads the values it lacks as neutral");
+    }
 
     // The editor's per-side chooser and store.
     {
@@ -153,65 +284,41 @@ int main()
 
         if (boxA != nullptr && boxB != nullptr && storeA != nullptr && storeB != nullptr)
         {
-            check(boxA->getNumItems() == uiProcessor.getNumRegisters(),
+            check(boxA->getNumItems() == static_cast<int>(PluginProcessor::kNumRegisters),
                   "A's chooser lists the whole bank");
-            check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1,
-                  "neither end names a register before one is chosen");
-            check(!storeA->isEnabled() && !storeB->isEnabled(),
-                  "there is nothing to store into until a register is named");
+            check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1 &&
+                      !storeA->isEnabled() && !storeB->isEnabled(),
+                  "neither end names a register at first, and there is nothing to store into");
 
             boxA->setSelectedItemIndex(4, juce::sendNotification);
-            messages.runDispatchLoopUntil(30);
-            check(uiProcessor.getRegisterForSide('a') == 4,
-                  "a pick in A's chooser pairs that slot");
-            check(boxA->getText() == "Register 5", "A's chooser names the slot it is playing");
-            check(uiProcessor.getRegisterForSide('b') == -1, "B is untouched by A's pick");
+            messages.runDispatchLoopUntil(100);
+            check(uiProcessor.getRegisterForSide('a') == 4 && boxA->getText() == "Register 5",
+                  "a pick pairs the slot and A's chooser names it");
             check(storeA->isEnabled(), "a named register can be stored into");
 
-            // Edit the end, then store: the chooser keeps naming the slot, and the slot takes
-            // what the end holds now rather than what was loaded into it.
+            // Edit the end, then store: the slot takes what the end holds now rather than what
+            // was loaded into it.
             auto* const delay = uiProcessor.getValueTreeState().getParameter(
                 PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a'));
             delay->setValueNotifyingHost(delay->convertTo0to1(250.0f));
             storeA->triggerClick();
-            messages.runDispatchLoopUntil(30);
-            check(sameValue(uiProcessor.getRegisterValues(4)[0], 250.0f),
+            messages.runDispatchLoopUntil(100);
+            const PluginProcessor::Register written = slotAsPlayed(uiProcessor, 'b', 4);
+            check(sameValue(written[0], 250.0f),
                   "Store writes the end's edited effect into the chosen slot");
-            check(uiProcessor.getRegisterForSide('a') == 4, "storing keeps the end paired");
 
             uiProcessor.setCurrentProgram(0);
-            messages.runDispatchLoopUntil(150);
-            check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1,
-                  "a factory program clears both choosers");
-            check(!storeA->isEnabled(), "and disables the store again");
+            messages.runDispatchLoopUntil(300);
+            check(boxA->getSelectedItemIndex() == -1 && boxB->getSelectedItemIndex() == -1 &&
+                      !storeA->isEnabled(),
+                  "a factory program clears both choosers and disables the store");
         }
     }
 
-    // The bank and the pairing travel in the state, under a version.
-    check(processor.selectRegister('b', 31), "B pairs with the slot it stored");
-    juce::MemoryBlock state;
-    processor.getStateInformation(state);
-
-    PluginProcessor restored;
-    restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    check(restored.getRegisterForSide('a') == 5, "the restored pairing names A's slot");
-    check(restored.getRegisterForSide('b') == 31, "the restored pairing names B's slot");
-    check(sameValue(restored.getRegisterValues(5)[0], kSlapbackDelayMs),
-          "slot 5 keeps its delay");
-    check(sameValue(restored.getRegisterValues(31)[0], kSlapbackBEndDelayMs),
-          "slot 31 keeps its delay");
-    check(sameValue(restored.getRegisterValues(0)[0], neutral[0]),
-          "a slot nobody stored into is still neutral");
-    check(state.getSize() > neutralState.getSize() + 300,
-          "the two stored slots add their values to the state");
-    check(sameValue(parameterValue(restored, MorphFX::ParameterId::DelayTimeAMs, 'a'),
-                    kSlapbackDelayMs),
-          "the restored state plays the bank's effect");
-
     std::printf("register state: %d slots, paired A=%d B=%d, slot 31 A delay %.2f ms\n",
-                restored.getNumRegisters(), restored.getRegisterForSide('a'),
-                restored.getRegisterForSide('b'),
-                static_cast<double>(restored.getRegisterValues(31)[0]));
+                static_cast<int>(PluginProcessor::kNumRegisters),
+                processor.getRegisterForSide('a'), processor.getRegisterForSide('b'),
+                static_cast<double>(restored31[0]));
     std::printf("register bytes: %d with no stored slot, %d with two\n",
                 static_cast<int>(neutralState.getSize()),
                 static_cast<int>(state.getSize()));

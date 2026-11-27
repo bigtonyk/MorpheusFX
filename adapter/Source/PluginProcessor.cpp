@@ -222,8 +222,7 @@ PluginProcessor::PluginProcessor()
                                .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       m_state(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
-    m_registerForSide[0].store(-1, std::memory_order_relaxed);
-    m_registerForSide[1].store(-1, std::memory_order_relaxed);
+    clearRegisterPairing();
     fillRegistersWithNeutralEffect();
 
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
@@ -507,8 +506,7 @@ void PluginProcessor::setCurrentProgram(int index)
 
     // The ends now hold a row from the table, not a slot from the bank: whatever pairing was
     // recorded no longer names what is playing.
-    m_registerForSide[0].store(-1, std::memory_order_relaxed);
-    m_registerForSide[1].store(-1, std::memory_order_relaxed);
+    clearRegisterPairing();
 }
 
 int PluginProcessor::getNumFactoryPrograms() const
@@ -540,12 +538,10 @@ int PluginProcessor::getRegisterForSide(char side) const
     return m_registerForSide[static_cast<std::size_t>(which)].load(std::memory_order_relaxed);
 }
 
-const PluginProcessor::Register& PluginProcessor::getRegisterValues(int index) const
+void PluginProcessor::clearRegisterPairing()
 {
-    jassert(juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)));
-    const auto slot = static_cast<std::size_t>(
-        juce::jlimit(0, static_cast<int>(kNumRegisters) - 1, index));
-    return m_registers[slot];
+    m_registerForSide[0].store(-1, std::memory_order_relaxed);
+    m_registerForSide[1].store(-1, std::memory_order_relaxed);
 }
 
 bool PluginProcessor::selectRegister(char side, int index)
@@ -747,8 +743,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // it existed - or by a version this build does not know - leaves every slot at the
     // neutral effect instead of guessing at a layout it has never seen.
     fillRegistersWithNeutralEffect();
-    m_registerForSide[0].store(-1, std::memory_order_relaxed);
-    m_registerForSide[1].store(-1, std::memory_order_relaxed);
+    clearRegisterPairing();
     if (auto* registers = xml->getChildByName("REGISTERS"))
     {
         if (registers->getIntAttribute("version", 0) == 1)

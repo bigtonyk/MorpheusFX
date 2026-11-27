@@ -107,15 +107,17 @@ int main()
             check(sameValue(static_cast<float>(delay->getValue()), kInitDelayMs),
                   "the delay control shows Init's value");
 
+            // The change is asynchronous; 100 ms is two poll ticks and leaves room for a loaded
+            // machine, where 20 ms was seen to run the check before the handler.
             box->setSelectedItemIndex(1, juce::sendNotification);
-            messages.runDispatchLoopUntil(20);
+            messages.runDispatchLoopUntil(100);
             check(processor.getCurrentProgram() == 1, "picking Slapback selects it");
             check(box->getText() == "Slapback", "the box shows Slapback after the pick");
             check(sameValue(static_cast<float>(delay->getValue()), kSlapbackDelayMs),
                   "the delay control follows the pick");
 
             box->setSelectedItemIndex(0, juce::sendNotification);
-            messages.runDispatchLoopUntil(20);
+            messages.runDispatchLoopUntil(100);
             check(processor.getCurrentProgram() == 0, "picking Init selects it again");
             check(box->getText() == "Init", "the box names Init again");
             check(sameValue(static_cast<float>(delay->getValue()), kInitDelayMs),

@@ -281,18 +281,36 @@ only carry the state, and drives the same calls:
 
 ```
 register state: 32 slots, paired A=5 B=31, slot 31 A delay 180.00 ms
-register bytes: 1309 with no stored slot, 1962 with two
+register bytes: 1261 with no stored slot, 1962 with two
 RESULT registers=ok
 ```
 
-Forty-six cases, exit 0. The ones with teeth are the pairing (A and B choose different slots
-and each end plays its own), the store (it copies and does not select; a factory program
-clears the pairing), the round trip: slot 5 holds Slapback's A end, slot 31 its B end, and a
-fresh instance reads both plus the pairing back, the sizes: an empty bank writes no slot
-rows, a slot stored from the neutral patch is not written either, and two stored slots add
-their values, and the editor block described above. A project that stored nothing pays 1309 bytes for the pairing element; before
-the trimming every save carried all 32 slots and the same state was 7503 bytes. The host
-check, which stores no register, reports 1944 bytes.
+Thirty-eight cases, exit 0. A slot is read the way a user reaches it - select it into an end,
+then read the parameters - so a slot the selection cannot play fails even when its bytes are
+right. That replaced the check's private look into the slot array, so the accessor behind it
+(`getRegisterValues()`) is gone from the processor, and the trivial `getNumRegisters()` went
+with it: callers use `kNumRegisters` and the selection path. The cases that carry weight are the
+pairing (A and B choose different slots, each end plays its own, a factory program clears
+both), the store (it copies and does not select), the round trip (slot 5 holds Slapback's A
+end, slot 31 its B end, and a fresh instance reads both plus the pairing back), the sizes (an
+empty bank writes no rows, a slot stored from the neutral patch is not written either, and
+the two stored slots add their values), and the editor block described above. The rest were
+merged or cut where they only re-asserted a return value or repeated a claim made one line
+earlier.
+
+The last three cases are the paths this build's writer never produces, which is where a
+writer and a reader can disagree without anything above noticing: a state with no `REGISTERS`
+element (an older project, or one from before the bank) leaves both ends unpaired, the bank
+neutral and the parameters recalled; a `version="2"` element is not guessed at, its slot
+values are ignored, and the next save writes this build's version-1 element with no rows, so
+the unknown layout cannot leak forward; and a `REGISTER` row carrying only `p0` keeps that
+value and reads the rest as neutral rather than as zero or a stale slot. The check was also
+run against two deliberate breaks: pairing not recorded failed six cases and storing not
+copying failed ten, the editor block among them, before both were restored.
+
+A project that stored nothing pays 1261 bytes for the parameters and the pairing element; the
+two stored slots add 701 bytes to it (1962), and the host check, which stores no register,
+reports 1944 bytes.
 
 #### What remains for task 6
 

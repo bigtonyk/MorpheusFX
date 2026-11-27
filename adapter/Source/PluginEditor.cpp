@@ -308,7 +308,7 @@ void PluginEditor::prepareRegisterChoice(std::size_t side)
 
     // Item i is slot i, named the way the unit numbers its registers, so the display and
     // the docs agree while the bank's indices stay zero-based.
-    for (int slot = 0; slot < m_processor.getNumRegisters(); ++slot)
+    for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
     {
         choice.box.addItem("Register " + juce::String(slot + 1), slot + 1);
     }
