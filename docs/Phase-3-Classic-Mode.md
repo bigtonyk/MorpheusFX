@@ -256,6 +256,14 @@ resonances stays on the sheet until the tempo input and the per-effect role bind
 need exist - transcribing it into the table alone would put a number in a slot that no
 parameter reads.
 
+`Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
+rows and 16 columns, in the same order, filled from
+`vortex-preset-agent-handoff/vortex-factory-presets-provisional.json` with `source` =
+`provisional-json` on every row. Those numbers are seeds the handoff calls speculative, not
+readings, and one of them contradicts a reading: the file's 10B MIX is 42 where the manual says
+17. Nothing in it is transcribed - the cells exist to be compared with a real reading when one
+arrives, and the reading wins.
+
 The coverage is enforced too: the check walks every cell of `kPresetDump` through
 `presetDumpCell()` and fails, naming the slot, the column and the value, if a filled cell has no
 `kTranscribedValues` entry. So a reading cannot be added to the table without a read-back, and a
