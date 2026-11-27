@@ -250,8 +250,11 @@ Provisional is said out loud, not implied. Each panel's heading - now a label ra
 text - reads `A - morph end (provisional)` while that end plays a slot still holding its shipped
 values, and drops the note when the end is not from the bank or the slot has been stored into,
 because the slot is then the user's effect and not factory data. `registerIsProvisional()` is the
-one rule behind both the heading and the checks: the slot equals what it ships with and at least
-one mapped control takes a seed.
+one rule behind the heading, the chooser's per-slot text and the checks: the slot has not been
+stored into and at least one mapped control takes a seed. Storage is recorded as an act - a flag
+per slot, set by a store and by a state's rows - rather than inferred by comparing a slot with
+the effect it ships with, so a slot stored back unchanged stays the user's instead of reading as
+factory data again after a reload.
 
 #### Transcribing a reading
 
@@ -301,19 +304,21 @@ The bank travels in the state as a versioned `REGISTERS` element:
 
 ```xml
 <REGISTERS version="1" a="5" b="31">
-  <REGISTER index="0" p0="0.0" p1="0.0" ... p16="0.0"/>
-  ... one per slot ...
+  <REGISTER index="4" p0="250.0" p1="160.0" ... p16="0.0"/>
 </REGISTERS>
 ```
 
-Only the slots that differ from the effect they ship with are written. The loader starts
-every slot from the same dump, so a slot it never sees is the preset by construction: a
-project that stored nothing carries the pairing and no slot values at all, and one that
-stored two carries two rows. The 32 presets add nothing to a state - they are factory
-content, not project data. The comparison is made at the resolution of the parameters - a
-patch written through them is quantised to each parameter's step, so a preset stored back
-into its own slot differs from the shipped values by up to half a step while being the same
-effect. Comparing exactly would write the bank's own contents back as if they were user data.
+Only the slots the user has stored are written. The store is the record: a per-slot flag, set
+by `storeRegister()` and by a row the loader reads, is what the writer and the provenance ask,
+not a comparison with the shipped effect. A comparison cannot say what the flag can: a slot
+whose stored values happen to equal the preset it ships with looked untouched, so the store's
+provenance vanished across a reload, and ownership was re-derived from a table that changes with
+every reading. The loader starts every slot from the build's table, so a slot it never sees is
+the preset by construction and keeps following the table across builds - a later reading, or a
+changed seed, reaches every slot the project never stored into. A project that stored nothing
+carries the pairing and no slot values at all, and one that stored two carries two rows. The 32
+presets add nothing to a state - they are factory content, not project data - and the writer no
+longer has to know anything about the table to decide what a project owns.
 
 Values are doubles for the same reason the removed bank used them: a float widens exactly and
 reads back the same. On load the element is lifted out before the parameter tree sees it; a
@@ -354,12 +359,12 @@ in the app, not only in the check.
 only carry the state, and drives the same calls:
 
 ```
-register state: 32 slots, paired A=5 B=31, slot 31 A delay 180.00 ms
-register bytes: 1309 with no stored slot, 1962 with two
+register state: 32 slots, paired A=-1 B=-1, slot 31 A delay 180.00 ms
+register bytes: 1309 with no stored slot, 1962 with 2 stored slots
 RESULT registers=ok
 ```
 
-Fifty-one cases, exit 0. A slot is read the way a user reaches it - select it into an end,
+Seventy cases, exit 0. A slot is read the way a user reaches it - select it into an end,
 then read the parameters - so a slot the selection cannot play fails even when its bytes are
 right. Every slot is also compared with the effect it ships with, so transcribing a sheet row
 cannot make the check wrong about the slots it did not touch; the one value a source quotes is
@@ -370,8 +375,8 @@ with it: callers use `kNumRegisters` and the selection path. The cases that carr
 pairing (A and B choose different slots, each end plays its own, a factory program clears
 both), the store (it copies and does not select), the round trip (slot 5 holds Slapback's A
 end, slot 31 its B end, and a fresh instance reads both plus the pairing back), the sizes (an
-empty bank writes no rows, a slot stored from the neutral patch is not written either, and
-the two stored slots add their values), and the editor block described above. The rest were
+empty bank writes no rows, one store writes exactly one row and it names the slot that store
+wrote, and the two stored slots add their values), and the editor block described above. The rest were
 merged or cut where they only re-asserted a return value or repeated a claim made one line
 earlier.
 
@@ -441,18 +446,22 @@ selecting each one first:
 
 - `Register 5 - 120/160 ms` - the A and B delay times, the first two program parameters and
   the pair's signature.
-- `Register 5 - empty` - a slot still holding the effect the bank starts with, the same slots
-  the state writer omits.
+- `Register 5 - empty` - a stored slot holding the neutral effect.
+- `Register 13 - provisional` - a slot the project has never stored into, still playing the
+  handoff's seeds. The provenance is per slot and appears in the list itself, so the bank can
+  be surveyed without selecting each slot to read the panel heading. `describeRegister()` is
+  the one place it is decided: a provisional slot returns its provenance instead of a delay
+  summary that the seeds leave at `0/0 ms`.
 
 The summary is built when the popup opens, from the values, and is never stored: it cannot
 drift from the bank, needs no migration, and says what is in the slot rather than what someone
 typed. The displayed number is one-based - `Register 5` is slot index 4, the value the pairing
 stores - the same offset this document and the check already use.
 
-The suffix is built. `describeRegister(index)` on the processor returns `empty` for a slot
-still within half a parameter step of the neutral effect - the resolution the state writer
-already uses - and otherwise the two echoes as `<a>/<b> ms`, rounded from the slot's own
-values; an index outside the bank returns nothing. It reads the slot each time it is called
+The suffix is built. `describeRegister(index)` on the processor returns `provisional` for a
+slot the project has never stored, `empty` for a stored slot still within half a parameter step
+of the neutral effect - the resolution a selection writes at - and otherwise the two echoes as
+`<a>/<b> ms`, rounded from the slot's own values; an index outside the bank returns nothing. It reads the slot each time it is called
 and caches nothing. The chooser is a `ComboBox` whose `showPopup()` rebuilds its item texts
 first, so the bank is re-read every time the list opens, and a store made while the list is
 open appears the next time it does. A box that has never been opened holds the number alone;

@@ -30,7 +30,10 @@
 /// deliberately no second copy of a program in the state - a duplicate would be equal by
 /// construction at save and could only disagree with the parameters at load. The one
 /// duplicate is the user register bank, which is user data rather than a copy of what is
-/// playing: it is written beside the tree and restored without being applied over it.
+/// playing: it is written beside the tree and restored without being applied over it. Only the
+/// slots the user has stored are written: every other slot is the preset it ships with, and
+/// that preset is rebuilt from the build's own table on load, so a later reading or a changed
+/// seed still reaches a slot the project never touched.
 class PluginProcessor final : public juce::AudioProcessor
 {
 public:
@@ -147,9 +150,10 @@ public:
     int getRegisterForSide(char side) const;
 
     /// @brief Whether a slot still plays the provisional factory data it ships with: the
-    ///        handoff's seeds, unedited. A slot a user has stored into is their effect, and a
-    ///        slot whose mapped cells all come from verified readings is no longer provisional;
-    ///        every slot is provisional today, because only one cell has a reading.
+    ///        handoff's seeds, unedited. Storage is recorded as the act, not inferred from the
+    ///        values, so a slot stored back unchanged stays the user's; a slot whose mapped
+    ///        cells all come from verified readings is not provisional. Every slot is
+    ///        provisional today, because only one cell has a reading.
     bool registerIsProvisional(std::size_t slot) const;
 
     /// @brief The effect a slot ships with, as the dump fills it. A selection plays the same
@@ -194,8 +198,9 @@ public:
 
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
-    ///        effect. Nothing is cached or stored, so the text cannot drift from the bank.
-    ///        An out-of-range index returns an empty string.
+    ///        effect, and "provisional" for a slot still playing the handoff's seeds. Nothing
+    ///        is cached or stored, so the text cannot drift from the bank. An out-of-range
+    ///        index returns an empty string.
     juce::String describeRegister(int index) const;
 
     /// @brief Pair one end freely: write that register's seventeen values into the side's
@@ -265,6 +270,15 @@ private:
     /// The user bank. Fixed storage, like the program table it sits beside: a store on the
     /// message thread and a read from a block must not race on a reallocation.
     std::array<Register, kNumRegisters> m_registers{};
+
+    /// Which slots hold the user's own effect: set by a store and by a state's rows, cleared
+    /// whenever the bank is rebuilt from the build's table. This is what the writer and the
+    /// provenance read instead of comparing values with the shipped effect - a comparison
+    /// cannot tell a slot stored back unchanged from one the project never touched, so the
+    /// store's provenance was lost across a reload. Plain
+    /// bools: every read and write is on the message thread, because the block reads parameters
+    /// rather than the bank.
+    std::array<bool, kNumRegisters> m_registerStored{};
 
     /// The slot each end was last selected from, or -1. Atomic for the same reason as the
     /// program index: a selection can arrive while a block is running.

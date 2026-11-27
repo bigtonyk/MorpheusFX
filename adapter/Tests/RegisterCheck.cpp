@@ -271,16 +271,44 @@ int main()
     }
     check(unpinnedCells == 0, "every value in the preset dump has a bank read-back");
 
-    // Storing an end back into the slot it was selected from writes the effect that slot
-    // already holds, so it must not add a row - true whatever that effect is.
-    check(processor.selectRegister('a', 3), "a slot can be selected before it is stored into");
-    juce::MemoryBlock selectedState;
-    processor.getStateInformation(selectedState);
-    check(processor.storeRegister('a', 3), "the selected effect can be stored back");
-    juce::MemoryBlock restatedState;
-    processor.getStateInformation(restatedState);
-    check(bankRows(restatedState) == bankRows(selectedState),
-          "storing a slot's own effect adds no row");
+    // A store is the record, not a value comparison. Storing one slot into a fresh bank
+    // writes exactly that slot's row: the other 31 slots are factory content, so they stay
+    // out of the state and a later reading or a changed seed still reaches them on load.
+    {
+        PluginProcessor oneSlot;
+        oneSlot.setCurrentProgram(0);
+        check(oneSlot.describeRegister(3) == "provisional",
+              "a slot nobody has stored into reads as provisional");
+        check(oneSlot.selectRegister('a', 3), "a slot can be selected before it is stored into");
+        check(oneSlot.storeRegister('a', 3), "the selected effect can be stored back");
+
+        juce::MemoryBlock oneState;
+        oneSlot.getStateInformation(oneState);
+        check(bankRows(oneState) == 1,
+              "storing one slot writes one row, not the other thirty-one");
+
+        const std::unique_ptr<juce::XmlElement> oneXml =
+            juce::AudioProcessor::getXmlFromBinary(oneState.getData(),
+                                                   static_cast<int>(oneState.getSize()));
+        const juce::XmlElement* const registers =
+            oneXml != nullptr ? oneXml->getChildByName("REGISTERS") : nullptr;
+        const juce::XmlElement* const row =
+            registers != nullptr ? registers->getFirstChildElement() : nullptr;
+        check(row != nullptr && row->getIntAttribute("index", -1) == 3,
+              "the one row names the slot the store wrote");
+
+        // The store's provenance survives the save: the slot is the user's after a reload,
+        // and a slot the state does not name is still the provisional preset. Comparing the
+        // stored values with the shipped effect would call slot 3 factory data again here,
+        // because the store copied the effect that slot already held.
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(oneState.getData(),
+                                     static_cast<int>(oneState.getSize()));
+        check(!reloaded.registerIsProvisional(3),
+              "a slot stored back unchanged stays the user's after the state is loaded");
+        check(reloaded.describeRegister(0) == "provisional",
+              "a slot the state does not name is still the provisional preset");
+    }
 
     // The source's free pairing, and a factory program that is not from the bank.
     processor.setCurrentProgram(0);
@@ -345,10 +373,13 @@ int main()
                         PluginProcessor::shippedRegister(7)[0], 'a'),
           "a slot nobody stored into still holds the preset it ships with");
     check(state.getSize() > freshState.getSize() + 300,
-          "the two stored slots add their values to the state");
+          "the stored slots add their values to the state");
 
-    // The chooser's summary is built from the slot when it is asked for: the neutral effect
-    // reads as empty, anything else as the pair's two echoes.
+    // The chooser's summary is built from the slot when it is asked for: a slot still holding
+    // the handoff's seeds names its provenance, the neutral effect reads as empty, anything
+    // else as the pair's two echoes.
+    check(processor.describeRegister(0) == "provisional",
+          "a shipped slot's summary names the provisional seed it holds");
     processor.setCurrentProgram(0);
     check(processor.storeRegister('a', 9), "the neutral effect stores into a slot");
     check(processor.describeRegister(9) == "empty",
@@ -533,6 +564,8 @@ int main()
                   "the slot describes the echoes it was stored with");
             check(boxA->getItemText(4) == "Register 5 - 250/0 ms",
                   "opening the list names the slot's two echoes");
+            check(boxA->getItemText(0) == "Register 1 - provisional",
+                  "and names every slot from the list that still holds provisional seeds");
 
             // The chooser is cleared by the editor's poll, not by the program call: wait for
             // the poll to show it instead of assuming a fixed number of ticks.
@@ -552,9 +585,9 @@ int main()
                 static_cast<int>(PluginProcessor::kNumRegisters),
                 processor.getRegisterForSide('a'), processor.getRegisterForSide('b'),
                 static_cast<double>(restored31[0]));
-    std::printf("register bytes: %d with no stored slot, %d with two\n",
-                static_cast<int>(freshState.getSize()),
-                static_cast<int>(state.getSize()));
+    std::printf("register bytes: %d with no stored slot, %d with %d stored slots\n",
+                static_cast<int>(freshState.getSize()), static_cast<int>(state.getSize()),
+                bankRows(state));
     std::printf("RESULT %s\n", failures == 0 ? "registers=ok" : "registers=FAILED");
     return failures == 0 ? 0 : 1;
 }

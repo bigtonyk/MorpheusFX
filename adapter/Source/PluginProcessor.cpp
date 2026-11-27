@@ -775,6 +775,11 @@ int PluginProcessor::sideIndex(char side)
 
 void PluginProcessor::fillRegistersFromPresetDump()
 {
+    // Every slot back to the preset it ships with, and none of them the user's: a load starts
+    // from the build's table, and the state's rows then say which slots the project owns. This
+    // is what makes a changed seed table, or a newly verified reading, reach every slot the
+    // project never stored into.
+    m_registerStored.fill(false);
     for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
     {
         m_registers[slot] = presetEffect(slot);
@@ -810,20 +815,9 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue)
 
 bool PluginProcessor::registerIsProvisional(std::size_t slot) const
 {
-    if (slot >= kNumRegisters)
+    if (slot >= kNumRegisters || m_registerStored[slot])
     {
         return false;
-    }
-
-    // A slot a user has stored into is their own effect, not the factory data: what it holds
-    // is compared with what it ships with, as the store wrote it.
-    const Register shipped = presetEffect(slot);
-    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
-    {
-        if (std::abs(m_registers[slot][i] - shipped[i]) > 1.0e-6f)
-        {
-            return false;
-        }
     }
 
     // Provisional means a value the slot plays came from the handoff rather than a reading.
@@ -846,10 +840,19 @@ juce::String PluginProcessor::describeRegister(int index) const
         return {};
     }
 
+    // Provenance first: a slot still holding the build's provisional factory data says so in
+    // the chooser, so the bank can be read per slot without selecting each one to see the
+    // panel heading.
+    if (registerIsProvisional(static_cast<std::size_t>(index)))
+    {
+        return "provisional";
+    }
+
     const Register& values = m_registers[static_cast<std::size_t>(index)];
     const Register neutral = neutralEffect();
-    // "Empty" is the neutral effect at the resolution the state writer uses: a slot holding
-    // a value it was stored with is not empty, and a slot still carrying Init is.
+    // "Empty" is the neutral effect at the resolution a selection writes, where each value
+    // snaps to its parameter's step: a slot holding a value it was stored with is not empty,
+    // and a slot still carrying Init is.
     bool empty = true;
     for (std::size_t i = 0; i < kProgramParameterCount && empty; ++i)
     {
@@ -927,6 +930,10 @@ bool PluginProcessor::storeRegister(char side, int index)
     {
         slot[i] = source[i]->load(std::memory_order_relaxed);
     }
+
+    // The store is the record, not the values: a slot stored back unchanged is still the
+    // user's, and has to survive a save that way or it would read as provisional again.
+    m_registerStored[static_cast<std::size_t>(index)] = true;
     return true;
 }
 
@@ -1023,41 +1030,27 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // state before it publishes the values. The index is written beside them.
         xml->setAttribute("currentProgram", m_currentProgram.load(std::memory_order_relaxed));
 
-        // The user bank: the pairing and the slots that differ from the neutral effect,
-        // under a version so a later layout can be migrated rather than guessed. A slot the
-        // loader never sees is the one its preset ships with - the bank is built from the same
-        // dump at construction and on load - so a project that stored nothing carries no slot
-        // values at all, and one that stored two carries two more rows.
+        // The user bank: the pairing and the slots the user has stored into, under a version
+        // so a later layout can be migrated rather than guessed. A slot without a row is the
+        // preset it ships with, rebuilt from the build's own table on load, so a project
+        // carries only what its user changed - and a later reading, or a changed seed, reaches
+        // every slot the project never stored into.
         auto* registers = xml->createNewChildElement("REGISTERS");
         registers->setAttribute("version", 1);
         registers->setAttribute("a", m_registerForSide[0].load(std::memory_order_relaxed));
         registers->setAttribute("b", m_registerForSide[1].load(std::memory_order_relaxed));
         for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
         {
-            const Register& values = m_registers[slot];
-            const Register shipped = presetEffect(slot);
-            bool differs = false;
-            for (std::size_t i = 0; i < kProgramParameterCount; ++i)
-            {
-                // A patch written through the parameters is quantised to the parameter's
-                // step, so Init stored into a slot differs from the built defaults by that
-                // step while being the same effect. Compare at that resolution, or the
-                // bank's own starting effect would be written back as if it were user data.
-                auto* const parameter = m_programParameters[0][i];
-                const float interval = parameter != nullptr
-                                           ? parameter->getNormalisableRange().interval
-                                           : 0.0f;
-                // Half a step: snapping to the nearest legal value moves a default by no
-                // more than that, and a whole step would call neighbouring choices equal.
-                const float tolerance = interval > 0.0f ? 0.5f * interval + 1.0e-6f
-                                                         : 1.0e-6f;
-                differs = differs || std::abs(values[i] - shipped[i]) > tolerance;
-            }
-            if (!differs)
+            // Only a slot the user has stored is written. The seeds and the readings are
+            // factory content the build already carries; writing them would freeze one
+            // build's table into every project, and a later reading or a changed seed would
+            // then never reach a slot the project never touched.
+            if (!m_registerStored[slot])
             {
                 continue;
             }
 
+            const Register& values = m_registers[slot];
             auto* child = registers->createNewChildElement("REGISTER");
             child->setAttribute("index", static_cast<int>(slot));
             for (std::size_t i = 0; i < kProgramParameterCount; ++i)
@@ -1113,12 +1106,16 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
                 Register& slot = m_registers[static_cast<std::size_t>(index)];
                 for (std::size_t i = 0; i < kProgramParameterCount; ++i)
                 {
-                    // The neutral value is the fallback, so a missing attribute reads as
-                    // neutral rather than as zero.
+                    // The value the slot ships with is the fallback, so a missing attribute
+                    // reads as that rather than as zero.
                     slot[i] = static_cast<float>(child->getDoubleAttribute(
                         "p" + juce::String(static_cast<int>(i)),
                         static_cast<double>(slot[i])));
                 }
+
+                // A row is the user's slot, whatever it holds: this is what keeps a slot
+                // stored back unchanged from reading as provisional again after a reload.
+                m_registerStored[static_cast<std::size_t>(index)] = true;
             }
         }
 
