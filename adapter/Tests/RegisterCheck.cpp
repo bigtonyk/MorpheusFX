@@ -5,8 +5,8 @@
 // The bank has no host-facing read, so a slot's contents are read the way a user reaches
 // them: select the slot into an end and look at the parameters. That also means the check
 // fails if a slot is written but the selection cannot play it. The slots ship holding the 32
-// presets, filled only where a source states a value; this check reads those documented
-// cells back and treats a preset with nothing read as the neutral effect it holds.
+// presets, filled only where a source states a value; every slot is compared with the effect
+// it ships with, so a row transcribed into the preset sheet cannot invalidate the check.
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -33,6 +33,22 @@ float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char s
     return processor.getValueTreeState()
         .getRawParameterValue(PluginProcessor::programParameterId(id, side))
         ->load();
+}
+
+/// Compare a slot's value with the effect it ships with, at the resolution of the parameter
+/// that carries it: a selection writes through a parameter, which snaps to its own step.
+bool sameSlotValue(PluginProcessor& processor,
+                   std::size_t index,
+                   float played,
+                   float shipped,
+                   char side)
+{
+    auto* const parameter = processor.getValueTreeState().getParameter(
+        PluginProcessor::programParameterId(PluginProcessor::kProgramParameters[index], side));
+    const float interval =
+        parameter != nullptr ? parameter->getNormalisableRange().interval : 0.0f;
+    const float tolerance = interval > 0.0f ? 0.5f * interval + 1.0e-6f : 1.0e-6f;
+    return std::abs(played - shipped) <= tolerance;
 }
 
 void readSide(PluginProcessor& processor, char side, PluginProcessor::Register& values)
@@ -110,29 +126,35 @@ int main()
               processor.getRegisterForSide('b') == -1,
           "a new instance is paired to no register");
 
-    // Neutral: Init's A end, which is what the parameters are built with. Read it off the
-    // parameters rather than repeating the defaults here.
-    PluginProcessor::Register neutral{};
     processor.setCurrentProgram(0);
-    readSide(processor, 'a', neutral);
 
-    // The bank ships with the presets rather than one effect repeated. Only the cells a
-    // source states are filled, so the slots carrying a documented envelope role or Choir
-    // B's quoted MIX differ from the neutral effect and every other slot still holds it.
-    int presetSlots = 0;
+    // A bank nobody has stored into writes the pairing and no slot values: the loader starts
+    // every slot from the same dump, so writing them would only repeat what the presets
+    // already say. The presets are factory content, not user data, so a project that stored
+    // nothing carries no rows however many slots the dump fills.
+    juce::MemoryBlock freshState;
+    processor.getStateInformation(freshState);
+    check(bankRows(freshState) == 0, "a bank nobody has stored into saves no rows");
+
+    // The bank ships with the presets: every slot has to play the effect the dump builds for
+    // it, whatever the sheet holds today. The comparison is against the same function the
+    // fill uses rather than a neutral effect, so transcribing a row cannot make the check
+    // wrong about the slots it did not touch.
+    int slotMismatches = 0;
     for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
     {
         const PluginProcessor::Register played = slotAsPlayed(processor, 'b', slot);
+        const PluginProcessor::Register shipped =
+            PluginProcessor::shippedRegister(static_cast<std::size_t>(slot));
         for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
         {
-            if (!sameValue(played[i], neutral[i]))
+            if (!sameSlotValue(processor, i, played[i], shipped[i], 'b'))
             {
-                ++presetSlots;
-                break;
+                ++slotMismatches;
             }
         }
     }
-    check(presetSlots == 8, "the dump puts eight slots' documented values into the bank");
+    check(slotMismatches == 0, "every slot plays the effect it ships with");
 
     const std::size_t destinationSlot = parameterSlot(MorphFX::ParameterId::EnvelopeDestination);
     const std::size_t amountSlot = parameterSlot(MorphFX::ParameterId::EnvelopeAmount);
@@ -146,25 +168,21 @@ int main()
     check(mixSlot < PluginProcessor::kProgramParameterCount &&
               sameValue(choirB[mixSlot], 16.0f / 63.0f),
           "slot 26 is Choir B, whose MIX the manual quotes as 17 of 64");
-    const PluginProcessor::Register unreadPreset = slotAsPlayed(processor, 'a', 5);
-    check(sameValue(unreadPreset[0], neutral[0]),
-          "a preset no source quotes holds the neutral effect");
+    // One value a source quotes, pinned so a fill that ignored the dump cannot pass by
+    // agreeing with itself.
+    check(sameValue(PluginProcessor::shippedRegister(25)[mixSlot], 16.0f / 63.0f),
+          "Choir B's quoted MIX reaches the slot it ships in");
 
-    // A bank nobody has stored into writes the pairing and no slot values: the loader starts
-    // every slot neutral, so writing them would only repeat the default effect. Both states
-    // are saved with the same parameters - the loop above left B playing a slot - so the only
-    // difference between the two sizes is the row a store would add.
-    juce::MemoryBlock neutralState;
-    processor.getStateInformation(neutralState);
-    // The presets are factory content, not user data: a slot still holding the effect it
-    // ships with is not written, so a project that stored nothing carries no rows however
-    // many slots the dump fills.
-    check(bankRows(neutralState) == 0, "a bank nobody has stored into saves no rows");
-    check(processor.storeRegister('a', 3), "the neutral effect can be stored into a slot");
-    juce::MemoryBlock neutralStoredState;
-    processor.getStateInformation(neutralStoredState);
-    check(neutralStoredState.getSize() == neutralState.getSize(),
-          "a slot holding the neutral effect is not written");
+    // Storing an end back into the slot it was selected from writes the effect that slot
+    // already holds, so it must not add a row - true whatever that effect is.
+    check(processor.selectRegister('a', 3), "a slot can be selected before it is stored into");
+    juce::MemoryBlock selectedState;
+    processor.getStateInformation(selectedState);
+    check(processor.storeRegister('a', 3), "the selected effect can be stored back");
+    juce::MemoryBlock restatedState;
+    processor.getStateInformation(restatedState);
+    check(bankRows(restatedState) == bankRows(selectedState),
+          "storing a slot's own effect adds no row");
 
     // The source's free pairing, and a factory program that is not from the bank.
     processor.setCurrentProgram(0);
@@ -225,9 +243,10 @@ int main()
     const PluginProcessor::Register restored31 = slotAsPlayed(restored, 'b', 31);
     check(sameValue(restored31[0], kSlapbackBEndDelayMs), "slot 31 keeps its delay");
     const PluginProcessor::Register restoredEmpty = slotAsPlayed(restored, 'a', 7);
-    check(sameValue(restoredEmpty[0], neutral[0]),
+    check(sameSlotValue(restored, 0, restoredEmpty[0],
+                        PluginProcessor::shippedRegister(7)[0], 'a'),
           "a slot nobody stored into still holds the preset it ships with");
-    check(state.getSize() > neutralState.getSize() + 300,
+    check(state.getSize() > freshState.getSize() + 300,
           "the two stored slots add their values to the state");
 
     // The state paths this build's writer never produces. A writer and a reader that agreed
@@ -249,13 +268,14 @@ int main()
               "a state without the element leaves both ends unpaired");
         juce::MemoryBlock agedState;
         aged.getStateInformation(agedState);
-        check(bankRows(agedState) == bankRows(neutralState),
+        check(bankRows(agedState) == bankRows(freshState),
               "and leaves the bank as the unit ships");
         check(sameValue(parameterValue(aged, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                         kSlapbackDelayMs),
               "while its parameters still recall");
         const PluginProcessor::Register slot = slotAsPlayed(aged, 'b', 5);
-        check(sameValue(slot[0], neutral[0]), "and the bank is neutral");
+        check(sameSlotValue(aged, 0, slot[0], PluginProcessor::shippedRegister(5)[0], 'b'),
+              "and the bank holds the presets it ships with");
     }
 
     // A version this build does not know: the element is lifted out rather than guessed at,
@@ -288,12 +308,12 @@ int main()
             resavedXml != nullptr ? resavedXml->getChildByName("REGISTERS") : nullptr;
         check(resavedRegisters != nullptr &&
                   resavedRegisters->getIntAttribute("version", 0) == 1 &&
-                  resavedRegisters->getNumChildElements() == bankRows(neutralState),
+                  resavedRegisters->getNumChildElements() == bankRows(freshState),
               "a save after the unknown version writes this build's own bank");
     }
 
     // A row the writer always fills completely, with values missing: the reader falls back to
-    // neutral per attribute instead of zero or a stale slot.
+    // the effect the slot ships with, per attribute, instead of zero or a stale slot.
     {
         PluginProcessor truncated;
         if (auto xml = stateXml(processor))
@@ -309,15 +329,16 @@ int main()
         }
         const PluginProcessor::Register slot = slotAsPlayed(truncated, 'a', 5);
         check(sameValue(slot[0], 300.0f), "a truncated slot keeps the values it carries");
-        bool missingNeutral = true;
+        const PluginProcessor::Register shipped = PluginProcessor::shippedRegister(5);
+        bool missingFilled = true;
         for (std::size_t i = 1; i < PluginProcessor::kProgramParameterCount; ++i)
         {
-            if (!sameValue(slot[i], neutral[i]))
+            if (!sameSlotValue(truncated, i, slot[i], shipped[i], 'a'))
             {
-                missingNeutral = false;
+                missingFilled = false;
             }
         }
-        check(missingNeutral, "and reads the values it lacks as neutral");
+        check(missingFilled, "and reads the values it lacks as the effect the slot ships with");
     }
 
     // The editor's per-side chooser and store.
@@ -384,7 +405,7 @@ int main()
                 processor.getRegisterForSide('a'), processor.getRegisterForSide('b'),
                 static_cast<double>(restored31[0]));
     std::printf("register bytes: %d with no stored slot, %d with two\n",
-                static_cast<int>(neutralState.getSize()),
+                static_cast<int>(freshState.getSize()),
                 static_cast<int>(state.getSize()));
     std::printf("RESULT %s\n", failures == 0 ? "registers=ok" : "registers=FAILED");
     return failures == 0 ? 0 : 1;

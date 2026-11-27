@@ -299,7 +299,7 @@ only carry the state, and drives the same calls:
 
 ```
 register state: 32 slots, paired A=5 B=31, slot 31 A delay 180.00 ms
-register bytes: 1260 with no stored slot, 1962 with two
+register bytes: 1309 with no stored slot, 1962 with two
 RESULT registers=ok
 ```
 
@@ -344,8 +344,8 @@ is that line, and it bites: accepting `version="2"` in the reader failed the unk
 path, defaulting a truncated row's missing values to zero failed the truncated one, and
 dropping the reset before the element is looked up failed both ignored paths.
 
-A project that stored nothing pays 1260 bytes for the parameters and the pairing element; the
-two stored slots add 702 bytes to it (1962), and the host check, which stores no register,
+A project that stored nothing pays 1309 bytes for the parameters and the pairing element; the
+two stored slots add 653 bytes to it (1962), and the host check, which stores no register,
 reports 1944 bytes.
 
 #### Register names: numbers, decided

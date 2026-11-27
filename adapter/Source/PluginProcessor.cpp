@@ -163,8 +163,11 @@ struct PairDump
 /// B's MIX = 17 - and no document prints the rest: 511 of the 512 cells need a person at a
 /// unit reading PARAMETER and VALUE. A cell left at 0 is unread, not a guess; that slot keeps
 /// the engine default for the control until someone reads it and fills the sheet.
+static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
+              "the bank is the two preset banks, one slot per pair and side");
+
 constexpr PresetDump unread{};
-constexpr std::array<PairDump, 16> kPresetDump{{
+constexpr std::array<PairDump, kPairCount> kPresetDump{{
     // 1: "stereo envelope detune into dual echoes" - no stored value is quoted.
     {unread, unread},
     {unread, unread}, // 2 Atmosphere
@@ -286,9 +289,9 @@ PluginProcessor::Register neutralEffect()
 PluginProcessor::Register presetEffect(std::size_t slot)
 {
     PluginProcessor::Register values = neutralEffect();
-    const bool bSide = slot >= PluginProcessor::kNumRegisters / 2;
-    const std::size_t pair = bSide ? slot - PluginProcessor::kNumRegisters / 2 : slot;
-    if (pair >= 16)
+    const bool bSide = slot >= kPairCount;
+    const std::size_t pair = bSide ? slot - kPairCount : slot;
+    if (pair >= kPairCount)
     {
         return values;
     }
