@@ -77,6 +77,9 @@ private:
 
     juce::Label m_programLabel;
     juce::ComboBox m_programChoice;
+    /// The program the box last showed or committed. The processor tells the box when the
+    /// host moves it; until then, a difference between the two is a choice on its way.
+    int m_shownProgram{-1};
     /// Saves the current patch as a user program, kept in the state with the rest of it.
     juce::TextButton m_saveProgram{"Save"};
 

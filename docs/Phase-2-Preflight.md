@@ -175,7 +175,7 @@ the other two construct what they test. Each prints its lines and exits 0 on suc
 | --- | --- |
 | `DelayTest` | The core alone: delay timing across sample rates, feedback and cross-feedback bounds, filter, LFOs, morph interpolation, the allocation probe and the graph-state handoff. No JUCE, no adapter. |
 | `MorphFXHostCheck <vst3>` | The built plugin through JUCE's VST3 hosting: instantiation, the 39 host parameters, processing and the sound, mix, path levels, the second LFO, the envelope, reset, the program list with its bank and envelope assignments, state recall including the program index, cutoff mapping, typed text and the destination's text. |
-| `MorphFXProgramCheck` | The user program list: saving the current patch as a row, its name, recall after switching to another program, rename, the 32-row cap, and the state round trip into a fresh instance. |
+| `MorphFXProgramCheck` | The user program list and the editor's program box: saving the current patch as a row, its name, recall after switching to another program - through the processor and through a pick in the box - rename, the 32-row cap, and the state round trip into a fresh instance. |
 
 `MorphFXProgramCheck` compiles `PluginProcessor.cpp` and `PluginEditor.cpp` into its own
 console binary rather than loading the plugin, because a hosted VST3 has no way to ask

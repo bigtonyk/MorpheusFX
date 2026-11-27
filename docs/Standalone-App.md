@@ -109,9 +109,15 @@ On the running application, not in a test:
 - Selecting DirectSound in the dialog, closing the app and relaunching brought DirectSound back
   with 44100 Hz and 2560 samples - read from the dialog after the relaunch, and matching what was
   chosen before it.
-- The settings file then carried a `DEVICESETUP` element with the attributes above rather than an
-  empty value. The machine was returned to Windows Audio at 48000 Hz and 480 samples afterwards,
+- The settings file then carried a `DEVICESETUP` element with the attributes above rather than
+  an empty value. The machine was returned to Windows Audio at 48000 Hz and 480 samples afterwards,
   so the saved setup is now that device; a later launch restores it.
+- The program box can be driven without a mouse. UI Automation exposes the box's invoke action
+  and the popup's rows as menu items, and invoking a row is a pick. From the saved program,
+  choosing Slapback changed eighteen of the thirty-five displayed values; choosing the saved
+  program again put all thirty-five back to the values they held, with only the name different.
+  The app was then closed on Init and came back up on Init, so the pick had reached the
+  processor and the saved state, not only the box.
 
 Not checked: the file has no automated test - `HostCheck` drives the VST3 and never constructs
 this application - and the device-open delay was observed, not timed per driver. The five-second

@@ -171,12 +171,36 @@ user programs: 18 factory rows, 32 saved, 50 listed at the cap
 RESULT userprog=ok
 ```
 
-Twenty-one cases, exit 0. The ones with teeth are the recall and the cap: a delay of 210 ms
+Thirty-two cases, exit 0. The ones with teeth are the recall and the cap: a delay of 210 ms
 is written, saved, and then has to come back - after switching to Init and back, and again
 in a fresh instance that loads the state, which also lists the same row under the same name.
 The 33rd save is refused rather than overwriting the first row, which still carries its
 rename. Saving does not touch the parameters - the case checks the delay is still 210 ms
 immediately afterwards - so saving a patch cannot change its sound.
+
+The editor's program box is checked in the same binary. `PluginEditor` is built off-screen over
+the same processor, the box is found by its component id and driven with
+`setSelectedItemIndex (index, sendNotification)` - the call a pick in the popup ends in - and the
+A delay rotary is read back through its attachment, with the message loop pumped between steps
+because a parameter reaches a control through an `AsyncUpdater`. Picking Init moves that rotary
+off 210 ms; picking the saved row puts it back.
+
+Driving it exposed a race in the editor's ten-hertz poll. The box's own change notification is
+delivered asynchronously, so a poll tick between the pick and the notification saw a box naming
+one program and a processor on another, snapped the box back, and the pick was lost before its
+handler ever ran. The poll now keeps the program the box last showed and rewrites the selection
+only when the processor itself has moved - a host program change or a restored state.
+
+The running standalone can be driven without a mouse, because UI Automation exposes the box's
+invoke action and the popup's rows as menu items; invoking a row is a pick. From the saved
+program, choosing Slapback changed eighteen of the thirty-five displayed values (the two delays
+from 0.00 to 120.00 and 0.00 to 160.00 ms among them) and choosing the saved program again put
+all thirty-five back to the values they held, with only the box's own name different. A pick
+also survives a restart: closed on Init, the app came back up on Init.
+
+A pick between two rows that hold the same values moves only the name. The saved row in that
+run is one of the ten factory programs whose values equal Init's, which is why switching between
+those two shows no numeric change at all - the Slapback pick is what makes the recall visible.
 
 Two limits are deliberate. A row is a whole A/B pair, because that is what a program is in
 this build: the source's 32 registers hold one effect each and may be paired freely, which

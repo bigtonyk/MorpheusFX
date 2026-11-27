@@ -1,12 +1,14 @@
 // Constructs the adapter's processor directly and checks its user program list: what saving
-// a patch does to the list, what the host-facing calls report, and whether the programs come
-// back from a state saved in one instance and restored in another.
+// a patch does to the list, what the host-facing calls report, whether the programs come
+// back from a state saved in one instance and restored in another, and whether the editor's
+// own program box recalls a saved row's values.
 //
 // A hosted VST3 cannot exercise the saving half: AudioProcessor's host-facing surface has no
 // "save the current patch" call, and the list belongs to the processor. That is why this
 // links the processor instead of loading the built plugin - MorphFXHostCheck loads the VST3
 // the way a DAW does, and would have nothing to call here.
 
+#include "PluginEditor.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -91,6 +93,46 @@ int main()
     check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                     kSavedDelayMs),
           "selecting the user program writes its values back");
+
+    // The same recall through the editor, which is where a person picks a program. A row
+    // chosen in the popup ends in setSelectedItemIndex (index, sendNotification), so driving
+    // the box that way walks the editor's own handler and the processor call behind it. The
+    // value is then read off the rotary the parameter drives: the attachment updates through
+    // an AsyncUpdater on the message thread, so the loop is pumped between steps.
+    {
+        juce::MessageManager& messages = *juce::MessageManager::getInstance();
+        PluginEditor editor(processor);
+
+        auto* const box = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("programChoice"));
+        auto* const delay = dynamic_cast<juce::Slider*>(editor.findChildWithID(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a')));
+        check(box != nullptr, "the editor has a program box");
+        check(delay != nullptr, "the editor has the A delay control");
+
+        if (box != nullptr && delay != nullptr)
+        {
+            check(box->getNumItems() == processor.getNumPrograms(),
+                  "the box lists every program the host sees");
+            check(box->getText() == kUserName, "the box names the program that is loaded");
+            check(sameValue(static_cast<float>(delay->getValue()), kSavedDelayMs),
+                  "the delay control shows the saved value");
+
+            box->setSelectedItemIndex(0, juce::sendNotification);
+            messages.runDispatchLoopUntil(20);
+            check(processor.getCurrentProgram() == 0, "picking Init in the box selects Init");
+            check(box->getText() == "Init", "the box shows Init after the pick");
+            check(!sameValue(static_cast<float>(delay->getValue()), kSavedDelayMs),
+                  "the delay control follows Init");
+
+            box->setSelectedItemIndex(userIndex, juce::sendNotification);
+            messages.runDispatchLoopUntil(20);
+            check(processor.getCurrentProgram() == userIndex,
+                  "picking the saved row selects it again");
+            check(box->getText() == kUserName, "the box names the saved row again");
+            check(sameValue(static_cast<float>(delay->getValue()), kSavedDelayMs),
+                  "the delay control shows the saved value again");
+        }
+    }
 
     // Only a user row can be renamed: the factory rows are this build's.
     processor.changeProgramName(userIndex, kRenamed);

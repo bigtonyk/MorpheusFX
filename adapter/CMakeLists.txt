@@ -80,6 +80,9 @@ target_sources(MorphFXProgramCheck PRIVATE
     Source/PluginEditor.cpp)
 
 target_compile_definitions(MorphFXProgramCheck PRIVATE
+    # The editor section pumps the message loop: a parameter change reaches the control
+    # through an AsyncUpdater, not on the call that made it.
+    JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 

@@ -165,6 +165,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         const int index = m_programChoice.getSelectedItemIndex();
         if (index >= 0 && index != m_processor.getCurrentProgram())
         {
+            m_shownProgram = index;
             m_processor.setCurrentProgram(index);
         }
     };
@@ -194,6 +195,7 @@ void PluginEditor::rebuildProgramList()
     }
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
+    m_shownProgram = m_processor.getCurrentProgram();
 }
 
 void PluginEditor::askForProgramName()
@@ -244,9 +246,14 @@ void PluginEditor::timerCallback()
         rebuildProgramList();
     }
 
+    // The box's own change arrives asynchronously, so a box that names a different program
+    // than the one loaded is a choice in flight, not a stale box: snapping it back here
+    // would drop the choice before its handler ever ran. Only the processor moving under the
+    // box - a host program change, or a restored state - rewrites the selection.
     const int program = m_processor.getCurrentProgram();
-    if (m_programChoice.getSelectedItemIndex() != program)
+    if (program != m_shownProgram)
     {
+        m_shownProgram = program;
         m_programChoice.setSelectedItemIndex(program, juce::dontSendNotification);
     }
 }
@@ -264,6 +271,9 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     addAndMakeVisible(control.label);
 
     control.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    // The parameter's id, as the destination boxes carry theirs: a control can then be named
+    // without reaching into the editor's members.
+    control.slider.setComponentID(parameterId);
     addAndMakeVisible(control.slider);
 
     control.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
