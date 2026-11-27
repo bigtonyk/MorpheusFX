@@ -401,8 +401,11 @@ still within half a parameter step of the neutral effect - the resolution the st
 already uses - and otherwise the two echoes as `<a>/<b> ms`, rounded from the slot's own
 values; an index outside the bank returns nothing. It reads the slot each time it is called
 and caches nothing. The chooser is a `ComboBox` whose `showPopup()` rebuilds its item texts
-first, so the number alone is what the box holds between openings, the bank is re-read every
-time the list opens, and a store made while the list is open appears the next time it does.
+first, so the bank is re-read every time the list opens, and a store made while the list is
+open appears the next time it does. A box that has never been opened holds the number alone;
+from the first opening on it holds its selected item's text, number and summary. The list,
+opened from the check, drew thirty-two items: eight `0/0 ms` for the sides a source fills,
+`empty` for the rest, and the slot the check had stored at `250/0 ms`.
 The text never reaches the state, which the check verifies by comparing a save taken before
 and after a refresh. Most slots still hold the neutral effect - 24 of the 32 today - so most
 items read `empty`; the eight a source fills read `0/0 ms` until echoes are stored in them.
