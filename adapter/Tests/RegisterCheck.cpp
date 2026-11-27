@@ -165,13 +165,11 @@ int main()
               sameValue(pairOneA[amountSlot], 1.0f),
           "slot 1 plays preset 1A with the envelope role the sources describe");
     const PluginProcessor::Register choirB = slotAsPlayed(processor, 'a', 25);
+    // The one value a source quotes, read through the bank - the read a user gets - so a fill
+    // that ignored the dump cannot pass by agreeing with itself.
     check(mixSlot < PluginProcessor::kProgramParameterCount &&
               sameValue(choirB[mixSlot], 16.0f / 63.0f),
-          "slot 26 is Choir B, whose MIX the manual quotes as 17 of 64");
-    // One value a source quotes, pinned so a fill that ignored the dump cannot pass by
-    // agreeing with itself.
-    check(sameValue(PluginProcessor::shippedRegister(25)[mixSlot], 16.0f / 63.0f),
-          "Choir B's quoted MIX reaches the slot it ships in");
+          "slot 26 plays Choir B, whose MIX the manual quotes as 17 of 64");
 
     // Storing an end back into the slot it was selected from writes the effect that slot
     // already holds, so it must not add a row - true whatever that effect is.

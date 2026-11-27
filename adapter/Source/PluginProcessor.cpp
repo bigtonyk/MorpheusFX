@@ -121,14 +121,14 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
     {"Pair 16", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
 }};
 
-/// One preset as the front panel shows it: the sixteen controls, each 1-64, and 0 where no
-/// source gives a value. 0 is outside the panel's range, so it cannot be a setting.
-struct PresetDump
-{
-    std::array<int, 16> controls{};
-};
+/// The panel's sixteen controls, in the column order `docs/Phase-3-Preset-Sheet.csv` uses.
+constexpr std::size_t kControlCount = 16;
 
-/// Panel order, which is also the order `docs/Phase-3-Preset-Sheet.csv` asks for.
+/// One preset as the front panel shows it: sixteen controls, each 1-64, and 0 where no
+/// source gives a value. 0 is outside the panel's range, so it cannot be a setting.
+using PresetDump = std::array<int, kControlCount>;
+
+/// Where each control sits in a row. The names are the panel's, not the parameters'.
 enum ControlIndex : std::size_t
 {
     ControlMix = 0,
@@ -148,46 +148,80 @@ enum ControlIndex : std::size_t
     ControlDepth2,
     ControlResonance2
 };
+static_assert(static_cast<std::size_t>(ControlResonance2) + 1 == kControlCount,
+              "every control has a column, and the sheet's order is this enum's order");
 
-/// A pair's two presets: nA and nB, as the panel's two banks number them.
-struct PairDump
-{
-    PresetDump a;
-    PresetDump b;
-};
+static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
+              "the bank is the two preset banks, one slot per pair and side");
 
-/// Phase 3 task 4's preset dump, in the bank's slot order: slot n holds preset nA and slot
-/// 16+n holds nB, matching the panel's two banks of sixteen.
+constexpr PresetDump unread{};
+
+/// Phase 3 task 4's preset dump: one row per slot, row i being slot i. Rows 0-15 are presets
+/// 1A-16A and rows 16-31 are 1B-16B - the panel's two banks, in the sheet's row order, so a
+/// transcribed sheet row lands in the row of the same number.
 ///
 /// What is filled is what a source states. The manual's text quotes one stored value - Choir
 /// B's MIX = 17 - and no document prints the rest: 511 of the 512 cells need a person at a
 /// unit reading PARAMETER and VALUE. A cell left at 0 is unread, not a guess; that slot keeps
 /// the engine default for the control until someone reads it and fills the sheet.
-static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
-              "the bank is the two preset banks, one slot per pair and side");
-
-constexpr PresetDump unread{};
-constexpr std::array<PairDump, kPairCount> kPresetDump{{
-    // 1: "stereo envelope detune into dual echoes" - no stored value is quoted.
-    {unread, unread},
-    {unread, unread}, // 2 Atmosphere
-    {unread, unread}, // 3 Orbits
-    {unread, unread}, // 4 Centrifuge
-    {unread, unread}, // 5 Aerosol
-    {unread, unread}, // 6 Mosaic
-    {unread, unread}, // 7 Maze
-    {unread, unread}, // 8 Duo
-    {unread, unread}, // 9 Deja Vu
-    // 10 Choir: B's MIX is the one stored value the manual quotes - 17, described there as
-    // nearly dry, which is what the 1 = dry / 64 = wet transfer makes it.
-    {unread, PresetDump{{17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}},
-    {unread, unread}, // 11 Shimmer
-    {unread, unread}, // 12 Sweep
-    {unread, unread}, // 13 Shadow
-    {unread, unread}, // 14 Cycloid
-    {unread, unread}, // 15 Bleen
-    {unread, unread}, // 16 Fractal
+constexpr std::array<PresetDump, PluginProcessor::kNumRegisters> kPresetDump{{
+    unread, // 1A
+    unread, // 2A
+    unread, // 3A
+    unread, // 4A
+    unread, // 5A
+    unread, // 6A
+    unread, // 7A
+    unread, // 8A
+    unread, // 9A
+    unread, // 10A
+    unread, // 11A
+    unread, // 12A
+    unread, // 13A
+    unread, // 14A
+    unread, // 15A
+    unread, // 16A
+    unread, // 1B
+    unread, // 2B
+    unread, // 3B
+    unread, // 4B
+    unread, // 5B
+    unread, // 6B
+    unread, // 7B
+    unread, // 8B
+    unread, // 9B
+    // 10B Choir: MIX is the one stored value the manual quotes - 17, described there as nearly
+    // dry, which is what the 1 = dry / 64 = wet transfer makes it.
+    {17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    unread, // 11B
+    unread, // 12B
+    unread, // 13B
+    unread, // 14B
+    unread, // 15B
+    unread, // 16B
 }};
+
+static_assert(kPresetDump.size() == PluginProcessor::kNumRegisters,
+              "the dump has one row per register slot");
+
+/// The panel shows 1-64; nothing else can be a value, so a transcription typo fails the
+/// build rather than becoming a setting.
+constexpr bool dumpHoldsPanelValues()
+{
+    for (const PresetDump& row : kPresetDump)
+    {
+        for (const int value : row)
+        {
+            if (value < 0 || value > 64)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+static_assert(dumpHoldsPanelValues(),
+              "a dumped control is 1-64, or 0 for a cell no source states");
 
 /// @brief Index of a program parameter in kProgramParameters.
 ///        The order is positional data the editor and the programs read, so the pair rows
@@ -289,17 +323,16 @@ PluginProcessor::Register neutralEffect()
 PluginProcessor::Register presetEffect(std::size_t slot)
 {
     PluginProcessor::Register values = neutralEffect();
-    const bool bSide = slot >= kPairCount;
-    const std::size_t pair = bSide ? slot - kPairCount : slot;
-    if (pair >= kPairCount)
+    if (slot >= PluginProcessor::kNumRegisters)
     {
         return values;
     }
 
-    const PresetDump& dump = bSide ? kPresetDump[pair].b : kPresetDump[pair].a;
+    const bool bSide = slot >= kPairCount;
+    const std::size_t pair = bSide ? slot - kPairCount : slot;
     // MIX is the one control with a decided transfer and a quoted preset value: 1 = dry,
     // 64 = wet, linear between them (`Phase-3-Control-Mapping.md`, row 1).
-    if (const int mix = dump.controls[ControlMix]; mix > 0)
+    if (const int mix = kPresetDump[slot][ControlMix]; mix > 0)
     {
         values[programSlot(MorphFX::ParameterId::Mix)] = static_cast<float>(mix - 1) / 63.0f;
     }

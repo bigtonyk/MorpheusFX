@@ -222,9 +222,12 @@ FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE
 1-64, with 0 for a cell no source states. What it extracts today is one stored value: the
 manual quotes Choir B's MIX as 17, and the fill reads it through the mapped control (1 = dry,
 64 = wet, linear, so 16/63 = 0.254). The other 511 cells are unread, not guessed - no
-document prints the presets' stored values, so they have to be read off a front panel. The
-sheet for that is `Phase-3-Preset-Sheet.csv`, one row per preset in the same order; a value
-transcribed from it becomes a cell in `kPresetDump`.
+document prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
+sheet's row order - row i is slot i, so a transcribed sheet row lands in the row of the same
+number. The unread rule is enforced at build time rather than by comment: `kPresetDump` must
+have one row per slot (`static_assert`), the columns must be the enum's sixteen
+(`static_assert`), and every cell must be 0 or 1-64 (`static_assert` over the table), so a
+typo in a transcription fails the build instead of becoming a setting.
 
 A slot the dump has nothing for holds the neutral effect - Init's A end, built from the same
 defaults the parameters are created with - so an unread preset is the effect the bank already
@@ -303,9 +306,12 @@ register bytes: 1309 with no stored slot, 1962 with two
 RESULT registers=ok
 ```
 
-Thirty-eight cases, exit 0. A slot is read the way a user reaches it - select it into an end,
+Fifty-one cases, exit 0. A slot is read the way a user reaches it - select it into an end,
 then read the parameters - so a slot the selection cannot play fails even when its bytes are
-right. That replaced the check's private look into the slot array, so the accessor behind it
+right. Every slot is also compared with the effect it ships with, so transcribing a sheet row
+cannot make the check wrong about the slots it did not touch; the one value a source quotes is
+read back through the bank instead - slot 26 must play Choir B's 16/63 - so a fill that ignored
+the dump, or a table whose rows moved, fails there. That replaced the check's private look into the slot array, so the accessor behind it
 (`getRegisterValues()`) is gone from the processor, and the trivial `getNumRegisters()` went
 with it: callers use `kNumRegisters` and the selection path. The cases that carry weight are the
 pairing (A and B choose different slots, each end plays its own, a factory program clears
