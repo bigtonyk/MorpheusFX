@@ -342,7 +342,8 @@ std::array<Program, kProgramCount> buildPrograms()
 
     // Pair 1 also carries the two morph rates the timing path is exercised through, 22 and 32:
     // working values, not a reading (the sheet's MORPH A/B column is unread). They are 1 s
-    // leaving A and 0.334 s arriving at B, so a load writes 1334.05 ms and the curve 0.266.
+    // leaving A and 0.33405 s arriving at B, so a load writes 1334.0485 ms and the curve
+    // 0.265844.
     programs[2].morphRates = {22, 32};
 
     return programs;

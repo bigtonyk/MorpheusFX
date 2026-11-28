@@ -483,10 +483,14 @@ saved parameters are the patch, and the program index is a record.
 
 **What is verified.** `MorphFXProgramCheck` pins the law at the panel's decades (1/1 -> 20 s,
 22/22 -> 2 s, 43/43 -> 200 ms, 64/64 -> 20 ms), at an asymmetry inside the span (32/22 ->
-1334.05 ms and curve 0.7342, its mirror 0.2658) and at both clamps (1/64 -> 0, 64/1 -> 1), then
-the load itself: Pair 1 writes 1334.05 ms and 0.266, an automated 750 ms survives a load of a row
-without rates, and re-selecting Pair 1 writes its timing again. `progbox=ok`, `registers=ok` and
-every host line are unchanged.
+1334.0485 ms and curve 0.734156, its mirror 0.265844) and at both clamps (1/64 -> 0, 64/1 -> 1),
+then the load itself: Pair 1 writes 1334.0485 ms and 0.265844, an automated 750 ms survives a
+load of a row without rates, and re-selecting Pair 1 writes its timing again. The curve's
+expected values are written to more digits than four decimals because a rounded 0.7342 sits
+4.4e-5 from the law's answer - most of a 1e-4 tolerance - so a differing last digit in `pow`
+or `log` could flip the comparison; those checks now state a 1e-6 tolerance, far below the
+0.16-0.84 span the two curves have to tell apart. `progbox=ok`, `registers=ok` and every host
+line are unchanged.
 
 **What this slice does not do.**
 

@@ -211,7 +211,7 @@ int main()
     // A program's two morph rates are its timing (D6). The law is pinned first, at the
     // panel's decades, at an asymmetry inside the curve's span and at both clamps, then the
     // load: Pair 1's working rates 22 and 32 are 1 s leaving A and 0.334 s arriving at B, so
-    // the row writes 1334.05 ms and the curve 0.266.
+    // the row writes 1334.0485 ms and the curve 0.265844.
     {
         const auto duration = [&processor] {
             return globalValue(processor, MorphFX::ParameterId::MorphDurationMs);
@@ -232,8 +232,14 @@ int main()
                   near(timing(43, 43).durationMs, 200.0f, 0.01f) &&
                   near(timing(64, 64).durationMs, 20.0f, 0.01f),
               "the panel spans three decades: 22 is 1 s, 43 is 0.1 s and 64 is 0.01 s");
-        check(near(timing(32, 22).durationMs, 1'334.05f, 0.01f) &&
-                  near(timing(32, 22).curve, 0.7342f) && near(timing(22, 32).curve, 0.2658f),
+        // The asymmetry's expected values carry more digits than the panel needs. Rounded to
+        // four decimals, 0.7342 and 0.2658 sit 4.4e-5 from the law's answer, which is most of a
+        // 1e-4 tolerance: a differing last digit in pow or log could flip the check. The
+        // tolerance is stated per comparison instead, and 1e-6 is still far below the 0.16-0.84
+        // span these two curves have to tell apart.
+        check(near(timing(32, 22).durationMs, 1'334.0485f, 0.01f) &&
+                  near(timing(32, 22).curve, 0.7341563523f, 1.0e-6f) &&
+                  near(timing(22, 32).curve, 0.2658436477f, 1.0e-6f),
               "an asymmetric pair sums its ramps, and the curve sets where the midpoint lands");
         check(near(timing(1, 64).curve, 0.0f) && near(timing(64, 1).curve, 1.0f) &&
                   near(timing(0, 0).durationMs, 20'000.0f, 0.01f),
@@ -241,7 +247,12 @@ int main()
               "reads as 1");
 
         processor.setCurrentProgram(2);
-        check(near(duration(), 1'334.05f, 0.01f) && near(curve(), 0.2658f),
+        // The duration keeps the 0.01 tolerance because it is a 1-30000 ms parameter: one
+        // float step at 1334 ms is 1.2e-4, so a tighter figure would test float width, not
+        // the law. The curve is a 0-1 control written and read at the same width, so it
+        // takes the law's own 1e-6.
+        check(near(duration(), 1'334.0485f, 0.01f) &&
+                  near(curve(), 0.2658436477f, 1.0e-6f),
               "loading Pair 1 writes the timing its two rates name");
 
         // Automation of the two controls outlives a load that sets no timing, and loading the
@@ -251,7 +262,7 @@ int main()
         check(near(duration(), 750.0f, 0.01f),
               "a program without rates leaves the duration the user set");
         processor.setCurrentProgram(2);
-        check(near(duration(), 1'334.05f, 0.01f),
+        check(near(duration(), 1'334.0485f, 0.01f),
               "and selecting the row with rates again writes them again");
         processor.setCurrentProgram(0);
     }
