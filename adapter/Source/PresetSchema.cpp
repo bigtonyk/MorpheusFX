@@ -1,0 +1,217 @@
+#include "PresetSchema.h"
+
+#include "Parameter.h"
+
+#include <cmath>
+
+namespace MorphFX::PresetSchema
+{
+namespace
+{
+/// The value a JSON object names, in the shape the writer emits it: a number, never a string
+/// or a boolean. A missing property is a missing field, not a zero.
+bool readNumber(const juce::var& object, const juce::String& name, const juce::String& path,
+                float& out, juce::String& error)
+{
+    const juce::var value = object.getProperty(juce::Identifier(name), {});
+    if (value.isVoid())
+    {
+        error = path + " is missing";
+        return false;
+    }
+
+    if (!value.isInt() && !value.isInt64() && !value.isDouble())
+    {
+        error = path + " is not a number";
+        return false;
+    }
+
+    const double number = value.isDouble()
+                              ? static_cast<double>(value)
+                              : static_cast<double>(static_cast<juce::int64>(value));
+    if (!std::isfinite(number))
+    {
+        error = path + " is not finite";
+        return false;
+    }
+
+    out = static_cast<float>(number);
+    return true;
+}
+
+/// A number inside the range the engine itself accepts for that parameter. A value outside
+/// it is refused rather than clamped: clamping would import a sound nobody wrote.
+bool readRanged(const juce::var& object, const juce::String& name, const juce::String& path,
+                MorphFX::ParameterId id, float& out, juce::String& error)
+{
+    if (!readNumber(object, name, path, out, error))
+    {
+        return false;
+    }
+
+    const MorphFX::ParameterInfo* const info = MorphFX::getParameterInfo(id);
+    if (info != nullptr && (out < info->minValue || out > info->maxValue))
+    {
+        error = path + " " + juce::String(static_cast<double>(out)) + " is outside " +
+                juce::String(static_cast<double>(info->minValue)) + ".." +
+                juce::String(static_cast<double>(info->maxValue));
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+juce::String toJson(const Preset& preset)
+{
+    auto* const root = new juce::DynamicObject();
+    root->setProperty("schema", kDocumentName);
+    root->setProperty("version", kVersion);
+    root->setProperty("mode", kModeClassic);
+
+    auto* const morph = new juce::DynamicObject();
+    morph->setProperty("position", static_cast<double>(preset.position));
+    morph->setProperty("curve", static_cast<double>(preset.curve));
+    morph->setProperty("durationMs", static_cast<double>(preset.durationMs));
+    root->setProperty("morph", juce::var(morph));
+
+    // Floats widen to doubles exactly and are read back the same way, so a document recalls
+    // the values it stored rather than a rounded copy.
+    const auto addSide = [](juce::DynamicObject& parameters, char side, const auto& values) {
+        auto* const block = new juce::DynamicObject();
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            block->setProperty(
+                PluginProcessor::programParameterId(PluginProcessor::kProgramParameters[i], side),
+                static_cast<double>(values[i]));
+        }
+        parameters.setProperty(side == 'a' ? "a" : "b", juce::var(block));
+    };
+
+    auto* const parameters = new juce::DynamicObject();
+    addSide(*parameters, 'a', preset.a);
+    addSide(*parameters, 'b', preset.b);
+    root->setProperty("parameters", juce::var(parameters));
+
+    return juce::JSON::toString(juce::var(root), false);
+}
+
+std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
+{
+    error.clear();
+
+    juce::var document;
+    const juce::Result parsed = juce::JSON::parse(json, document);
+    if (parsed.failed())
+    {
+        error = "not JSON: " + parsed.getErrorMessage();
+        return std::nullopt;
+    }
+    if (!document.isObject())
+    {
+        error = "the document is not a JSON object";
+        return std::nullopt;
+    }
+
+    const auto readString = [&document, &error](const char* name, juce::String& out) {
+        const juce::var value = document.getProperty(juce::Identifier(name), {});
+        if (value.isVoid())
+        {
+            error = juce::String(name) + " is missing";
+            return false;
+        }
+        if (!value.isString())
+        {
+            error = juce::String(name) + " is not a string";
+            return false;
+        }
+        out = value.toString();
+        return true;
+    };
+
+    juce::String schema;
+    if (!readString("schema", schema))
+    {
+        return std::nullopt;
+    }
+    if (schema != kDocumentName)
+    {
+        error = "schema \"" + schema + "\" is not " + kDocumentName;
+        return std::nullopt;
+    }
+
+    const juce::var versionValue = document.getProperty("version", {});
+    if (!versionValue.isInt() && !versionValue.isInt64())
+    {
+        error = "version is missing or not an integer";
+        return std::nullopt;
+    }
+    const int version = versionValue.isInt()
+                            ? static_cast<int>(versionValue)
+                            : static_cast<int>(static_cast<juce::int64>(versionValue));
+    if (version != kVersion)
+    {
+        error = "version " + juce::String(version) + " is not supported; this reader is version " +
+                juce::String(kVersion);
+        return std::nullopt;
+    }
+
+    juce::String mode;
+    if (!readString("mode", mode))
+    {
+        return std::nullopt;
+    }
+    if (mode != kModeClassic)
+    {
+        error = "mode \"" + mode + "\" is not " + kModeClassic;
+        return std::nullopt;
+    }
+
+    const juce::var morph = document.getProperty("morph", {});
+    if (!morph.isObject())
+    {
+        error = "morph is missing";
+        return std::nullopt;
+    }
+
+    Preset preset;
+    if (!readRanged(morph, "position", "morph.position", ParameterId::MorphPosition,
+                    preset.position, error) ||
+        !readRanged(morph, "curve", "morph.curve", ParameterId::MorphCurve, preset.curve, error) ||
+        !readRanged(morph, "durationMs", "morph.durationMs", ParameterId::MorphDurationMs,
+                    preset.durationMs, error))
+    {
+        return std::nullopt;
+    }
+
+    const juce::var parameters = document.getProperty("parameters", {});
+    if (!parameters.isObject())
+    {
+        error = "parameters is missing";
+        return std::nullopt;
+    }
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const char letter = side == 0 ? 'a' : 'b';
+        const juce::var block = parameters.getProperty(letter == 'a' ? "a" : "b", {});
+        if (!block.isObject())
+        {
+            error = juce::String("parameters.") + letter + " is missing";
+            return std::nullopt;
+        }
+
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            const ParameterId id = PluginProcessor::kProgramParameters[i];
+            const juce::String key = PluginProcessor::programParameterId(id, letter);
+            float& value = side == 0 ? preset.a[i] : preset.b[i];
+            if (!readRanged(block, key, "parameters." + key, id, value, error))
+            {
+                return std::nullopt;
+            }
+        }
+    }
+
+    return preset;
+}
+}

@@ -1,0 +1,334 @@
+// Constructs the adapter's processor directly and checks the portable preset document: the
+// shape the writer emits, a full round trip through both ends and the morph controls, the
+// rejection of every document the reader cannot reproduce exactly, and the one piece of
+// behaviour a preset adds to the tempo path - an imported pair's delays are absolute values,
+// so a later tempo change must not re-resolve them from the program row that was playing.
+//
+// The schema itself is `docs/Preset-Schema.md`. Nothing here listens to audio: the checks are
+// parameter reads and document comparisons.
+
+#include "PluginProcessor.h"
+#include "PresetSchema.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "Parameter.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace {
+
+constexpr std::size_t kValueCount = 2 * PluginProcessor::kProgramParameterCount;
+
+/// A restored value passed through the parameter's normalised range, so the tolerance
+/// follows the range: a millisecond value and a 0-1 level cannot share one absolute epsilon.
+bool sameValue(float a, float b)
+{
+    return std::abs(a - b) <= 1.0e-5f + 1.0e-6f * std::max(std::abs(a), std::abs(b));
+}
+
+void writeProgram(PluginProcessor& processor, MorphFX::ParameterId id, char side, float value)
+{
+    if (auto* parameter = processor.getValueTreeState().getParameter(
+            PluginProcessor::programParameterId(id, side)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
+void writeMorph(PluginProcessor& processor, MorphFX::ParameterId id, float value)
+{
+    if (auto* parameter =
+            processor.getValueTreeState().getParameter(PluginProcessor::parameterId(id)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
+float programValue(PluginProcessor& processor, MorphFX::ParameterId id, char side)
+{
+    return processor.getValueTreeState()
+        .getRawParameterValue(PluginProcessor::programParameterId(id, side))
+        ->load();
+}
+
+float morphValue(PluginProcessor& processor, MorphFX::ParameterId id)
+{
+    return processor.getValueTreeState().getRawParameterValue(PluginProcessor::parameterId(id))->load();
+}
+
+std::array<float, kValueCount> snapshot(PluginProcessor& processor)
+{
+    std::array<float, kValueCount> values{};
+    for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+    {
+        values[i] = programValue(processor, PluginProcessor::kProgramParameters[i], 'a');
+        values[PluginProcessor::kProgramParameterCount + i] =
+            programValue(processor, PluginProcessor::kProgramParameters[i], 'b');
+    }
+    return values;
+}
+
+bool unchanged(PluginProcessor& processor, const std::array<float, kValueCount>& before)
+{
+    const std::array<float, kValueCount> after = snapshot(processor);
+    for (std::size_t i = 0; i < kValueCount; ++i)
+    {
+        if (!sameValue(before[i], after[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+juce::var documentFrom(const juce::String& text)
+{
+    return juce::JSON::parse(text);
+}
+
+juce::String textOf(const juce::var& document)
+{
+    return juce::JSON::toString(document, false);
+}
+
+juce::var parametersOf(const juce::var& document)
+{
+    return document.getProperty("parameters", {});
+}
+
+juce::var sideOf(const juce::var& document, char side)
+{
+    return parametersOf(document).getProperty(side == 'a' ? "a" : "b", {});
+}
+
+double numberProperty(const juce::var& object, const char* name)
+{
+    return static_cast<double>(object.getProperty(juce::Identifier(name), {}));
+}
+
+} // namespace
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+
+    int failures = 0;
+    const auto check = [&failures](bool condition, const juce::String& what) {
+        std::printf("[%s] %s\n", condition ? "PASS" : "FAIL", what.toRawUTF8());
+        if (!condition)
+        {
+            ++failures;
+        }
+    };
+
+    PluginProcessor processor;
+
+    // The document's shape: one pair, the morph controls, and the names and version a reader
+    // of any build can recognise. Both ends are complete - a preset is never a diff.
+    const juce::var exported = documentFrom(processor.presetAsJson());
+    check(exported.isObject(), "the export is a JSON object");
+    check(exported.getProperty("schema", {}).toString() == MorphFX::PresetSchema::kDocumentName,
+          "the document names the schema");
+    check(static_cast<int>(numberProperty(exported, "version")) ==
+              MorphFX::PresetSchema::kVersion,
+          "the document carries the reader's version");
+    check(exported.getProperty("mode", {}).toString() == MorphFX::PresetSchema::kModeClassic,
+          "the document names Classic mode");
+    const juce::var exportedA = sideOf(exported, 'a');
+    const juce::var exportedB = sideOf(exported, 'b');
+    check(exportedA.isObject() && exportedB.isObject() &&
+              exportedA.getDynamicObject()->getProperties().size() ==
+                  static_cast<int>(PluginProcessor::kProgramParameterCount) &&
+              exportedB.getDynamicObject()->getProperties().size() ==
+                  static_cast<int>(PluginProcessor::kProgramParameterCount),
+          "both ends carry all seventeen program values");
+    const juce::var exportedMorph = exported.getProperty("morph", {});
+    check(exportedMorph.isObject() && !exportedMorph.getProperty("position", {}).isVoid() &&
+              !exportedMorph.getProperty("curve", {}).isVoid() &&
+              !exportedMorph.getProperty("durationMs", {}).isVoid(),
+          "the three morph controls are in the document");
+
+    // A spread of values, then a full round trip: every parameter, not only the ones this
+    // test moved, because a writer that dropped one value would still pass a spot check.
+    writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 123.5f);
+    writeProgram(processor, MorphFX::ParameterId::FeedbackB, 'b', 0.25f);
+    writeProgram(processor, MorphFX::ParameterId::EnvelopeDestination, 'a', 5.0f);
+    writeProgram(processor, MorphFX::ParameterId::Mix, 'b', 0.75f);
+    writeMorph(processor, MorphFX::ParameterId::MorphPosition, 0.3f);
+    writeMorph(processor, MorphFX::ParameterId::MorphCurve, 0.2f);
+    writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 800.0f);
+
+    const std::array<float, kValueCount> savedValues = snapshot(processor);
+    const float savedPosition = morphValue(processor, MorphFX::ParameterId::MorphPosition);
+    const float savedCurve = morphValue(processor, MorphFX::ParameterId::MorphCurve);
+    const float savedDuration = morphValue(processor, MorphFX::ParameterId::MorphDurationMs);
+    const juce::String savedText = processor.presetAsJson();
+
+    // The writer's numbers are the values the parameters actually hold, not the ones the test
+    // asked for: a parameter snaps to its own resolution, and the document must carry that.
+    const juce::var savedDocument = documentFrom(savedText);
+    check(sameValue(static_cast<float>(numberProperty(sideOf(savedDocument, 'a'), "a0")),
+                    savedValues[0]) &&
+              sameValue(static_cast<float>(numberProperty(sideOf(savedDocument, 'b'), "b3")),
+                        savedValues[PluginProcessor::kProgramParameterCount + 3]),
+          "the document carries the values the parameters hold");
+
+    // Applying the document is whole-document: the pair, all three morph controls, and no
+    // bank pairing or program index that describes something else.
+    processor.setCurrentProgram(1);
+    processor.selectRegister('a', 5);
+    juce::String error;
+    check(processor.applyPresetJson(savedText, error), "a saved document imports");
+    check(unchanged(processor, savedValues) &&
+              sameValue(morphValue(processor, MorphFX::ParameterId::MorphPosition), savedPosition) &&
+              sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurve), savedCurve) &&
+              sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationMs),
+                        savedDuration),
+          "every parameter and all three morph controls come back");
+    check(processor.getRegisterForSide('a') == -1 && processor.getRegisterForSide('b') == -1,
+          "an imported pair is not a register pairing");
+    check(processor.getCurrentProgram() == 1, "an import leaves the host's program index alone");
+
+    // The documents this reader must refuse. Each is a copy of a good document with one thing
+    // wrong, and a refusal has to leave every parameter as it was: a half-imported pair is the
+    // failure mode a validating reader exists to prevent.
+    struct Rejection
+    {
+        const char* what;
+        juce::String text;
+    };
+    std::vector<Rejection> rejections;
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 2);
+        rejections.push_back({"a version this reader does not know", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("schema", "something-else");
+        rejections.push_back({"a document that is not a MorphFX preset", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("mode", "modern");
+        rejections.push_back({"a mode this version does not describe", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->removeProperty(juce::Identifier("schema"));
+        rejections.push_back({"a missing schema name", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        sideOf(doc, 'a').getDynamicObject()->removeProperty(juce::Identifier("a0"));
+        rejections.push_back({"a missing program value", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        const MorphFX::ParameterInfo* const info =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::DelayTimeAMs);
+        sideOf(doc, 'a').getDynamicObject()->setProperty(
+            "a0", static_cast<double>(info->maxValue) + 1.0);
+        rejections.push_back({"a value outside its parameter's range", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getProperty("morph", {}).getDynamicObject()->setProperty("position", 1.5);
+        rejections.push_back({"a morph value outside its range", textOf(doc)});
+    }
+    rejections.push_back({"malformed JSON", "{"});
+
+    for (const Rejection& rejection : rejections)
+    {
+        const std::array<float, kValueCount> before = snapshot(processor);
+        juce::String reason;
+        check(!processor.applyPresetJson(rejection.text, reason) && reason.isNotEmpty() &&
+                  unchanged(processor, before),
+              juce::String("a refused import changes nothing: ") + rejection.what);
+    }
+
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 2);
+        juce::String reason;
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 2"),
+              "a version refusal names the version it saw");
+    }
+
+    // Forward compatibility: a document written by a later build may carry fields this one
+    // has never heard of, and they must not stop the fields it does know from loading.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("future", 1);
+        sideOf(doc, 'a').getDynamicObject()->setProperty("zzz", 3);
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason),
+              "an unknown key is ignored, so a later build's document still opens");
+    }
+
+    // A preset's delays are absolute, so a tempo change must not re-resolve them. The row at
+    // index 2 is the pair whose echoes are divisions, which is exactly the row a tempo change
+    // would otherwise write over.
+    {
+        PluginProcessor playing;
+        playing.setCurrentProgram(2);
+        const float fromRow = programValue(playing, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        check(!sameValue(fromRow, 123.0f),
+              "the division row's delay is not the value the preset will name");
+
+        juce::var doc = documentFrom(playing.presetAsJson());
+        sideOf(doc, 'a').getDynamicObject()->setProperty("a0", 123.0);
+        juce::String reason;
+        check(playing.applyPresetJson(textOf(doc), reason) &&
+                  sameValue(programValue(playing, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            123.0f),
+              "a preset can name an absolute delay");
+
+        playing.setHostTempo(140.0);
+        check(sameValue(programValue(playing, MorphFX::ParameterId::DelayTimeAMs, 'a'), 123.0f),
+              "a tempo change does not re-resolve an imported pair's delays");
+
+        // The provenance has to survive the project, or reopening it would turn the same
+        // tempo change into a rewrite of the saved pair.
+        juce::MemoryBlock state;
+        playing.getStateInformation(state);
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        reloaded.setHostTempo(200.0);
+        check(sameValue(programValue(reloaded, MorphFX::ParameterId::DelayTimeAMs, 'a'), 123.0f),
+              "the imported pair stays absolute after the project is reloaded");
+    }
+
+    // The file path is the document with a name: an export followed by an import is the same
+    // pair, and a file that is not there is refused rather than silently ignored.
+    {
+        const juce::File file = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                    .getChildFile("MorphFXPresetCheck.mfxp");
+        file.deleteFile();
+
+        juce::String reason;
+        check(processor.savePresetToFile(file, reason), "the pair writes to a file");
+
+        PluginProcessor loaded;
+        check(loaded.loadPresetFromFile(file, reason),
+              "the file imports into another instance");
+        check(unchanged(loaded, savedValues), "the file carries every parameter");
+
+        const juce::var reread = documentFrom(loaded.presetAsJson());
+        check(sameValue(static_cast<float>(numberProperty(sideOf(reread, 'a'), "a0")),
+                        savedValues[0]),
+              "a file round trip re-exports the same values");
+
+        file.deleteFile();
+        check(!loaded.loadPresetFromFile(file, reason) && reason.isNotEmpty(),
+              "a missing file is refused with a reason");
+    }
+
+    std::printf("preset=%s\n", failures == 0 ? "ok" : "failed");
+    return failures == 0 ? 0 : 1;
+}

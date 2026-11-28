@@ -47,6 +47,12 @@ private:
     /// both change how many rows there are.
     void rebuildProgramList();
 
+    /// @brief Write the current pair to a file, or read one back, through the processor's
+    ///        document API. The chooser is asynchronous so a plugin editor never blocks the
+    ///        host's message loop; a refusal is reported with the validator's own message.
+    void exportPreset();
+    void importPreset();
+
     /// One labelled rotary bound to a parameter.
     struct Control
     {
@@ -112,6 +118,12 @@ private:
 
     juce::Label m_programLabel;
     juce::ComboBox m_programChoice;
+
+    /// One chooser at a time: the asynchronous callback owns the dialog, so the editor keeps
+    /// it alive until the user has answered it.
+    std::unique_ptr<juce::FileChooser> m_presetChooser;
+    juce::TextButton m_exportPreset{"Export"};
+    juce::TextButton m_importPreset{"Import"};
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};

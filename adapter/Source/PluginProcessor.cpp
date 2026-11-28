@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 
 #include "PluginEditor.h"
+#include "PresetSchema.h"
 
 // The handoff JSON, embedded by juce_add_binary_data so a slot can be filled without reading a
 // file at run time.
@@ -866,9 +867,10 @@ void PluginProcessor::setCurrentProgram(int index)
 
     m_currentProgram.store(index, std::memory_order_relaxed);
 
-    // The ends now hold a row from the table, not a slot from the bank: whatever pairing was
-    // recorded no longer names what is playing.
+    // The ends now hold a row from the table, not a slot from the bank and not an imported
+    // pair: whatever pairing was recorded no longer names what is playing.
     clearRegisterPairing();
+    m_importedEnd = {false, false};
 }
 
 int PluginProcessor::getNumFactoryPrograms() const
@@ -919,7 +921,7 @@ PluginProcessor::MorphTiming PluginProcessor::morphTiming(int rateA, int rateB)
 }
 
 void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
-                                          bool skipRegisterPairedSides)
+                                          bool skipSidesNotFromProgram)
 {
     const std::size_t firstLine = programSlot(MorphFX::ParameterId::DelayTimeAMs);
     const std::size_t secondLine = programSlot(MorphFX::ParameterId::DelayTimeBMs);
@@ -930,10 +932,12 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
     for (std::size_t side = 0; side < 2; ++side)
     {
         // A tempo change leaves a register-paired end alone: the register is the user's
-        // effect, and its milliseconds are not the current program's divisions. A program
-        // load passes false - it clears the pairing and has always written both ends.
-        if (skipRegisterPairedSides &&
-            m_registerForSide[side].load(std::memory_order_relaxed) >= 0)
+        // effect, and its milliseconds are not the current program's divisions. An imported
+        // pair is the same case for the same reason - its absolute delays are the document,
+        // not a row's divisions. A program load passes false: it clears both and has always
+        // written both ends.
+        if (skipSidesNotFromProgram &&
+            (m_registerForSide[side].load(std::memory_order_relaxed) >= 0 || m_importedEnd[side]))
         {
             continue;
         }
@@ -1153,6 +1157,8 @@ bool PluginProcessor::selectRegister(char side, int index)
 
     m_registerForSide[static_cast<std::size_t>(which)].store(index,
                                                              std::memory_order_relaxed);
+    // This end is the register's effect now, not an imported pair's.
+    m_importedEnd[static_cast<std::size_t>(which)] = false;
     return true;
 }
 
@@ -1278,6 +1284,86 @@ juce::AudioProcessorEditor* PluginProcessor::createEditor()
     return new PluginEditor(*this);
 }
 
+juce::String PluginProcessor::presetAsJson() const
+{
+    MorphFX::PresetSchema::Preset preset;
+    preset.position = m_positionValue->load(std::memory_order_relaxed);
+    preset.curve = m_curveValue->load(std::memory_order_relaxed);
+    preset.durationMs = m_durationValue->load(std::memory_order_relaxed);
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        // The atomics point into the state tree, so this reads the values the host and the
+        // DSP see, including one written by automation since the last block.
+        preset.a[i] = m_programA[i]->load(std::memory_order_relaxed);
+        preset.b[i] = m_programB[i]->load(std::memory_order_relaxed);
+    }
+    return MorphFX::PresetSchema::toJson(preset);
+}
+
+bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& error)
+{
+    // Parse and validate before touching anything: a document with one bad value must leave
+    // the pair as it was rather than half-imported.
+    const std::optional<MorphFX::PresetSchema::Preset> preset =
+        MorphFX::PresetSchema::fromJson(json, error);
+    if (!preset.has_value())
+    {
+        return false;
+    }
+
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            if (auto* parameter = m_programParameters[side][i])
+            {
+                const float value = side == 0 ? preset->a[i] : preset->b[i];
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(kProgramParameters[i], value));
+            }
+        }
+    }
+
+    const std::array<MorphFX::ParameterId, 3> morphIds{MorphFX::ParameterId::MorphPosition,
+                                                      MorphFX::ParameterId::MorphCurve,
+                                                      MorphFX::ParameterId::MorphDurationMs};
+    const std::array<float, 3> morphValues{preset->position, preset->curve, preset->durationMs};
+    for (std::size_t i = 0; i < morphIds.size(); ++i)
+    {
+        if (auto* parameter = m_state.getParameter(parameterId(morphIds[i])))
+        {
+            parameter->setValueNotifyingHost(
+                MorphFX::normaliseParameter(morphIds[i], morphValues[i]));
+        }
+    }
+
+    // The pair is the document now: it comes from no slot and from no program row. The index
+    // the host reads is left alone, because the host still needs one.
+    clearRegisterPairing();
+    m_importedEnd = {true, true};
+    return true;
+}
+
+bool PluginProcessor::savePresetToFile(const juce::File& file, juce::String& error) const
+{
+    if (!file.replaceWithText(presetAsJson()))
+    {
+        error = "could not write " + file.getFullPathName();
+        return false;
+    }
+    return true;
+}
+
+bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& error)
+{
+    if (!file.existsAsFile())
+    {
+        error = "no file at " + file.getFullPathName();
+        return false;
+    }
+    return applyPresetJson(file.loadFileAsString(), error);
+}
+
 void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     // The parameters are the state. copyState() flushes the live values into the tree
@@ -1289,6 +1375,12 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // eighteen programs store the same all-default values, and a host can restore a
         // state before it publishes the values. The index is written beside them.
         xml->setAttribute("currentProgram", m_currentProgram.load(std::memory_order_relaxed));
+
+        // An imported pair's delays must not be re-resolved from the program row after the
+        // project is reloaded, so the provenance travels beside the program index: the index
+        // is what the host needs, and these say the values are not that row's.
+        xml->setAttribute("importedA", m_importedEnd[0] ? 1 : 0);
+        xml->setAttribute("importedB", m_importedEnd[1] ? 1 : 0);
 
         // The user bank: the pairing and the slots the user has stored into, under a version
         // so a later layout can be migrated rather than guessed. A slot without a row is the
@@ -1339,6 +1431,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // slot holding its own preset instead of guessing at a layout it has never seen.
     fillRegistersFromPresetDump();
     clearRegisterPairing();
+    m_importedEnd = {false, false};
     if (auto* registers = xml->getChildByName("REGISTERS"))
     {
         if (registers->getIntAttribute("version", 0) == 1)
@@ -1411,6 +1504,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         m_currentProgram.store(savedProgram, std::memory_order_relaxed);
     }
+
+    // A state that predates the flag says nothing, and then the pair is the saved program's.
+    m_importedEnd[0] = xml->getBoolAttribute("importedA", false);
+    m_importedEnd[1] = xml->getBoolAttribute("importedB", false);
 
     if (m_engine.isPrepared())
     {

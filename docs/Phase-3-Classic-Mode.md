@@ -522,6 +522,51 @@ store and summary, and the numbering decision above. Not built:
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.
 
+## Preset import/export (task 7)
+
+The common schema did not exist, so this task defined it: `docs/Preset-Schema.md` is version 1,
+JSON under the name `morphfx-engine-preset`, extension `.mfxp`. A preset is one A/B pair - both
+ends' seventeen program values in engine units and the three morph controls - and nothing else.
+The register bank and pairing stay project state (a preset has to load into an instance with a
+different bank), and the program index and tempo divisions stay out too: the table's divisions
+are factory-row data, and a version-1 preset has no per-instance sync setting to carry them, so
+its delays are absolute milliseconds and sound the same at any tempo. Parameter keys are the
+adapter's stable ids (`a7`, `b12`), never display names or array positions.
+
+The adapter is the first reader and writer (`Source/PresetSchema.{h,cpp}`,
+`PluginProcessor::presetAsJson()` / `applyPresetJson()` / `savePresetToFile()` /
+`loadPresetFromFile()`). The document is validated whole before anything is written, so a
+refused import changes nothing; a value outside its parameter's range is refused rather than
+clamped, because clamping would import a sound nobody wrote; unknown keys are ignored so a
+document from a later build still opens with the fields this one knows. An import clears the
+register pairing because the pair no longer comes from a slot, and leaves the host's program
+index alone because the host still needs one.
+
+The tempo path needed one new fact. A program row's divisions re-resolve when the host tempo
+changes; an imported pair has none, so both imported ends are excluded from that write, or a
+tempo change would overwrite the document with a row that no longer describes it. The flag is
+per end (`m_importedEnd`), is cleared by a program load and by a selection of that end from the
+bank, and travels in the project state as `importedA` / `importedB` on the root - missing reads
+as false, which is right for every project written before it existed. Without that state the
+pair would be absolute until the project was reopened and relative afterwards.
+
+The editor has **Export** and **Import** in the program row, both using an asynchronous
+`FileChooser` (the message thread is never blocked, and no modal loop is enabled for the plugin
+target). `MorphFXPresetCheck` is the check: document shape; the document's numbers are the
+values the parameters actually hold; a full round trip of all 34 program values and the three
+morph controls; the pairing cleared and the program index kept; eight refused documents each
+leaving every parameter unchanged, with the version refusal naming the version; an unknown key
+accepted; absolute delays surviving a tempo change and a project save/reload; and a file
+round trip. Run at this tree: `MorphFXPresetCheck` 30 PASS / 0 FAIL (`preset=ok`, exit 0),
+with `MorphFXRegisterCheck` still 81 PASS (`registers=ok`) and `MorphFXProgramCheck` still 41
+PASS (`progbox=ok`). The checks construct the editor, but nobody opened either file dialog: the
+chooser callbacks, the `.mfxp` extension being appended and the refusal alert are not exercised.
+The build is Debug only; the VST3 and standalone were not rebuilt for this slice.
+
+What it does not do: there is no preset browser, name or factory preset library - these are
+files, exported and imported one at a time - and the HaloLoop reader is Phase 5, so the schema
+has one implementation, not two that agree.
+
 ## Not done yet
 
 - The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
@@ -532,5 +577,4 @@ store and summary, and the numbering decision above. Not built:
   versioned state element, the per-side chooser and store, and the numbering decision are in
   place (see above). Unread panel values and the chooser's contents summary remain. The
   selection stays persisted as an index.
-- Preset import/export on the versioned common schema (task 7).
 - Regression tests per Classic configuration (task 8), which need the real inventory.

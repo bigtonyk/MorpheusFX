@@ -46,6 +46,8 @@ target_sources(MorphFX PRIVATE
     Source/PluginProcessor.h
     Source/PluginEditor.cpp
     Source/PluginEditor.h
+    Source/PresetSchema.cpp
+    Source/PresetSchema.h
     Source/StandaloneApp.cpp)
 
 target_compile_definitions(MorphFX PUBLIC
@@ -75,7 +77,8 @@ juce_add_console_app(MorphFXHostCheck PRODUCT_NAME "MorphFXHostCheck")
 target_sources(MorphFXHostCheck PRIVATE
     Tests/HostCheck.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
 
 target_include_directories(MorphFXHostCheck PRIVATE Source)
 
@@ -93,7 +96,8 @@ juce_add_console_app(MorphFXProgramCheck PRODUCT_NAME "MorphFXProgramCheck")
 target_sources(MorphFXProgramCheck PRIVATE
     Tests/ProgramCheck.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
 
 target_compile_definitions(MorphFXProgramCheck PRIVATE
     # The editor section pumps the message loop: a parameter change reaches the control
@@ -113,7 +117,25 @@ juce_add_console_app(MorphFXRegisterCheck PRODUCT_NAME "MorphFXRegisterCheck")
 target_sources(MorphFXRegisterCheck PRIVATE
     Tests/RegisterCheck.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
+
+# Preset check: the document is built and read by the processor, and a file round trip is the
+# user-facing path, so the check drives the processor rather than a copy of the schema. Linking
+# the editor is what keeps the processor's createEditor() resolvable, as in the other checks.
+juce_add_console_app(MorphFXPresetCheck PRODUCT_NAME "MorphFXPresetCheck")
+
+target_sources(MorphFXPresetCheck PRIVATE
+    Tests/PresetCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
+
+target_compile_definitions(MorphFXPresetCheck PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_include_directories(MorphFXPresetCheck PRIVATE Source)
 
 target_compile_definitions(MorphFXRegisterCheck PRIVATE
     JUCE_WEB_BROWSER=0
@@ -142,6 +164,15 @@ target_link_libraries(MorphFXProgramCheck PRIVATE
     juce::juce_recommended_warning_flags)
 
 target_link_libraries(MorphFXHostCheck PRIVATE
+    MorphFXCore
+    MorphFXPresetSeeds
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+target_link_libraries(MorphFXPresetCheck PRIVATE
     MorphFXCore
     MorphFXPresetSeeds
     juce::juce_audio_utils

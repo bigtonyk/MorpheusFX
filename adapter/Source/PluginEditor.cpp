@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include "PresetSchema.h"
+
 #include <cmath>
 
 namespace {
@@ -176,6 +178,18 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     };
     addAndMakeVisible(m_programChoice);
 
+    // The portable pair: Export writes the two ends and the morph controls as one document,
+    // Import applies one whole. Both are file calls; the bank and the program rows are not
+    // part of a preset, so neither button moves them.
+    m_exportPreset.setComponentID("exportPreset");
+    m_exportPreset.setTooltip("Write this A/B pair to a preset file");
+    m_exportPreset.onClick = [this] { exportPreset(); };
+    addAndMakeVisible(m_exportPreset);
+    m_importPreset.setComponentID("importPreset");
+    m_importPreset.setTooltip("Load an A/B pair from a preset file");
+    m_importPreset.onClick = [this] { importPreset(); };
+    addAndMakeVisible(m_importPreset);
+
     // The source's user bank: each end names the register it is playing, and Store writes
     // the end's current effect back into it. The chooser is the stand-in for the unit's
     // register display, so an end loaded from a factory program says so rather than naming
@@ -205,6 +219,63 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // getting narrower, so the text-box measurement still holds. The register row costs
     // one more row of 24 px at the top of each panel.
     setSize(620, 798);
+}
+
+void PluginEditor::exportPreset()
+{
+    m_presetChooser = std::make_unique<juce::FileChooser>(
+        "Export MorphFX preset",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+            .getChildFile("MorphFX.mfxp"),
+        "*.mfxp");
+    // The dialog can outlive this component when the host closes the editor while it is open,
+    // so the callback holds a weak reference rather than a dangling editor.
+    const juce::Component::SafePointer<PluginEditor> safe(this);
+    m_presetChooser->launchAsync(
+        juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
+            juce::FileBrowserComponent::warnAboutOverwriting,
+        [safe](const juce::FileChooser& chooser) {
+            juce::File file = chooser.getResult();
+            if (safe == nullptr || file == juce::File())
+            {
+                return;
+            }
+            if (!file.hasFileExtension(MorphFX::PresetSchema::kFileExtension))
+            {
+                file = file.withFileExtension(MorphFX::PresetSchema::kFileExtension);
+            }
+
+            juce::String error;
+            if (!safe->m_processor.savePresetToFile(file, error))
+            {
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                       "Preset export failed", error);
+            }
+        });
+}
+
+void PluginEditor::importPreset()
+{
+    m_presetChooser = std::make_unique<juce::FileChooser>(
+        "Import MorphFX preset",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.mfxp");
+    const juce::Component::SafePointer<PluginEditor> safe(this);
+    m_presetChooser->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe](const juce::FileChooser& chooser) {
+            const juce::File file = chooser.getResult();
+            if (safe == nullptr || file == juce::File())
+            {
+                return;
+            }
+
+            juce::String error;
+            if (!safe->m_processor.loadPresetFromFile(file, error))
+            {
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                       "Preset import failed", error);
+            }
+        });
 }
 
 void PluginEditor::rebuildProgramList()
@@ -456,6 +527,11 @@ void PluginEditor::resized()
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));
     m_programChoice.setBounds(programRow.removeFromLeft(kProgramChoiceWidth));
+    m_importPreset.setBounds(programRow.removeFromRight(kButtonWidth)
+                                 .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+    programRow.removeFromRight(kRegisterGap);
+    m_exportPreset.setBounds(programRow.removeFromRight(kButtonWidth)
+                                 .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
     area.removeFromTop(kRowGap);
 
     auto morphRow = area.removeFromTop(kCellHeight);

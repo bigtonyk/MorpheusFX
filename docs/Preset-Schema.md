@@ -1,0 +1,202 @@
+# MorphFX Preset Schema
+
+**Version 1.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
+will read rather than a second implementation.
+
+---
+
+## What a preset is
+
+A preset is **one A/B pair**: both morph ends' seventeen program values, in engine units, plus
+the three morph controls. That is the whole sound of a pair, and nothing else:
+
+- it is not the host's project state, which also carries the register bank, the program index
+  and the provenance flags;
+- it is not the user bank: a preset names no slot and pairs no end to one;
+- it is not a program row: a preset carries no name, index or tempo divisions;
+- it is not a diff. Both ends are written in full, so the document does not depend on what was
+  playing when it was exported.
+
+The same JSON text is meant to be read by the plugin and by the HaloLoop bridge, which does not
+link JUCE. Everything in it is therefore engine vocabulary (parameter ids and engine units),
+never a display name, a widget position or a panel reading.
+
+## The document
+
+```json
+{
+    "schema": "morphfx-engine-preset",
+    "version": 1,
+    "mode": "classic",
+    "morph": {
+        "position": 0.35,
+        "curve": 0.5,
+        "durationMs": 1400.0
+    },
+    "parameters": {
+        "a": {
+            "a0": 250.0,
+            "a1": 320.0,
+            "a2": 0.35,
+            "a3": 0.25,
+            "a4": 0.15,
+            "a5": 0.6,
+            "a6": 2.5,
+            "a7": 4200.0,
+            "a8": 1.2,
+            "a12": 0.85,
+            "a13": 0.9,
+            "a14": 0.7,
+            "a15": 0.4,
+            "a16": 0.4,
+            "a17": 0.0,
+            "a18": 5.0,
+            "a19": 0.3
+        },
+        "b": {
+            "b0": 375.0,
+            "b1": 480.0,
+            "b2": 0.5,
+            "b3": 0.35,
+            "b4": 0.2,
+            "b5": 0.25,
+            "b6": 4.0,
+            "b7": 3500.0,
+            "b8": 1.6,
+            "b12": 1.0,
+            "b13": 0.75,
+            "b14": 0.6,
+            "b15": 0.2,
+            "b16": 0.5,
+            "b17": 0.0,
+            "b18": 1.0,
+            "b19": 0.2
+        }
+    }
+}
+```
+
+The example is illustrative but valid: every value is inside its parameter's range. It is not
+a factory program and carries no name, because a preset describes a pair rather than a row from
+the table.
+
+### Fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | string | Always `morphfx-engine-preset`. A reader refuses any other name, so a random JSON file cannot be mistaken for a preset. |
+| `version` | integer | `1`. See "Versioning" below. |
+| `mode` | string | `classic`. The Modern mode is not built; a document naming another mode is refused rather than guessed at. |
+| `morph.position` | number | The morph position, 0 (all A) to 1 (all B). |
+| `morph.curve` | number | The morph curve, 0 to 1, as the engine's curve control stores it. |
+| `morph.durationMs` | number | A timed move's duration in milliseconds, 1 to 30000. |
+| `parameters.a`, `parameters.b` | object | One program configuration per morph end. |
+| `<side><id>` | number | One program parameter's engine value. `<side>` is `a` or `b`; `<id>` is the numeric `MorphFX::ParameterId`. |
+
+### Values and ids
+
+- **Engine units, not panel readings.** A delay is milliseconds, a cutoff is hertz, a level is
+  0-1. The unit's 1-64 panel values and their transfers (`Phase-3-Control-Mapping.md`) are how
+  the bank is *filled*, not what a preset stores. A document is therefore not tied to the panel
+  numbering or to a tempo.
+- **Ids are stable, names are not.** The key is the adapter's `programParameterId()`: the side
+  letter plus the numeric `MorphFX::ParameterId` (`a7` is end A's filter cutoff). Display names
+  like `"Filter Cutoff"` are deliberately absent: they are translated and renamed, and the
+  project's rule is to persist state by id, never by name or array position.
+- **All seventeen program parameters per end** are required: `DelayTimeAMs`, `DelayTimeBMs`,
+  `FeedbackA`, `FeedbackB`, `CrossFeedback`, `LfoFrequencyHz`, `LfoDepthMs`, `FilterCutoffHz`,
+  `FilterResonance`, `Mix`, `ModFxLevel`, `EchoFxLevel`, `Envelope`, `Lfo2FrequencyHz`,
+  `Lfo2DepthMs`, `EnvelopeDestination`, `EnvelopeAmount` - ids 0-8 and 12-19. There is no
+  default for a missing one, because a default would import a sound the author did not write.
+
+## Validation
+
+A reader accepts a document only if all of this holds:
+
+1. it parses as JSON and its root is an object;
+2. `schema` is `morphfx-engine-preset`;
+3. `version` is the integer `1` (not `1.0`, not a string);
+4. `mode` is `classic`;
+5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
+   inside its parameter's range;
+6. `parameters.a` and `parameters.b` exist and each carries every `<side><id>` key listed above,
+   numeric, finite, inside that parameter's range.
+
+A value outside its range is **refused, not clamped**: clamping would silently import a sound
+nobody wrote. A failure names the field and, for a range failure, the value and the range.
+
+**Unknown keys are ignored.** A document written by a later build may add fields; this reader
+still applies the fields it knows. That is forward compatibility, not a promise that a later
+build's sound is reproduced exactly by an older one.
+
+**The whole document is applied or none of it.** The reader validates first and returns the
+complete pair; the importer writes parameters only after a successful read, so a document with
+one bad value cannot leave a half-imported pair.
+
+## What a preset deliberately does not carry
+
+| Absent | Why |
+| --- | --- |
+| Register bank and the A/B pairing | Project state, not the pair. A preset is portable between instances that have different banks. |
+| Program name and index | Ten factory programs share the same values, and the numbering is the build's. The host's program index is left alone by an import. |
+| Tempo and echo divisions | This build's divisions are factory-row data written by `Program::divisions`; there is no per-instance sync setting to persist. The delays a preset stores are absolute milliseconds, so the pair sounds the same at any tempo. If a tempo-synced parameter is added later, the field that says so is a schema change (see below). |
+| UI state, window size, selected controls | Not the sound. |
+| Audio buffers, DSP state | A preset describes configuration; a delay tail is transient. |
+
+## Import and export in the adapter
+
+- `PluginProcessor::presetAsJson()` captures the pair: the three morph controls and both ends'
+  values read from the live parameter tree (the same atomics the host and the DSP read).
+- `PluginProcessor::applyPresetJson()` validates and writes them, then clears the register
+  pairing: the ends now come from the document, not a slot. The program index is untouched,
+  because the host still needs one.
+- `savePresetToFile()` / `loadPresetFromFile()` are the same document as UTF-8 text, extension
+  `.mfxp`. The editor's **Export** and **Import** buttons sit in the program row and use an
+  asynchronous file chooser, so the message thread is never blocked; a refusal is shown with the
+  validator's message.
+- **Tempo after import.** A program row's divisions re-resolve when the host tempo changes. An
+  imported pair has no divisions, so both imported ends are excluded from that write. The fact
+  travels in the project state as `importedA` / `importedB` on the state root (missing reads as
+  false, which is right for every older project), and a program load or a register selection
+  clears it for the end it replaces.
+
+## Versioning and migration
+
+`version` is the compatibility gate, not a hint.
+
+- A reader of one version refuses every other version with a message naming what it saw. It
+  never guesses at an unknown layout.
+- Adding a **required** field, changing a unit, renaming a key, or changing what an existing
+  field means requires a new version and a migration path from the old one.
+- Adding an **optional** field that a version-1 reader can ignore is allowed within version 1
+  only if ignoring it still reproduces version 1's sound exactly; otherwise it is a new version.
+- A migration, when one exists, reads the old version and writes the new one; it does not read
+  two layouts at once behind one version number.
+
+The current implementation is one reader and one writer at version 1. No migration exists
+because no earlier version was ever written.
+
+## Verification
+
+`adapter/Tests/PresetCheck.cpp` (`MorphFXPresetCheck`) pins, by reading parameters and documents
+rather than audio:
+
+- the emitted shape: schema name, version, mode, both full ends and the three morph controls;
+- the numbers in the document are the values the parameters hold after their own resolution;
+- a full round trip of all 34 program values and the three morph controls;
+- an import clears the register pairing and leaves the program index alone;
+- refusals - another version, another document name, another mode, a missing schema, a missing
+  value, an out-of-range value, an out-of-range morph control, malformed JSON - each leaving
+  every parameter as it was, with the version refusal naming the version;
+- an unknown key being ignored;
+- an imported pair's absolute delays surviving a tempo change, both directly and after the
+  project state is saved and reloaded;
+- a file export/import round trip and a missing file being refused with a reason.
+
+## Not covered yet
+
+- **HaloLoop.** The bridge, its C ABI and its own reader are Phase 5. This document is the
+  shared contract; there is no second implementation to test for agreement yet.
+- **A preset browser or a factory preset library.** The editor has file import/export only.
+- **Tempo-synced presets.** Not expressible in version 1; see the table above.

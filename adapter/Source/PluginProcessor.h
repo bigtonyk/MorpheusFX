@@ -226,6 +226,27 @@ public:
     ///        because a console check has no playhead to drive.
     void setHostTempo(double bpm);
 
+    /// @brief This pair as a portable preset document (`docs/Preset-Schema.md`): both ends'
+    ///        seventeen values in engine units and the three morph controls, under the
+    ///        document's version. No host state, no program or register name and nothing from
+    ///        the user bank: the document is the sound, and the same one is read by a bridge
+    ///        that never links JUCE.
+    juce::String presetAsJson() const;
+
+    /// @brief Apply a portable preset document. The whole document is validated first, so a
+    ///        refused import changes nothing. The preset is a pair rather than a bank slot, so
+    ///        the register pairing is cleared; the bank, the program index and the state are
+    ///        otherwise untouched. The two ends now hold an imported pair, so a later tempo
+    ///        change does not re-resolve their delays from the program row that was playing.
+    /// @return false and sets `error` for a document this build cannot reproduce exactly.
+    bool applyPresetJson(const juce::String& json, juce::String& error);
+
+    /// @brief Write the current pair to a file, or apply a file written by this or another
+    ///        build. The file is the document's UTF-8 JSON; reading validates it exactly as
+    ///        applyPresetJson() does. Both are message-thread calls, like the state hooks.
+    bool savePresetToFile(const juce::File& file, juce::String& error) const;
+    bool loadPresetFromFile(const juce::File& file, juce::String& error);
+
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
     ///        effect, and "provisional" for a slot still playing the handoff's seeds. Nothing
@@ -257,11 +278,11 @@ private:
 
     /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
     /// program without divisions keeps the milliseconds its row stores. With
-    /// `skipRegisterPairedSides`, an end the user paired to a register is not written: a tempo
-    /// change must not replace their effect, while a program load (which clears the pairing)
-    /// still writes both ends.
+    /// `skipSidesNotFromProgram`, an end the user paired to a register or one an imported
+    /// preset supplied is not written: a tempo change must not replace their effect, while a
+    /// program load (which clears both) still writes both ends.
     void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
-                             bool skipRegisterPairedSides);
+                             bool skipSidesNotFromProgram);
 
     /// Publish the automated morph targets into the engine. Control thread work per
     /// block: atomic stores, no allocation.
@@ -331,6 +352,12 @@ private:
     /// The slot each end was last selected from, or -1. Atomic for the same reason as the
     /// program index: a selection can arrive while a block is running.
     std::array<std::atomic<int>, 2> m_registerForSide{};
+
+    /// Whether each end's values came from an imported preset rather than the current program
+    /// row. A tempo change must not re-resolve an imported pair's delays from a row that no
+    /// longer describes it, so both the write of the delays and the state's record of this
+    /// flag are needed. Plain bools: written from the message thread, like the bank.
+    std::array<bool, 2> m_importedEnd{};
 
     /// The host tempo, or the manual's 65 bpm default when the playhead reports none.
     /// Written from the block, read by the message-thread resolve.
