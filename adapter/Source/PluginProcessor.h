@@ -197,8 +197,9 @@ public:
     ///        are divisions of the tap and resolve as (60000 / bpm) / value, so the same
     ///        reading is a different number of milliseconds at a different tempo. The preset
     ///        fill takes every reading through this, so the law a check pins is the one the
-    ///        bank plays. The morph rates, feedbacks, depths and resonances wait for the
-    ///        per-effect role bindings.
+    ///        bank plays. The feedbacks, depths and resonances wait for the per-effect role
+    ///        bindings. A morph rate is not a slot value: it reaches MorphDurationMs and
+    ///        MorphCurve from a program row's two rates at load (`morphTiming`).
     static float presetControlValue(PresetControl control, int panelValue, double bpm);
 
     /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided

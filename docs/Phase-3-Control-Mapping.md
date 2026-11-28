@@ -263,7 +263,7 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 2 | OUTPUT | - | host output gain | Deviation, deliberate |
 | 3 | MOD FX LVL | `ModFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
 | 4 | ECHO FX LVL | `EchoFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
-| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; implemented at program load; per-end asymmetry only within tau 0.159-0.841 |
+| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; implemented at program load; per-end asymmetry only within tau 0.159-0.841; a reading is pair data, typed into the pair row, with no bank read-back |
 | 6 | ENVELOPE | `Envelope` | 1 -> 0 (off), 64 -> 1 (max sensitivity), linear | Chosen; 64 endpoint is an assumption |
 | 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen |
 | 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |

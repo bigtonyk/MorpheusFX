@@ -290,7 +290,26 @@ ECHO 1 entry pins a value only a tempo can produce: 28.85 ms at the 65 bpm the b
 with, read back from the selected slot's A delay. An echo reading reaches the bank now - a
 slot's cell is resolved at fill time, an un-stored slot follows a tempo change, a playing end's
 parameters are not rewritten, and a stored slot keeps the milliseconds it was stored with
-(`Phase-3-Engine-Wiring.md`). A reading for the morph rates, the feedbacks, the depths or the
+(`Phase-3-Engine-Wiring.md`).
+
+The morph rate is program-level data, not a slot value, and that is a decision rather than a
+gap left open. D6 gives it a law - two panel rates become one duration and one curve - but the
+law is the pair's: a slot holds one end's seventeen program parameters, and neither timing
+control is among them. So **the sheet's MORPH A/B cell has no bank read-back**: the fill walks
+the six controls whose transfer is written, so a number left in that cell fills no slot, and the
+coverage rule below refuses it, because a filled cell has to be pinned by a read-back through the
+bank and there is nothing here to read back from. A reading of a preset's morph rate would be
+typed into its pair row's rates in `buildPrograms()` instead - A's cell into the row's first
+rate, B's into the second - because a program load is what turns the pair's two rates into
+`MorphDurationMs` and `MorphCurve` (`Phase-3-Engine-Wiring.md`). The sheet keeps the panel value
+and the dump's MORPH A/B cell stays 0 even for a preset whose rate has been read, so the sheet
+and the dump disagree in that column by design. Nothing exercises that transcription yet: Pair
+1's 22 and 32 are working values, and the load's write in `MorphFXProgramCheck` (1334.0485 ms,
+curve 0.265844) proves the law and the write, not that a sheet reading would reach the row - no
+reading of the column has been taken. The cost is that this column cannot enter the verified
+record at all, so the dump's 512 cells top out at 480. A rate stored with the effect, as the
+original stores it, would have been pinnable through a slot; a `Register` holds engine values,
+and the timing exists only for a pair, which is why it does not. A reading for the feedbacks, the depths or the
 resonances stays on the sheet until the per-effect role bindings those need exist -
 transcribing it into the table alone would put a number in a slot that no parameter reads.
 

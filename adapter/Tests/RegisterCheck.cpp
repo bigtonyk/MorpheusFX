@@ -257,6 +257,22 @@ int main()
                         -1.0f),
           "the controls that need a role binding have no transfer yet");
 
+    // MORPH A/B is a different absence. Its law is decided (D6), but the law is the pair's -
+    // two rates become one duration and one curve - and a slot holds one end's seventeen
+    // program parameters, neither timing control among them. So the control has no transfer and
+    // the timing has no cell. Nothing below covers a reading: none has been taken for the
+    // column, and the coverage rule further down already refuses a filled cell with no
+    // read-back, so an empty column is not asserted here.
+    check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::MorphRate,
+                                                       17, 65.0),
+                    -1.0f),
+          "MORPH A/B has no transfer: presetControlValue refuses the control");
+    check(parameterSlot(MorphFX::ParameterId::MorphDurationMs) ==
+                  PluginProcessor::kProgramParameterCount &&
+              parameterSlot(MorphFX::ParameterId::MorphCurve) ==
+                  PluginProcessor::kProgramParameterCount,
+          "a slot has no cell for the morph timing");
+
     // Each transcribed value is read back through the bank, so a fill that stopped applying
     // the dump - or a reading transcribed into the wrong slot - fails here.
     for (const TranscribedValue& value : kTranscribedValues)

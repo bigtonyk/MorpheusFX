@@ -471,9 +471,11 @@ least 20 ms and at most 20 s, inside the parameter's own 1-30000 ms.
 the two parameters.
 
 **What a row carries.** `Program` gained the pair's two rates, A's then B's: the panel's
-MORPH A/B values, 0 meaning the row sets no timing. Pair 1 carries 22 and 32 as working values,
-not a reading - the sheet's MORPH A/B column is unread - so a load writes 1334.05 ms and the
-curve 0.266.
+MORPH A/B values, 0 meaning the row sets no timing. The rates are the pair's data, not a
+slot's: neither timing control is among a slot's seventeen program parameters, so a rate never
+enters `kPresetDump`, and a reading of the sheet's cell would be typed into a pair row by hand -
+nothing moves it from the sheet. Pair 1 carries 22 and 32 as working values, not a reading - the
+sheet's MORPH A/B column is unread - so a load writes 1334.0485 ms and the curve 0.265844.
 
 **Precedence (D11).** Duration and curve are inputs to the controller, not values it publishes,
 so the load's write is the last writer and automation afterwards wins, until the next load of

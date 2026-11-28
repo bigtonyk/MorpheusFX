@@ -171,6 +171,13 @@ enum class TransferLaw
 /// Every control whose transfer this build applies - `Phase-3-Control-Mapping.md` rows 1, 3,
 /// 4 and 6, then rows 7 and 8 - in the sheet's column order. Each entry names the parameter the
 /// reading lands in, so a reading reaches the same slot values a store would.
+///
+/// Row 5 (MORPH A/B) is absent on purpose. Its law is the pair's, not one end's: two rates
+/// become one duration and one curve, and neither timing control is among the seventeen
+/// program parameters, so a `Register` has no cell for a rate. A reading of that cell belongs
+/// in the pair row's rates (`Program::morphRates`), typed there by hand - it never goes into the
+/// dump, because the coverage check needs a filled cell to be pinned by a read-back through the
+/// bank, and the bank has no cell to read it back from.
 struct ControlTransfer
 {
     PresetControl control;
@@ -279,6 +286,26 @@ constexpr std::size_t kAmountSlot = programSlot(MorphFX::ParameterId::EnvelopeAm
 static_assert(kDestinationSlot < PluginProcessor::kProgramParameterCount &&
                   kAmountSlot < PluginProcessor::kProgramParameterCount,
               "the envelope destination and amount must be program parameters");
+
+/// A transfer fills a `Register` cell through programSlot(), and programSlot() answers
+/// kProgramParameterCount for an id it does not hold - one past the array. A row naming a
+/// morph control (MorphDurationMs, while row 5 was being decided) indexed past its cell and
+/// hung the check run instead of failing it, so a row that names no program parameter stops
+/// the build.
+constexpr bool transfersNameProgramParameters()
+{
+    for (const ControlTransfer& transfer : kControlTransfers)
+    {
+        if (programSlot(transfer.parameter) == PluginProcessor::kProgramParameterCount)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(transfersNameProgramParameters(),
+              "every control transfer lands in a program parameter: a row naming an id "
+              "outside kProgramParameters would index past a Register");
 
 /// Init, the Slapback working program, then one row per pair.
 constexpr std::size_t kProgramCount = 2 + kPairCount;
