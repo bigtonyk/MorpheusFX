@@ -96,6 +96,12 @@ fifteen values are still the neutral defaults, which is why they sound like `Ini
 they are named by pair number rather than by the original preset names, which stay a
 legal-review item.
 
+Two rows carry working values that exercise a path rather than state a setting, because no
+source has been read for them: Pair 1's echo divisions of 8 and 4 on both sides (the tempo
+path) and its morph rates of 22 and 32, which make a load write a 1334.05 ms duration and a
+0.266 curve (`Phase-3-Engine-Wiring.md`). Every other row sets no division and no timing, and
+leaves those controls where the host or the user put them.
+
 ## Verification
 
 `adapter/Tests/HostCheck.cpp` loads the built `.vst3`, asks the host wrapper for the
@@ -423,7 +429,8 @@ dropping the reset before the element is looked up failed both ignored paths.
 
 A project that stored nothing pays 1309 bytes for the parameters and the pairing element; the
 two stored slots add 653 bytes to it (1962), and the host check, which stores no register,
-reports 1944 bytes.
+reports 1949 bytes with its last program loaded - the morph timing a row with rates derives is a
+longer number in the state than the 1000 ms default, so the figure follows the program.
 
 #### Register names: numbers, decided
 

@@ -33,6 +33,21 @@ float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char s
         ->load();
 }
 
+/// A parameter that is not one side's: the morph timing the adapter owns.
+float globalValue(PluginProcessor& processor, MorphFX::ParameterId id)
+{
+    return processor.getValueTreeState().getRawParameterValue(PluginProcessor::parameterId(id))->load();
+}
+
+void setGlobal(PluginProcessor& processor, MorphFX::ParameterId id, float value)
+{
+    if (auto* parameter =
+            processor.getValueTreeState().getParameter(PluginProcessor::parameterId(id)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
 /// A playhead a check can move. The tempo is the only field the adapter reads: it captures it
 /// in processBlock and resolves on the message thread, which is what this drives.
 class FixedPlayHead final : public juce::AudioPlayHead
@@ -191,6 +206,54 @@ int main()
         // Leave the instance the editor block expects: Init, at the default tempo.
         processor.setCurrentProgram(0);
         processor.setHostTempo(65.0);
+    }
+
+    // A program's two morph rates are its timing (D6). The law is pinned first, at the
+    // panel's decades, at an asymmetry inside the curve's span and at both clamps, then the
+    // load: Pair 1's working rates 22 and 32 are 1 s leaving A and 0.334 s arriving at B, so
+    // the row writes 1334.05 ms and the curve 0.266.
+    {
+        const auto duration = [&processor] {
+            return globalValue(processor, MorphFX::ParameterId::MorphDurationMs);
+        };
+        const auto curve = [&processor] {
+            return globalValue(processor, MorphFX::ParameterId::MorphCurve);
+        };
+        const auto near = [](float value, float expected, float tolerance = 1.0e-4f) {
+            return std::abs(value - expected) <= tolerance;
+        };
+        const auto timing = [](int rateA, int rateB) {
+            return PluginProcessor::morphTiming(rateA, rateB);
+        };
+
+        check(near(timing(1, 1).durationMs, 20'000.0f, 0.01f) && near(timing(1, 1).curve, 0.5f),
+              "a rate is a ramp time: 1 and 1 are 10 s each, so the symmetric pair is straight");
+        check(near(timing(22, 22).durationMs, 2'000.0f, 0.01f) &&
+                  near(timing(43, 43).durationMs, 200.0f, 0.01f) &&
+                  near(timing(64, 64).durationMs, 20.0f, 0.01f),
+              "the panel spans three decades: 22 is 1 s, 43 is 0.1 s and 64 is 0.01 s");
+        check(near(timing(32, 22).durationMs, 1'334.05f, 0.01f) &&
+                  near(timing(32, 22).curve, 0.7342f) && near(timing(22, 32).curve, 0.2658f),
+              "an asymmetric pair sums its ramps, and the curve sets where the midpoint lands");
+        check(near(timing(1, 64).curve, 0.0f) && near(timing(64, 1).curve, 1.0f) &&
+                  near(timing(0, 0).durationMs, 20'000.0f, 0.01f),
+              "past the curve's 4-to-1/4 span the asymmetry clamps, and a rate off the panel "
+              "reads as 1");
+
+        processor.setCurrentProgram(2);
+        check(near(duration(), 1'334.05f, 0.01f) && near(curve(), 0.2658f),
+              "loading Pair 1 writes the timing its two rates name");
+
+        // Automation of the two controls outlives a load that sets no timing, and loading the
+        // same row again is still a load, so it writes its timing again (D11).
+        setGlobal(processor, MorphFX::ParameterId::MorphDurationMs, 750.0f);
+        processor.setCurrentProgram(1);
+        check(near(duration(), 750.0f, 0.01f),
+              "a program without rates leaves the duration the user set");
+        processor.setCurrentProgram(2);
+        check(near(duration(), 1'334.05f, 0.01f),
+              "and selecting the row with rates again writes them again");
+        processor.setCurrentProgram(0);
     }
 
     // The same selection through the editor. A pick in the popup ends in

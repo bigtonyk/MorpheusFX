@@ -263,7 +263,7 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 2 | OUTPUT | - | host output gain | Deviation, deliberate |
 | 3 | MOD FX LVL | `ModFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
 | 4 | ECHO FX LVL | `EchoFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
-| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; per-end asymmetry only within tau 0.159-0.841 |
+| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; implemented at program load; per-end asymmetry only within tau 0.159-0.841 |
 | 6 | ENVELOPE | `Envelope` | 1 -> 0 (off), 64 -> 1 (max sensitivity), linear | Chosen; 64 endpoint is an assumption |
 | 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen |
 | 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |
@@ -284,8 +284,9 @@ reports none) and a tempo change re-resolves them on an unpaired end; the preset
 a slot's cell the same way at fill time, a tempo change re-derives the slots the project has
 not stored into, a playing end's parameters are not rewritten, and a stored slot keeps its
 milliseconds. The echo transfer reads the dump only - a seed's echo value is a speculative
-division. Rows 5
-and 9-16 wait for the per-effect role bindings they name, and until then a reading for them
+division. Row 5 is implemented at the other end: `morphTiming()` derives the duration and the
+curve from a pair's two rates, and a program load writes them (`Phase-3-Engine-Wiring.md`).
+Rows 9-16 wait for the per-effect role bindings they name, and until then a reading for them
 cannot be transcribed.
 
 ## Deviations ledger

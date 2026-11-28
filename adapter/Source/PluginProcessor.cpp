@@ -57,6 +57,11 @@ struct Program
     /// Echo divisions against the tap: A's two lines, then B's. 0 means the row keeps the
     /// milliseconds it stores - the free mode D7 leaves open for a program without one.
     std::array<int, 4> divisions{};
+
+    /// The pair's two morph rates, A's then B's: the panel's MORPH A/B values, the A rate
+    /// being how quickly the morph leaves A and the B rate how quickly it arrives at B. 0
+    /// means the row sets no timing, so a load leaves MorphDurationMs and MorphCurve alone.
+    std::array<int, 2> morphRates{};
 };
 
 /// @brief What one side of a pair asks the envelope to move, and how far.
@@ -334,6 +339,11 @@ std::array<Program, kProgramCount> buildPrograms()
     // program data. Against the manual's default quarter-note tap (65 bpm, 923.08 ms) they
     // resolve to 115.38 and 230.77 ms, and the same divisions follow the host from there.
     programs[2].divisions = {8, 4, 8, 4};
+
+    // Pair 1 also carries the two morph rates the timing path is exercised through, 22 and 32:
+    // working values, not a reading (the sheet's MORPH A/B column is unread). They are 1 s
+    // leaving A and 0.334 s arriving at B, so a load writes 1334.05 ms and the curve 0.266.
+    programs[2].morphRates = {22, 32};
 
     return programs;
 }
@@ -807,6 +817,25 @@ void PluginProcessor::setCurrentProgram(int index)
     writeDelayDivisions(program.divisions, bpm, false);
     m_resolvedBpm.store(bpm, std::memory_order_relaxed);
 
+    // The row's two rates are the pair's morph timing: the duration and the curve the
+    // controller reads, which nothing in the audio path writes. A row without rates sets no
+    // timing and leaves the control where the host or the user put it - the free case a
+    // division of 0 leaves open too.
+    if (program.morphRates[0] > 0 && program.morphRates[1] > 0)
+    {
+        const MorphTiming timing = morphTiming(program.morphRates[0], program.morphRates[1]);
+        const std::array<MorphFX::ParameterId, 2> ids{MorphFX::ParameterId::MorphDurationMs,
+                                                     MorphFX::ParameterId::MorphCurve};
+        const std::array<float, 2> derived{timing.durationMs, timing.curve};
+        for (std::size_t i = 0; i < ids.size(); ++i)
+        {
+            if (auto* parameter = m_state.getParameter(parameterId(ids[i])))
+            {
+                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(ids[i], derived[i]));
+            }
+        }
+    }
+
     m_currentProgram.store(index, std::memory_order_relaxed);
 
     // The ends now hold a row from the table, not a slot from the bank: whatever pairing was
@@ -833,6 +862,32 @@ float PluginProcessor::delayMsForDivision(int division, double bpm)
     const float tapMs = static_cast<float>(60000.0 / bpm);
     return juce::jlimit(info->minValue, info->maxValue,
                         tapMs / static_cast<float>(division));
+}
+
+PluginProcessor::MorphTiming PluginProcessor::morphTiming(int rateA, int rateB)
+{
+    // D6: a rate is a ramp time, 10 s at 1 down to 0.01 s at 64 - three decades over the
+    // panel. A rate off the panel cannot be a panel value, so it reads as the nearest end.
+    const auto rampSeconds = [](int rate) {
+        const double value = static_cast<double>(juce::jlimit(1, 64, rate));
+        return std::pow(10.0, 1.0 - 3.0 * (value - 1.0) / 63.0);
+    };
+
+    const double leavingA = rampSeconds(rateA);
+    const double arrivingB = rampSeconds(rateB);
+    const double total = leavingA + arrivingB;
+    const double tau = leavingA / total;
+
+    // The curve is the power skew that crosses halfway at `tau`. The control spans exponents
+    // 4 to 1/4, so an asymmetry outside tau 0.159-0.841 clamps rather than extrapolating.
+    const double curve = tau < 0.5
+                             ? 0.5 + (std::log(0.5) / std::log(1.0 - tau) - 1.0) / 6.0
+                             : 0.5 - (std::log(0.5) / std::log(tau) - 1.0) / 6.0;
+
+    // The duration needs no clamp: two ramps sum to at least 20 ms and at most 20 s, which is
+    // inside the parameter's own 1-30000 ms.
+    return {static_cast<float>(1000.0 * total),
+            juce::jlimit(0.0f, 1.0f, static_cast<float>(curve))};
 }
 
 void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,

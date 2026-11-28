@@ -206,6 +206,19 @@ public:
     ///        with no tempo there is nothing to resolve, so both return -1.
     static float delayMsForDivision(int division, double bpm);
 
+    /// @brief The morph timing a pair's two panel rates name (`Phase-3-Control-Mapping.md`
+    ///        D6): the summed ramp time and the curve that crosses halfway at the fraction of
+    ///        the travel the A rate spends leaving A. Rates are the panel's 1-64 and are
+    ///        clamped to it, so a rate off the panel reads as 1. The curve is clamped to 0-1,
+    ///        because the control only spans exponents 4 to 1/4; the duration needs no clamp,
+    ///        since two ramps sum to 20 ms-20 s, inside the parameter's 1-30000 ms.
+    struct MorphTiming
+    {
+        float durationMs;
+        float curve;
+    };
+    static MorphTiming morphTiming(int rateA, int rateB);
+
     /// @brief Record the tempo divisions resolve against and re-resolve the current program's
     ///        echoes when it changed. processBlock feeds it from the playhead (through
     ///        handleAsyncUpdate, so no parameter is written on the audio thread); it is public

@@ -452,3 +452,47 @@ every host line are unchanged.
   pairing and writes both ends.
 - **No tap-tempo control.** The tap is the host's quarter note; 65 bpm is the fallback.
 - **Nothing is listened to.** These are parameter reads, not renders.
+
+## Morph timing (ids 10, 11)
+
+D6 turns the original's two morph rates into one duration and one curve, and a program load is
+what writes them. The law, from `Phase-3-Control-Mapping.md`:
+
+    t(r)       = 10^(1 - 3*(r - 1)/63) seconds   // 1 -> 10 s, 22 -> 1 s, 43 -> 0.1 s, 64 -> 0.01 s
+    durationMs = 1000 * (t(rA) + t(rB))
+    tau        = t(rA) / (t(rA) + t(rB))
+    curve      = tau < 0.5 ? 0.5 + (ln(0.5)/ln(1 - tau) - 1)/6
+                           : 0.5 - (ln(0.5)/ln(tau) - 1)/6
+
+The curve is clamped to 0-1, which is what happens beyond tau 0.159-0.841, where the control's
+4-to-1/4 span runs out. The duration is not clamped and does not need to be: two ramps sum to at
+least 20 ms and at most 20 s, inside the parameter's own 1-30000 ms.
+`PluginProcessor::morphTiming()` is the one place the law lives; a load calls it once and writes
+the two parameters.
+
+**What a row carries.** `Program` gained the pair's two rates, A's then B's: the panel's
+MORPH A/B values, 0 meaning the row sets no timing. Pair 1 carries 22 and 32 as working values,
+not a reading - the sheet's MORPH A/B column is unread - so a load writes 1334.05 ms and the
+curve 0.266.
+
+**Precedence (D11).** Duration and curve are inputs to the controller, not values it publishes,
+so the load's write is the last writer and automation afterwards wins, until the next load of
+any row - including the same row again. A row without rates writes neither, which is the free
+case and leaves a host's or a user's values in place. A state recall re-derives nothing: the
+saved parameters are the patch, and the program index is a record.
+
+**What is verified.** `MorphFXProgramCheck` pins the law at the panel's decades (1/1 -> 20 s,
+22/22 -> 2 s, 43/43 -> 200 ms, 64/64 -> 20 ms), at an asymmetry inside the span (32/22 ->
+1334.05 ms and curve 0.7342, its mirror 0.2658) and at both clamps (1/64 -> 0, 64/1 -> 1), then
+the load itself: Pair 1 writes 1334.05 ms and 0.266, an automated 750 ms survives a load of a row
+without rates, and re-selecting Pair 1 writes its timing again. `progbox=ok`, `registers=ok` and
+every host line are unchanged.
+
+**What this slice does not do.**
+
+- **The pair table's rates are placeholders.** Only Pair 1 carries them; the other rows set no
+  timing and leave the control where it is.
+- **The mirrored morph and the reverse direction** (D6's two deviations) are unchanged: the
+  reverse direction reuses the same curve, and a rate pair beyond about 5:1 clamps.
+- **Nothing is listened to.** Whether a derived timing matches the original is a judgement about
+  sound, not arithmetic.
