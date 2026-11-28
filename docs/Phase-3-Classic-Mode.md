@@ -243,12 +243,15 @@ first, so position means nothing. **A cell the dump fills wins over the seed of 
 `kPresetDump`, which stays the verified record: coverage sees three filled cells, and a reading
 for a cell that already has a seed replaces it in the bank without editing the handoff.
 
-The seeds reach only the four linear controls. The echo columns resolve from the dump alone: a
+The seeds reach only the four level controls. The echo columns resolve from the dump alone: a
 seed's echo value is a speculative division, and resolving it at the tempo would retune every
-slot's delay, so a slot whose echo cell no source states keeps the neutral milliseconds. What the source describes structurally rather than
-quoting as a panel value still reaches the slots: the seven sides the matrix records an envelope
-role for take their destination and amount from the pair table, which is why eight of the 32
-slots differ from neutral even where a seed does not reach a parameter.
+slot's delay, so a slot whose echo cell no source states keeps the neutral milliseconds. The
+register check pins that half of the rule too: 2A's handoff row carries ECHO 1 = 40, and the
+slot must play 0 ms rather than the 23.08 ms those 40 would become. What the source describes
+structurally rather than quoting as a panel value still reaches the slots: the seven sides the
+matrix records an envelope role for take their destination and amount from the pair table,
+which is why eight of the 32 slots differ from neutral even where a seed does not reach a
+parameter.
 
 Provisional is said out loud, not implied. Each panel's heading - now a label rather than painted
 text - reads `A - morph end (provisional)` while that end plays a slot still holding its shipped

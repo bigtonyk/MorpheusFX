@@ -156,11 +156,12 @@ public:
     ///        provisional today, because only one cell has a reading.
     bool registerIsProvisional(std::size_t slot) const;
 
-    /// @brief The effect a slot ships with, as the dump fills it against `bpm` (default: the
-    ///        manual's 65 bpm tap, the tempo the build starts with). A selection plays the
-    ///        same values through the parameters; this is for callers that need the slot's own
-    ///        contents, and out-of-range slots return the neutral effect.
-    static Register shippedRegister(std::size_t slot, double bpm = 65.0);
+    /// @brief The effect a slot ships with, as the dump fills it against `bpm`. The tempo is
+    ///        required rather than defaulted: a slot's echo reading is a division, so a
+    ///        difference from the tempo the caller means would be silent. A selection plays
+    ///        the same values through the parameters; this is for callers that need the slot's
+    ///        own contents, and out-of-range slots return the neutral effect.
+    static Register shippedRegister(std::size_t slot, double bpm);
 
     /// @brief Task 4's preset sheet: the panel's sixteen controls, in the sheet's column
     ///        order. The bank is built from these cells.
@@ -191,12 +192,13 @@ public:
     static int presetDumpCell(std::size_t slot, PresetControl control);
 
     /// @brief The engine value one panel reading becomes through its control's transfer, or
-    ///        -1 for a control whose transfer this build does not have yet. The linear
-    ///        controls (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE; ECHO 1
-    ///        and ECHO 2 are divisions of the tap and resolve as (60000 / bpm) / value, so the
-    ///        same reading is a different number of milliseconds at a different tempo. The
-    ///        morph rates, feedbacks, depths and resonances wait for the per-effect role
-    ///        bindings.
+    ///        -1 for a control whose transfer this build does not have yet. The level controls
+    ///        (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE; ECHO 1 and ECHO 2
+    ///        are divisions of the tap and resolve as (60000 / bpm) / value, so the same
+    ///        reading is a different number of milliseconds at a different tempo. The preset
+    ///        fill takes every reading through this, so the law a check pins is the one the
+    ///        bank plays. The morph rates, feedbacks, depths and resonances wait for the
+    ///        per-effect role bindings.
     static float presetControlValue(PresetControl control, int panelValue, double bpm);
 
     /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided

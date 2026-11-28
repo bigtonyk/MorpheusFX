@@ -170,8 +170,9 @@ int main()
     for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
     {
         const PluginProcessor::Register played = slotAsPlayed(processor, 'b', slot);
+        // At the 65 bpm the build starts with, which is the tempo this instance plays.
         const PluginProcessor::Register shipped =
-            PluginProcessor::shippedRegister(static_cast<std::size_t>(slot));
+            PluginProcessor::shippedRegister(static_cast<std::size_t>(slot), 65.0);
         for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
         {
             if (!sameSlotValue(processor, i, played[i], shipped[i], 'b'))
@@ -206,6 +207,14 @@ int main()
               sameValue(parameterValue(processor, MorphFX::ParameterId::Envelope, 'b'),
                         55.0f / 63.0f),
           "a reading wins over the seed of the same cell (10B MIX 17, not 42)");
+
+    // The other half of the seed rule: an echo cell is a division of the tap, and only a
+    // reading names one. 2A's handoff row carries ECHO 1 = 40, which the slot must not play:
+    // the neutral delay stays, rather than (60000 / 65) / 40 = 23.08 ms that nobody read.
+    (void) processor.selectRegister('b', 1);
+    const float twoAEcho = parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b');
+    check(sameValue(twoAEcho, 0.0f) && !sameValue(twoAEcho, 60'000.0f / 65.0f / 40.0f),
+          "a seed's echo value never reaches a slot (2A keeps 0 ms, not its seeded 40)");
 
     check(processor.registerIsProvisional(0) && processor.registerIsProvisional(25),
           "a slot still playing its shipped values is provisional");
@@ -388,7 +397,7 @@ int main()
     check(sameValue(restored31[0], kSlapbackBEndDelayMs), "slot 31 keeps its delay");
     const PluginProcessor::Register restoredEmpty = slotAsPlayed(restored, 'a', 7);
     check(sameSlotValue(restored, 0, restoredEmpty[0],
-                        PluginProcessor::shippedRegister(7)[0], 'a'),
+                        PluginProcessor::shippedRegister(7, 65.0)[0], 'a'),
           "a slot nobody stored into still holds the preset it ships with");
     check(state.getSize() > freshState.getSize() + 300,
           "the stored slots add their values to the state");
@@ -437,7 +446,7 @@ int main()
                         kSlapbackDelayMs),
               "while its parameters still recall");
         const PluginProcessor::Register slot = slotAsPlayed(aged, 'b', 5);
-        check(sameSlotValue(aged, 0, slot[0], PluginProcessor::shippedRegister(5)[0], 'b'),
+        check(sameSlotValue(aged, 0, slot[0], PluginProcessor::shippedRegister(5, 65.0)[0], 'b'),
               "and the bank holds the presets it ships with");
     }
 
@@ -492,7 +501,7 @@ int main()
         }
         const PluginProcessor::Register slot = slotAsPlayed(truncated, 'a', 5);
         check(sameValue(slot[0], 300.0f), "a truncated slot keeps the values it carries");
-        const PluginProcessor::Register shipped = PluginProcessor::shippedRegister(5);
+        const PluginProcessor::Register shipped = PluginProcessor::shippedRegister(5, 65.0);
         bool missingFilled = true;
         for (std::size_t i = 1; i < PluginProcessor::kProgramParameterCount; ++i)
         {

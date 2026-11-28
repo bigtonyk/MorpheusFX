@@ -1569,9 +1569,10 @@ int main(int argc, char** argv)
             // through the same function that builds the bank, not re-derived here. Slot 5 is
             // preset 6A, which no source fills today, so it currently equals the neutral
             // effect - the check must not depend on that staying true.
+            // The tempo is the one a hosted instance starts with: no playhead has moved it.
             constexpr int kTruncatedSlot = 5;
             const PluginProcessor::Register shipped =
-                PluginProcessor::shippedRegister(kTruncatedSlot);
+                PluginProcessor::shippedRegister(kTruncatedSlot, 65.0);
 
             juce::MemoryBlock baseState;
             baseline->getStateInformation(baseState);

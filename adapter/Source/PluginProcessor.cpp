@@ -150,34 +150,36 @@ static_assert(PluginProcessor::kNumRegisters == 2 * kPairCount,
 
 constexpr PresetDump unread{};
 
-/// The linear controls whose transfer this build applies: panel 1 to 0 and 64 to 1
-/// (`Phase-3-Control-Mapping.md` rows 1, 3, 4 and 6). Each entry names the parameter the
+/// What a panel reading becomes, which also decides where the reading may come from.
+///
+/// `Level`: the panel's 1 is the parameter's 0 and its 64 is 1. A seed fills an unread cell,
+/// because the value is a level in the same unit a reading would be.
+/// `TapDivision`: the panel value divides a quarter-note tap, so it needs the tempo. Only a
+/// reading names a division: a seed's is speculative, and resolving it would retune every
+/// slot's delay.
+enum class TransferLaw
+{
+    Level,
+    TapDivision
+};
+
+/// Every control whose transfer this build applies - `Phase-3-Control-Mapping.md` rows 1, 3,
+/// 4 and 6, then rows 7 and 8 - in the sheet's column order. Each entry names the parameter the
 /// reading lands in, so a reading reaches the same slot values a store would.
 struct ControlTransfer
 {
     PresetControl control;
     MorphFX::ParameterId parameter;
+    TransferLaw law;
 };
 
 constexpr ControlTransfer kControlTransfers[]{
-    {PresetControl::Mix, MorphFX::ParameterId::Mix},
-    {PresetControl::ModFxLevel, MorphFX::ParameterId::ModFxLevel},
-    {PresetControl::EchoFxLevel, MorphFX::ParameterId::EchoFxLevel},
-    {PresetControl::Envelope, MorphFX::ParameterId::Envelope},
-};
-
-/// The two echo columns, whose panel value is a division of the tap rather than a 1-64 level.
-/// Unlike the linear four they are filled from the dump alone, never from a seed: see
-/// `presetEffect`.
-struct EchoTransfer
-{
-    PresetControl control;
-    MorphFX::ParameterId parameter;
-};
-
-constexpr EchoTransfer kEchoTransfers[]{
-    {PresetControl::Echo1, MorphFX::ParameterId::DelayTimeAMs},
-    {PresetControl::Echo2, MorphFX::ParameterId::DelayTimeBMs},
+    {PresetControl::Mix, MorphFX::ParameterId::Mix, TransferLaw::Level},
+    {PresetControl::ModFxLevel, MorphFX::ParameterId::ModFxLevel, TransferLaw::Level},
+    {PresetControl::EchoFxLevel, MorphFX::ParameterId::EchoFxLevel, TransferLaw::Level},
+    {PresetControl::Envelope, MorphFX::ParameterId::Envelope, TransferLaw::Level},
+    {PresetControl::Echo1, MorphFX::ParameterId::DelayTimeAMs, TransferLaw::TapDivision},
+    {PresetControl::Echo2, MorphFX::ParameterId::DelayTimeBMs, TransferLaw::TapDivision},
 };
 
 /// Phase 3 task 4's preset dump: one row per slot, row i being slot i. Rows 0-15 are presets
@@ -443,8 +445,9 @@ const std::array<PresetDump, PluginProcessor::kNumRegisters>& seedDump()
     return rows;
 }
 
-/// The panel value a slot's control is played at: a verified reading where task 4's dump has
-/// one, else the handoff's seed, else 0 for a cell nothing states.
+/// The panel value a slot's level control is played at: a verified reading where task 4's dump
+/// has one, else the handoff's seed, else 0 for a cell nothing states. An echo column does not
+/// come through here - its law is a division, and only a reading names one.
 int slotPanelValue(std::size_t slot, PresetControl control)
 {
     const std::size_t column = controlColumn(control);
@@ -469,8 +472,9 @@ PluginProcessor::Register neutralEffect()
 /// quote stays neutral, and the pair's documented envelope assignment is program data rather
 /// than a panel reading, so it comes from the pair table.
 ///
-/// The echo columns resolve against `bpm` at fill time. They read the dump only: a seed's echo
-/// value is a speculative division, and resolving it would retune every slot's delay.
+/// A control whose law is `TapDivision` resolves against `bpm` at fill time and takes its value
+/// from the dump alone: a seed's echo value is a speculative division, and resolving it would
+/// retune every slot's delay.
 PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
 {
     PluginProcessor::Register values = neutralEffect();
@@ -485,21 +489,13 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
     // one has nowhere in the slot to put the number and is left at the neutral value.
     for (const ControlTransfer& transfer : kControlTransfers)
     {
-        const int reading = slotPanelValue(slot, transfer.control);
+        const int reading = transfer.law == TransferLaw::TapDivision
+                                ? PluginProcessor::presetDumpCell(slot, transfer.control)
+                                : slotPanelValue(slot, transfer.control);
         if (reading > 0)
         {
             values[programSlot(transfer.parameter)] =
                 PluginProcessor::presetControlValue(transfer.control, reading, bpm);
-        }
-    }
-
-    for (const EchoTransfer& echo : kEchoTransfers)
-    {
-        const int division = PluginProcessor::presetDumpCell(slot, echo.control);
-        if (division > 0)
-        {
-            values[programSlot(echo.parameter)] =
-                PluginProcessor::delayMsForDivision(division, bpm);
         }
     }
 
@@ -954,20 +950,20 @@ int PluginProcessor::presetDumpCell(std::size_t slot, PresetControl control)
 
 float PluginProcessor::presetControlValue(PresetControl control, int panelValue, double bpm)
 {
-    if (control == PresetControl::Echo1 || control == PresetControl::Echo2)
-    {
-        // The panel value is the division of a quarter-note tap, so the engine value depends
-        // on the tempo in force, not on a fixed curve.
-        return delayMsForDivision(panelValue, bpm);
-    }
-
     for (const ControlTransfer& transfer : kControlTransfers)
     {
-        if (transfer.control == control)
+        if (transfer.control != control)
         {
-            // One law for all four: the panel's 1 is the parameter's 0 and its 64 is 1.
-            return (static_cast<float>(panelValue) - 1.0f) / 63.0f;
+            continue;
         }
+        if (transfer.law == TransferLaw::TapDivision)
+        {
+            // The panel value is the division of a quarter-note tap, so the engine value
+            // depends on the tempo in force, not on a fixed curve.
+            return delayMsForDivision(panelValue, bpm);
+        }
+        // One law for the four levels: the panel's 1 is the parameter's 0 and its 64 is 1.
+        return (static_cast<float>(panelValue) - 1.0f) / 63.0f;
     }
     return -1.0f;
 }
@@ -980,9 +976,13 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
     }
 
     // Provisional means a value the slot plays came from the handoff rather than a reading.
-    // A control with no transfer plays nothing, so its seed does not make the slot provisional.
+    // Only a level's seed reaches the slot, so only a level's seed can make it provisional.
     for (const ControlTransfer& transfer : kControlTransfers)
     {
+        if (transfer.law != TransferLaw::Level)
+        {
+            continue;
+        }
         const std::size_t column = controlColumn(transfer.control);
         if (kPresetDump[slot][column] == 0 && seedDump()[slot][column] > 0)
         {
