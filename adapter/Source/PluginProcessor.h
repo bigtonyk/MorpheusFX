@@ -138,12 +138,19 @@ public:
     int getNumFactoryPrograms() const;
 
     /// @brief The source's user bank: 32 registers, each one effect - the seventeen program
-    ///        parameters in kProgramParameters order - with the two ends paired freely from
-    ///        it. The slots ship holding the 32 presets in panel order (slot n is nA, slot
-    ///        16+n is nB), filled from task 4's dump wherever a source states a value and, for
-    ///        the cells it does not, from the handoff's provisional seeds.
+    ///        parameters in kProgramParameters order, then the effect's panel MORPH rate at
+    ///        kRegisterRateIndex - with the two ends paired freely from it. The slots ship
+    ///        holding the 32 presets in panel order (slot n is nA, slot 16+n is nB), filled
+    ///        from task 4's dump wherever a source states a value and, for the cells it does
+    ///        not, from the handoff's provisional seeds.
+    ///
+    ///        The rate is the one slot value that is not an engine parameter. The source
+    ///        stores it with the effect, so it belongs here rather than in a pair row; it
+    ///        reaches MorphDurationMs and MorphCurve only when both ends are slots that carry
+    ///        one, because the timing is the pair's. 0 means the slot states no rate.
     static constexpr std::size_t kNumRegisters = 32;
-    using Register = std::array<float, kProgramParameterCount>;
+    static constexpr std::size_t kRegisterRateIndex = kProgramParameterCount;
+    using Register = std::array<float, kProgramParameterCount + 1>;
 
     /// @brief The slot one end is playing, or -1 when that end does not come from the bank:
     ///        a new instance, or a factory program selected since.
@@ -198,8 +205,10 @@ public:
     ///        reading is a different number of milliseconds at a different tempo. The preset
     ///        fill takes every reading through this, so the law a check pins is the one the
     ///        bank plays. The feedbacks, depths and resonances wait for the per-effect role
-    ///        bindings. A morph rate is not a slot value: it reaches MorphDurationMs and
-    ///        MorphCurve from a program row's two rates at load (`morphTiming`).
+    ///        bindings. A morph rate has no transfer either, because it names no engine
+    ///        parameter: it is a panel value stored in the slot's own cell, and a pair's two
+    ///        rates become MorphDurationMs and MorphCurve when both ends are selected
+    ///        (`morphTiming`).
     static float presetControlValue(PresetControl control, int panelValue, double bpm);
 
     /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided
@@ -219,6 +228,20 @@ public:
         float curve;
     };
     static MorphTiming morphTiming(int rateA, int rateB);
+
+    /// @brief The pair of panel rates a timing came from, or {0, 0} when there is none.
+    ///
+    /// The inverse of `morphTiming()`: D6 makes the curve the fraction of the travel spent
+    /// leaving A and the duration the sum of the two ramp times, so both rates are
+    /// recoverable. Only on the panel's 1-64 grid, though: a timing that a pair of rate steps
+    /// does not reproduce exactly (an imported document, a hand-set control, a pair clamped
+    /// at the asymmetry window) has no rate pair and reports 0 rather than a nearby number.
+    struct MorphRates
+    {
+        int a{0};
+        int b{0};
+    };
+    static MorphRates morphRates(float durationMs, float curve);
 
     /// @brief Record the tempo divisions resolve against and re-resolve the current program's
     ///        echoes when it changed. processBlock feeds it from the playhead (through
@@ -257,12 +280,19 @@ public:
     /// @brief Pair one end freely: write that register's seventeen values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor
     ///        and the DSP read, so the bank adds storage and no second copy of the patch.
+    ///        When the other end is also a slot and both carry a rate, the pair's morph timing
+    ///        is written too; a single selection leaves the timing alone, because the curve
+    ///        and duration describe the pair, not one end of it. A rate the slot ships with is
+    ///        its provisional seed, not a reading, and it takes part: the slot plays the seed,
+    ///        and nothing else would set a factory pair's timing.
     /// @return false for a side other than 'a'/'b' or a slot outside the bank.
     bool selectRegister(char side, int index);
 
     /// @brief Store one end's current effect into a slot, overwriting it. Registers are
     ///        recycled, not appended, so there is no cap to hit. The end keeps playing what
-    ///        it played; the slot is a copy, not a selection.
+    ///        it played; the slot is a copy, not a selection. The slot also keeps the pair's
+    ///        morph rate for this end when the current timing is exactly a pair of panel rates
+    ///        (`morphRates`), and records 0 when it is not.
     /// @return false for a side other than 'a'/'b' or a slot outside the bank.
     bool storeRegister(char side, int index);
 
@@ -283,6 +313,11 @@ private:
     /// program load (which clears both) still writes both ends.
     void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
                              bool skipSidesNotFromProgram);
+
+    /// Write a pair's morph timing from its two panel rates: the duration and the curve the
+    /// controller reads. One place for the write, so a program load and a register selection
+    /// cannot derive the timing differently.
+    void writeMorphTiming(int rateA, int rateB);
 
     /// Publish the automated morph targets into the engine. Control thread work per
     /// block: atomic stores, no allocation.

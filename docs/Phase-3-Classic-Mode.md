@@ -218,7 +218,8 @@ factory rows and no saved row, and saving after the reload dropped the element.
 
 Task 6 starts with the storage the source actually has. `PluginProcessor` holds
 `kNumRegisters` = 32 slots, each a `Register` - the seventeen program parameters of one
-effect, in `kProgramParameters` order - and the two ends are paired freely from it. The slots
+effect, in `kProgramParameters` order, plus the effect's panel MORPH rate - and the two ends
+are paired freely from it. The slots
 ship holding the original's 32 presets in the panel's own order: slot n holds preset nA and
 slot 16+n holds nB, the two banks the front panel numbers.
 
@@ -292,26 +293,53 @@ slot's cell is resolved at fill time, an un-stored slot follows a tempo change, 
 parameters are not rewritten, and a stored slot keeps the milliseconds it was stored with
 (`Phase-3-Engine-Wiring.md`).
 
-The morph rate is program-level data, not a slot value, and that is a decision rather than a
-gap left open. D6 gives it a law - two panel rates become one duration and one curve - but the
-law is the pair's: a slot holds one end's seventeen program parameters, and neither timing
-control is among them. So **the sheet's MORPH A/B cell has no bank read-back**: the fill walks
-the six controls whose transfer is written, so a number left in that cell fills no slot, and the
-coverage rule below refuses it, because a filled cell has to be pinned by a read-back through the
-bank and there is nothing here to read back from. A reading of a preset's morph rate would be
-typed into its pair row's rates in `buildPrograms()` instead - A's cell into the row's first
-rate, B's into the second - because a program load is what turns the pair's two rates into
-`MorphDurationMs` and `MorphCurve` (`Phase-3-Engine-Wiring.md`). The sheet keeps the panel value
-and the dump's MORPH A/B cell stays 0 even for a preset whose rate has been read, so the sheet
-and the dump disagree in that column by design. Nothing exercises that transcription yet: Pair
-1's 22 and 32 are working values, and the load's write in `MorphFXProgramCheck` (1334.0485 ms,
-curve 0.265844) proves the law and the write, not that a sheet reading would reach the row - no
-reading of the column has been taken. The cost is that this column cannot enter the verified
-record at all, so the dump's 512 cells top out at 480. A rate stored with the effect, as the
-original stores it, would have been pinnable through a slot; a `Register` holds engine values,
-and the timing exists only for a pair, which is why it does not. A reading for the feedbacks, the depths or the
-resonances stays on the sheet until the per-effect role bindings those need exist -
-transcribing it into the table alone would put a number in a slot that no parameter reads.
+The morph rate is the one panel value that is not a program parameter, and the earlier
+program-level-only decision has been reversed: the source stores a rate with each effect, so a
+slot carries one in its own cell (`kRegisterRateIndex`, after the seventeen values). The fill
+treats it like every other cell - a reading wins over the handoff's seed - so all 32 slots ship
+with a rate today (24, 32 or 48, from the seed table) while the dump's MORPH A/B column stays 0,
+because no reading has been taken. D6's law is still the pair's: selecting both ends writes
+`MorphDurationMs` and `MorphCurve` from the two selected slots' rates, and one end alone leaves
+the timing alone, because a duration and a curve describe a pair. A program row's own rates still
+write it at load, and that path is unchanged.
+
+The seeds take part. Selecting two factory slots writes a timing from their provisional rates,
+which is the rule the level seeds already follow: a slot plays what it ships with, and the chooser
+calls it `provisional`. The rate differs from an ECHO seed in the one way that matters here - the
+panel value is exactly what the slot stores, so no transfer stands between the seed and the cell,
+while an echo seed would have to bake a tempo into milliseconds. Keeping the rate seeds out would
+leave a selected pair on the previous program's timing, which neither slot names and which
+`storeRegister` would then record as one slot's rate.
+
+The dump's 512 cells are therefore all representable now, where the earlier decision left the
+MORPH column outside the record and cost 32 of them. A rate reading also has a read-back shape:
+the coverage rule accepts a MORPH A/B cell only through a `TranscribedRate` entry, and
+`rateReadsBack()` proves it by selecting the slot as one end and a known-rate slot as the other
+and comparing the resulting duration and curve with D6's law. The entry table is empty because no
+rate has been read, but the read-back itself is exercised against 1A's shipped 32 beside 1B's 24
+and refuses 31, so the path is not dead; filling a cell is refused until its entry is added and
+that pair check passes.
+The store side is `morphRates()`, the inverse of D6: a store keeps this end's rate only when the
+pair's current timing is exactly one a pair of panel steps produces, and records 0 for an
+imported or hand-set timing off that grid, or for a pair clamped at the asymmetry window, rather
+than a nearby number nobody set. The state carries the rate as a `morphRate` attribute on a
+stored row; a row written before the attribute existed reads as 0, because that build neither
+stored nor applied a rate.
+
+`MorphFXRegisterCheck` pins the behaviour: a shipped slot carries its seed rate (1A 32, 1B 24);
+one selected end leaves the timing where it was; the second writes D6's 1137.134220 ms and
+0.665486423 for 32/24 (both slots still provisional, so the seeds are what it used); the inverse recovers 22/32 from Pair 1's timing and returns 0 for an
+800 ms/0.5 pair and for a pair clamped at the asymmetry window; a store from Pair 1 keeps 22,
+and the slot selected beside 1B's 24 writes 1803.085722 ms; the rate read-back accepts 1A's 32
+beside 1B's 24 and refuses 31; and the rate survives the state, because the same pair reloads
+and writes that timing again. Run at this tree:
+`MorphFXRegisterCheck` 91 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
+PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
+also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
+relinking both plugin artefacts. A reading for the
+feedbacks, the depths or the resonances stays on the sheet until the per-effect role bindings
+those need exist - transcribing it into the table alone would put a number in a slot that no
+parameter reads.
 
 `Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
 rows and 16 columns, in the same order, filled from
@@ -558,10 +586,14 @@ morph controls; the pairing cleared and the program index kept; eight refused do
 leaving every parameter unchanged, with the version refusal naming the version; an unknown key
 accepted; absolute delays surviving a tempo change and a project save/reload; and a file
 round trip. Run at this tree: `MorphFXPresetCheck` 30 PASS / 0 FAIL (`preset=ok`, exit 0),
-with `MorphFXRegisterCheck` still 81 PASS (`registers=ok`) and `MorphFXProgramCheck` still 41
-PASS (`progbox=ok`). The checks construct the editor, but nobody opened either file dialog: the
+with `MorphFXRegisterCheck` passing (`registers=ok`; 81 when this slice landed) and
+`MorphFXProgramCheck` still 41 PASS (`progbox=ok`). The checks construct the editor, but nobody opened either file dialog: the
 chooser callbacks, the `.mfxp` extension being appended and the refusal alert are not exercised.
-The build is Debug only; the VST3 and standalone were not rebuilt for this slice.
+The same tree builds through `build/all_build.bat` with exit 0: the plugin targets recompiled
+`PresetSchema.cpp`, `PluginEditor.cpp` and `PluginProcessor.cpp` and relinked the VST3
+(`MorphFX.vst3`) and the standalone (`MorphFX.exe`), so the slice compiles outside the console
+checks; `DelayTest` was already current and reported no work, as the core is not part of this
+change. The build is Debug only.
 
 What it does not do: there is no preset browser, name or factory preset library - these are
 files, exported and imported one at a time - and the HaloLoop reader is Phase 5, so the schema

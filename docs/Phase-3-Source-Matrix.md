@@ -64,7 +64,7 @@ documented range. A blank means this project has no counterpart.
 | 2 | OUTPUT | Output level of the mix signal | - | Verified behaviour; no counterpart (host output gain covers it) |
 | 3 | MOD FX LVL | Level of the modulation portion; 1 = off | - | Verified behaviour; **no counterpart** |
 | 4 | ECHO FX LVL | Level of the echo portion; 1 = off | - | Verified behaviour; **no counterpart** |
-| 5 | MORPH A/B | Morph rate, 1 = 10 s, 64 = 0.01 s; independent per effect and stored | `MorphDurationMs` (1-30000 ms) + `MorphPosition` | Verified behaviour; duration mapping is an **Assumption**; per-end rates absent |
+| 5 | MORPH A/B | Morph rate, 1 = 10 s, 64 = 0.01 s; independent per effect and stored | `MorphDurationMs` (1-30000 ms) + `MorphCurve` | Verified behaviour; duration mapping is an **Assumption**; a slot carries its effect's rate and a pair's two rates are applied |
 | 6 | ENVELOPE | Dynamic sensitivity, 1 = off, 64 = max, derived from the left input when both are used | - | Verified behaviour; **no counterpart** (no envelope follower in the core) |
 | 7 | ECHO 1 / | Rhythmic division of the tapped interval: with a whole-note tap, 4 = quarters, 8 = eighths, ... 64 = sixty-fourths; default tap is a quarter note at 65 bpm; tap up to 28 s | `DelayTimeAMs` (0-2000 ms) | Verified source behaviour; **Assumption**: free-running ms, no tempo sync |
 | 8 | ECHO 2 / | Same, for the second delay line | `DelayTimeBMs` (0-2000 ms) | As above |

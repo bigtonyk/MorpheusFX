@@ -13,6 +13,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -33,6 +34,30 @@ float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char s
     return processor.getValueTreeState()
         .getRawParameterValue(PluginProcessor::programParameterId(id, side))
         ->load();
+}
+
+/// A parameter that is not one side's: the morph timing the adapter owns.
+float globalValue(PluginProcessor& processor, MorphFX::ParameterId id)
+{
+    return processor.getValueTreeState()
+        .getRawParameterValue(PluginProcessor::parameterId(id))
+        ->load();
+}
+
+void setGlobal(PluginProcessor& processor, MorphFX::ParameterId id, float value)
+{
+    if (auto* parameter =
+            processor.getValueTreeState().getParameter(PluginProcessor::parameterId(id)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
+/// A timing is written and read through a 1-30000 ms parameter, where one float step is a
+/// hundredth of a millisecond; the curve is a 0-1 control at float width.
+bool near(float value, float expected, float tolerance)
+{
+    return std::abs(value - expected) <= tolerance;
 }
 
 /// Compare a slot's value with the effect it ships with, at the resolution of the parameter
@@ -66,6 +91,30 @@ PluginProcessor::Register slotAsPlayed(PluginProcessor& processor, char side, in
     PluginProcessor::Register values{};
     readSide(processor, side, values);
     return values;
+}
+
+/// The read-back of a slot's MORPH A/B cell. A rate has no parameter of its own, so the read
+/// is the pair's timing: select the slot as one end and a slot of known rate as the other, and
+/// compare the duration and curve with D6's law for the two panel values. The timing is set to
+/// a value no pair produces first, so a slot whose rate is 0 - one whose selection writes no
+/// timing - cannot read back as the expected pair.
+bool rateReadsBack(PluginProcessor& processor, int slot, int partnerSlot, int panelValue,
+                   int partnerValue)
+{
+    processor.setCurrentProgram(0);
+    setGlobal(processor, MorphFX::ParameterId::MorphDurationMs, 1234.0f);
+    setGlobal(processor, MorphFX::ParameterId::MorphCurve, 0.37f);
+    if (!processor.selectRegister('a', slot) || !processor.selectRegister('b', partnerSlot))
+    {
+        return false;
+    }
+
+    const PluginProcessor::MorphTiming expected =
+        PluginProcessor::morphTiming(panelValue, partnerValue);
+    return near(globalValue(processor, MorphFX::ParameterId::MorphDurationMs),
+                expected.durationMs, 0.01f) &&
+           near(globalValue(processor, MorphFX::ParameterId::MorphCurve), expected.curve,
+                1.0e-5f);
 }
 
 /// The state as XML, so a path can be built that this build's writer never produces.
@@ -119,6 +168,23 @@ constexpr TranscribedValue kTranscribedValues[]{
     // 10B Choir: the manual quotes MIX as 17 of 64; (17 - 1) / 63 = 16/63.
     {25, PluginProcessor::PresetControl::Mix, MorphFX::ParameterId::Mix, 16.0f / 63.0f},
 };
+
+/// One MORPH A/B reading. The rate has no parameter to read back through, so the entry names
+/// the known-rate slot the pin is paired with as well as the value: the read-back is that
+/// pair's duration and curve. The slot under test is selected as end A and `partnerSlot` as
+/// end B, so the expected pair is `panelValue` and `partnerValue` in that order.
+struct TranscribedRate
+{
+    int slot;
+    int panelValue;
+    int partnerSlot;
+    int partnerValue;
+};
+
+/// Empty because no MORPH A/B reading has been taken. A filled rate cell needs an entry here,
+/// exactly as a filled program cell needs one in kTranscribedValues above; the coverage rule
+/// below refuses the column until the reading is recorded and its pair read-back passes.
+constexpr std::array<TranscribedRate, 0> kTranscribedRates{};
 
 std::size_t parameterSlot(MorphFX::ParameterId id)
 {
@@ -257,12 +323,10 @@ int main()
                         -1.0f),
           "the controls that need a role binding have no transfer yet");
 
-    // MORPH A/B is a different absence. Its law is decided (D6), but the law is the pair's -
-    // two rates become one duration and one curve - and a slot holds one end's seventeen
-    // program parameters, neither timing control among them. So the control has no transfer and
-    // the timing has no cell. Nothing below covers a reading: none has been taken for the
-    // column, and the coverage rule further down already refuses a filled cell with no
-    // read-back, so an empty column is not asserted here.
+    // MORPH A/B is not a transfer to a program parameter; it is a panel value the source stores
+    // with the effect, so it has a cell of its own in the slot. The law is still the pair's -
+    // two rates become one duration and one curve - so a selection writes the timing only when
+    // both ends are slots that carry a rate.
     check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::MorphRate,
                                                        17, 65.0),
                     -1.0f),
@@ -271,7 +335,72 @@ int main()
                   PluginProcessor::kProgramParameterCount &&
               parameterSlot(MorphFX::ParameterId::MorphCurve) ==
                   PluginProcessor::kProgramParameterCount,
-          "a slot has no cell for the morph timing");
+          "neither timing control is one of the slot's seventeen program values");
+
+    {
+        // The seed table gives every slot a rate; the first pair (1A, 1B) is 32 and 24. The
+        // rate is the slot's eighteenth value, after the seventeen program parameters.
+        const PluginProcessor::Register firstA = PluginProcessor::shippedRegister(0, 65.0);
+        const PluginProcessor::Register firstB = PluginProcessor::shippedRegister(16, 65.0);
+        check(sameValue(firstA[PluginProcessor::kRegisterRateIndex], 32.0f) &&
+                  sameValue(firstB[PluginProcessor::kRegisterRateIndex], 24.0f),
+              "a slot ships with its preset's morph rate in its own cell");
+
+        // One end alone cannot state a pair's timing. After the second selection both rates are
+        // known, and D6's values for 32 and 24 are written.
+        PluginProcessor pair;
+        pair.setCurrentProgram(0);
+        const float untouched = globalValue(pair, MorphFX::ParameterId::MorphDurationMs);
+        check(pair.selectRegister('a', 0) &&
+                  sameValue(globalValue(pair, MorphFX::ParameterId::MorphDurationMs), untouched),
+              "one selected end leaves the pair's timing alone");
+        check(pair.selectRegister('b', 16) &&
+                  near(globalValue(pair, MorphFX::ParameterId::MorphDurationMs),
+                       1137.134220f, 0.01f) &&
+                  near(globalValue(pair, MorphFX::ParameterId::MorphCurve), 0.665486423f,
+                       1.0e-5f),
+              "two selected slots with rates write the timing their two rates name");
+
+        // The inverse is the store's read-back: a timing D6 produced returns the pair, and a
+        // timing between rate steps - an imported document, a hand-set control - returns none.
+        const PluginProcessor::MorphTiming derived =
+            PluginProcessor::morphTiming(22, 32);
+        const PluginProcessor::MorphRates rates =
+            PluginProcessor::morphRates(derived.durationMs, derived.curve);
+        const PluginProcessor::MorphRates offGrid = PluginProcessor::morphRates(800.0f, 0.5f);
+        const PluginProcessor::MorphTiming clamped = PluginProcessor::morphTiming(1, 64);
+        const PluginProcessor::MorphRates clampedRates =
+            PluginProcessor::morphRates(clamped.durationMs, clamped.curve);
+        check(rates.a == 22 && rates.b == 32,
+              "a timing a rate pair produces inverts to that pair");
+        check(offGrid.a == 0 && offGrid.b == 0 && clampedRates.a == 0 && clampedRates.b == 0,
+              "a timing between rate steps, or clamped at the asymmetry window, has no rate");
+
+        // Storing Pair 1's A end keeps its 22 (program index 2 is the row that carries the
+        // rates; Slapback sets no timing): the slot, selected beside the 1B slot's 24, must
+        // write the timing of 22 and 24 - not the 1334 ms the pair had before.
+        PluginProcessor kept;
+        kept.setCurrentProgram(2);
+        check(kept.storeRegister('a', 5), "an end whose timing is a rate pair stores");
+        check(kept.selectRegister('a', 5) && kept.selectRegister('b', 16) &&
+                  near(globalValue(kept, MorphFX::ParameterId::MorphDurationMs),
+                       1803.085722f, 0.01f) &&
+                  near(globalValue(kept, MorphFX::ParameterId::MorphCurve), 0.470696131f,
+                       1.0e-5f),
+              "the stored slot kept the 22 its timing came from");
+
+        // And it travels in the state: reload over a different timing, then select the same
+        // pair, and the stored rate is what writes the timing again.
+        juce::MemoryBlock saved;
+        kept.getStateInformation(saved);
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+        reloaded.setCurrentProgram(0);
+        check(reloaded.selectRegister('a', 5) && reloaded.selectRegister('b', 16) &&
+                  near(globalValue(reloaded, MorphFX::ParameterId::MorphDurationMs),
+                       1803.085722f, 0.01f),
+              "the stored rate travels in the state with the slot");
+    }
 
     // Each transcribed value is read back through the bank, so a fill that stopped applying
     // the dump - or a reading transcribed into the wrong slot - fails here.
@@ -283,9 +412,31 @@ int main()
                   PluginProcessor::parameterName(value.parameter));
     }
 
+    // No dump cell holds a MORPH A/B reading yet, so the rate read-back is exercised against
+    // the seed the bank plays: 1A ships 32 beside 1B's 24, and the pair's timing must be the
+    // law's. The wrong value shows the read-back is not vacuous - the slot holds 32, not 31.
+    {
+        PluginProcessor rates;
+        check(rateReadsBack(rates, 0, 16, 32, 24),
+              "a slot's rate reads back through the pair's timing (1A 32 beside 1B 24)");
+        check(!rateReadsBack(rates, 0, 16, 31, 24),
+              "the rate read-back refuses a panel value the slot does not hold");
+    }
+
+    // Each transcribed rate is read back the same way, so a filled MORPH A/B cell cannot be
+    // left unpinned once its entry is added.
+    for (const TranscribedRate& value : kTranscribedRates)
+    {
+        PluginProcessor rates;
+        check(rateReadsBack(rates, value.slot, value.partnerSlot, value.panelValue,
+                            value.partnerValue),
+              "slot " + juce::String(value.slot + 1) + " plays the transcribed MORPH A/B " +
+                  juce::String(value.panelValue));
+    }
+
     // A reading cannot land in the dump without a read-back: every filled cell needs an entry
-    // above, whether its control has a transfer yet or not. Without this, a transcribed cell
-    // would change the bank with nothing checking it.
+    // above, whether its control has a transfer or not. Without this, a transcribed cell would
+    // change the bank with nothing checking it.
     int unpinnedCells = 0;
     for (std::size_t slot = 0; slot < PluginProcessor::kNumRegisters; ++slot)
     {
@@ -300,9 +451,23 @@ int main()
             }
 
             bool pinned = false;
-            for (const TranscribedValue& value : kTranscribedValues)
+            if (control == PluginProcessor::PresetControl::MorphRate)
             {
-                pinned = pinned || (value.slot == static_cast<int>(slot) && value.control == control);
+                // The rate has no parameter; its read-back is the pair's timing, so the entry
+                // records the slot and the value, and the loop above proves the pair.
+                for (const TranscribedRate& rate : kTranscribedRates)
+                {
+                    pinned = pinned || (rate.slot == static_cast<int>(slot) &&
+                                        rate.panelValue == panelValue);
+                }
+            }
+            else
+            {
+                for (const TranscribedValue& value : kTranscribedValues)
+                {
+                    pinned = pinned ||
+                             (value.slot == static_cast<int>(slot) && value.control == control);
+                }
             }
             if (!pinned)
             {

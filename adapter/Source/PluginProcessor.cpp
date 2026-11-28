@@ -173,12 +173,10 @@ enum class TransferLaw
 /// 4 and 6, then rows 7 and 8 - in the sheet's column order. Each entry names the parameter the
 /// reading lands in, so a reading reaches the same slot values a store would.
 ///
-/// Row 5 (MORPH A/B) is absent on purpose. Its law is the pair's, not one end's: two rates
-/// become one duration and one curve, and neither timing control is among the seventeen
-/// program parameters, so a `Register` has no cell for a rate. A reading of that cell belongs
-/// in the pair row's rates (`Program::morphRates`), typed there by hand - it never goes into the
-/// dump, because the coverage check needs a filled cell to be pinned by a read-back through the
-/// bank, and the bank has no cell to read it back from.
+/// Row 5 (MORPH A/B) is absent because it names no engine parameter. Its law is the pair's,
+/// not one end's: two rates become one duration and one curve. The value therefore lands in
+/// the slot's own cell (`kRegisterRateIndex`) and the pair takes it in `selectRegister()`,
+/// not through a transfer here.
 struct ControlTransfer
 {
     PresetControl control;
@@ -542,6 +540,12 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
         bSide ? kPairPrograms[pair].b : kPairPrograms[pair].a;
     values[kDestinationSlot] = static_cast<float>(assignment.destination);
     values[kAmountSlot] = assignment.amount;
+
+    // MORPH A/B is the one panel control whose target is not a program parameter. The source
+    // stores it with the effect, so the reading (or the seed) sits in the slot's own cell and
+    // only becomes the pair's timing when both ends are selected.
+    values[PluginProcessor::kRegisterRateIndex] =
+        static_cast<float>(slotPanelValue(slot, PresetControl::MorphRate));
     return values;
 }
 
@@ -852,17 +856,7 @@ void PluginProcessor::setCurrentProgram(int index)
     // division of 0 leaves open too.
     if (program.morphRates[0] > 0 && program.morphRates[1] > 0)
     {
-        const MorphTiming timing = morphTiming(program.morphRates[0], program.morphRates[1]);
-        const std::array<MorphFX::ParameterId, 2> ids{MorphFX::ParameterId::MorphDurationMs,
-                                                     MorphFX::ParameterId::MorphCurve};
-        const std::array<float, 2> derived{timing.durationMs, timing.curve};
-        for (std::size_t i = 0; i < ids.size(); ++i)
-        {
-            if (auto* parameter = m_state.getParameter(parameterId(ids[i])))
-            {
-                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(ids[i], derived[i]));
-            }
-        }
+        writeMorphTiming(program.morphRates[0], program.morphRates[1]);
     }
 
     m_currentProgram.store(index, std::memory_order_relaxed);
@@ -918,6 +912,59 @@ PluginProcessor::MorphTiming PluginProcessor::morphTiming(int rateA, int rateB)
     // inside the parameter's own 1-30000 ms.
     return {static_cast<float>(1000.0 * total),
             juce::jlimit(0.0f, 1.0f, static_cast<float>(curve))};
+}
+
+PluginProcessor::MorphRates PluginProcessor::morphRates(float durationMs, float curve)
+{
+    const double total = static_cast<double>(durationMs) / 1000.0;
+    // D6 sums two ramps of 0.01-10 s, and the curve's skew only spans the asymmetry window.
+    // Outside that span no pair of panel rates produced the timing.
+    if (!std::isfinite(total) || !std::isfinite(curve) || total < 0.02 || total > 20.0)
+    {
+        return {};
+    }
+
+    // Invert the curve: it gives the fraction of the travel spent leaving A, on both sides of
+    // the halfway point. The two branch formulas are `morphTiming`'s solved for tau, and a
+    // finite curve in 0-1 keeps tau inside the asymmetry window (0.159-0.841), so neither rate
+    // can come out as a zero-length ramp.
+    const double c = static_cast<double>(juce::jlimit(0.0f, 1.0f, curve));
+    const double tau = c >= 0.5 ? 1.0 - std::pow(0.5, 1.0 / (1.0 + 6.0 * (c - 0.5)))
+                                : std::pow(0.5, 1.0 / (1.0 + 6.0 * (0.5 - c)));
+
+    const auto rateOf = [](double seconds) {
+        return juce::jlimit(1, 64, juce::roundToInt(22.0 - 21.0 * std::log10(seconds)));
+    };
+
+    MorphRates rates;
+    rates.a = rateOf(tau * total);
+    rates.b = rateOf((1.0 - tau) * total);
+
+    // Only a timing the recovered pair reproduces is a rate pair; a timing between steps (an
+    // imported document, a hand-set control) has no rate and must not store a nearby one. The
+    // tolerance is float resolution, far below the roughly 4.7% one rate step moves a ramp.
+    const MorphTiming reproduced = morphTiming(rates.a, rates.b);
+    if (std::abs(reproduced.durationMs - durationMs) > 0.1f ||
+        std::abs(reproduced.curve - curve) > 1.0e-4f)
+    {
+        return {};
+    }
+    return rates;
+}
+
+void PluginProcessor::writeMorphTiming(int rateA, int rateB)
+{
+    const MorphTiming timing = morphTiming(rateA, rateB);
+    const std::array<MorphFX::ParameterId, 2> ids{MorphFX::ParameterId::MorphDurationMs,
+                                                 MorphFX::ParameterId::MorphCurve};
+    const std::array<float, 2> derived{timing.durationMs, timing.curve};
+    for (std::size_t i = 0; i < ids.size(); ++i)
+    {
+        if (auto* parameter = m_state.getParameter(parameterId(ids[i])))
+        {
+            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(ids[i], derived[i]));
+        }
+    }
 }
 
 void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
@@ -1063,7 +1110,8 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
     }
 
     // Provisional means a value the slot plays came from the handoff rather than a reading.
-    // Only a level's seed reaches the slot, so only a level's seed can make it provisional.
+    // A level's seed reaches the slot, and so does the morph rate's; an echo column does not
+    // (a seed's division is speculative), so it is not consulted.
     for (const ControlTransfer& transfer : kControlTransfers)
     {
         if (transfer.law != TransferLaw::Level)
@@ -1076,7 +1124,8 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
             return true;
         }
     }
-    return false;
+    const std::size_t rateColumn = controlColumn(PresetControl::MorphRate);
+    return kPresetDump[slot][rateColumn] == 0 && seedDump()[slot][rateColumn] > 0;
 }
 
 juce::String PluginProcessor::describeRegister(int index) const
@@ -1159,6 +1208,28 @@ bool PluginProcessor::selectRegister(char side, int index)
                                                              std::memory_order_relaxed);
     // This end is the register's effect now, not an imported pair's.
     m_importedEnd[static_cast<std::size_t>(which)] = false;
+
+    // The timing belongs to the pair: it is written once both ends are slots and both carry a
+    // rate. A single selection cannot state it, so it leaves the two controls alone - the same
+    // case a program row without rates leaves open. A factory slot's rate is its provisional
+    // seed and counts: the slot plays the seed, and keeping it out here would leave the pair
+    // on a program's timing that neither selected slot names.
+    const int other =
+        m_registerForSide[static_cast<std::size_t>(1 - which)].load(std::memory_order_relaxed);
+    if (other >= 0)
+    {
+        const auto rateOf = [this](int slot) {
+            return juce::roundToInt(
+                m_registers[static_cast<std::size_t>(slot)][kRegisterRateIndex]);
+        };
+        const int rateThis = rateOf(index);
+        const int rateOther = rateOf(other);
+        if (rateThis > 0 && rateOther > 0)
+        {
+            writeMorphTiming(which == 0 ? rateThis : rateOther,
+                             which == 0 ? rateOther : rateThis);
+        }
+    }
     return true;
 }
 
@@ -1178,6 +1249,13 @@ bool PluginProcessor::storeRegister(char side, int index)
     {
         slot[i] = source[i]->load(std::memory_order_relaxed);
     }
+
+    // The effect's morph rate travels with it. The pair's timing is what the end currently
+    // plays, and `morphRates` recovers this end's rate from it only on the panel's grid, so an
+    // imported or hand-set timing stores 0 rather than a nearby number nobody set.
+    const MorphRates rates = morphRates(m_durationValue->load(std::memory_order_relaxed),
+                                        m_curveValue->load(std::memory_order_relaxed));
+    slot[kRegisterRateIndex] = static_cast<float>(which == 0 ? rates.a : rates.b);
 
     // The store is the record, not the values: a slot stored back unchanged is still the
     // user's, and has to survive a save that way or it would read as provisional again.
@@ -1412,6 +1490,9 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                 child->setAttribute("p" + juce::String(static_cast<int>(i)),
                                     static_cast<double>(values[i]));
             }
+            // The rate is a panel integer, not one of the seventeen program values.
+            child->setAttribute("morphRate",
+                                juce::roundToInt(values[kRegisterRateIndex]));
         }
 
         copyXmlToBinary(*xml, destData);
@@ -1465,6 +1546,12 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
                         "p" + juce::String(static_cast<int>(i)),
                         static_cast<double>(slot[i])));
                 }
+
+                // A row written before the rate existed says nothing, and then the slot has
+                // no rate: that build did not apply one, so defaulting to the shipped seed
+                // would credit the slot with a number its user never played.
+                slot[kRegisterRateIndex] =
+                    static_cast<float>(child->getIntAttribute("morphRate", 0));
 
                 // A row is the user's slot, whatever it holds: this is what keeps a slot
                 // stored back unchanged from reading as provisional again after a reload.
