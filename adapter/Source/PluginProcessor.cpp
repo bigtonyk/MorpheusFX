@@ -76,12 +76,36 @@ struct EnvelopeAssignment
     float amount;
 };
 
-/// @brief One pair from `docs/Phase-3-Source-Matrix.md`: a neutral name and two sides.
+/// @brief What one side's RESONANCE 1 and RESONANCE 2 play, where its source says. D3 makes
+///        RESONANCE a role rather than a parameter: a tap mix, a tuning or a filter cutoff
+///        depending on the effect, and nothing at all on a side whose effect has no such part.
+///        `None` is that nothing - the cell is not played, so a number in it is not a value the
+///        bank can use.
+enum class ResonanceRole
+{
+    None,
+    FilterCutoff
+};
+
+/// What one side's two cells name. A side names one cutoff at most, and none does today: the
+/// filter is one per side, so a side naming both cells would have the second overwrite the
+/// first. Nothing enforces it, because the fill writes whichever cells the table names and no
+/// row needs two.
+struct ResonanceAssignment
+{
+    ResonanceRole resonance1 = ResonanceRole::None;
+    ResonanceRole resonance2 = ResonanceRole::None;
+};
+
+/// @brief One pair from `docs/Phase-3-Source-Matrix.md`: a neutral name, two sides' envelope
+///        assignments, and the role each side's two RESONANCE controls play.
 struct PairProgram
 {
     const char* name;
     EnvelopeAssignment a;
     EnvelopeAssignment b;
+    ResonanceAssignment aResonance;
+    ResonanceAssignment bResonance;
 };
 
 constexpr std::size_t kPairCount = 16;
@@ -125,15 +149,34 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
     {"Pair 11", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
     // 12 Sweep A: "envelope decreasing glide depth" - the only sign the manual states.
     {"Pair 12", {MorphFX::EnvelopeDestination::LfoDepth, -1.0f}, {kNoDestination, 0.0f}},
-    // 13 Shadow B: "a dynamic lo-pass filter used as master tone control".
-    {"Pair 13", {kNoDestination, 0.0f}, {MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}},
-    // 14 Cycloid A: "dynamic stereo lo-pass filter across the outputs".
-    {"Pair 14", {MorphFX::EnvelopeDestination::FilterCutoff, 1.0f}, {kNoDestination, 0.0f}},
+    // 13 Shadow B: "a dynamic lo-pass filter used as master tone control" - RESONANCE 2 is that
+    // filter's cutoff. A's cross-resonance modulator and the high-cut filters in its feedback
+    // paths are other filters this engine does not have, so A's cells play nothing.
+    {"Pair 13",
+     {kNoDestination, 0.0f},
+     {MorphFX::EnvelopeDestination::FilterCutoff, 1.0f},
+     {},
+     {ResonanceRole::None, ResonanceRole::FilterCutoff}},
+    // 14 Cycloid A: "dynamic stereo lo-pass filter across the outputs"; B: the cross-mix echoes
+    // feed it instead. RESONANCE 1 and 2 are the left and right cutoffs, and the engine has one
+    // filter per end, so only the left is wired; the right stays in the deviations ledger.
+    {"Pair 14",
+     {MorphFX::EnvelopeDestination::FilterCutoff, 1.0f},
+     {kNoDestination, 0.0f},
+     {ResonanceRole::FilterCutoff, ResonanceRole::None},
+     {ResonanceRole::FilterCutoff, ResonanceRole::None}},
     // 15 Blean A: "envelope detune".
     {"Pair 15", {MorphFX::EnvelopeDestination::LfoDepth, 1.0f}, {kNoDestination, 0.0f}},
     // 16 Fractal: the description page was not read.
     {"Pair 16", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
 }};
+
+/// What a slot's side is wired to. Out-of-range slots are the caller's to refuse.
+const ResonanceAssignment& sideResonance(std::size_t slot)
+{
+    return slot >= kPairCount ? kPairPrograms[slot - kPairCount].bResonance
+                              : kPairPrograms[slot].aResonance;
+}
 
 using PresetControl = PluginProcessor::PresetControl;
 
@@ -552,6 +595,25 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
         bSide ? kPairPrograms[pair].b : kPairPrograms[pair].a;
     values[kDestinationSlot] = static_cast<float>(assignment.destination);
     values[kAmountSlot] = assignment.amount;
+
+    // RESONANCE is a role (D3): a side whose source describes a filter plays one of its cells as
+    // that filter's cutoff, and every other side plays neither, so a seeded number there stays
+    // on the sheet rather than moving a filter the effect does not have.
+    const auto writeCutoff = [&](PresetControl control, ResonanceRole role) {
+        if (role != ResonanceRole::FilterCutoff)
+        {
+            return;
+        }
+        const int reading = slotPanelValue(slot, control);
+        if (reading > 0)
+        {
+            values[programSlot(MorphFX::ParameterId::FilterCutoffHz)] =
+                PluginProcessor::resonanceCutoffHz(reading);
+        }
+    };
+    const ResonanceAssignment& resonance = sideResonance(slot);
+    writeCutoff(PresetControl::Resonance1, resonance.resonance1);
+    writeCutoff(PresetControl::Resonance2, resonance.resonance2);
 
     // FEEDBACK 1 and FEEDBACK 2 are the second pair law: one value cannot say where the loop
     // gain goes, so the slot's two cells together write three gains. A cell neither the dump
@@ -1151,6 +1213,17 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue,
     return -1.0f;
 }
 
+float PluginProcessor::resonanceCutoffHz(int panelValue)
+{
+    // D3's one implemented role: where the source names a filter, a RESONANCE cell is its
+    // cutoff. The cutoff parameter is the panel's whole span - 20 Hz at 1 and 20 kHz at 64 - and
+    // the law is geometric like the rates, so a third of the way is 200 Hz and two thirds 2 kHz.
+    // The panel is clamped as the other panel laws clamp it; no cell can hold a value that needs
+    // it, because the dump's cells are 1-64 by construction.
+    const int step = juce::jlimit(1, 64, panelValue);
+    return static_cast<float>(20.0 * std::pow(1000.0, (step - 1) / 63.0));
+}
+
 PluginProcessor::FeedbackGains PluginProcessor::feedbackGains(int feedback1, int feedback2)
 {
     // D5: FEEDBACK 1's per-effect meanings - a gain, a total level, an input/feedback mix -
@@ -1202,7 +1275,16 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
             return true;
         }
     }
-    return false;
+    // A side the source gives a filter plays a seeded RESONANCE cell through the cutoff law, so
+    // that seed reaches the slot too; a side with no role plays neither cell, whatever it holds.
+    const ResonanceAssignment& resonance = sideResonance(slot);
+    const auto seededRoleReachesSlot = [&](PresetControl control, ResonanceRole role) {
+        const std::size_t column = controlColumn(control);
+        return role != ResonanceRole::None && kPresetDump[slot][column] == 0 &&
+               seedDump()[slot][column] > 0;
+    };
+    return seededRoleReachesSlot(PresetControl::Resonance1, resonance.resonance1) ||
+           seededRoleReachesSlot(PresetControl::Resonance2, resonance.resonance2);
 }
 
 bool PluginProcessor::registerRateIsClamped(std::size_t slot) const

@@ -232,7 +232,12 @@ and ECHO 2, each a division of the tap, (60000 / bpm) / value; RATE 1 and RATE 2
 geometric 0.1-100 Hz span clamped to the core's 20 Hz, so panel 22 is 1 Hz and 50-64 all play
 20 Hz; and DEPTH 1 and DEPTH 2, each a geometric 0.1-2000 ms span, so panel 1 is 0.1 ms, 22 is
 2.71 ms and 64 is the parameter's 2 s top - D10's endpoints are chosen, because the source
-states no depth value at all. A slot playing the clamp says so: the panel has no value that
+states no depth value at all. RESONANCE is a role rather than a transfer (D3): the three sides
+whose source describes a filter play one of their cells as its cutoff - Shadow B's RESONANCE 2,
+Cycloid A's and B's RESONANCE 1 - through `resonanceCutoffHz()`, over the cutoff parameter's own
+20 Hz-20 kHz geometrically, so panel 28 is 386.14 Hz. No other side plays either cell, and
+Cycloid's right-hand cutoff has no counterpart: the engine has one filter per end. A slot
+playing the clamp says so: the panel has no value that
 names 20 Hz (49 is 19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies and the chooser's
 summary appends `(rate clamped at 20 Hz)` - `provisional (rate clamped at 20 Hz)` for a factory
 slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored. FEEDBACK 1 and FEEDBACK 2
@@ -263,7 +268,8 @@ for a cell that already has a seed replaces it in the bank without editing the h
 
 The seeds reach the ten controls whose law passes one: the four levels, RATE 1 and RATE 2,
 DEPTH 1 and DEPTH 2, and FEEDBACK 1 and FEEDBACK 2, because a rate, a depth or a feedback seed
-is a panel value with no tempo in it and the law is the same one a reading takes. The echo columns resolve from the dump alone: a seed's echo value is a
+is a panel value with no tempo in it and the law is the same one a reading takes, and the three
+role-bound RESONANCE cells take their seeds through the cutoff law. The echo columns resolve from the dump alone: a seed's echo value is a
 speculative division, and resolving it at the tempo would retune every slot's delay, so a slot
 whose echo cell no source states keeps the neutral milliseconds. The
 register check pins that half of the rule too: 2A's handoff row carries ECHO 1 = 40, and the
@@ -360,14 +366,20 @@ the wrong way round. The depth law is pinned at both ends and at 43 - 1 is 0.1 m
 73.68063 (a linear law would say 1333) and 64 is 2000 - and 1B's shipped 22 and 32 play
 2.714418 ms and 13.073138 ms on `LfoDepthMs` and `Lfo2DepthMs`, which fails if a column reaches
 the other depth's parameter; swapping the two targets failed exactly that one check, and a
-linear span in the law's place failed it and the law check.
+linear span in the law's place failed it and the law check. The role is pinned the same way: a
+RESONANCE cell plays the cutoff's own 20 Hz-20 kHz (1 is 20 Hz, 22 is 200, 43 is 2 kHz, 64 is
+20 kHz); Shadow B's RESONANCE 2 = 28 and Cycloid A's and B's RESONANCE 1 = 28 all play
+386.139546 Hz, where the other cells those sides hold - 24 and 30 - would play 249.04 and 480.82;
+every other slot leaves the parameter at its 1000 Hz default, so a sweep of all 32 counts
+exactly three that move; and swapping the two tables' cells failed exactly that role check.
 Run at this tree:
-`MorphFXRegisterCheck` 106 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
+`MorphFXRegisterCheck` 109 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
 PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
 also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
-relinking both plugin artefacts. A reading for the
-resonances stays on the sheet until the per-effect role bindings they need exist - transcribing
-one into the table alone would put a number in a slot that no parameter reads.
+relinking both plugin artefacts. A reading for a resonance on a side with no role stays on the
+sheet: the cell has no target, so the fill never plays it. The coverage rule does not refuse
+such a reading - it pins whatever is transcribed - so the role table is the gate, and the sweep
+above is what shows the bank's cutoff has not moved.
 
 `Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
 rows and 16 columns, in the same order, filled from

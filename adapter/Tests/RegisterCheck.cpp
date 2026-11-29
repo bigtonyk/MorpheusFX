@@ -71,7 +71,11 @@ bool near(float value, float expected, float tolerance)
 }
 
 /// Compare a slot's value with the effect it ships with, at the resolution of the parameter
-/// that carries it: a selection writes through a parameter, which snaps to its own step.
+/// that carries it: a selection writes through a parameter, so it snaps to the parameter's
+/// step, and a logarithmic one loses a relative float step on the way out - the cutoff at
+/// 480.82 Hz reads back 9e-5 low, which an absolute 1e-6 would call a different value. The
+/// tolerance is that relative step plus the interval, far tighter than any wrong value and
+/// looser than the round trip.
 bool sameSlotValue(PluginProcessor& processor,
                    std::size_t index,
                    float played,
@@ -82,7 +86,9 @@ bool sameSlotValue(PluginProcessor& processor,
         PluginProcessor::programParameterId(PluginProcessor::kProgramParameters[index], side));
     const float interval =
         parameter != nullptr ? parameter->getNormalisableRange().interval : 0.0f;
-    const float tolerance = interval > 0.0f ? 0.5f * interval + 1.0e-6f : 1.0e-6f;
+    const float magnitude = std::abs(shipped) > 1.0f ? std::abs(shipped) : 1.0f;
+    const float tolerance =
+        (interval > 0.0f ? 0.5f * interval : 0.0f) + 1.0e-6f * magnitude;
     return std::abs(played - shipped) <= tolerance;
 }
 
@@ -301,6 +307,41 @@ int main()
               near(parameterValue(processor, MorphFX::ParameterId::Lfo2DepthMs, 'b'),
                    13.073138f, 1.0e-5f),
           "a slot plays its preset's DEPTH 1 and DEPTH 2 through the geometric law");
+
+    // RESONANCE is a role, not a transfer (D3): the three sides whose source describes a filter
+    // play one of their cells as the cutoff, over the cutoff parameter's own 20 Hz-20 kHz.
+    // Shadow B (slot 28) uses RESONANCE 2 = 28, Cycloid A and B (13, 29) use RESONANCE 1 = 28, so
+    // all three play 386.139546 Hz. Each side's other cell holds 24 or 30, which would play
+    // 249.04 or 480.82 - and is not played at all.
+    {
+        PluginProcessor roles;
+        check(near(PluginProcessor::resonanceCutoffHz(1), 20.0f, 1.0e-4f) &&
+                  near(PluginProcessor::resonanceCutoffHz(22), 200.0f, 1.0e-4f) &&
+                  near(PluginProcessor::resonanceCutoffHz(43), 2000.0f, 1.0e-3f) &&
+                  near(PluginProcessor::resonanceCutoffHz(64), 20000.0f, 1.0e-2f),
+              "a RESONANCE cell plays the cutoff's own 20 Hz-20 kHz geometrically");
+
+        const auto cutoffOf = [&roles](int slot) {
+            (void) roles.selectRegister('b', slot);
+            return parameterValue(roles, MorphFX::ParameterId::FilterCutoffHz, 'b');
+        };
+        const float shadowB = cutoffOf(28);
+        const float cycloidA = cutoffOf(13);
+        const float cycloidB = cutoffOf(29);
+        check(near(shadowB, 386.139546f, 1.0e-3f) && near(cycloidA, 386.139546f, 1.0e-3f) &&
+                  near(cycloidB, 386.139546f, 1.0e-3f),
+              "the three sides the source gives a filter play their RESONANCE as its cutoff");
+
+        // Every other slot's cutoff stays at the parameter's own default, which is the sweep
+        // that says no role sits anywhere else: a side with a seeded 24 or 30 would move it.
+        int movedSlots = 0;
+        for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
+        {
+            movedSlots += near(cutoffOf(slot), 1000.0f, 1.0e-2f) ? 0 : 1;
+        }
+        check(movedSlots == 3,
+              "only the three sides whose source describes a filter move the cutoff");
+    }
 
     // The same precedence on the manual's quote: 10B MIX is 17 where the handoff's is 42, so
     // the slot must play 16/63 while the rest of its row stays seeded.

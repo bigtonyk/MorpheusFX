@@ -87,6 +87,15 @@ Consequence, stated plainly: **cross-resonance and tuning are not modelled in v1
 program that uses RESONANCE for cross-resonance will sound different, and the program
 table must say so per row rather than pretending the value was used.
 
+Implemented as a per-side role in `kPairPrograms`: the sources name a filter on three sides -
+Shadow B's RESONANCE 2 is a dynamic lo-pass used as master tone control, Cycloid A's and B's
+RESONANCE 1 is the stereo lo-pass - and those cells play `FilterCutoffHz` through
+`resonanceCutoffHz()`, the cutoff parameter's own 20 Hz-20 kHz over the panel's 1-64
+geometrically, so 22 is 200 Hz and 43 is 2 kHz. No other side plays either of its cells, so a
+seeded number there stays on the sheet. Cycloid's right-hand cutoff is the one role left out:
+the engine has one filter per end, so only RESONANCE 1 is wired. A side names one cutoff at
+most, and no table row names two: the second cell would silently overwrite the first.
+
 ### D4 - FEEDBACK 2's feedback/cross-feed mix becomes three parameters
 
 Where the original's FEEDBACK 2 is a mix between the two feedback paths, the matrix
@@ -289,14 +298,15 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4, `m = (fb2-1)/63` | Chosen; implemented; the split is a blend, verified for Deja Vu |
 | 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, geometric | Verified endpoints; implemented, the panel above 49 plays 20 Hz and the slot names the clamp |
 | 12 | DEPTH 1 | `LfoDepthMs` | 0.1-2000 ms, geometric (D10) | Chosen endpoints; implemented |
-| 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3 | Assumption; cross-resonance and tuning not modelled |
+| 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3; cutoff 20 Hz-20 kHz geometric | Assumption; implemented as a cutoff role on Cycloid A/B; cross-resonance, tuning and the right-hand cutoff not modelled |
 | 14 | RATE 2 | `Lfo2FrequencyHz` | as RATE 1 | Verified endpoints; implemented through the same law and clamp, with the same flag |
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Chosen endpoints; implemented through the same law |
-| 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
+| 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3, as row 13 | Assumption; implemented as the same role on Shadow B |
 
 Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15, as `PluginProcessor::presetControlValue`
 - the adapter's preset fill applies them to a dump reading, so a reading for those controls has
-an engine value to pin through the bank; rows 9 and 10 are implemented beside it as a pair law. Rows 7 and 8 are implemented twice:
+an engine value to pin through the bank; rows 9 and 10 are implemented beside it as a pair law,
+and rows 13 and 16 as roles (`resonanceCutoffHz()`). Rows 7 and 8 are implemented twice:
 `delayMsForDivision()` resolves a program's divisions against the host tempo (65 bpm when it
 reports none) and a tempo change re-resolves them on an unpaired end; the preset fill resolves
 a slot's cell the same way at fill time, a tempo change re-derives the slots the project has
@@ -318,7 +328,10 @@ is a panel value with no tempo in it, so a seed passes the law and a reading nee
 Rows 9 and 10 are the other pair law: `feedbackGains()` turns a slot's two cells into
 `FeedbackA`, `FeedbackB` and `CrossFeedback` - FEEDBACK 1 is the loop gain, FEEDBACK 2 the
 blend - and a cell neither the dump nor the seed states leaves the loop neutral rather than
-guessing the other half. Rows 13 and 16 still wait: RESONANCE is a role.
+guessing the other half. Rows 13 and 16 are roles rather than transfers: the three sides whose
+source describes a filter play one cell as the cutoff, and the rest play none. What remains
+unmapped is the RESONANCE the sources describe as a tap mix or a tuning (Atmosphere B, Shimmer
+B) and Cycloid's right-hand cutoff.
 
 ## Deviations ledger
 
@@ -329,7 +342,8 @@ Collected in one place, because each of these will be audible or visible somewhe
 3. **Input/feedback blend** (FEEDBACK as "only feedback" vs "input and feedback") is not
    modelled; it becomes a loop gain.
 4. **Cross-resonance and tuning** (RESONANCE roles outside the filter programs) are not
-   modelled.
+   modelled, and neither is Cycloid's right-hand cutoff: the engine has one filter per end, so
+   RESONANCE 1 carries it and RESONANCE 2 is unplayed.
 5. **Morph asymmetry** outside tau 0.159-0.841 is clamped; the mirrored, backwards-in-time
    morph does not exist; the reverse direction reuses the A-direction curve.
 6. **Ring modulation above 20 Hz** is not reachable until the LFO range question is
@@ -366,7 +380,9 @@ itself is recorded slice by slice in `Phase-3-Engine-Wiring.md` (Mix first).
 - **Program data (task 4)**: each program carries the seventeen values plus its echo
   divisions, tap and RESONANCE role bindings. The envelope destination and amount are
   already among those values (ids 18, 19) rather than a separate record, because the state
-  is the parameter tree alone.
+  is the parameter tree alone. The roles are the first of these to be written, as a per-side
+  table in the processor's `kPairPrograms` (D3); the divisions and the tap are still the
+  program table's to carry.
 
 ## How this will be verified
 

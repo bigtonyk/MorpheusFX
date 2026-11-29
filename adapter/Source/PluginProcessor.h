@@ -209,8 +209,10 @@ public:
     ///        ratio-like (D10). The preset fill takes every reading through this, so the law a
     ///        check pins is the one the bank plays. FEEDBACK 1 and FEEDBACK 2 have no transfer
     ///        for the same reason MORPH A/B has none - one value cannot name what they become -
-    ///        so the two together are a pair law (`feedbackGains`). The resonances wait for the
-    ///        per-effect role bindings. A morph rate has no transfer either,
+    ///        so the two together are a pair law (`feedbackGains`). The resonances have no
+    ///        transfer either: their meaning is the program's role (D3), so a side whose source
+    ///        describes a filter plays one of its cells through `resonanceCutoffHz`. A morph
+    ///        rate has no transfer either,
     ///        because it names no engine parameter: it is a panel value stored in the slot's
     ///        own cell, and a pair's two rates become MorphDurationMs and MorphCurve when both
     ///        ends are selected (`morphTiming`).
@@ -233,6 +235,13 @@ public:
         float cross;
     };
     static FeedbackGains feedbackGains(int feedback1, int feedback2);
+
+    /// @brief The cutoff a RESONANCE cell plays where its side's source names the filter (D3):
+    ///        the cutoff parameter's own 20 Hz-20 kHz over the panel's 1-64, geometrically, so
+    ///        22 is 200 Hz and 43 is 2 kHz. Both ends are the parameter's, so nothing is
+    ///        invented but the reading's place on that span. The panel is clamped as the other
+    ///        panel laws clamp it.
+    static float resonanceCutoffHz(int panelValue);
 
     /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided
     ///        by `division`, clamped to the delay parameter's range. 0 means no division, and
