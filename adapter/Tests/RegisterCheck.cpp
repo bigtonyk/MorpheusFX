@@ -293,6 +293,15 @@ int main()
                         0.021541950f),
           "a slot plays its preset's FEEDBACK 1 and FEEDBACK 2 as the three gains D4 names");
 
+    // A DEPTH seed passes the law the same way: 1B ships DEPTH 1 = 22 and DEPTH 2 = 32, so the
+    // slot plays 2.714418 ms and 13.073138 ms. The two values differ, so a fill that sent both
+    // columns to one depth parameter, or swapped them, fails here rather than sounding wrong.
+    check(near(parameterValue(processor, MorphFX::ParameterId::LfoDepthMs, 'b'), 2.714418f,
+               1.0e-5f) &&
+              near(parameterValue(processor, MorphFX::ParameterId::Lfo2DepthMs, 'b'),
+                   13.073138f, 1.0e-5f),
+          "a slot plays its preset's DEPTH 1 and DEPTH 2 through the geometric law");
+
     // The same precedence on the manual's quote: 10B MIX is 17 where the handoff's is 42, so
     // the slot must play 16/63 while the rest of its row stays seeded.
     (void) processor.selectRegister('b', 25);
@@ -349,10 +358,10 @@ int main()
     check(sameValue(PluginProcessor::presetControlValue(
                             PluginProcessor::PresetControl::Resonance1, 17, 65.0),
                         -1.0f) &&
-              sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Depth1,
-                                                       17, 65.0),
+              sameValue(PluginProcessor::presetControlValue(
+                            PluginProcessor::PresetControl::Resonance2, 17, 65.0),
                         -1.0f),
-          "the controls that need a role or a law have no transfer yet");
+          "the controls that need a role have no transfer yet");
 
     // RATE 1 and RATE 2 are ratio-like rather than linear in Hz: the panel's 1 is 0.1 Hz and
     // its 64 is 100 Hz, so a third of the way (22) is 1 Hz and two thirds (43) is 10. The
@@ -375,6 +384,17 @@ int main()
                                                        64, 65.0),
                    20.0f, 0.0f),
           "RATE 1 and RATE 2 span 0.1-100 Hz geometrically and clamp the panel above 49 at 20 Hz");
+
+    // D10 keeps a depth in milliseconds: both ends are the parameter's own range and the span
+    // is geometric, so 43 - two thirds of the way - is 73.68 rather than the 1333 a linear law
+    // would give. 22 is left to the seed check below, which plays it through a slot.
+    const auto depthMs = [](PluginProcessor::PresetControl control, int panelValue) {
+        return PluginProcessor::presetControlValue(control, panelValue, 65.0);
+    };
+    check(near(depthMs(PluginProcessor::PresetControl::Depth1, 1), 0.1f, 1.0e-6f) &&
+              near(depthMs(PluginProcessor::PresetControl::Depth1, 43), 73.68063f, 1.0e-4f) &&
+              near(depthMs(PluginProcessor::PresetControl::Depth1, 64), 2000.0f, 1.0e-4f),
+          "DEPTH 1 spans 0.1-2000 ms geometrically, the depth parameter's own range");
 
     // D9 keeps the 20 Hz top and requires the clamp to be flagged rather than silent. The flag
     // belongs to the slot, because the panel cannot name 20 Hz itself: 49 is 19.3 Hz and 50 is

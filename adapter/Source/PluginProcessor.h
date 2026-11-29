@@ -204,11 +204,13 @@ public:
     ///        are divisions of the tap and resolve as (60000 / bpm) / value, so the same
     ///        reading is a different number of milliseconds at a different tempo; RATE 1 and
     ///        RATE 2 span 0.1-100 Hz geometrically, so the core's 20 Hz top clamps the panel
-    ///        above 49. The preset fill takes every reading through this, so the law a check
-    ///        pins is the one the bank plays. FEEDBACK 1 and FEEDBACK 2 have no transfer for
-    ///        the same reason MORPH A/B has none - one value cannot name what they become - so
-    ///        the two together are a pair law (`feedbackGains`). The depths and resonances
-    ///        wait for the per-effect role bindings. A morph rate has no transfer either,
+    ///        above 49; DEPTH 1 and DEPTH 2 span 0.1-2000 ms geometrically, the parameter's own
+    ///        range, because a depth is a time and the panel's time-like controls are
+    ///        ratio-like (D10). The preset fill takes every reading through this, so the law a
+    ///        check pins is the one the bank plays. FEEDBACK 1 and FEEDBACK 2 have no transfer
+    ///        for the same reason MORPH A/B has none - one value cannot name what they become -
+    ///        so the two together are a pair law (`feedbackGains`). The resonances wait for the
+    ///        per-effect role bindings. A morph rate has no transfer either,
     ///        because it names no engine parameter: it is a panel value stored in the slot's
     ///        own cell, and a pair's two rates become MorphDurationMs and MorphCurve when both
     ///        ends are selected (`morphTiming`).

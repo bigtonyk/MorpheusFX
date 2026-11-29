@@ -169,11 +169,13 @@ enum class TransferLaw
 {
     Level,
     TapDivision,
-    Rate
+    Rate,
+    Depth
 };
 
 /// Every control whose transfer this build applies - `Phase-3-Control-Mapping.md` rows 1, 3,
-/// 4 and 6, then rows 7 and 8, then rows 11 and 14 - in the sheet's column order. Each entry
+/// 4 and 6, then rows 7 and 8, then rows 11 and 14, then rows 12 and 15 - in the sheet's column
+/// order. Each entry
 /// names the parameter the reading lands in, so a reading reaches the same slot values a
 /// store would.
 ///
@@ -199,6 +201,8 @@ constexpr ControlTransfer kControlTransfers[]{
     {PresetControl::Echo2, MorphFX::ParameterId::DelayTimeBMs, TransferLaw::TapDivision},
     {PresetControl::Rate1, MorphFX::ParameterId::LfoFrequencyHz, TransferLaw::Rate},
     {PresetControl::Rate2, MorphFX::ParameterId::Lfo2FrequencyHz, TransferLaw::Rate},
+    {PresetControl::Depth1, MorphFX::ParameterId::LfoDepthMs, TransferLaw::Depth},
+    {PresetControl::Depth2, MorphFX::ParameterId::Lfo2DepthMs, TransferLaw::Depth},
 };
 
 /// Phase 3 task 4's preset dump: one row per slot, row i being slot i. Rows 0-15 are presets
@@ -1127,6 +1131,19 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue,
             const float hz = static_cast<float>(0.1 * std::pow(1000.0, (panelValue - 1) / 63.0));
             const auto* const info = MorphFX::getParameterInfo(transfer.parameter);
             return juce::jlimit(info->minValue, info->maxValue, hz);
+        }
+        if (transfer.law == TransferLaw::Depth)
+        {
+            // D10 keeps DEPTH in milliseconds, and the panel's time-like controls are
+            // ratio-like: RATE spans 0.1-100 Hz geometrically and D6 found MORPH A/B geometric
+            // in seconds. So both depths span the parameter's own 0.1-2000 ms geometrically -
+            // 1 is 0.1 ms, 43 is 73.68 and 64 its 2 s top - where a linear span would play 1A's
+            // seeded 28 as 857 ms, a delay sweep rather than the chorus depth that value means.
+            // Both endpoints are chosen: the source states no depth value anywhere. The panel
+            // is clamped as `feedbackGains` clamps it, so a value no cell can hold still lands
+            // inside the parameter's range.
+            const int step = juce::jlimit(1, 64, panelValue);
+            return static_cast<float>(0.1 * std::pow(20000.0, (step - 1) / 63.0));
         }
         // One law for the four levels: the panel's 1 is the parameter's 0 and its 64 is 1.
         return (static_cast<float>(panelValue) - 1.0f) / 63.0f;

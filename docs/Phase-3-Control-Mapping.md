@@ -213,6 +213,13 @@ number as that effect's depth. This is an assumption by construction, and it is 
 listening test has to settle: an effect whose depth is not a time will land somewhere
 plausible rather than exact, and the program table should say which reading it used.
 
+Implemented as `presetControlValue()`'s depth law: both depths span the parameter's own
+0.1-2000 ms geometrically, so panel 1 is 0.1 ms, 22 is 2.71 ms, 43 is 73.68 and 64 is 2 s. The
+shape is the one D6 found in the source's other time control - MORPH A/B is geometric in
+seconds - and a linear span would play 1A's seeded 28 as 857 ms, which is a delay sweep rather
+than a chorus depth or a detune. Both endpoints are chosen: the source states no depth value
+anywhere, and 0.1 ms stands in for "almost none" because a geometric law cannot start at zero.
+
 ### D11 - Precedence: a program load writes, then the host or the user owns the value
 
 The two derived values do not sit in the same place, and the difference decides the rules:
@@ -281,13 +288,13 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 9 | FEEDBACK 1 | `FeedbackA`, `FeedbackB` | D5, `g = 0.9*(fb1-1)/63` | Chosen; implemented with row 10 as one pair law; infinite repeat unreachable |
 | 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4, `m = (fb2-1)/63` | Chosen; implemented; the split is a blend, verified for Deja Vu |
 | 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, geometric | Verified endpoints; implemented, the panel above 49 plays 20 Hz and the slot names the clamp |
-| 12 | DEPTH 1 | `LfoDepthMs` | effect-specific amount -> ms | Assumption (unit) |
+| 12 | DEPTH 1 | `LfoDepthMs` | 0.1-2000 ms, geometric (D10) | Chosen endpoints; implemented |
 | 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3 | Assumption; cross-resonance and tuning not modelled |
 | 14 | RATE 2 | `Lfo2FrequencyHz` | as RATE 1 | Verified endpoints; implemented through the same law and clamp, with the same flag |
-| 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Assumption (unit) |
+| 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Chosen endpoints; implemented through the same law |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
 
-Implemented so far: rows 1, 3, 4, 6, 7, 8, 11 and 14, as `PluginProcessor::presetControlValue`
+Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15, as `PluginProcessor::presetControlValue`
 - the adapter's preset fill applies them to a dump reading, so a reading for those controls has
 an engine value to pin through the bank; rows 9 and 10 are implemented beside it as a pair law. Rows 7 and 8 are implemented twice:
 `delayMsForDivision()` resolves a program's divisions against the host tempo (65 bpm when it
@@ -304,11 +311,14 @@ clamp is flagged as D9 asks: a slot playing the top of the LFO range says
 `(rate clamped at 20 Hz)` in its summary, because the panel cannot name that value itself. A
 seed passes that law because it is a panel value with no tempo in it, so a slot plays its
 preset's rate; a reading needs only a `TranscribedValue` entry, unlike row 5's morph rate, whose
-read-back is a pair's timing. Rows 9 and 10 are the other pair law: `feedbackGains()` turns a
-slot's two cells into `FeedbackA`, `FeedbackB` and `CrossFeedback` - FEEDBACK 1 is the loop
-gain, FEEDBACK 2 the blend - and a cell neither the dump nor the seed states leaves the loop
-neutral rather than guessing the other half. Rows 12, 13, 15 and 16 still wait: DEPTH has no
-stated law, and RESONANCE is a role.
+read-back is a pair's timing. Rows 12 and 15 share the panel's time-like span, 0.1-2000 ms
+geometrically: 1 is 0.1 ms, 22 is 2.71 ms, 43 is 73.68 and 64 is the parameter's 2 s top. A depth
+is a panel value with no tempo in it, so a seed passes the law and a reading needs only a
+`TranscribedValue` entry; both endpoints are chosen, because the source states no depth value.
+Rows 9 and 10 are the other pair law: `feedbackGains()` turns a slot's two cells into
+`FeedbackA`, `FeedbackB` and `CrossFeedback` - FEEDBACK 1 is the loop gain, FEEDBACK 2 the
+blend - and a cell neither the dump nor the seed states leaves the loop neutral rather than
+guessing the other half. Rows 13 and 16 still wait: RESONANCE is a role.
 
 ## Deviations ledger
 
@@ -328,7 +338,8 @@ decided; the panel's 50-64 all play the clamped 20 Hz.
 8. **Envelope attack, release and destination** are program data and unspecified by the
    manual; v1 has a sensitivity control only.
 9. **DEPTH is a time.** Pan width, detune and other non-time depths are reinterpreted as
-   milliseconds per program (D10).
+   milliseconds per program (D10), and its 0.1 ms and 2 s endpoints are chosen, because the
+   source states no depth value.
 
 ## Consequences for the code (tasks 3-5, not done here)
 

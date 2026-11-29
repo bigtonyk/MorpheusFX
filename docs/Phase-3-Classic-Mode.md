@@ -226,12 +226,14 @@ slot 16+n holds nB, the two banks the front panel numbers.
 The dump behind them is task 4's, `kPresetDump` in the processor: sixteen panel values per
 preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, ECHO 2 /,
 FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
-1-64, with 0 for a cell no source states. Eight controls have their transfer written: MIX,
+1-64, with 0 for a cell no source states. Ten controls have their transfer written: MIX,
 MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between; ECHO 1
-and ECHO 2, each a division of the tap, (60000 / bpm) / value; and RATE 1 and RATE 2, each a
+and ECHO 2, each a division of the tap, (60000 / bpm) / value; RATE 1 and RATE 2, each a
 geometric 0.1-100 Hz span clamped to the core's 20 Hz, so panel 22 is 1 Hz and 50-64 all play
-20 Hz. A slot playing the clamp says so: the panel has no value that names 20 Hz (49 is
-19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies and the chooser's
+20 Hz; and DEPTH 1 and DEPTH 2, each a geometric 0.1-2000 ms span, so panel 1 is 0.1 ms, 22 is
+2.71 ms and 64 is the parameter's 2 s top - D10's endpoints are chosen, because the source
+states no depth value at all. A slot playing the clamp says so: the panel has no value that
+names 20 Hz (49 is 19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies and the chooser's
 summary appends `(rate clamped at 20 Hz)` - `provisional (rate clamped at 20 Hz)` for a factory
 slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored. FEEDBACK 1 and FEEDBACK 2
 are the second pair law rather than two transfers: `feedbackGains()` writes `FeedbackA`,
@@ -259,9 +261,9 @@ first, so position means nothing. **A cell the dump fills wins over the seed of 
 `kPresetDump`, which stays the verified record: coverage sees three filled cells, and a reading
 for a cell that already has a seed replaces it in the bank without editing the handoff.
 
-The seeds reach the eight controls whose law passes one: the four levels, RATE 1 and RATE 2,
-and FEEDBACK 1 and FEEDBACK 2, because a rate or a feedback seed is a panel value with no tempo
-in it and the law is the same one a reading takes. The echo columns resolve from the dump alone: a seed's echo value is a
+The seeds reach the ten controls whose law passes one: the four levels, RATE 1 and RATE 2,
+DEPTH 1 and DEPTH 2, and FEEDBACK 1 and FEEDBACK 2, because a rate, a depth or a feedback seed
+is a panel value with no tempo in it and the law is the same one a reading takes. The echo columns resolve from the dump alone: a seed's echo value is a
 speculative division, and resolving it at the tempo would retune every slot's delay, so a slot
 whose echo cell no source states keeps the neutral milliseconds. The
 register check pins that half of the rule too: 2A's handoff row carries ECHO 1 = 40, and the
@@ -354,14 +356,18 @@ of a slot's two LFOs can clamp it. The feedback pair law is pinned the same way:
 pass, 64/64 is the 0.90 top across the feed, 32/1 keeps it on the lines' own feedback, and
 32/32 splits it 0.224943 / 0.217914; 1B's shipped 20 and 6 play as 0.249887 on both
 `FeedbackA` and `FeedbackB` with 0.021542 across, which fails if the fill reads the two columns
-the wrong way round. Run at this tree:
-`MorphFXRegisterCheck` 104 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
+the wrong way round. The depth law is pinned at both ends and at 43 - 1 is 0.1 ms, 43 is
+73.68063 (a linear law would say 1333) and 64 is 2000 - and 1B's shipped 22 and 32 play
+2.714418 ms and 13.073138 ms on `LfoDepthMs` and `Lfo2DepthMs`, which fails if a column reaches
+the other depth's parameter; swapping the two targets failed exactly that one check, and a
+linear span in the law's place failed it and the law check.
+Run at this tree:
+`MorphFXRegisterCheck` 106 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
 PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
 also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
 relinking both plugin artefacts. A reading for the
-feedbacks, the depths or the resonances stays on the sheet until the per-effect role bindings
-those need exist - transcribing it into the table alone would put a number in a slot that no
-parameter reads.
+resonances stays on the sheet until the per-effect role bindings they need exist - transcribing
+one into the table alone would put a number in a slot that no parameter reads.
 
 `Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
 rows and 16 columns, in the same order, filled from
