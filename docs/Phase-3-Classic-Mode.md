@@ -233,7 +233,11 @@ geometric 0.1-100 Hz span clamped to the core's 20 Hz, so panel 22 is 1 Hz and 5
 20 Hz. A slot playing the clamp says so: the panel has no value that names 20 Hz (49 is
 19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies and the chooser's
 summary appends `(rate clamped at 20 Hz)` - `provisional (rate clamped at 20 Hz)` for a factory
-slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored. Three cells have a value to
+slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored. FEEDBACK 1 and FEEDBACK 2
+are the second pair law rather than two transfers: `feedbackGains()` writes `FeedbackA`,
+`FeedbackB` and `CrossFeedback` from the slot's two cells together, because D4 makes the second
+value a blend between the lines' own feedback and the cross-feed, and one cell alone would have
+to guess the other half. Three cells have a value to
 carry: 1A Reflexion's MIX reads 1 and its ECHO 1 reads 32 (the owner's readings, 27 November
 2026; unit and firmware not recorded), which the fill reads as 0 and as 28.85 ms at the 65 bpm
 the build starts with, and the manual quotes Choir B's MIX as 17,
@@ -255,9 +259,9 @@ first, so position means nothing. **A cell the dump fills wins over the seed of 
 `kPresetDump`, which stays the verified record: coverage sees three filled cells, and a reading
 for a cell that already has a seed replaces it in the bank without editing the handoff.
 
-The seeds reach the six controls whose law passes one: the four levels, and RATE 1 and RATE 2,
-because a rate seed is a panel value with no tempo in it and the transfer is the same curve a
-reading takes. The echo columns resolve from the dump alone: a seed's echo value is a
+The seeds reach the eight controls whose law passes one: the four levels, RATE 1 and RATE 2,
+and FEEDBACK 1 and FEEDBACK 2, because a rate or a feedback seed is a panel value with no tempo
+in it and the law is the same one a reading takes. The echo columns resolve from the dump alone: a seed's echo value is a
 speculative division, and resolving it at the tempo would retune every slot's delay, so a slot
 whose echo cell no source states keeps the neutral milliseconds. The
 register check pins that half of the rule too: 2A's handoff row carries ECHO 1 = 40, and the
@@ -292,7 +296,10 @@ two checkable:
 The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE are mapped
 (1 = 0, 64 = 1, linear), ECHO 1 and ECHO 2 as divisions of the tap, RATE 1 and RATE 2 as the
 geometric 0.1-100 Hz span clamped at 20 Hz (so a RATE reading needs a single-parameter entry,
-like a level), and three cells have readings - 1A's front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin
+like a level), and FEEDBACK 1 and FEEDBACK 2 as the pair law (so a feedback reading needs three
+entries - `FeedbackA`, `FeedbackB` and `CrossFeedback` - and the coverage rule refuses a
+feedback cell until all three are pinned; both of a slot's feedback cells must be read before
+either can play, because the split is theirs), and three cells have readings - 1A's front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin
 table holds three entries. The 1A MIX entry is the one that exercises the precedence with a
 supplied reading rather than a quote: its expected value is 0, against a seed of 39/63. The
 ECHO 1 entry pins a value only a tempo can produce: 28.85 ms at the 65 bpm the build starts
@@ -342,9 +349,13 @@ and the slot selected beside 1B's 24 writes 1803.085722 ms; the rate read-back a
 beside 1B's 24 and refuses 31; and the rate survives the state, because the same pair reloads
 and writes that timing again. The clamp D9 asks to be flagged is pinned too: no shipped slot
 ships above 49, a stored slot whose LFO sits at 20 Hz reads
-`120/160 ms (rate clamped at 20 Hz)`, and the panel's own 49 (19.3 Hz) is not flagged. Run at
-this tree:
-`MorphFXRegisterCheck` 98 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
+`120/160 ms (rate clamped at 20 Hz)`, the panel's own 49 (19.3 Hz) is not flagged, and either
+of a slot's two LFOs can clamp it. The feedback pair law is pinned the same way: 1 is a single
+pass, 64/64 is the 0.90 top across the feed, 32/1 keeps it on the lines' own feedback, and
+32/32 splits it 0.224943 / 0.217914; 1B's shipped 20 and 6 play as 0.249887 on both
+`FeedbackA` and `FeedbackB` with 0.021542 across, which fails if the fill reads the two columns
+the wrong way round. Run at this tree:
+`MorphFXRegisterCheck` 104 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
 PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
 also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
 relinking both plugin artefacts. A reading for the
@@ -437,11 +448,11 @@ only carry the state, and drives the same calls:
 
 ```
 register state: 32 slots, paired A=-1 B=-1, slot 31 A delay 180.00 ms
-register bytes: 1309 with no stored slot, 1962 with 2 stored slots
+register bytes: 1337 with no stored slot, 2020 with 2 stored slots
 RESULT registers=ok
 ```
 
-Seventy-one cases, exit 0. A slot is read the way a user reaches it - select it into an end,
+One hundred and four checks, exit 0. A slot is read the way a user reaches it - select it into an end,
 then read the parameters - so a slot the selection cannot play fails even when its bytes are
 right. Every slot is also compared with the effect it ships with, so transcribing a sheet row
 cannot make the check wrong about the slots it did not touch; the values sources state are read
@@ -485,8 +496,8 @@ is that line, and it bites: accepting `version="2"` in the reader failed the unk
 path, defaulting a truncated row's missing values to zero failed the truncated one, and
 dropping the reset before the element is looked up failed both ignored paths.
 
-A project that stored nothing pays 1309 bytes for the parameters and the pairing element; the
-two stored slots add 653 bytes to it (1962), and the host check, which stores no register,
+A project that stored nothing pays 1337 bytes for the parameters and the pairing element; the
+two stored slots add 683 bytes to it (2020), and the host check, which stores no register,
 reports 1949 bytes with its last program loaded - the morph timing a row with rates derives is a
 longer number in the state than the 1000 ms default, so the figure follows the program.
 

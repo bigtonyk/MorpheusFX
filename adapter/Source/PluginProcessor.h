@@ -205,12 +205,32 @@ public:
     ///        reading is a different number of milliseconds at a different tempo; RATE 1 and
     ///        RATE 2 span 0.1-100 Hz geometrically, so the core's 20 Hz top clamps the panel
     ///        above 49. The preset fill takes every reading through this, so the law a check
-    ///        pins is the one the bank plays. The feedbacks, depths and resonances wait for the
-    ///        per-effect role bindings. A morph rate has no transfer either, because it names no engine
-    ///        parameter: it is a panel value stored in the slot's own cell, and a pair's two
-    ///        rates become MorphDurationMs and MorphCurve when both ends are selected
-    ///        (`morphTiming`).
+    ///        pins is the one the bank plays. FEEDBACK 1 and FEEDBACK 2 have no transfer for
+    ///        the same reason MORPH A/B has none - one value cannot name what they become - so
+    ///        the two together are a pair law (`feedbackGains`). The depths and resonances
+    ///        wait for the per-effect role bindings. A morph rate has no transfer either,
+    ///        because it names no engine parameter: it is a panel value stored in the slot's
+    ///        own cell, and a pair's two rates become MorphDurationMs and MorphCurve when both
+    ///        ends are selected (`morphTiming`).
     static float presetControlValue(PresetControl control, int panelValue, double bpm);
+
+    /// @brief The three loop gains FEEDBACK 1 and FEEDBACK 2 name (`Phase-3-Control-Mapping.md`
+    ///        D4 and D5), which no single panel value can: FEEDBACK 1 is the total loop gain
+    ///        g - 0 at the panel's 1, the engine's 0.90 top at 64 - and FEEDBACK 2 blends the
+    ///        two lines' own feedback against the cross-feed, 1 being all self and 64 all
+    ///        cross. D4 makes both self gains the same number, so they are one value here
+    ///        rather than two copies that could drift.
+    ///
+    ///        `self` lands in FeedbackA and FeedbackB, `cross` in CrossFeedback. The pair sums
+    ///        to g, so it stays inside the engine's 0.90 per-gain limit and its 0.95
+    ///        self-plus-cross room without a clamp of its own. A value off the panel reads as
+    ///        the nearest end, as a rate does.
+    struct FeedbackGains
+    {
+        float self;
+        float cross;
+    };
+    static FeedbackGains feedbackGains(int feedback1, int feedback2);
 
     /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided
     ///        by `division`, clamped to the delay parameter's range. 0 means no division, and

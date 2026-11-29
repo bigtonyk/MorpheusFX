@@ -180,7 +180,9 @@ enum class TransferLaw
 /// Row 5 (MORPH A/B) is absent because it names no engine parameter. Its law is the pair's,
 /// not one end's: two rates become one duration and one curve. The value therefore lands in
 /// the slot's own cell (`kRegisterRateIndex`) and the pair takes it in `selectRegister()`,
-/// not through a transfer here.
+/// not through a transfer here. Rows 9 and 10 (the feedbacks) are absent for the same reason:
+/// neither value names a parameter on its own, and the two together become three gains
+/// (`feedbackGains`), so the fill writes them as a pair.
 struct ControlTransfer
 {
     PresetControl control;
@@ -546,6 +548,21 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
         bSide ? kPairPrograms[pair].b : kPairPrograms[pair].a;
     values[kDestinationSlot] = static_cast<float>(assignment.destination);
     values[kAmountSlot] = assignment.amount;
+
+    // FEEDBACK 1 and FEEDBACK 2 are the second pair law: one value cannot say where the loop
+    // gain goes, so the slot's two cells together write three gains. A cell neither the dump
+    // nor the seed states leaves the loop neutral rather than guessing the other half, which
+    // is also why a single feedback reading cannot play (or be pinned) without its partner.
+    const int feedback1 = slotPanelValue(slot, PresetControl::Feedback1);
+    const int feedback2 = slotPanelValue(slot, PresetControl::Feedback2);
+    if (feedback1 > 0 && feedback2 > 0)
+    {
+        const PluginProcessor::FeedbackGains gains =
+            PluginProcessor::feedbackGains(feedback1, feedback2);
+        values[programSlot(MorphFX::ParameterId::FeedbackA)] = gains.self;
+        values[programSlot(MorphFX::ParameterId::FeedbackB)] = gains.self;
+        values[programSlot(MorphFX::ParameterId::CrossFeedback)] = gains.cross;
+    }
 
     // MORPH A/B is the one panel control whose target is not a program parameter. The source
     // stores it with the effect, so the reading (or the seed) sits in the slot's own cell and
@@ -1117,6 +1134,22 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue,
     return -1.0f;
 }
 
+PluginProcessor::FeedbackGains PluginProcessor::feedbackGains(int feedback1, int feedback2)
+{
+    // D5: FEEDBACK 1's per-effect meanings - a gain, a total level, an input/feedback mix -
+    // collapse to one loop gain, a single pass at the panel's 1 and the engine's 0.90 top at
+    // 64. An infinite repeat is unreachable by construction, which is what keeps the loop
+    // bounded without the law depending on the engine's limiter.
+    const double g = 0.9 * (static_cast<double>(juce::jlimit(1, 64, feedback1)) - 1.0) / 63.0;
+    // D4: FEEDBACK 2 is the blend between the two lines' own feedback and the cross-feed,
+    // linear across the panel - 1 is all self, 64 all cross.
+    const double m = (static_cast<double>(juce::jlimit(1, 64, feedback2)) - 1.0) / 63.0;
+
+    // Both self gains fall together as the blend crosses over, which is the original's
+    // behaviour: the two lines are one blend, not two independent gains.
+    return {static_cast<float>(g * (1.0 - m)), static_cast<float>(g * m)};
+}
+
 bool PluginProcessor::registerIsProvisional(std::size_t slot) const
 {
     if (slot >= kNumRegisters || m_registerStored[slot])
@@ -1126,7 +1159,8 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
 
     // Provisional means a value the slot plays came from the handoff rather than a reading.
     // A level's seed reaches the slot, and so do a rate's and the morph rate's; an echo column
-    // does not (a seed's division is speculative), so it is not consulted.
+    // does not (a seed's division is speculative), so it is not consulted. The feedbacks are
+    // consulted below rather than here: no transfer names them.
     for (const ControlTransfer& transfer : kControlTransfers)
     {
         if (transfer.law == TransferLaw::TapDivision)
@@ -1139,8 +1173,19 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
             return true;
         }
     }
-    const std::size_t rateColumn = controlColumn(PresetControl::MorphRate);
-    return kPresetDump[slot][rateColumn] == 0 && seedDump()[slot][rateColumn] > 0;
+    // The columns whose law is the pair's, so neither is a control transfer: a seeded
+    // FEEDBACK 1 or FEEDBACK 2 now reaches the slot through `feedbackGains()`, and MORPH A/B
+    // through the slot's own cell.
+    for (const PresetControl control :
+         {PresetControl::Feedback1, PresetControl::Feedback2, PresetControl::MorphRate})
+    {
+        const std::size_t column = controlColumn(control);
+        if (kPresetDump[slot][column] == 0 && seedDump()[slot][column] > 0)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool PluginProcessor::registerRateIsClamped(std::size_t slot) const
@@ -1154,12 +1199,15 @@ bool PluginProcessor::registerRateIsClamped(std::size_t slot) const
     // the panel has no value that names 20 Hz itself - 49 is 19.3 Hz and 50 is the clamp - so
     // a slot whose LFO sits at the top is playing a clamped reading. The two rates are read
     // from the slot whenever the flag is asked for, so a reading later filled into the table,
-    // or an effect the user stored, needs no separate record.
+    // or an effect the user stored, needs no separate record. The top is compared exactly, not
+    // with a tolerance: both writers reach it exactly - `presetControlValue()` returns the
+    // parameter's maximum when the law overshoots it, and 20 Hz itself normalises to 1.0 - so a
+    // band under the maximum would only make a slot at 19.999 Hz read as clamped.
     for (const MorphFX::ParameterId id :
          {MorphFX::ParameterId::LfoFrequencyHz, MorphFX::ParameterId::Lfo2FrequencyHz})
     {
         const auto* const info = MorphFX::getParameterInfo(id);
-        if (m_registers[slot][programSlot(id)] >= info->maxValue - 1.0e-4f)
+        if (m_registers[slot][programSlot(id)] >= info->maxValue)
         {
             return true;
         }

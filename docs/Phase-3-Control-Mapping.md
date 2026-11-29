@@ -100,6 +100,10 @@ with `g` the total loop gain from D5. The numbers: fb2 = 1 gives m = 0, fb2 = 32
 m = 0.492, fb2 = 64 gives m = 1. Both feedback amounts fall together as cross-feed rises,
 which is the original's behaviour: the two are a blend, not two independent gains.
 
+Implemented as `PluginProcessor::feedbackGains()`: a slot's fill writes the three gains from
+its two panel cells, and both must be stated - one value alone cannot say where the other half
+of the loop gain goes.
+
 ### D5 - FEEDBACK 1's two meanings collapse to one loop gain
 
 The original uses FEEDBACK 1 as a gain, a total feedback level, or an input/feedback mix
@@ -112,7 +116,10 @@ fb1 = 1 gives 0 (a single pass, the original's "no feedback"), fb1 = 32 gives 0.
 64 gives 0.90. **Infinite repeat is unreachable:** 0.90 is the top of the engine's range
 and below self-oscillation, deliberately - a feedback loop that runs away is not a preset,
 it is a broken patch. Overdub-style programs (Deja Vu A/B) will therefore loop for a long
-time and decay, not forever, and the deviations ledger records it.
+time and decay, not forever, and the deviations ledger records it. Implemented in the same
+pair law, where D4's blend makes the two self gains and the cross-feed sum to g: a program
+stays inside the engine's 0.9 per-gain limit and its 0.95 self-plus-cross room by
+construction.
 
 ### D6 - Morph timing: two rates become one duration and one curve
 
@@ -271,8 +278,8 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 6 | ENVELOPE | `Envelope` | 1 -> 0 (off), 64 -> 1 (max sensitivity), linear | Chosen; 64 endpoint is an assumption |
 | 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen |
 | 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |
-| 9 | FEEDBACK 1 | `FeedbackA` | D5, `0.9*(fb1-1)/63` | Chosen; infinite repeat unreachable |
-| 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4 | Chosen; mix semantics verified for Deja Vu |
+| 9 | FEEDBACK 1 | `FeedbackA`, `FeedbackB` | D5, `g = 0.9*(fb1-1)/63` | Chosen; implemented with row 10 as one pair law; infinite repeat unreachable |
+| 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4, `m = (fb2-1)/63` | Chosen; implemented; the split is a blend, verified for Deja Vu |
 | 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, geometric | Verified endpoints; implemented, the panel above 49 plays 20 Hz and the slot names the clamp |
 | 12 | DEPTH 1 | `LfoDepthMs` | effect-specific amount -> ms | Assumption (unit) |
 | 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3 | Assumption; cross-resonance and tuning not modelled |
@@ -280,9 +287,9 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Assumption (unit) |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
 
-Implemented so far: rows 1, 3, 4, 6, 7 and 8, as `PluginProcessor::presetControlValue` - the
-adapter's preset fill applies them to a dump reading, so a reading for those controls has an
-engine value to pin through the bank. Rows 7 and 8 are implemented twice:
+Implemented so far: rows 1, 3, 4, 6, 7, 8, 11 and 14, as `PluginProcessor::presetControlValue`
+- the adapter's preset fill applies them to a dump reading, so a reading for those controls has
+an engine value to pin through the bank; rows 9 and 10 are implemented beside it as a pair law. Rows 7 and 8 are implemented twice:
 `delayMsForDivision()` resolves a program's divisions against the host tempo (65 bpm when it
 reports none) and a tempo change re-resolves them on an unpaired end; the preset fill resolves
 a slot's cell the same way at fill time, a tempo change re-derives the slots the project has
@@ -297,8 +304,11 @@ clamp is flagged as D9 asks: a slot playing the top of the LFO range says
 `(rate clamped at 20 Hz)` in its summary, because the panel cannot name that value itself. A
 seed passes that law because it is a panel value with no tempo in it, so a slot plays its
 preset's rate; a reading needs only a `TranscribedValue` entry, unlike row 5's morph rate, whose
-read-back is a pair's timing. Rows 9, 10, 12, 13, 15 and 16 still wait: the feedbacks need the
-two-control split D4 describes, DEPTH has no stated law, and RESONANCE is a role.
+read-back is a pair's timing. Rows 9 and 10 are the other pair law: `feedbackGains()` turns a
+slot's two cells into `FeedbackA`, `FeedbackB` and `CrossFeedback` - FEEDBACK 1 is the loop
+gain, FEEDBACK 2 the blend - and a cell neither the dump nor the seed states leaves the loop
+neutral rather than guessing the other half. Rows 12, 13, 15 and 16 still wait: DEPTH has no
+stated law, and RESONANCE is a role.
 
 ## Deviations ledger
 

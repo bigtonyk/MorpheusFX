@@ -280,6 +280,19 @@ int main()
                    1.0e-5f),
           "a slot plays its preset's RATE 1 and RATE 2 through the geometric law");
 
+    // The feedback seeds reach the slot as a pair. 1B ships FEEDBACK 1 = 20 and FEEDBACK 2 = 6,
+    // so g = 0.9 * 19/63 = 0.271429, m = 5/63, and both self gains hold g * (1 - m) = 0.249887
+    // with 0.021542 across the feed. 1B's two panel values differ, so a fill that read the
+    // columns the other way round would fail here.
+    (void) processor.selectRegister('b', 16);
+    check(sameValue(parameterValue(processor, MorphFX::ParameterId::FeedbackA, 'b'),
+                    0.249886621f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::FeedbackB, 'b'),
+                        0.249886621f) &&
+              sameValue(parameterValue(processor, MorphFX::ParameterId::CrossFeedback, 'b'),
+                        0.021541950f),
+          "a slot plays its preset's FEEDBACK 1 and FEEDBACK 2 as the three gains D4 names");
+
     // The same precedence on the manual's quote: 10B MIX is 17 where the handoff's is 42, so
     // the slot must play 16/63 while the rest of its row stays seeded.
     (void) processor.selectRegister('b', 25);
@@ -375,30 +388,66 @@ int main()
         {
             flaggedSlots += unflagged.registerRateIsClamped(static_cast<std::size_t>(slot)) ? 1 : 0;
         }
-        check(flaggedSlots == 0 && unflagged.describeRegister(0) == "provisional" &&
-                  !unflagged.registerRateIsClamped(PluginProcessor::kNumRegisters),
-              "no slot ships with a rate the panel cannot reach, so none says it is");
+        check(flaggedSlots == 0 && !unflagged.registerRateIsClamped(PluginProcessor::kNumRegisters),
+              "no slot ships with a rate the panel cannot reach, so none is flagged");
 
         PluginProcessor clamped;
         clamped.setCurrentProgram(1);
+        const auto panelRate = [](PluginProcessor::PresetControl control, int panelValue) {
+            return PluginProcessor::presetControlValue(control, panelValue, 65.0);
+        };
         setSide(clamped, MorphFX::ParameterId::LfoFrequencyHz, 'a',
-                PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 50,
-                                                   65.0));
+                panelRate(PluginProcessor::PresetControl::Rate1, 50));
         check(clamped.storeRegister('a', 4), "a slot whose rate the panel cannot reach stores");
         check(clamped.registerRateIsClamped(4) &&
                   clamped.describeRegister(4) == "120/160 ms (rate clamped at 20 Hz)",
               "a slot playing the clamped top says so in the chooser's summary");
-        check(!clamped.registerRateIsClamped(5), "the flag is the slot's, not the bank's");
 
-        // The panel's own 49 is the last value the law reaches, so it is not flagged: the flag
-        // is the clamp itself, not a value near it.
-        PluginProcessor lastStep;
-        lastStep.setCurrentProgram(1);
-        setSide(lastStep, MorphFX::ParameterId::Lfo2FrequencyHz, 'a',
-                PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate2, 49,
-                                                   65.0));
-        check(lastStep.storeRegister('a', 4) && !lastStep.registerRateIsClamped(4),
+        // LFO 2 clamps a slot too, and the flag stays with the slot it was stored into: the
+        // end moves on to 19.3 Hz, and slot 4 is still playing the top it was stored with.
+        setSide(clamped, MorphFX::ParameterId::LfoFrequencyHz, 'a',
+                panelRate(PluginProcessor::PresetControl::Rate1, 49));
+        setSide(clamped, MorphFX::ParameterId::Lfo2FrequencyHz, 'a',
+                panelRate(PluginProcessor::PresetControl::Rate2, 64));
+        check(clamped.storeRegister('a', 6) && clamped.registerRateIsClamped(6) &&
+                  clamped.registerRateIsClamped(4),
+              "either of a slot's two rates can clamp it, and storing another slot leaves the "
+              "first flagged");
+
+        // The panel's own 49 is the last value the law reaches, so it is not the clamp.
+        setSide(clamped, MorphFX::ParameterId::Lfo2FrequencyHz, 'a',
+                panelRate(PluginProcessor::PresetControl::Rate2, 49));
+        check(clamped.storeRegister('a', 7) && !clamped.registerRateIsClamped(7),
               "the panel's 49 plays 19.3 Hz and is not flagged");
+    }
+
+    // FEEDBACK 1 and FEEDBACK 2 are a pair law (D4/D5), not two transfers: one value cannot
+    // say where the loop gain goes, so the two together write three gains.
+    {
+        const PluginProcessor::FeedbackGains silent = PluginProcessor::feedbackGains(1, 64);
+        const PluginProcessor::FeedbackGains allCross = PluginProcessor::feedbackGains(64, 64);
+        const PluginProcessor::FeedbackGains allSelf = PluginProcessor::feedbackGains(32, 1);
+        const PluginProcessor::FeedbackGains even = PluginProcessor::feedbackGains(32, 32);
+        check(sameValue(silent.self, 0.0f) && sameValue(silent.cross, 0.0f),
+              "FEEDBACK 1 at 1 is a single pass whatever FEEDBACK 2 asks for");
+        check(sameValue(allCross.self, 0.0f) && near(allCross.cross, 0.9f, 1.0e-6f),
+              "FEEDBACK 2 at 64 puts the whole loop gain into the cross-feed");
+        check(near(allSelf.self, 0.9f * 31.0f / 63.0f, 1.0e-6f) &&
+                  sameValue(allSelf.cross, 0.0f),
+              "FEEDBACK 2 at 1 keeps the loop gain on the two lines' own feedback");
+        // D4's arithmetic at the middle: g = 0.9 * 31/63 and m = 31/63, so the gain splits
+        // 0.224943 / 0.217914 and the two halves sum back to g.
+        check(near(even.self, 0.224943311f, 1.0e-6f) &&
+                  near(even.cross, 0.217913832f, 1.0e-6f) &&
+                  near(even.self + even.cross, 0.9f * 31.0f / 63.0f, 1.0e-6f),
+              "32/32 splits the 0.442857 loop gain between self and cross feedback");
+        check(sameValue(PluginProcessor::presetControlValue(
+                            PluginProcessor::PresetControl::Feedback1, 32, 65.0),
+                        -1.0f) &&
+                  sameValue(PluginProcessor::presetControlValue(
+                                PluginProcessor::PresetControl::Feedback2, 32, 65.0),
+                            -1.0f),
+              "the feedbacks have no single-value transfer: the pair law owns them");
     }
 
     // MORPH A/B is not a transfer to a program parameter; it is a panel value the source stores
@@ -537,6 +586,27 @@ int main()
                 {
                     pinned = pinned || (rate.slot == static_cast<int>(slot) &&
                                         rate.panelValue == panelValue);
+                }
+            }
+            else if (control == PluginProcessor::PresetControl::Feedback1 ||
+                     control == PluginProcessor::PresetControl::Feedback2)
+            {
+                // A feedback value is one half of the pair law, so it moves three gains: a pin
+                // on one of them would leave the other two free to be wrong. The other half is
+                // the slot's other feedback cell, so a reading plays and pins only once both
+                // are read.
+                pinned = true;
+                for (const MorphFX::ParameterId id :
+                     {MorphFX::ParameterId::FeedbackA, MorphFX::ParameterId::FeedbackB,
+                      MorphFX::ParameterId::CrossFeedback})
+                {
+                    bool hasPin = false;
+                    for (const TranscribedValue& value : kTranscribedValues)
+                    {
+                        hasPin = hasPin || (value.slot == static_cast<int>(slot) &&
+                                            value.control == control && value.parameter == id);
+                    }
+                    pinned = pinned && hasPin;
                 }
             }
             else
