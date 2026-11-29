@@ -163,15 +163,19 @@ constexpr PresetDump unread{};
 /// `TapDivision`: the panel value divides a quarter-note tap, so it needs the tempo. Only a
 /// reading names a division: a seed's is speculative, and resolving it would retune every
 /// slot's delay.
+/// `Rate`: the panel spans 0.1-100 Hz geometrically (the sheet calls RATE ratio-like, not
+/// linear in Hz), so the core's 20 Hz top clamps its last fifteen values.
 enum class TransferLaw
 {
     Level,
-    TapDivision
+    TapDivision,
+    Rate
 };
 
 /// Every control whose transfer this build applies - `Phase-3-Control-Mapping.md` rows 1, 3,
-/// 4 and 6, then rows 7 and 8 - in the sheet's column order. Each entry names the parameter the
-/// reading lands in, so a reading reaches the same slot values a store would.
+/// 4 and 6, then rows 7 and 8, then rows 11 and 14 - in the sheet's column order. Each entry
+/// names the parameter the reading lands in, so a reading reaches the same slot values a
+/// store would.
 ///
 /// Row 5 (MORPH A/B) is absent because it names no engine parameter. Its law is the pair's,
 /// not one end's: two rates become one duration and one curve. The value therefore lands in
@@ -191,6 +195,8 @@ constexpr ControlTransfer kControlTransfers[]{
     {PresetControl::Envelope, MorphFX::ParameterId::Envelope, TransferLaw::Level},
     {PresetControl::Echo1, MorphFX::ParameterId::DelayTimeAMs, TransferLaw::TapDivision},
     {PresetControl::Echo2, MorphFX::ParameterId::DelayTimeBMs, TransferLaw::TapDivision},
+    {PresetControl::Rate1, MorphFX::ParameterId::LfoFrequencyHz, TransferLaw::Rate},
+    {PresetControl::Rate2, MorphFX::ParameterId::Lfo2FrequencyHz, TransferLaw::Rate},
 };
 
 /// Phase 3 task 4's preset dump: one row per slot, row i being slot i. Rows 0-15 are presets
@@ -1096,6 +1102,15 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue,
             // depends on the tempo in force, not on a fixed curve.
             return delayMsForDivision(panelValue, bpm);
         }
+        if (transfer.law == TransferLaw::Rate)
+        {
+            // A geometric span: panel 1 is 0.1 Hz and panel 22, a third of the way, is 1 Hz,
+            // so panel 43 is 10 Hz and 64 would be 100. Both parameters stop at 20 Hz, which
+            // is the panel's value 50: the last fifteen readings all play 20 Hz.
+            const float hz = static_cast<float>(0.1 * std::pow(1000.0, (panelValue - 1) / 63.0));
+            const auto* const info = MorphFX::getParameterInfo(transfer.parameter);
+            return juce::jlimit(info->minValue, info->maxValue, hz);
+        }
         // One law for the four levels: the panel's 1 is the parameter's 0 and its 64 is 1.
         return (static_cast<float>(panelValue) - 1.0f) / 63.0f;
     }
@@ -1110,11 +1125,11 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
     }
 
     // Provisional means a value the slot plays came from the handoff rather than a reading.
-    // A level's seed reaches the slot, and so does the morph rate's; an echo column does not
-    // (a seed's division is speculative), so it is not consulted.
+    // A level's seed reaches the slot, and so do a rate's and the morph rate's; an echo column
+    // does not (a seed's division is speculative), so it is not consulted.
     for (const ControlTransfer& transfer : kControlTransfers)
     {
-        if (transfer.law != TransferLaw::Level)
+        if (transfer.law == TransferLaw::TapDivision)
         {
             continue;
         }
@@ -1128,6 +1143,30 @@ bool PluginProcessor::registerIsProvisional(std::size_t slot) const
     return kPresetDump[slot][rateColumn] == 0 && seedDump()[slot][rateColumn] > 0;
 }
 
+bool PluginProcessor::registerRateIsClamped(std::size_t slot) const
+{
+    if (slot >= kNumRegisters)
+    {
+        return false;
+    }
+
+    // D9 keeps the LFO's 20 Hz top, and the panel reading that reaches it is RATE above 49:
+    // the panel has no value that names 20 Hz itself - 49 is 19.3 Hz and 50 is the clamp - so
+    // a slot whose LFO sits at the top is playing a clamped reading. The two rates are read
+    // from the slot whenever the flag is asked for, so a reading later filled into the table,
+    // or an effect the user stored, needs no separate record.
+    for (const MorphFX::ParameterId id :
+         {MorphFX::ParameterId::LfoFrequencyHz, MorphFX::ParameterId::Lfo2FrequencyHz})
+    {
+        const auto* const info = MorphFX::getParameterInfo(id);
+        if (m_registers[slot][programSlot(id)] >= info->maxValue - 1.0e-4f)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 juce::String PluginProcessor::describeRegister(int index) const
 {
     if (!juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
@@ -1135,12 +1174,24 @@ juce::String PluginProcessor::describeRegister(int index) const
         return {};
     }
 
+    // The clamp D9 asks to be visible, composed into every summary rather than replacing one:
+    // the provenance and the echoes are still what the slot holds, and a clamped rate is a
+    // second fact about it.
+    const juce::String clamped =
+        registerRateIsClamped(static_cast<std::size_t>(index))
+            ? " (rate clamped at " +
+                  juce::String(MorphFX::getParameterInfo(MorphFX::ParameterId::LfoFrequencyHz)
+                                   ->maxValue,
+                               0) +
+                  " Hz)"
+            : juce::String();
+
     // Provenance first: a slot still holding the build's provisional factory data says so in
     // the chooser, so the bank can be read per slot without selecting each one to see the
     // panel heading.
     if (registerIsProvisional(static_cast<std::size_t>(index)))
     {
-        return "provisional";
+        return juce::String("provisional") + clamped;
     }
 
     const Register& values = m_registers[static_cast<std::size_t>(index)];
@@ -1165,7 +1216,7 @@ juce::String PluginProcessor::describeRegister(int index) const
     const auto delayA = values[programSlot(MorphFX::ParameterId::DelayTimeAMs)];
     const auto delayB = values[programSlot(MorphFX::ParameterId::DelayTimeBMs)];
     return juce::String(juce::roundToInt(delayA)) + "/" + juce::String(juce::roundToInt(delayB)) +
-           " ms";
+           " ms" + clamped;
 }
 
 int PluginProcessor::getRegisterForSide(char side) const

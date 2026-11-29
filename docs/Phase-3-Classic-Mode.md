@@ -226,9 +226,14 @@ slot 16+n holds nB, the two banks the front panel numbers.
 The dump behind them is task 4's, `kPresetDump` in the processor: sixteen panel values per
 preset - MIX, OUTPUT, MOD FX LVL, ECHO FX LVL, MORPH A/B, ENVELOPE, ECHO 1 /, ECHO 2 /,
 FEEDBACK 1, FEEDBACK 2, RATE 1, DEPTH 1, RESONANCE 1, RATE 2, DEPTH 2, RESONANCE 2 - each
-1-64, with 0 for a cell no source states. Six controls have their transfer written: MIX,
-MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between; and ECHO 1
-and ECHO 2, each a division of the tap, (60000 / bpm) / value. Three cells have a value to
+1-64, with 0 for a cell no source states. Eight controls have their transfer written: MIX,
+MOD FX LVL, ECHO FX LVL and ENVELOPE, each panel 1 = 0 and 64 = 1, linear between; ECHO 1
+and ECHO 2, each a division of the tap, (60000 / bpm) / value; and RATE 1 and RATE 2, each a
+geometric 0.1-100 Hz span clamped to the core's 20 Hz, so panel 22 is 1 Hz and 50-64 all play
+20 Hz. A slot playing the clamp says so: the panel has no value that names 20 Hz (49 is
+19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies and the chooser's
+summary appends `(rate clamped at 20 Hz)` - `provisional (rate clamped at 20 Hz)` for a factory
+slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored. Three cells have a value to
 carry: 1A Reflexion's MIX reads 1 and its ECHO 1 reads 32 (the owner's readings, 27 November
 2026; unit and firmware not recorded), which the fill reads as 0 and as 28.85 ms at the 65 bpm
 the build starts with, and the manual quotes Choir B's MIX as 17,
@@ -250,9 +255,11 @@ first, so position means nothing. **A cell the dump fills wins over the seed of 
 `kPresetDump`, which stays the verified record: coverage sees three filled cells, and a reading
 for a cell that already has a seed replaces it in the bank without editing the handoff.
 
-The seeds reach only the four level controls. The echo columns resolve from the dump alone: a
-seed's echo value is a speculative division, and resolving it at the tempo would retune every
-slot's delay, so a slot whose echo cell no source states keeps the neutral milliseconds. The
+The seeds reach the six controls whose law passes one: the four levels, and RATE 1 and RATE 2,
+because a rate seed is a panel value with no tempo in it and the transfer is the same curve a
+reading takes. The echo columns resolve from the dump alone: a seed's echo value is a
+speculative division, and resolving it at the tempo would retune every slot's delay, so a slot
+whose echo cell no source states keeps the neutral milliseconds. The
 register check pins that half of the rule too: 2A's handoff row carries ECHO 1 = 40, and the
 slot must play 0 ms rather than the 23.08 ms those 40 would become. What the source describes
 structurally rather than quoting as a panel value still reaches the slots: the seven sides the
@@ -283,8 +290,9 @@ two checkable:
    with whatever the fill does, so it cannot stand in for this entry.
 
 The transfer is written before the row: MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE are mapped
-(1 = 0, 64 = 1, linear), ECHO 1 and ECHO 2 as divisions of the tap, and three cells have
-readings - 1A's front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin
+(1 = 0, 64 = 1, linear), ECHO 1 and ECHO 2 as divisions of the tap, RATE 1 and RATE 2 as the
+geometric 0.1-100 Hz span clamped at 20 Hz (so a RATE reading needs a single-parameter entry,
+like a level), and three cells have readings - 1A's front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin
 table holds three entries. The 1A MIX entry is the one that exercises the precedence with a
 supplied reading rather than a quote: its expected value is 0, against a seed of 39/63. The
 ECHO 1 entry pins a value only a tempo can produce: 28.85 ms at the 65 bpm the build starts
@@ -332,8 +340,11 @@ one selected end leaves the timing where it was; the second writes D6's 1137.134
 800 ms/0.5 pair and for a pair clamped at the asymmetry window; a store from Pair 1 keeps 22,
 and the slot selected beside 1B's 24 writes 1803.085722 ms; the rate read-back accepts 1A's 32
 beside 1B's 24 and refuses 31; and the rate survives the state, because the same pair reloads
-and writes that timing again. Run at this tree:
-`MorphFXRegisterCheck` 91 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
+and writes that timing again. The clamp D9 asks to be flagged is pinned too: no shipped slot
+ships above 49, a stored slot whose LFO sits at 20 Hz reads
+`120/160 ms (rate clamped at 20 Hz)`, and the panel's own 49 (19.3 Hz) is not flagged. Run at
+this tree:
+`MorphFXRegisterCheck` 98 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
 PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
 also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
 relinking both plugin artefacts. A reading for the

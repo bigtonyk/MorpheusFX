@@ -53,6 +53,16 @@ void setGlobal(PluginProcessor& processor, MorphFX::ParameterId id, float value)
     }
 }
 
+/// One end's parameter, for the values a host writes on a side rather than globally.
+void setSide(PluginProcessor& processor, MorphFX::ParameterId id, char side, float value)
+{
+    if (auto* parameter = processor.getValueTreeState().getParameter(
+            PluginProcessor::programParameterId(id, side)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
 /// A timing is written and read through a 1-30000 ms parameter, where one float step is a
 /// hundredth of a millisecond; the curve is a 0-1 control at float width.
 bool near(float value, float expected, float tolerance)
@@ -262,6 +272,14 @@ int main()
                         31.0f / 63.0f),
           "slot 1 plays its reading for MIX and the handoff's seeds for the rest");
 
+    // A RATE seed is a panel value the slot can pass through the law, so 1A's seeded 18 and
+    // 22 play as 0.644947 Hz and 1 Hz rather than the neutral rate.
+    check(near(parameterValue(processor, MorphFX::ParameterId::LfoFrequencyHz, 'b'), 0.644947f,
+               1.0e-5f) &&
+              near(parameterValue(processor, MorphFX::ParameterId::Lfo2FrequencyHz, 'b'), 1.0f,
+                   1.0e-5f),
+          "a slot plays its preset's RATE 1 and RATE 2 through the geometric law");
+
     // The same precedence on the manual's quote: 10B MIX is 17 where the handoff's is 42, so
     // the slot must play 16/63 while the rest of its row stays seeded.
     (void) processor.selectRegister('b', 25);
@@ -315,13 +333,73 @@ int main()
                             PluginProcessor::PresetControl::Echo2, 8, 120.0),
                         60'000.0f / 120.0f / 8.0f),
           "an echo reading resolves as a division of the tempo's tap");
-    check(sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 17,
-                                                       65.0),
-                    -1.0f) &&
-              sameValue(PluginProcessor::presetControlValue(
+    check(sameValue(PluginProcessor::presetControlValue(
                             PluginProcessor::PresetControl::Resonance1, 17, 65.0),
+                        -1.0f) &&
+              sameValue(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Depth1,
+                                                       17, 65.0),
                         -1.0f),
-          "the controls that need a role binding have no transfer yet");
+          "the controls that need a role or a law have no transfer yet");
+
+    // RATE 1 and RATE 2 are ratio-like rather than linear in Hz: the panel's 1 is 0.1 Hz and
+    // its 64 is 100 Hz, so a third of the way (22) is 1 Hz and two thirds (43) is 10. The
+    // core's 20 Hz top is the panel's 50, so the last fifteen values clamp there.
+    check(near(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 1, 65.0),
+               0.1f, 1.0e-6f) &&
+              near(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1,
+                                                       22, 65.0),
+                   1.0f, 1.0e-5f) &&
+              near(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1,
+                                                       43, 65.0),
+                   10.0f, 1.0e-4f) &&
+              near(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1,
+                                                       49, 65.0),
+                   19.306977f, 0.001f) &&
+              near(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1,
+                                                       50, 65.0),
+                   20.0f, 0.0f) &&
+              near(PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate2,
+                                                       64, 65.0),
+                   20.0f, 0.0f),
+          "RATE 1 and RATE 2 span 0.1-100 Hz geometrically and clamp the panel above 49 at 20 Hz");
+
+    // D9 keeps the 20 Hz top and requires the clamp to be flagged rather than silent. The flag
+    // belongs to the slot, because the panel cannot name 20 Hz itself: 49 is 19.3 Hz and 50 is
+    // already the clamp, so a slot playing the top is playing a clamped reading. No slot ships
+    // above 49 - the highest seed rate is 33 - so a stored slot at the top is what shows it.
+    {
+        PluginProcessor unflagged;
+        unflagged.setCurrentProgram(0);
+        int flaggedSlots = 0;
+        for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
+        {
+            flaggedSlots += unflagged.registerRateIsClamped(static_cast<std::size_t>(slot)) ? 1 : 0;
+        }
+        check(flaggedSlots == 0 && unflagged.describeRegister(0) == "provisional" &&
+                  !unflagged.registerRateIsClamped(PluginProcessor::kNumRegisters),
+              "no slot ships with a rate the panel cannot reach, so none says it is");
+
+        PluginProcessor clamped;
+        clamped.setCurrentProgram(1);
+        setSide(clamped, MorphFX::ParameterId::LfoFrequencyHz, 'a',
+                PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate1, 50,
+                                                   65.0));
+        check(clamped.storeRegister('a', 4), "a slot whose rate the panel cannot reach stores");
+        check(clamped.registerRateIsClamped(4) &&
+                  clamped.describeRegister(4) == "120/160 ms (rate clamped at 20 Hz)",
+              "a slot playing the clamped top says so in the chooser's summary");
+        check(!clamped.registerRateIsClamped(5), "the flag is the slot's, not the bank's");
+
+        // The panel's own 49 is the last value the law reaches, so it is not flagged: the flag
+        // is the clamp itself, not a value near it.
+        PluginProcessor lastStep;
+        lastStep.setCurrentProgram(1);
+        setSide(lastStep, MorphFX::ParameterId::Lfo2FrequencyHz, 'a',
+                PluginProcessor::presetControlValue(PluginProcessor::PresetControl::Rate2, 49,
+                                                   65.0));
+        check(lastStep.storeRegister('a', 4) && !lastStep.registerRateIsClamped(4),
+              "the panel's 49 plays 19.3 Hz and is not flagged");
+    }
 
     // MORPH A/B is not a transfer to a program parameter; it is a panel value the source stores
     // with the effect, so it has a cell of its own in the slot. The law is still the pair's -

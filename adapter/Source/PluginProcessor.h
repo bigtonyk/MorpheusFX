@@ -202,10 +202,11 @@ public:
     ///        -1 for a control whose transfer this build does not have yet. The level controls
     ///        (1 -> 0, 64 -> 1) are MIX, MOD FX LVL, ECHO FX LVL and ENVELOPE; ECHO 1 and ECHO 2
     ///        are divisions of the tap and resolve as (60000 / bpm) / value, so the same
-    ///        reading is a different number of milliseconds at a different tempo. The preset
-    ///        fill takes every reading through this, so the law a check pins is the one the
-    ///        bank plays. The feedbacks, depths and resonances wait for the per-effect role
-    ///        bindings. A morph rate has no transfer either, because it names no engine
+    ///        reading is a different number of milliseconds at a different tempo; RATE 1 and
+    ///        RATE 2 span 0.1-100 Hz geometrically, so the core's 20 Hz top clamps the panel
+    ///        above 49. The preset fill takes every reading through this, so the law a check
+    ///        pins is the one the bank plays. The feedbacks, depths and resonances wait for the
+    ///        per-effect role bindings. A morph rate has no transfer either, because it names no engine
     ///        parameter: it is a panel value stored in the slot's own cell, and a pair's two
     ///        rates become MorphDurationMs and MorphCurve when both ends are selected
     ///        (`morphTiming`).
@@ -272,10 +273,23 @@ public:
 
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
-    ///        effect, and "provisional" for a slot still playing the handoff's seeds. Nothing
-    ///        is cached or stored, so the text cannot drift from the bank. An out-of-range
-    ///        index returns an empty string.
+    ///        effect, and "provisional" for a slot still playing the handoff's seeds. A slot
+    ///        playing a clamped RATE says so too - "120/160 ms (rate clamped at 20 Hz)" -
+    ///        because `registerRateIsClamped()` is the only place the clamp becomes visible.
+    ///        Nothing is cached or stored, so the text cannot drift from the bank. An
+    ///        out-of-range index returns an empty string.
     juce::String describeRegister(int index) const;
+
+    /// @brief Whether a slot plays a RATE the panel cannot reach: one of its two LFO
+    ///        frequencies sits at the top of the parameter's range, which is what RATE 1 and
+    ///        RATE 2 above the panel's 49 become (`Phase-3-Control-Mapping.md` D9 - the clamp
+    ///        stays, and it has to be visible). The panel has no value that names that top: 49
+    ///        is 19.3 Hz and 50 is already the clamp, so a slot at 20 Hz cannot be read as one
+    ///        whose own panel value is 20 Hz. Derived from the two stored frequencies whenever
+    ///        it is asked, so a reading later filled into the table needs no flag of its own,
+    ///        and a stored slot is flagged the same way a shipped one is. An out-of-range slot
+    ///        answers false.
+    bool registerRateIsClamped(std::size_t slot) const;
 
     /// @brief Pair one end freely: write that register's seventeen values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor

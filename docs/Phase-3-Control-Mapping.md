@@ -189,8 +189,12 @@ is a program-level clamp, not a parameter change.
 The original runs RATE from 0.1 Hz to 100 Hz and produces ring modulation near the top.
 The core's LFO stops at 20 Hz. Extending the range now would reinterpret every existing
 automation lane (`Phase-2-Preflight.md` records that lesson once already), so v1 keeps
-20 Hz, clamps, and flags any program whose RATE setting is above it. Ring-mod programs
-are a later decision with their own evidence, not a range edit made in passing.
+20 Hz and clamps. **The clamp is said, not silent:** the panel has no value that names
+20 Hz - 49 is 19.3 Hz and 50 is already the clamp - so a slot whose LFO sits at the top of
+the range is playing a clamped reading, and its summary appends `(rate clamped at 20 Hz)`
+(`registerRateIsClamped()`). A factory program row stores engine Hz rather than a panel
+value, so it has no clamped reading to flag. Ring-mod programs are a later decision with
+their own evidence, not a range edit made in passing.
 
 ### D10 - DEPTH stays in milliseconds
 
@@ -269,10 +273,10 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |
 | 9 | FEEDBACK 1 | `FeedbackA` | D5, `0.9*(fb1-1)/63` | Chosen; infinite repeat unreachable |
 | 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4 | Chosen; mix semantics verified for Deja Vu |
-| 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, logarithmic | Verified endpoints; deviation above 20 Hz |
+| 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, geometric | Verified endpoints; implemented, the panel above 49 plays 20 Hz and the slot names the clamp |
 | 12 | DEPTH 1 | `LfoDepthMs` | effect-specific amount -> ms | Assumption (unit) |
 | 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3 | Assumption; cross-resonance and tuning not modelled |
-| 14 | RATE 2 | `Lfo2FrequencyHz` | as RATE 1 | Verified endpoints; same deviation |
+| 14 | RATE 2 | `Lfo2FrequencyHz` | as RATE 1 | Verified endpoints; implemented through the same law and clamp, with the same flag |
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Assumption (unit) |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3 | As RESONANCE 1 |
 
@@ -287,8 +291,14 @@ milliseconds. The echo transfer reads the dump only - a seed's echo value is a s
 division. Row 5 is implemented at both ends: `morphTiming()` derives the duration and the curve
 from a pair's two rates, and a program load or a selection of both bank ends writes them;
 `morphRates()` is its inverse for a store, and a slot carries its effect's rate
-(`Phase-3-Engine-Wiring.md`). Rows 9-16 wait for the per-effect role bindings they name, and
-until then a reading for them cannot be transcribed.
+(`Phase-3-Engine-Wiring.md`). Rows 11 and 14 are the panel's geometric 0.1-100 Hz, clamped to the
+core's 20 Hz top: panel 1 is 0.1 Hz, 22 is 1 Hz, 43 is 10 Hz and 50-64 all play 20 Hz. The
+clamp is flagged as D9 asks: a slot playing the top of the LFO range says
+`(rate clamped at 20 Hz)` in its summary, because the panel cannot name that value itself. A
+seed passes that law because it is a panel value with no tempo in it, so a slot plays its
+preset's rate; a reading needs only a `TranscribedValue` entry, unlike row 5's morph rate, whose
+read-back is a pair's timing. Rows 9, 10, 12, 13, 15 and 16 still wait: the feedbacks need the
+two-control split D4 describes, DEPTH has no stated law, and RESONANCE is a role.
 
 ## Deviations ledger
 
@@ -303,7 +313,7 @@ Collected in one place, because each of these will be audible or visible somewhe
 5. **Morph asymmetry** outside tau 0.159-0.841 is clamped; the mirrored, backwards-in-time
    morph does not exist; the reverse direction reuses the A-direction curve.
 6. **Ring modulation above 20 Hz** is not reachable until the LFO range question is
-   decided.
+decided; the panel's 50-64 all play the clamped 20 Hz.
 7. **Free delay times** lose to a program's division when the host tempo changes.
 8. **Envelope attack, release and destination** are program data and unspecified by the
    manual; v1 has a sensitivity control only.

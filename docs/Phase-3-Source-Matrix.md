@@ -70,10 +70,10 @@ documented range. A blank means this project has no counterpart.
 | 8 | ECHO 2 / | Same, for the second delay line | `DelayTimeBMs` (0-2000 ms) | As above |
 | 9 | FEEDBACK 1 | Feedback to ECHO 1; per effect it is a gain, a total feedback level, or an input/feedback mix (1 = no feedback, 64 = only feedback, i.e. infinite repeat) | `FeedbackA` (-0.9 to 0.9) | Verified semantics; **Assumption**: one numeric mapping across effects whose meanings differ |
 | 10 | FEEDBACK 2 | Feedback to ECHO 2; in several effects a feedback/cross-feed *mix* (1 = all ECHO 1 feedback, 64 = all ECHO 2 feedback) or a cross-feed gain | `FeedbackB`, `CrossFeedback` | Verified semantics; **Assumption**: splitting one control into two |
-| 11 | RATE 1 | Speed of modulation 1: 1 = 0.1 Hz, 64 = 100 Hz; high rates produce ring modulation | `LfoFrequencyHz` (0.01-20 Hz) | Verified endpoints; **range mismatch** (core stops at 20 Hz) |
+| 11 | RATE 1 | Speed of modulation 1: 1 = 0.1 Hz, 64 = 100 Hz; high rates produce ring modulation | `LfoFrequencyHz` (0.01-20 Hz) | Verified endpoints; **range mismatch** (core stops at 20 Hz); implemented with the panel above 49 clamped to 20 Hz, and a slot playing the clamp saying so |
 | 12 | DEPTH 1 | Amount of modulation; effect-specific (chorus depth, pan width, detune depth, vibrato predelay) | `LfoDepthMs` (0-2000 ms) | Verified as effect-specific; **Assumption**: ms depth |
 | 13 | RESONANCE 1 | Effect-specific: resonance gain, cross-resonance mix, tuning, or a filter cutoff (Shadow B, Cycloid) | `FilterCutoffHz` / `FilterResonance` where the effect has a filter | Verified as effect-specific; **Assumption**: mapped to filter cutoff/Q |
-| 14 | RATE 2 | Speed of modulation 2 | - | Verified; **no counterpart** (core has one LFO) |
+| 14 | RATE 2 | Speed of modulation 2 | `Lfo2FrequencyHz` (0.01-20 Hz) | Verified endpoints; implemented through the same law and clamp as RATE 1, with the same flag |
 | 15 | DEPTH 2 | Amount of modulation 2 | - | Verified; **no counterpart** |
 | 16 | RESONANCE 2 | Effect-specific, second modulator | - | Verified; **no counterpart** |
 
