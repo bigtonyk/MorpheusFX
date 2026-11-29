@@ -352,12 +352,13 @@ private:
     void refreshTempo();
 
     /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
-    /// program without divisions keeps the milliseconds its row stores. With
-    /// `skipSidesNotFromProgram`, an end the user paired to a register or one an imported
-    /// preset supplied is not written: a tempo change must not replace their effect, while a
-    /// program load (which clears both) still writes both ends.
+    /// program without divisions keeps the milliseconds its row stores. With `isTempoChange`
+    /// this is a tempo change rather than a load, and only the lines a change may claim are
+    /// written: not an end the user paired to a register or one an imported preset supplied, and
+    /// not a line that no longer holds what `resolvedBpm` gave it, because a hand or a host wrote
+    /// it since. A load passes false and 0, and writes every line it divides.
     void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
-                             bool skipSidesNotFromProgram);
+                             bool isTempoChange, double resolvedBpm);
 
     /// Write a pair's morph timing from its two panel rates: the duration and the curve the
     /// controller reads. One place for the write, so a program load and a register selection

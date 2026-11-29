@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <memory>
 
 namespace {
 
@@ -43,6 +44,16 @@ void setGlobal(PluginProcessor& processor, MorphFX::ParameterId id, float value)
 {
     if (auto* parameter =
             processor.getValueTreeState().getParameter(PluginProcessor::parameterId(id)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
+/// One end's parameter, for a value a hand or a host writes rather than a program row.
+void setSide(PluginProcessor& processor, MorphFX::ParameterId id, char side, float value)
+{
+    if (auto* parameter = processor.getValueTreeState().getParameter(
+            PluginProcessor::programParameterId(id, side)))
     {
         parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
     }
@@ -202,6 +213,78 @@ int main()
                   sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
                             divisionMs(65.0, 4)),
               "a tempo change leaves a register-paired end alone");
+
+        // A line the user moves is the user's: a tempo change writes only a line still holding
+        // what the last resolve put there, so A's hand-set 300 ms stays while the other three
+        // lines follow the tap. Loading the row again is authoritative and re-adopts its
+        // division; a second tempo change still leaves the hand-set line alone.
+        processor.setCurrentProgram(2);
+        setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 300.0f);
+        processor.setHostTempo(120.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        300.0f) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                            divisionMs(120.0, 4)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            divisionMs(120.0, 8)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            divisionMs(120.0, 4)),
+              "a hand-set delay is not overwritten by a tempo change");
+
+        processor.setHostTempo(90.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        300.0f) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                            divisionMs(90.0, 4)),
+              "the hand-set delay stays put across a second tempo change");
+
+        processor.setCurrentProgram(2);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        divisionMs(90.0, 8)),
+              "loading the row again re-adopts its division");
+
+        // The tempo the lines were resolved at travels in the state, so a project saved at one
+        // tempo and opened at another does not read every line as the user's - and a hand-set
+        // line survives the reload and the tempo change after it.
+        setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 300.0f);
+        juce::MemoryBlock saved;
+        processor.getStateInformation(saved);
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+        reloaded.setHostTempo(120.0);
+        check(sameValue(parameterValue(reloaded, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        300.0f) &&
+                  sameValue(parameterValue(reloaded, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                            divisionMs(120.0, 4)),
+              "a hand-set delay survives a project reload and the tempo change after it");
+
+        // A state written before `resolvedBpm` existed carries no baseline, which is the case
+        // the -1 guard is for: the next tempo change re-resolves every divided line rather than
+        // reading each one as the user's and leaving the project stale. The attribute is removed
+        // from a state this build wrote, so the rest of the document is the reader's own.
+        {
+            juce::MemoryBlock current;
+            processor.getStateInformation(current);
+            std::unique_ptr<juce::XmlElement> xml(juce::AudioProcessor::getXmlFromBinary(
+                current.getData(), static_cast<int>(current.getSize())));
+
+            float agedA = 0.0f;
+            float agedB = 0.0f;
+            if (xml != nullptr)
+            {
+                xml->removeAttribute("resolvedBpm");
+                juce::MemoryBlock legacy;
+                juce::AudioProcessor::copyXmlToBinary(*xml, legacy);
+                PluginProcessor aged;
+                aged.setStateInformation(legacy.getData(), static_cast<int>(legacy.getSize()));
+                aged.setHostTempo(120.0);
+                agedA = parameterValue(aged, MorphFX::ParameterId::DelayTimeAMs, 'a');
+                agedB = parameterValue(aged, MorphFX::ParameterId::DelayTimeBMs, 'b');
+            }
+            check(xml != nullptr && sameValue(agedA, divisionMs(120.0, 8)) &&
+                      sameValue(agedB, divisionMs(120.0, 4)),
+                  "a state without resolvedBpm re-resolves its lines on the next tempo change");
+        }
 
         // Leave the instance the editor block expects: Init, at the default tempo.
         processor.setCurrentProgram(0);

@@ -184,10 +184,16 @@ At that tap: d = 1 -> 923.08 ms, 2 -> 461.54, 4 -> 230.77, 8 -> 115.38, 16 -> 57
 parameters stay `DelayTimeAMs` / `DelayTimeBMs`, which stay automatable and saved; the
 adapter resolves a loaded program's divisions against the host's tempo, or against 65 bpm
 when the host reports none, and writes the resulting milliseconds. A host tempo change
-re-resolves them. The cost is stated plainly: **editing a delay time by hand is
-overwritten the next time the host tempo changes**, because the program's division is the
-source of truth. A user who wants free times needs the free mode (task 6) or a program with
-no division.
+re-resolves them.
+
+**Editing a delay time by hand frees that line.** A tempo change rewrites only a line that
+still holds the value the last resolve wrote, so a line a hand or a host moved stops following
+the row's division - until the row is loaded again, which is authoritative and writes every
+line it divides. Before this rule the hand edit lost to the next tempo change; that was the
+cost this section used to state. A program without a division is free throughout, and a
+register-paired or imported end is not rewritten at all. The tempo the lines were resolved at
+travels in the project state (`resolvedBpm`), so opening a project at another tempo does not
+read every line as the user's.
 
 The alternative - two new division parameters - was rejected for v1 because it doubles the
 delay surface (division *and* milliseconds per line), and the original itself does not
@@ -292,7 +298,7 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 4 | ECHO FX LVL | `EchoFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
 | 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; implemented at program load and when both ends are bank slots; a slot carries its effect's rate, including its provisional seed; per-end asymmetry only within tau 0.159-0.841; a rate reading pins through a selected pair's timing |
 | 6 | ENVELOPE | `Envelope` | 1 -> 0 (off), 64 -> 1 (max sensitivity), linear | Chosen; 64 endpoint is an assumption |
-| 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen |
+| 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen; a hand-set line is left alone by a tempo change until the row reloads |
 | 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |
 | 9 | FEEDBACK 1 | `FeedbackA`, `FeedbackB` | D5, `g = 0.9*(fb1-1)/63` | Chosen; implemented with row 10 as one pair law; infinite repeat unreachable |
 | 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4, `m = (fb2-1)/63` | Chosen; implemented; the split is a blend, verified for Deja Vu |
@@ -348,7 +354,8 @@ Collected in one place, because each of these will be audible or visible somewhe
    morph does not exist; the reverse direction reuses the A-direction curve.
 6. **Ring modulation above 20 Hz** is not reachable until the LFO range question is
 decided; the panel's 50-64 all play the clamped 20 Hz.
-7. **Free delay times** lose to a program's division when the host tempo changes.
+7. **Free delay times** are per line and last until the row is loaded again: a tempo change
+   leaves a line a hand or a host moved alone, and re-selecting the row re-adopts its division.
 8. **Envelope attack, release and destination** are program data and unspecified by the
    manual; v1 has a sensitivity control only.
 9. **DEPTH is a time.** Pan width, detune and other non-time depths are reinterpreted as

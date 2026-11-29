@@ -373,7 +373,7 @@ RESONANCE cell plays the cutoff's own 20 Hz-20 kHz (1 is 20 Hz, 22 is 200, 43 is
 every other slot leaves the parameter at its 1000 Hz default, so a sweep of all 32 counts
 exactly three that move; and swapping the two tables' cells failed exactly that role check.
 Run at this tree:
-`MorphFXRegisterCheck` 109 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 41
+`MorphFXRegisterCheck` 109 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 46
 PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
 also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
 relinking both plugin artefacts. A reading for a resonance on a side with no role stays on the
@@ -470,7 +470,9 @@ register bytes: 1337 with no stored slot, 2020 with 2 stored slots
 RESULT registers=ok
 ```
 
-One hundred and four checks, exit 0. A slot is read the way a user reaches it - select it into an end,
+That block is the register slice's own run, bytes included; the current byte figures, and the
+build they were measured at, are in the state-size paragraph below. One hundred and four checks,
+exit 0. A slot is read the way a user reaches it - select it into an end,
 then read the parameters - so a slot the selection cannot play fails even when its bytes are
 right. Every slot is also compared with the effect it ships with, so transcribing a sheet row
 cannot make the check wrong about the slots it did not touch; the values sources state are read
@@ -514,10 +516,14 @@ is that line, and it bites: accepting `version="2"` in the reader failed the unk
 path, defaulting a truncated row's missing values to zero failed the truncated one, and
 dropping the reset before the element is looked up failed both ignored paths.
 
-A project that stored nothing pays 1337 bytes for the parameters and the pairing element; the
-two stored slots add 683 bytes to it (2020), and the host check, which stores no register,
-reports 1949 bytes with its last program loaded - the morph timing a row with rates derives is a
-longer number in the state than the 1000 ms default, so the figure follows the program.
+A project that stored nothing pays 1356 bytes for the parameters, the root's `resolvedBpm` and
+the pairing element; the two stored slots add 683 bytes to it (2039), and the host check, which
+stores no register, reports 2012 bytes with its last program loaded - the morph timing a row with
+rates derives is a longer number in the state than the 1000 ms default, so the figure follows the
+program. All three are the Debug build at this tree, measured after the free-delay-line slice
+(HEAD `b8196de` plus that slice's uncommitted work), where `MorphFXRegisterCheck` prints
+`register bytes:` and exits 0 and `MorphFXHostCheck`, run against the built VST3, prints
+`state: 2012 bytes` and exits 0.
 
 #### Register names: numbers, decided
 
@@ -618,6 +624,12 @@ bank, and travels in the project state as `importedA` / `importedB` on the root 
 as false, which is right for every project written before it existed. Without that state the
 pair would be absolute until the project was reopened and relative afterwards.
 
+The tempo path gained a second root attribute for the same reason. A delay line a hand or a host
+moved stops following its row's division, which is decided by comparing the line with the value
+the last resolve wrote; the tempo that resolve used therefore has to survive a save, or a project
+opened at another tempo would read every line as the user's. `resolvedBpm` carries it, missing
+reads as 0, and the first tempo change then re-resolves every divided line.
+
 The editor has **Export** and **Import** in the program row, both using an asynchronous
 `FileChooser` (the message thread is never blocked, and no modal loop is enabled for the plugin
 target). `MorphFXPresetCheck` is the check: document shape; the document's numbers are the
@@ -627,7 +639,7 @@ leaving every parameter unchanged, with the version refusal naming the version; 
 accepted; absolute delays surviving a tempo change and a project save/reload; and a file
 round trip. Run at this tree: `MorphFXPresetCheck` 30 PASS / 0 FAIL (`preset=ok`, exit 0),
 with `MorphFXRegisterCheck` passing (`registers=ok`; 81 when this slice landed) and
-`MorphFXProgramCheck` still 41 PASS (`progbox=ok`). The checks construct the editor, but nobody opened either file dialog: the
+`MorphFXProgramCheck` still 46 PASS (`progbox=ok`). The checks construct the editor, but nobody opened either file dialog: the
 chooser callbacks, the `.mfxp` extension being appended and the refusal alert are not exercised.
 The same tree builds through `build/all_build.bat` with exit 0: the plugin targets recompiled
 `PresetSchema.cpp`, `PluginEditor.cpp` and `PluginProcessor.cpp` and relinked the VST3

@@ -936,7 +936,7 @@ void PluginProcessor::setCurrentProgram(int index)
     // A program's echo divisions resolve against the tempo in force now; a row without
     // divisions keeps the milliseconds it stores, which is the free mode D7 leaves open.
     const double bpm = m_hostBpm.load(std::memory_order_relaxed);
-    writeDelayDivisions(program.divisions, bpm, false);
+    writeDelayDivisions(program.divisions, bpm, false, 0.0);
     m_resolvedBpm.store(bpm, std::memory_order_relaxed);
 
     // The row's two rates are the pair's morph timing: the duration and the curve the
@@ -1057,7 +1057,7 @@ void PluginProcessor::writeMorphTiming(int rateA, int rateB)
 }
 
 void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
-                                          bool skipSidesNotFromProgram)
+                                          bool isTempoChange, double resolvedBpm)
 {
     const std::size_t firstLine = programSlot(MorphFX::ParameterId::DelayTimeAMs);
     const std::size_t secondLine = programSlot(MorphFX::ParameterId::DelayTimeBMs);
@@ -1072,7 +1072,7 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
         // pair is the same case for the same reason - its absolute delays are the document,
         // not a row's divisions. A program load passes false: it clears both and has always
         // written both ends.
-        if (skipSidesNotFromProgram &&
+        if (isTempoChange &&
             (m_registerForSide[side].load(std::memory_order_relaxed) >= 0 || m_importedEnd[side]))
         {
             continue;
@@ -1085,10 +1085,27 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
             {
                 continue;
             }
+
+            // A tempo change claims only a line still holding the value the last resolve put
+            // there. Anything further off than the normalised-range round trip is the user's
+            // hand or a host's automation, and it is left alone until the row is loaded again
+            // - which writes every line it divides. This is the free mode D7 leaves open, per
+            // line rather than per row. No baseline - a state written before `resolvedBpm`
+            // existed - resolves to -1, so the first tempo change writes every divided line.
+            const float target = delayMsForDivision(division, bpm);
+            const float resolved = delayMsForDivision(division, resolvedBpm);
+            const auto& current = (side == 0 ? m_programA : m_programB)[slots[line]];
+            const bool holdsResolved =
+                resolved <= 0.0f ||
+                std::abs(current->load(std::memory_order_relaxed) - resolved) <=
+                    1.0e-3f + 1.0e-6f * std::abs(resolved);
+            if (isTempoChange && !holdsResolved)
+            {
+                continue;
+            }
             if (auto* parameter = m_programParameters[side][slots[line]])
             {
-                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
-                    lines[line], delayMsForDivision(division, bpm)));
+                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(lines[line], target));
             }
         }
     }
@@ -1107,7 +1124,8 @@ void PluginProcessor::setHostTempo(double bpm)
 void PluginProcessor::refreshTempo()
 {
     const double bpm = m_hostBpm.load(std::memory_order_relaxed);
-    if (m_resolvedBpm.exchange(bpm, std::memory_order_relaxed) == bpm)
+    const double previousBpm = m_resolvedBpm.exchange(bpm, std::memory_order_relaxed);
+    if (previousBpm == bpm)
     {
         return;
     }
@@ -1115,7 +1133,8 @@ void PluginProcessor::refreshTempo()
     const int index = m_currentProgram.load(std::memory_order_relaxed);
     if (juce::isPositiveAndBelow(index, getNumPrograms()))
     {
-        writeDelayDivisions(kPrograms[static_cast<std::size_t>(index)].divisions, bpm, true);
+        writeDelayDivisions(kPrograms[static_cast<std::size_t>(index)].divisions, bpm, true,
+                            previousBpm);
     }
 
     // The bank's echo readings are divisions too: the slots the project does not own follow
@@ -1658,6 +1677,12 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         xml->setAttribute("importedA", m_importedEnd[0] ? 1 : 0);
         xml->setAttribute("importedB", m_importedEnd[1] ? 1 : 0);
 
+        // The tempo the delays were last resolved at travels beside them: a tempo change only
+        // rewrites a line that still holds that resolve, so a project opened at another tempo
+        // must not read every line as the user's and stop following. A state written before
+        // this attribute existed reads as 0 and re-resolves on the first tempo change.
+        xml->setAttribute("resolvedBpm", m_resolvedBpm.load(std::memory_order_relaxed));
+
         // The user bank: the pairing and the slots the user has stored into, under a version
         // so a later layout can be migrated rather than guessed. A slot without a row is the
         // preset it ships with, rebuilt from the build's own table on load, so a project
@@ -1793,6 +1818,12 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // A state that predates the flag says nothing, and then the pair is the saved program's.
     m_importedEnd[0] = xml->getBoolAttribute("importedA", false);
     m_importedEnd[1] = xml->getBoolAttribute("importedB", false);
+
+    // The tempo the restored delays were resolved at, so the next change compares against the
+    // answer those values came from rather than against this instance's default. A state that
+    // predates the attribute reads as 0: the first tempo change then rewrites every divided
+    // line, which is what that build did on every change anyway.
+    m_resolvedBpm.store(xml->getDoubleAttribute("resolvedBpm", 0.0), std::memory_order_relaxed);
 
     if (m_engine.isPrepared())
     {

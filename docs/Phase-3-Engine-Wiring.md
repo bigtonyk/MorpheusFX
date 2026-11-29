@@ -415,6 +415,21 @@ milliseconds the row stores - the free mode D7 leaves open - so a program withou
 untouched by a tempo change. Pair 1 carries 8 and 4 on both sides as working values, not a
 reading: the sheet's ECHO columns are unread and a seed is not program data.
 
+**A line the user moves is the user's.** D7 used to state the cost plainly: a hand edit of a
+delay was overwritten by the next tempo change, because the row's division was the source of
+truth. A tempo change now writes only a line that still holds what the last resolve put there.
+The check is the value itself, not a flag: the parameter converts through its normalised range,
+so the resolved value comes back within a hair of the law's answer, and anything further off was
+written by a hand or by host automation. Such a line is left alone - on this tempo change and on
+every later one, because the answer it is compared with is recomputed at the tempo the last
+resolve used - until the row is loaded again, which writes every line it divides and is the
+load's authority. A register-paired end and an imported pair are still skipped whole; a row
+without a division still never writes anything. The rule keeps no list of free lines; what it
+needs is the tempo the values were resolved at, so that a project opened at another tempo does
+not read every line as the user's. That one number travels in the state as `resolvedBpm` on the
+root, and a state written before it existed reads as 0: the first tempo change then re-resolves
+every divided line, which is what that build did on every change anyway.
+
 **What is verified.** `MorphFXProgramCheck` sets the tempo directly with `setHostTempo()`, and
 drives the playhead path for one block with a `FixedPlayHead`:
 
@@ -425,6 +440,11 @@ drives the playhead path for one block with a `FixedPlayHead`:
 [PASS] no division is -1, and the resolver clamps to the delay range
 [PASS] a playhead's tempo reaches the resolve through the message thread
 [PASS] a tempo change leaves a register-paired end alone
+[PASS] a hand-set delay is not overwritten by a tempo change
+[PASS] the hand-set delay stays put across a second tempo change
+[PASS] loading the row again re-adopts its division
+[PASS] a hand-set delay survives a project reload and the tempo change after it
+[PASS] a state without resolvedBpm re-resolves its lines on the next tempo change
 ```
 
 The first loads Pair 1 at 120 bpm and reads 62.50 and 125.00 ms on both sides; the second moves
@@ -434,8 +454,17 @@ the tempo to 65 bpm and reads 115.38 and 230.77; the third moves Slapback to 90 
 pumps the message loop, then reads 62.50 - the whole hop, capture in the block and the parameter
 write outside it, not only the resolver. The sixth pairs slot 1 into A while Pair 1 is current,
 moves the tempo from 120 to 65 and finds A's 0/0 untouched while B re-resolves to 115.38/230.77,
-which is what makes the skip per end rather than per change. `registers=ok`, `progbox=ok` and
-every host line are unchanged.
+which is what makes the skip per end rather than per change. The last three set A's first line
+to 300 ms by hand while Pair 1 is current, move the tempo to 120 and find A at 300 and the other
+three lines at 62.50/125.00, move it again to 90 and find A still at 300 with A's second line at
+166.67, then load Pair 1 again and find A back at the row's 83.33. The last saves that project to
+a fresh instance and moves it to 120 bpm: A's first line is still 300 and its second is 125,
+which fails if `resolvedBpm` is not carried (the reload would compare the saved values against
+this instance's 65 bpm default and call them all the user's). The last removes the attribute
+from a state this build wrote and loads it into a fresh instance: with no baseline the next
+tempo change resolves every divided line instead of leaving the project stale, so a state
+written before the attribute existed still follows the host. `registers=ok`, `progbox=ok` and
+every host line are unchanged, and the check count went from 41 to 46.
 
 **What this slice does not do.**
 
@@ -446,10 +475,11 @@ every host line are unchanged.
   so the new value is heard on the next selection. A stored slot keeps the milliseconds it was
   stored with, whatever the tempo does. The echo transfer reads the dump only: a seed's echo
   value is a speculative division and does not reach a slot.
-- **A tempo change follows the program only on an end that is not paired to a register.** A
-  register is a stored effect in milliseconds, so the paired end is left exactly as the user
-  selected it while the other end re-resolves. A program load is unaffected: it clears the
-  pairing and writes both ends.
+- **A tempo change follows the program only on an end that is not paired to a register, and
+  only on a line that still holds the last resolve.** A register is a stored effect in
+  milliseconds, so the paired end is left exactly as the user selected it while the other end
+  re-resolves; a line a hand or a host moved is likewise left alone. A program load is
+  unaffected: it clears the pairing and writes every line it divides.
 - **No tap-tempo control.** The tap is the host's quarter note; 65 bpm is the fallback.
 - **Nothing is listened to.** These are parameter reads, not renders.
 
