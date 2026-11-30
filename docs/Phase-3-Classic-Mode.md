@@ -653,12 +653,14 @@ has one implementation, not two that agree.
 
 ## Not done yet
 
-- The verified original inventory, pairings and ranges (tasks 1-4); the contents above are
-  placeholders the matrix replaces. The inventory and ranges are in
-  `Phase-3-Source-Matrix.md` and the control mapping is decided in
-  `Phase-3-Control-Mapping.md`; neither is implemented.
-- User registers (task 6): the 32-slot bank, the presets it ships with, the free pairing, the
-  versioned state element, the per-side chooser and store, and the numbering decision are in
-  place (see above). Unread panel values and the chooser's contents summary remain. The
-  selection stays persisted as an index.
-- Regression tests per Classic configuration (task 8), which need the real inventory.
+`Phase-3-Completion-Report.md` is the record of what this phase has closed and what is still
+open; this is the short form.
+
+- **The stored preset values** (task 4): three of the 512 cells are read - 1A's MIX and
+  ECHO 1 and Choir B's MIX - and the rest are the handoff's seeds, which is why the slots
+  holding them read as provisional. `Phase-3-Preset-Sheet.csv` is the reading sheet. The
+  inventory and the decisions are in `Phase-3-Source-Matrix.md` and
+  `Phase-3-Control-Mapping.md`, and the mapping is implemented.
+- **A host-list indication for a register pairing**, and **regression tests per Classic
+  configuration** (task 8) and **hardware comparisons** (task 9), which need the real
+  inventory and a unit.

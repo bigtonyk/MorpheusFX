@@ -411,6 +411,7 @@ itself is recorded slice by slice in `Phase-3-Engine-Wiring.md` (Mix first).
 ## Not decided here
 
 Original program names in shipped UI (legal review, `Phase-3-Source-Matrix.md` item 7);
-user registers and free delay times (task 6); the filter topology for Shadow B and Cycloid;
+user registers (task 6, built as the bank; its free delay lines are D7's); the filter
+topology for Shadow B and Cycloid;
 envelope attack/release times; the LFO range above 20 Hz; whether Modern mode reuses these
 parameters or adds its own.
