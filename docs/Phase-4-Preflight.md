@@ -29,7 +29,8 @@ Modern module is a later slice.
 
 Since this was written, S1 and S2 have appended six Modern ids (three per pair, twelve host
 parameters): the host list is now **51** and the host state **2505 bytes** (`MorphFXHostCheck`
-at S2).
+at S2). S3's matrix adds none of them - its 24 cells are program data, not parameters - so the
+list stays at 51 and only the state grows, by one versioned element per pair.
 
 The cost of a parameter is therefore fixed and worth stating before a matrix is designed:
 one appended engine id is **two host parameters** and grows the host state, because every
@@ -144,10 +145,17 @@ destinations is 36 entries, which at two host parameters each would add 72 to a 
 of 39. The representation is the matrix's own decision record, with two candidates named
 there: (a) per-entry depth parameters, rejected on that count; (b) a small fixed matrix
 held in program data, versioned with the state and the preset schema, with only a depth
-per source and the existing stepped destination exposed as parameters. (b) is the
-preferred candidate; it costs per-entry automation, and that cost is the thing the
-decision record has to justify or refuse. Phase 4 modifies nothing about the matrix until
-that record exists.
+per source and the existing stepped destination exposed as parameters. **S3 settled this**
+(`Phase-4-S3-Matrix-Representation.md`): the measured grid is 3 sources by 8 destinations
+(24 cells), and the record refuses (a) on 48 host parameters and chooses a third form -
+program data with no new parameters at all, because every source's depth already exists.
+A cell is a signed fraction of its destination's span held per end (48 bytes a pair),
+additive with each source's existing path, interpolated linearly across a morph, and
+versioned as one state element and a version-4 preset block. The host list stays at 51.
+What the record leaves open: per-entry automation, the Modern editor's matrix surface and a
+fourth source - and it settles that the envelope's stepped pair is a weight-1 cell of its row,
+not a second mechanism, because folding it into stored data is blocked while it stays an
+automatable parameter.
 
 **D4 - The envelope keeps its pattern and gains rows, not a rewrite.** Today one
 step-`EnvelopeDestination` plus signed `EnvelopeAmount` moves one target per chunk
@@ -185,8 +193,8 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 |---|-------|------|--------------------|
 | S1 | Loop damping in both feedback paths | 1 | none - specified in §5 |
 | S2 | A third delay structure with a tap - **shipped**, `Phase-4-S2-Tap-Delay.md` | 1, 6 | D2's ceiling; a `ModuleType` and its budget line |
-| S3 | Matrix representation decision record | 2 | D3 |
-| S4 | Matrix depth parameters and the second source row | 2, 3 | S3, D4 |
+| S3 | Matrix representation decision record - **decided**, `Phase-4-S3-Matrix-Representation.md` | 2 | D3 |
+| S4 | Matrix cells and the second source row | 2, 3 | S3 (settled), D4 |
 | S5 | Expanded filter types (LP/HP/BP) and a reverb | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
@@ -225,8 +233,11 @@ per path, no latency, no new buffer, and no change to the memory ceiling.
    Either Modern gets its own page/section, or its parameters are hidden from the Classic
    surface until a mode exists. This is a design decision, not a code one, and it changes
    what S1 looks like in the UI.
-3. **The matrix representation** (S3) and whether per-entry modulation may be
-   unautomatable.
+3. **The matrix representation** (S3) - **settled** as program data with no new parameters;
+   per-entry modulation is unautomatable now, and the record says what would have to change
+   that. Still open from it: the editor's matrix surface and the fourth source. The envelope's
+   stepped pair is not open: it is a weight-1 cell of its row, and folding it into the data
+   needs the two ids retired in a breaking version.
 4. **Pitch and reverb selection** - a listening comparison, by a person, against D5/D6's
    criteria.
 5. **A named-machine Release CPU figure.** Every figure in §2.4 is Debug on this machine;
@@ -240,13 +251,13 @@ per path, no latency, no new buffer, and no change to the memory ceiling.
 
 ## 7. Verification
 
-Docs only: no source changed, so no check was rebuilt or re-run for this document except
-the two that supply its figures, both run today at `269c4a7`:
+Docs only, twice over: this preflight's first version changed no source, and S3's record
+changes none either. Nothing was rebuilt or re-run for either. The benchmark tables in §2.4
+and the `parameters: 39` / `state: 2012 bytes` baseline are the measurements taken at
+`269c4a7`; the S1 and S2 figures quoted beside them are the ones those slices recorded.
 
-- `MorphFXBenchmark.exe` - exit 0, the tables in §2.4.
-- `MorphFXHostCheck.exe <vst3>` - exit 0, `parameters: 39 (expected 39)`,
-  `state: 2012 bytes`, all 20 `RESULT` fields ok.
-
-The remaining figures - `DelayTest` 63 PASS, `MorphFXRegisterCheck` 109,
-`MorphFXProgramCheck` 46, `MorphFXPresetCheck` 30 - were last measured at `446603f` and
-are not re-run here; only documentation has changed since.
+At the tree S3 was written against (`d2bbd47`, the S2 commit): `all_build` exit 0,
+`DelayTest` 76 PASS, `MorphFXRegisterCheck` `registers=ok`, `MorphFXProgramCheck`
+`progbox=ok` (54 PASS), `MorphFXPresetCheck` `preset=ok` (37 PASS), and
+`MorphFXHostCheck` `parameters: 51`, `state: 2505 bytes`, all 20 `RESULT` fields ok. They were
+not re-run for this document, because nothing they compile or read changed.
