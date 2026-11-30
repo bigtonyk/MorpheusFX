@@ -100,6 +100,20 @@ void test_filter_type_change_clears_the_state();
 void test_matrix_configuration_carries_cells();
 void test_matrix_rejects_cells_out_of_range();
 
+// Defined in ReverbTest.cpp.
+void test_reverb_is_silent_until_its_level();
+void test_reverb_tail_outlives_the_input();
+void test_reverb_level_scales_the_tail();
+void test_reverb_decay_changes_the_tail();
+void test_reverb_damping_darkens_the_tail();
+void test_reverb_width_spreads_the_channels();
+void test_reverb_follows_the_filter();
+void test_reverb_reset_clears_the_tail();
+void test_reverb_process_makes_no_allocations();
+void test_reverb_memory_matches_the_measurement();
+void test_reverb_may_stand_alone();
+void test_reverb_stays_bounded();
+
 int g_testFailures = 0;
 
 namespace {
@@ -569,6 +583,19 @@ int main() {
     test_filter_type_band_pass_rejects_both_sides();
     test_filter_type_change_clears_the_state();
     test_matrix_rejects_cells_out_of_range();
+
+    test_reverb_is_silent_until_its_level();
+    test_reverb_tail_outlives_the_input();
+    test_reverb_level_scales_the_tail();
+    test_reverb_decay_changes_the_tail();
+    test_reverb_damping_darkens_the_tail();
+    test_reverb_width_spreads_the_channels();
+    test_reverb_follows_the_filter();
+    test_reverb_reset_clears_the_tail();
+    test_reverb_process_makes_no_allocations();
+    test_reverb_memory_matches_the_measurement();
+    test_reverb_may_stand_alone();
+    test_reverb_stays_bounded();
 
     test_morph_configuration();
     test_parameter_interpolation_policies();

@@ -23,6 +23,8 @@ add_library(MorphFXCore
     MorphController.cpp
     Parameter.h
     Parameter.cpp
+    ReverbNetwork.h
+    ReverbNetwork.cpp
     SmoothedValue.h
 )
 

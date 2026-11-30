@@ -15,7 +15,10 @@ enum class ModuleType : std::uint8_t {
     /// A third delay line with a tap: two read heads on one line, its own feedback and one
     /// output level. Standalone - it needs neither of the other delays and no cross-feed.
     TapDelay = 5,
-    Count = 6
+    /// A four-line feedback delay network (Phase 4 S5b). It needs no delay line and no
+    /// cross-feed, so a graph may consist of it alone; the network's own lines are the module.
+    Reverb = 6,
+    Count = 7
 };
 
 inline constexpr std::size_t kModuleCount = static_cast<std::size_t>(ModuleType::Count);

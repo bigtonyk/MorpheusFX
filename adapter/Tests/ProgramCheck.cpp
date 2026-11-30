@@ -489,6 +489,10 @@ int main()
         setSide(modern, MorphFX::ParameterId::FeedbackToneA, 'b', 600.0f);
         setSide(modern, MorphFX::ParameterId::TapLevel, 'a', 0.35f);
         setSide(modern, MorphFX::ParameterId::TapLevel, 'b', 0.45f);
+        setSide(modern, MorphFX::ParameterId::ReverbLevel, 'a', 0.3f);
+        setSide(modern, MorphFX::ParameterId::ReverbLevel, 'b', 0.55f);
+        setSide(modern, MorphFX::ParameterId::ReverbDecayS, 'a', 6.0f);
+        setSide(modern, MorphFX::ParameterId::ReverbDecayS, 'b', 1.5f);
 
         juce::AudioBuffer<float> buffer(2, 256);
         buffer.clear();
@@ -500,6 +504,9 @@ int main()
 
         check(sameValue(engine.getParameter(MorphFX::ParameterId::TapLevel), 0.35f),
               "the A end's tap level reaches the engine at morph 0");
+        check(sameValue(engine.getParameter(MorphFX::ParameterId::ReverbLevel), 0.3f) &&
+                  sameValue(engine.getParameter(MorphFX::ParameterId::ReverbDecayS), 6.0f),
+              "the A end's reverb level and decay reach the engine at morph 0");
 
         setGlobal(modern, MorphFX::ParameterId::MorphPosition, 1.0f);
         modern.processBlock(buffer, midi);
@@ -507,6 +514,9 @@ int main()
               "the B end's damping is what the morph selects at 1");
         check(sameValue(engine.getParameter(MorphFX::ParameterId::TapLevel), 0.45f),
               "the B end's tap level is what the morph selects at 1");
+        check(sameValue(engine.getParameter(MorphFX::ParameterId::ReverbLevel), 0.55f) &&
+                  sameValue(engine.getParameter(MorphFX::ParameterId::ReverbDecayS), 1.5f),
+              "the B end's reverb is what the morph selects at 1");
     }
 
     // The program index is part of the state, because ten of the eighteen rows store the

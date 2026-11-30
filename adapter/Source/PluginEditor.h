@@ -160,8 +160,8 @@ private:
     /// unchanged by a Modern id existing, and the strip's heading says which surface it is.
     static constexpr std::size_t kModernCount = PluginProcessor::kModernParameterCount;
     /// The ids the strip draws as rotaries: every Modern id but the filter type, which is a
-    /// chooser of three names rather than a dial (S5a). It is the last entry in the list, and
-    /// PluginProcessor pins that with a static_assert.
+    /// chooser of three names rather than a dial (S5a). It is skipped by id rather than by
+    /// position, so appending the reverb's four ids (S5b) left the chooser where it was.
     static constexpr std::size_t kModernRotaryCount = kModernCount - 1;
     juce::Label m_modernHeading;
     std::array<Control, 2 * kModernRotaryCount> m_modern{};

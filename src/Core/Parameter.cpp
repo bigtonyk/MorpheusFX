@@ -86,6 +86,19 @@ constexpr std::array<ParameterInfo,
     // id used, so the default leaves them bit-identical.
     {ParameterId::FilterType, "filterType", "", 0.0f, 2.0f, 0.0f, 20.0f,
      InterpolationPolicy::Stepped, NormalisationCurve::Linear},
+    // The reverb (Phase 4 S5b). A decay and a damping are heard as ratios, so both travel
+    // logarithmically and morph logarithmically; the damping's default sits at the top of its
+    // range, where the network bypasses the one-pole, so the default is a clear tail rather
+    // than one coloured by a filter that is nominally open. Width and level are fractions of
+    // the network's output, and level's default of 0 is the bypass.
+    {ParameterId::ReverbDecayS, "reverbDecay", "s", 0.2f, 20.0f, 2.0f, 20.0f,
+     InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
+    {ParameterId::ReverbDampingHz, "reverbDamping", "Hz", 200.0f, 20000.0f, 20000.0f,
+     20.0f, InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
+    {ParameterId::ReverbWidth, "reverbWidth", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::ReverbLevel, "reverbLevel", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -144,7 +157,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::FilterType,
+static_assert(kParameterTable.back().id == ParameterId::ReverbLevel,
               "the table must cover every ParameterId");
 
 } // namespace

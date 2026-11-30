@@ -11,6 +11,7 @@ add_executable(DelayTest
     TapDelayTest.cpp
     MatrixTest.cpp
     FilterTypeTest.cpp
+    ReverbTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

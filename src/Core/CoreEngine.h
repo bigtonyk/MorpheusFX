@@ -5,6 +5,7 @@
 #include "SmoothedValue.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -16,6 +17,7 @@ namespace MorphFX {
 class DelayLine;
 class LFO;
 class Filter;
+class ReverbNetwork;
 
 /// @brief Host-independent morphing DSP engine.
 ///
@@ -108,6 +110,13 @@ public:
     /// distinct from a wrapper's bookkeeping about the engine.
     bool isPrepared() const { return m_isPrepared; }
 
+    /// @brief Bytes the reverb network's four lines hold at the prepared rate and channel
+    ///        count (0 before create()/prepare()).
+    ///
+    /// The design record predicted 325,632 at 192 kHz stereo for four lines of the longest
+    /// length; this is the measurement the slice records instead of that prediction.
+    std::size_t getReverbBufferBytes() const;
+
     // Delay paths
     void setDelayTimeA(float ms);
     void setDelayTimeB(float ms);
@@ -167,6 +176,8 @@ private:
     // The second oscillator modulates the echo path's delay, not the first one's.
     std::unique_ptr<LFO> m_lfo2;
     std::unique_ptr<Filter> m_filter;
+    /// The reverb's four lines (S5b). Owned like the delays: prepared off the audio thread.
+    std::unique_ptr<ReverbNetwork> m_reverb;
 
     // Written by the control thread, read once per block by the audio thread.
     std::atomic<float> m_parameterTargets[kParameterCount];
@@ -187,6 +198,10 @@ private:
     int m_appliedFilterType{-1};
     float m_appliedCutoff{-1.0f};
     float m_appliedResonance{-1.0f};
+
+    /// Whether the reverb was fed on the previous control block. A level that reaches 0 mutes
+    /// it and clears its tail once, rather than leaving a tail to resume seconds later.
+    bool m_reverbWasActive{false};
 
     // One-pole damping state for each path's feedback, per channel. Each path's delayed
     // output passes through its filter before the feedback matrix reads it, so a damped

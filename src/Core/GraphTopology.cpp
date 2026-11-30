@@ -54,6 +54,8 @@ GraphError validateTopology(const GraphTopology& topology) {
     if (topology.has(ModuleType::Lfo) && !(delayA || delayB)) {
         return GraphError::ModulationNeedsDelay;
     }
+    // Reverb is deliberately absent here: its own four lines are the module, so a graph may
+    // consist of it alone, like the tap.
 
     return GraphError::None;
 }

@@ -4,6 +4,7 @@
 #include "Filter.h"
 #include "LFO.h"
 #include "MathConstants.h"
+#include "ReverbNetwork.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,6 +71,7 @@ CoreEngine::CoreEngine()
     , m_lfo(std::make_unique<LFO>())
     , m_lfo2(std::make_unique<LFO>())
     , m_filter(std::make_unique<Filter>())
+    , m_reverb(std::make_unique<ReverbNetwork>())
 {
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(i));
@@ -123,6 +125,13 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     m_appliedFilterType =
         static_cast<int>(std::lround(getParameter(ParameterId::FilterType)));
     m_filter->setType(m_appliedFilterType);
+
+    // The reverb's lines are allocated here with the rest, at their own lengths. Its controls
+    // are taken from the current targets so a prepared engine plays the patch it reports.
+    m_reverb->initialize(m_sampleRate, m_numChannels);
+    m_reverb->setDecaySeconds(getParameter(ParameterId::ReverbDecayS));
+    m_reverb->setDampingCutoff(getParameter(ParameterId::ReverbDampingHz));
+    m_reverbWasActive = false;
 
     allocateBuffers(m_blockSize);
 
@@ -337,6 +346,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotTapFeedback = slot(ParameterId::TapFeedback);
     const std::size_t slotTapLevel = slot(ParameterId::TapLevel);
     const std::size_t slotFilterType = slot(ParameterId::FilterType);
+    const std::size_t slotReverbDecay = slot(ParameterId::ReverbDecayS);
+    const std::size_t slotReverbDamping = slot(ParameterId::ReverbDampingHz);
+    const std::size_t slotReverbWidth = slot(ParameterId::ReverbWidth);
+    const std::size_t slotReverbLevel = slot(ParameterId::ReverbLevel);
 
     // The dry path is the input as it arrived. Copied before anything writes to the
     // output, because the adapter processes in place and the two pointers are the same
@@ -402,6 +415,23 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         const float tapFeedback = m_smoothers[slotTapFeedback].advance(frames);
         const float tapLevel = m_smoothers[slotTapLevel].advance(frames);
         const bool tapActive = tapLevel > 0.0f;
+
+        // The reverb's controls, resolved once per control block like the rest. Level 0 is
+        // the bypass: the network is not read, written or added to, so an untouched patch
+        // does the work it did before the module existed. Reaching 0 clears the tail once,
+        // so turning it back up cannot replay a tail from before the mute.
+        const float reverbDecay = m_smoothers[slotReverbDecay].advance(frames);
+        const float reverbDamping = m_smoothers[slotReverbDamping].advance(frames);
+        const float reverbWidth = m_smoothers[slotReverbWidth].advance(frames);
+        const float reverbLevel = m_smoothers[slotReverbLevel].advance(frames);
+        const bool reverbActive = reverbLevel > 0.0f;
+        if (reverbActive) {
+            m_reverb->setDecaySeconds(reverbDecay);
+            m_reverb->setDampingCutoff(reverbDamping);
+        } else if (m_reverbWasActive) {
+            m_reverb->reset();
+        }
+        m_reverbWasActive = reverbActive;
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
@@ -486,6 +516,32 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             static_cast<std::size_t>(start) * m_numChannels;
         m_filter->process(output + sampleOffset, output + sampleOffset, frames);
 
+        // The reverb sits after the shared filter and before the dry/wet mix: the filter is
+        // the patch's tone, and the network is the room that tone is in. Its input is the wet
+        // signal, so it hears what the filter left rather than the dry input.
+        if (reverbActive) {
+            for (int offset = 0; offset < frames; ++offset) {
+                const std::size_t base =
+                    sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
+                float frameIn[kMaxChannels] = {0.0f, 0.0f};
+                float wet[kMaxChannels] = {0.0f, 0.0f};
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    frameIn[ch] = output[base + static_cast<std::size_t>(ch)];
+                }
+                m_reverb->processFrame(frameIn, wet);
+                if (m_numChannels == 1) {
+                    output[base] += reverbLevel * wet[0];
+                    continue;
+                }
+                // Width is mid/side on the network's two outputs: 0 is the mono sum of them,
+                // 1 leaves the two channels as the network produced them.
+                const float mid = 0.5f * (wet[0] + wet[1]);
+                const float side = 0.5f * (wet[0] - wet[1]);
+                output[base] += reverbLevel * (mid + reverbWidth * side);
+                output[base + 1] += reverbLevel * (mid - reverbWidth * side);
+            }
+        }
+
         // Dry/wet, after the filter so 1 is exactly the wet path this engine had
         // before Mix existed - the branch keeps that case bit-identical rather than
         // trusting an arithmetic identity - and 0 is the input untouched.
@@ -531,6 +587,10 @@ void CoreEngine::reset() {
     if (m_filter) {
         m_filter->reset();
     }
+    if (m_reverb) {
+        m_reverb->reset();
+    }
+    m_reverbWasActive = false;
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
     std::fill(m_modBuffer2.begin(), m_modBuffer2.end(), 0.0f);
     m_lfoValue = 0.0f;
@@ -577,6 +637,10 @@ float CoreEngine::getParameter(ParameterId id) const {
         return 0.0f;
     }
     return m_parameterTargets[slot(id)].load(std::memory_order_acquire);
+}
+
+std::size_t CoreEngine::getReverbBufferBytes() const {
+    return m_reverb != nullptr ? m_reverb->getBufferBytes() : 0;
 }
 
 float CoreEngine::getSmoothedParameter(ParameterId id) const {

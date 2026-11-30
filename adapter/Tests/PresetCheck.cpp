@@ -335,6 +335,52 @@ int main()
               "a filter type past band-pass is refused");
     }
 
+    // A version-5 document predates the reverb (schema version 6). It still loads, with the
+    // network at its bypass - level 0, decay at the parameter's own default - because that is
+    // the sound such a document described, and a current document carries the four values
+    // through both ends.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 5);
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id :
+                 {MorphFX::ParameterId::ReverbDecayS, MorphFX::ParameterId::ReverbDampingHz,
+                  MorphFX::ParameterId::ReverbWidth, MorphFX::ParameterId::ReverbLevel})
+            {
+                sideOf(doc, side).getDynamicObject()->removeProperty(
+                    juce::Identifier(PluginProcessor::programParameterId(id, side)));
+            }
+        }
+        writeProgram(processor, MorphFX::ParameterId::ReverbLevel, 'a', 0.8f);
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::ReverbLevel, 'a'),
+                            0.0f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::ReverbDecayS, 'a'),
+                            2.0f),
+              "a version-5 document loads: the reverb is off at its default decay");
+
+        writeProgram(processor, MorphFX::ParameterId::ReverbDecayS, 'a', 7.5f);
+        writeProgram(processor, MorphFX::ParameterId::ReverbWidth, 'b', 0.25f);
+        writeProgram(processor, MorphFX::ParameterId::ReverbLevel, 'b', 0.6f);
+        const juce::String typed = processor.presetAsJson();
+        juce::String reread;
+        check(processor.applyPresetJson(typed, reread) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::ReverbDecayS, 'a'),
+                            7.5f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::ReverbWidth, 'b'),
+                            0.25f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::ReverbLevel, 'b'), 0.6f),
+              "the reverb's values round trip through the document");
+
+        // A level is a fraction of the wet signal: past unity there is nothing to name.
+        juce::var bad = documentFrom(typed);
+        sideOf(bad, 'a').getDynamicObject()->setProperty("a30", 1.5);
+        check(!processor.applyPresetJson(textOf(bad), reread) && reread.isNotEmpty(),
+              "a reverb level past unity is refused");
+    }
+
     // A version-3 document must carry every Modern id: one missing is refused rather than
     // defaulted, because a default would import a sound nobody wrote.
     {
@@ -467,7 +513,9 @@ int main()
     std::vector<Rejection> rejections;
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 6);
+        // One past the version this build writes, so the case cannot go stale when the reader
+        // gains a version: 6 was unknown until the reverb made it current.
+        doc.getDynamicObject()->setProperty("version", MorphFX::PresetSchema::kVersion + 1);
         rejections.push_back({"a version this reader does not know", textOf(doc)});
     }
 
@@ -562,9 +610,11 @@ int main()
 
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 6);
+        const int future = MorphFX::PresetSchema::kVersion + 1;
+        doc.getDynamicObject()->setProperty("version", future);
         juce::String reason;
-        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 6"),
+        check(!processor.applyPresetJson(textOf(doc), reason) &&
+                  reason.contains("version " + juce::String(future)),
               "a version refusal names the version it saw");
     }
 

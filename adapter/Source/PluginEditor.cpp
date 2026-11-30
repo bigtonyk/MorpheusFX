@@ -2,6 +2,7 @@
 
 #include "PresetSchema.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -224,7 +225,10 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // Two Modern rows rather than one: six controls per end do not fit a single row at this
     // width, and a 50-pixel rotary cannot show its label or its value.
     // The Modern strip's third row is the filter-type chooser pair (S5a).
-    setSize(620, 918 + 2 * (kCellHeight + kRowGap));
+    // Two rows of five per end rather than one row of ten: a 62-pixel rotary cannot show
+    // "Reverb Damping" and its value at this width, so the strip grows downwards like the
+    // Classic panels do. The type chooser keeps its own row.
+    setSize(620, 918 + 4 * (kCellHeight + kRowGap));
 }
 
 void PluginEditor::exportPreset()
@@ -427,7 +431,7 @@ void PluginEditor::prepareFilterTypeChoice(Choice& choice, const juce::String& p
 void PluginEditor::buildModernSection()
 {
     m_modernHeading.setText(
-        "Modern - damping, tap, filter type (low-pass at 0)",
+        "Modern - damping, tap, filter type (low-pass at 0), reverb (level 0 is off)",
         juce::dontSendNotification);
     m_modernHeading.setFont(juce::FontOptions(12.0f));
     m_modernHeading.setJustificationType(juce::Justification::centredLeft);
@@ -438,17 +442,22 @@ void PluginEditor::buildModernSection()
     for (std::size_t side = 0; side < 2; ++side)
     {
         const char letter = (side == 0) ? 'a' : 'b';
-        for (std::size_t i = 0; i < kModernRotaryCount; ++i)
+        std::size_t rotary = 0;
+        for (const MorphFX::ParameterId id : PluginProcessor::kModernParameters)
         {
-            const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
-            prepareControl(m_modern[side * kModernRotaryCount + i],
+            if (id == MorphFX::ParameterId::FilterType)
+            {
+                continue;  // a chooser below, not a dial
+            }
+            prepareControl(m_modern[side * kModernRotaryCount + rotary],
                            PluginProcessor::programParameterId(id, letter),
                            juce::String(side == 0 ? "A: " : "B: ") +
                                PluginProcessor::parameterLabel(id));
+            ++rotary;
         }
         prepareFilterTypeChoice(
             m_filterTypes[side],
-            PluginProcessor::programParameterId(PluginProcessor::kModernParameters.back(), letter),
+            PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, letter),
             juce::String(side == 0 ? "A: " : "B: ") + "Filter Type");
     }
 }
@@ -606,23 +615,32 @@ void PluginEditor::resized()
         placeControl(*control, morphRow.removeFromLeft(morphWidth));
     }
 
-    // Modern mode's strip, between the morph controls and the two Classic panels. Two labelled
-    // rows of rotaries - A's ids in kModernParameters order, then B's - and one row with the
-    // two filter-type choosers, which are names rather than numbers.
+    // Modern mode's strip, between the morph controls and the two Classic panels. Two rows of
+    // rotaries per end - A's ids in kModernParameters order (the filter type is a chooser and
+    // is skipped), then B's - and one row with the two filter-type choosers.
     area.removeFromTop(kRowGap);
     m_modernHeading.setBounds(area.removeFromTop(kPanelHeading));
-    constexpr int kModernPerRow = static_cast<int>(kModernRotaryCount);
-    const int modernWidth = area.getWidth() / kModernPerRow;
+    constexpr int kModernPerRow = 5;
+    constexpr int kModernRotaries = static_cast<int>(kModernRotaryCount);
+    constexpr int kModernRows = (kModernRotaries + kModernPerRow - 1) / kModernPerRow;
     for (std::size_t side = 0; side < 2; ++side)
     {
-        auto modernRow = area.removeFromTop(kCellHeight);
-        area.removeFromTop(kRowGap);
-        for (int i = 0; i < kModernPerRow; ++i)
+        std::size_t rotary = 0;
+        for (int row = 0; row < kModernRows; ++row)
         {
-            // The last cell takes the remainder, so rounding cannot leave a gap on the right.
-            const juce::Rectangle<int> cell =
-                (i + 1 == kModernPerRow) ? modernRow : modernRow.removeFromLeft(modernWidth);
-            placeControl(m_modern[side * kModernRotaryCount + static_cast<std::size_t>(i)], cell);
+            auto modernRow = area.removeFromTop(kCellHeight);
+            area.removeFromTop(kRowGap);
+            const int inRow = std::min(kModernPerRow, kModernRotaries - row * kModernPerRow);
+            const int modernWidth = modernRow.getWidth() / std::max(1, inRow);
+            for (int i = 0; i < inRow; ++i)
+            {
+                // The last cell takes the remainder, so rounding cannot leave a gap.
+                const juce::Rectangle<int> cell = (i + 1 == inRow)
+                                                      ? modernRow
+                                                      : modernRow.removeFromLeft(modernWidth);
+                placeControl(m_modern[side * kModernRotaryCount + rotary], cell);
+                ++rotary;
+            }
         }
     }
 

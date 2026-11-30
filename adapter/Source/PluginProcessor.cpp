@@ -732,6 +732,12 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::TapFeedback: return "Tap Feedback";
     case MorphFX::ParameterId::TapLevel: return "Tap Level";
     case MorphFX::ParameterId::FilterType: return "Filter Type";
+    // Modern: the reverb's four controls. "Decay" and "Damping" are what a player listens to;
+    // the network has no algorithm name a host would recognise.
+    case MorphFX::ParameterId::ReverbDecayS: return "Reverb Decay";
+    case MorphFX::ParameterId::ReverbDampingHz: return "Reverb Damping";
+    case MorphFX::ParameterId::ReverbWidth: return "Reverb Width";
+    case MorphFX::ParameterId::ReverbLevel: return "Reverb Level";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

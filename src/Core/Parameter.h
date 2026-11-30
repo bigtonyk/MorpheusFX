@@ -56,7 +56,16 @@ enum class ParameterId : std::uint32_t {
     // between two types, so a morph takes the nearer end. Low-pass is the default, which is the
     // type every render before this id used.
     FilterType = 26,
-    Count = 27
+    // Modern mode (Phase 4 slice S5b): the four-line feedback delay network. Decay is the
+    // seconds a 60 dB tail takes, damping a one-pole in each line's feedback, width the
+    // stereo spread of the network's output, and level its share of the wet signal. Level 0 is
+    // the default and the bypass, so a patch that never touches the reverb renders exactly as
+    // it did before the network existed.
+    ReverbDecayS = 27,
+    ReverbDampingHz = 28,
+    ReverbWidth = 29,
+    ReverbLevel = 30,
+    Count = 31
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

@@ -7,7 +7,7 @@
 
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 4.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 6.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
 /// and the three morph controls, in engine units. It is not host state and not the user bank:
@@ -16,15 +16,16 @@
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
 ///
 /// Each version adds to the same document: version 2 the two feedback-damping ids, version 3
-/// the four tap-structure ids, version 4 the modulation matrix. An older document is still
-/// read, and its faithful translation is the ids it predates at their default - the bypass for
-/// the damping, level 0 for the tap, no cells for the matrix - because that is the sound the
-/// document described. The bump is deliberate: an older reader must refuse a newer file rather
+/// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
+/// version 6 the reverb's four ids. An older document is still read, and its faithful
+/// translation is the ids it predates at their default - the bypass for the damping, level 0
+/// for the tap and the reverb, no cells for the matrix, low-pass for the type - because that is
+/// the sound the document described. The bump is deliberate: an older reader must refuse a newer file rather
 /// than drop a control and play a different sound under the same name.
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 5;
+inline constexpr int kVersion = 6;
 /// The version that added the matrix block. Earlier documents carried no routing, which is an
 /// empty grid.
 inline constexpr int kMatrixVersion = 4;
@@ -45,9 +46,9 @@ struct Preset
     std::array<float, PluginProcessor::kProgramParameterCount> a{};
     std::array<float, PluginProcessor::kProgramParameterCount> b{};
     /// The Modern ids, in PluginProcessor::kModernParameters order. An older document arrives
-    /// here with the ids it predates at their metadata default: it carried no damping and no
-    /// tap, and those defaults are the bypass and silence, so the pair it described is the
-    /// pair that loads.
+    /// here with the ids it predates at their metadata default: it carried no damping, no tap
+    /// and no reverb, and those defaults are the bypass and silence, so the pair it described
+    /// is the pair that loads.
     std::array<float, PluginProcessor::kModernParameterCount> modernA{};
     std::array<float, PluginProcessor::kModernParameterCount> modernB{};
     /// Each end's matrix cells. Program data, written as cells rather than parameter keys: a
