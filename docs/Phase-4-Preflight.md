@@ -27,11 +27,11 @@ Modern module is a later slice.
 | Host parameters | **39** - 3 morph controls, 34 program parameters, the wrapper's Bypass and the Program list; `MorphFXHostCheck` printed `parameters: 39 (expected 39)` today |
 | Host state | **2012 bytes** (`state: 2012 bytes`, same run) |
 
-Since this was written, S1 and S2 have appended six Modern ids (three per pair, twelve host
-parameters): the host list is now **51** and the host state **2505 bytes** (`MorphFXHostCheck`
-at S2). S3's matrix adds none of them, and S4 implemented it that way: its 24 cells are program
-data, so the list stays at 51, and the state grows only by one element per pair when a cell
-exists.
+Since this was written, S1 and S2 appended six Modern ids (three per pair, twelve host
+parameters), and S5a a seventh: the host list is now **53** and the host state **2583 bytes**
+(`MorphFXHostCheck` at S5a). S3's matrix adds none of them, and S4 implemented it that way: its
+24 cells are program data, so the list stayed at 51 until S5a, and the state grows only by one
+element per pair when a cell exists.
 
 The cost of a parameter is therefore fixed and worth stating before a matrix is designed:
 one appended engine id is **two host parameters** and grows the host state, because every
@@ -198,7 +198,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S2 | A third delay structure with a tap - **shipped**, `Phase-4-S2-Tap-Delay.md` | 1, 6 | D2's ceiling; a `ModuleType` and its budget line |
 | S3 | Matrix representation decision record - **decided**, `Phase-4-S3-Matrix-Representation.md` | 2 | D3 |
 | S4 | Matrix cells for the three sources - **shipped**, `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
-| S5 | Expanded filter types (LP/HP/BP) and a reverb - **planned**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
+| S5 | Expanded filter types (LP/HP/BP) and a reverb - **S5a shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md`; S5b planned | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
@@ -259,6 +259,11 @@ Docs only, twice over: this preflight's first version changed no source, and S3'
 changes none either. Nothing was rebuilt or re-run for either. The benchmark tables in §2.4
 and the `parameters: 39` / `state: 2012 bytes` baseline are the measurements taken at
 `269c4a7`; the S1 and S2 figures quoted beside them are the ones those slices recorded.
+
+At the tree S5a was completed against: `all_build` exit 0, no warnings; `DelayTest` 88 PASS
+(four filter-type cases), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 57,
+`MorphFXPresetCheck` 56, and `MorphFXHostCheck` `parameters: 53`, `state: 2583 bytes`, all 20
+`RESULT` fields ok.
 
 At the tree S4 was completed against: `all_build` exit 0, `DelayTest` 84 PASS (eight of them
 matrix cases), `MorphFXRegisterCheck` `registers=ok`, `MorphFXProgramCheck` `progbox=ok`

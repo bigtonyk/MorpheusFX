@@ -66,7 +66,7 @@ stepped value changes once, by user or morph choice, and carrying a high-pass's 
 a band-pass produces a thump where a reset produces a click at one sample. The reset is
 recorded here because it is a behaviour, not an implementation detail.
 
-### 2.2 What Decision A ships
+### 2.2 What Decision A ships (shipped)
 
 Engine: the coefficients, the type read at chunk boundaries, the id and its metadata.
 Adapter: the pair in `kModernParameters`, the editor's Modern strip (its two type controls
@@ -79,6 +79,29 @@ opposite side of the cutoff from their passband, a type change resetting state r
 thumping, the type reaching the engine at both morph ends, schema round trip, a version-4
 document loading low-pass, refusal of a value of 3, and `MorphFXHostCheck` reporting the new
 parameter count and state size.
+
+### 2.3 What that came to
+
+Built as recorded, with four things settled while building:
+
+- **The state is 2583 bytes**, up 78 from 2505 for the two host parameters, and the host list is
+  53. `MorphFXHostCheck` prints both and all 20 of its fields stayed ok.
+- **The editor's choosers are a third Modern row.** A's six rotaries, then B's, then one row with
+  A's and B's filter-type choosers side by side; the window grows by one cell's height. A rotary
+  showing 0, 1 or 2 would have been a number where three names belong.
+- **Which version introduced which Modern id moved beside the list**
+  (`PluginProcessor::kModernIdVersion`). S2 had two ad-hoc constants (`kDampingVersion`,
+  `kDampingIdCount`) that a third family of ids would have turned into a chain of conditions;
+  one table in the list's own order cannot drift from the list, and `PresetSchema.cpp` asserts
+  its last entry is the version this build writes.
+- **The type is read, not smoothed**, even though the parameter table requires a positive
+  smoothing time for every id (20 ms, matching the other choices). `applyModulationTargets`
+  and the filter both compare the rounded value against what is applied, so the smoother is
+  never consulted: a 20 ms fade between 0 and 2 would be a filter that is briefly neither.
+
+The reset on a type change is pinned by rendering the same impulse into a switched engine and
+one that started at the new type: they agree to the last denormal (7e-45), where a carried
+state would leave a decaying residue. Bypassing the reset fails that check.
 
 ## 3. Decision B - the reverb is an in-house feedback delay network
 
@@ -121,7 +144,7 @@ would have to come out of the figures above, and the DSP specification asks for 
 
 | Step | What ships | Why it comes first |
 |---|---|---|
-| S5a | Filter types: band-pass, the id, the adapter surface, schema v5 | Small, no new buffers, and it pins the pattern the reverb's parameters will copy |
+| S5a | Filter types: band-pass, the id, the adapter surface, schema v5 - **shipped** | Small, no new buffers, and it pins the pattern the reverb's parameters will copy |
 | S5b | The reverb: module, buffers, four ids, schema v6 | Needs S5a's parameter and schema pattern, and its own memory measurement |
 
 Each step ends with its own checks and its own paragraph in the preflight's verification
@@ -134,6 +157,9 @@ note; neither is committed with a predicted number.
   needs.
 - Diffusion, predelay and modulation, refused above on cost rather than on quality.
 - Whether the filter type belongs in the Classic reference after all - the ported device's
-  panel is the constraint, not the DSP.
+  panel is the constraint, not the DSP. S5a put it in the Modern strip, as recorded.
+- The band-pass is one biquad, so its skirts are 12 dB/octave and a resonance above ~10 starts
+  to narrow the passband audibly. That is the constant-peak form working as specified, not a
+  defect, but a steeper band-pass would be a different filter rather than a different setting.
 - Pitch (S6) still needs D5's evaluation before anything is chosen; that is a different
   slice and this record does not touch it.

@@ -1,20 +1,21 @@
 # MorphFX Preset Schema
 
-**Version 4.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 5.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
 Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 the tap structure's
-four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4). Older files still
-load - see "Versioning" - and are written no longer.
+four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4); version 5 the
+filter type (Phase 4 S5a). Older files still load - see "Versioning" - and are written no
+longer.
 
 ---
 
 ## What a preset is
 
-A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' six
-Modern values (feedback damping and the tap structure), in engine units, plus the three morph
-controls. That is the
+A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' seven
+Modern values (feedback damping, the tap structure and the filter type), in engine units, plus
+the three morph controls. That is the
 whole sound of a pair, and nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
@@ -33,7 +34,7 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 4,
+    "version": 5,
     "mode": "classic",
     "morph": {
         "position": 0.35,
@@ -74,7 +75,8 @@ never a display name, a widget position or a panel reading.
             "a22": 375.0,
             "a23": 120.0,
             "a24": 0.3,
-            "a25": 0.4
+            "a25": 0.4,
+            "a26": 1.0
         },
         "b": {
             "b0": 375.0,
@@ -99,7 +101,8 @@ never a display name, a widget position or a panel reading.
             "b22": 250.0,
             "b23": 80.0,
             "b24": 0.0,
-            "b25": 0.0
+            "b25": 0.0,
+            "b26": 0.0
         }
     }
 }
@@ -114,7 +117,7 @@ the table.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | Always `morphfx-engine-preset`. A reader refuses any other name, so a random JSON file cannot be mistaken for a preset. |
-| `version` | integer | `4` for documents this build writes; `1`, `2` and `3` are read and translated. See "Versioning" below. |
+| `version` | integer | `5` for documents this build writes; `1` to `4` are read and translated. See "Versioning" below. |
 | `mode` | string | `classic`. The Modern mode is not built; a document naming another mode is refused rather than guessed at. |
 | `morph.position` | number | The morph position, 0 (all A) to 1 (all B). |
 | `morph.curve` | number | The morph curve, 0 to 1, as the engine's curve control stores it. |
@@ -147,6 +150,10 @@ the table.
   is silence). Level 0 is the default and the structure is inaudible there, but the four are
   written and required like every other value: a preset is the whole sound, and a reported
   level is a sound its author chose even when it is zero.
+- **The filter type per end is required from version 5**: `FilterType` (26), a choice of
+  0 low-pass, 1 high-pass and 2 band-pass. A stepped value, so a morph takes the nearer end
+  rather than blending two filters that do not exist between. Low-pass is the default and the
+  only type an older document can have described.
 - **The matrix is cells, not keys (from version 4).** A cell is program data with no host
   parameter, so it is written as `{source, destination, depth}` in the end's array rather than
   as a `<side><id>` key. Only cells that exist are written, and a depth of 0 is no cell, so an
@@ -159,15 +166,15 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `4`, or `1`, `2` or `3` (not `4.0`, not a string);
+3. `version` is the integer `5`, or `1` to `4` (not `5.0`, not a string);
 4. `mode` is `classic`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range;
 6. `parameters.a` and `parameters.b` exist and each carries every `<side><id>` key listed above,
-   numeric, finite, inside that parameter's range. A version-1 document is exempt from the six
-   Modern keys; a version-2 document from the four tap keys. Those are filled from their
-   parameter defaults instead - the bypass and silence, which is what the older document
-   described.
+   numeric, finite, inside that parameter's range. A version-1 document is exempt from all
+   seven Modern keys; a version-2 document from the four tap keys; a version-3 or -4 document
+   from the filter-type key. Those are filled from their parameter defaults instead - the
+   bypass, the silence and low-pass, which is what the older document described.
 7. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
    has an integer `source` in 0-2, an integer `destination` in 1-8 and a finite `depth` in
    -1 to 1, and no source/destination pair may appear twice in one end. A version-3 document
@@ -244,8 +251,13 @@ which is the routing a version-3 document described. Its `EnvelopeDestination` a
 `EnvelopeAmount` keep working - the stepped pair is the envelope row's automatable cell, and a
 document that only ever used the pair is a grid with that one cell.
 
-The current implementation is one reader that accepts versions 1, 2, 3 and 4, and one writer at
-version 4.
+**Version 4 to 5.** The only difference is the filter-type key, one per end. A version-4
+document is read and translated with both ends at low-pass, which is the only filter a build
+that had no type could have played. The translated document is never written back; the next
+export writes version 5.
+
+The current implementation is one reader that accepts versions 1 to 5, and one writer at
+version 5.
 
 ## Verification
 
@@ -255,8 +267,8 @@ rather than audio:
 - the emitted shape: schema name, version, mode, both full ends, both Modern ids and the three
   morph controls;
 - the numbers in the document are the values the parameters hold after their own resolution;
-- a full round trip of all 34 Classic values, both ends' six Modern values and the three morph
-  controls;
+- a full round trip of all 34 Classic values, both ends' seven Modern values and the three
+  morph controls;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2
@@ -264,6 +276,8 @@ rather than audio:
 - a version-3 document missing a tap key being refused by key, a version-2 document missing a
   damping key being refused by key, and a Modern value outside its range being refused rather
   than clamped;
+- a version-4 document loading with both filter types at low-pass, the type round-tripping
+  through both ends, and a type past band-pass being refused;
 - a version-4 document's cells round-tripping through the document, reaching the end the
   controller publishes, and surviving a project state save and reload;
 - a version-3 document loading, from a file that has no matrix block, with no cells at all;
