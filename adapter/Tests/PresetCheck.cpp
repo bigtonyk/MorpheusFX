@@ -332,6 +332,37 @@ int main()
         check(processor.getMorphController().getConfigA().matrix.get(2, 6) == 60,
               "the document's cell reaches the end the controller publishes");
 
+        // The configuration is only what the controller publishes *from*, so run a real block
+        // and read the destination the cell aims at. With the pair off and the envelope at full
+        // sensitivity on a constant input, 60% of the cutoff row's 4-octave span closes 20000 Hz
+        // by 2.4 octaves to about 3789 - which only happens if publish() carried the cell into
+        // the engine.
+        writeProgram(processor, MorphFX::ParameterId::Envelope, 'a', 1.0f);
+        writeProgram(processor, MorphFX::ParameterId::EnvelopeAmount, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::EnvelopeDestination, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::FilterCutoffHz, 'a', 20000.0f);
+        writeMorph(processor, MorphFX::ParameterId::MorphPosition, 0.0f);
+
+        processor.prepareToPlay(48000.0, 512);
+        juce::AudioBuffer<float> block(2, 512);
+        juce::MidiBuffer midi;
+        // The envelope is a follower with an attack, so give it long enough to reach the top
+        // before reading the destination: 64 blocks is 0.68 s at this rate.
+        for (int i = 0; i < 64; ++i)
+        {
+            // Refill every block: processBlock() leaves the render in the buffer.
+            for (int channel = 0; channel < block.getNumChannels(); ++channel)
+            {
+                juce::FloatVectorOperations::fill(block.getWritePointer(channel), 1.0f, 512);
+            }
+            processor.processBlock(block, midi);
+        }
+        const float cutoff =
+            processor.getEngine().getSmoothedParameter(MorphFX::ParameterId::FilterCutoffHz);
+        check(cutoff > 3650.0f && cutoff < 3950.0f,
+              "an imported cell moves its destination through the published block (cutoff " +
+                  juce::String(cutoff, 1) + " Hz)");
+
         const juce::var reread = documentFrom(processor.presetAsJson());
         const juce::var rereadCells = reread.getProperty("matrix", {}).getProperty("a", {});
         check(rereadCells.isArray() && rereadCells.size() == 1 &&

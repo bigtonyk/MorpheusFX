@@ -97,9 +97,11 @@ not ask for.
   and `applyTo()` writes them back into a fresh engine *and* clears a cell that engine had and
   the configuration does not - so a morph end is still one object, values and cells together.
 
-`MorphFXPresetCheck` (52 PASS) adds: a version-4 document carrying a cell, the cell reaching the
+`MorphFXPresetCheck` (53 PASS) adds: a version-4 document carrying a cell, the cell reaching the
 end the controller publishes at 60%, the cell round-tripping through the document, a project
-state reloading it, a program change and a register selection leaving it alone, a version-3
+state reloading it, an imported cell actually moving its destination - 64 blocks of a constant
+input against the envelope's attack, which settles the 60% cutoff row at 2.4 octaves, 20000 Hz
+down to 3789.4 - a program change and a register selection leaving it alone, a version-3
 document loading with no cells at all, and six refusals - an unknown source, destination 0,
 destination 9, a depth of 1.5, two cells for one source and destination, and a matrix that is
 not an object - each leaving the parameters and both ends' cells as they were.
@@ -146,11 +148,12 @@ not an object - each leaving the parameters and both ends' cells as they were.
   case; the clamp is pinned by the rail, not by the two together.
 - **An LFO row is pinned by weight, not by row identity.** A swap between LFO 1 and LFO 2 would
   pass: LFO 2 is idle in the case, and the swing is the same either way.
-- **The adapter's matrix assertions read the configurations, not the engine.** "The cell reaches
-  the end the controller publishes" is a `MorphConfiguration`; the engine only sees a cell
-  through `MorphController::publish()`, which `MorphFXPresetCheck` never runs. The engine API is
-  covered directly in `DelayTest` and the publish path by the fade-in case, but nothing in
-  `MorphFXPresetCheck` observes an imported cell actually moving a destination.
+- **The adapter's publish path is observed through one destination only.** `MorphFXPresetCheck`
+  now runs 64 real blocks after importing the cell and reads the cutoff the engine ended on,
+  so "an imported cell moves its destination" is a measured number rather than a configuration
+  read. It is one cell on one destination: a routing bug that missed the other seven rows, or
+  the B end, would still pass it, and the engine's own arithmetic is only covered by
+  `DelayTest`'s direct API calls.
 - **A refused import is compared on the parameters and both grids**, not on the engine: a
   refusal that wrote the engine and left the configurations alone would pass that comparison,
   because only a published block writes the engine's cells.
@@ -161,7 +164,7 @@ not an object - each leaving the parameters and both ends' cells as they were.
 
 At this tree: `all_build` exit 0; `DelayTest` 84 PASS, 0 FAIL; `MorphFXRegisterCheck`
 `registers=ok`; `MorphFXProgramCheck` `progbox=ok` (54 PASS); `MorphFXPresetCheck` `preset=ok`
-(52 PASS); `MorphFXHostCheck` `parameters: 51`, `state: 2505 bytes`, all 20 `RESULT` fields ok.
+(53 PASS); `MorphFXHostCheck` `parameters: 51`, `state: 2505 bytes`, all 20 `RESULT` fields ok.
 
 One note on the build environment: the adapter's CMake cache held a `GIT_EXECUTABLE` path that
 no longer exists (the desktop's bundled git moved), so reconfiguring the JUCE fetch failed

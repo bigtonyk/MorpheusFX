@@ -262,6 +262,6 @@ and the `parameters: 39` / `state: 2012 bytes` baseline are the measurements tak
 
 At the tree S4 was completed against: `all_build` exit 0, `DelayTest` 84 PASS (eight of them
 matrix cases), `MorphFXRegisterCheck` `registers=ok`, `MorphFXProgramCheck` `progbox=ok`
-(54 PASS), `MorphFXPresetCheck` `preset=ok` (52 PASS), and `MorphFXHostCheck`
+(54 PASS), `MorphFXPresetCheck` `preset=ok` (53 PASS), and `MorphFXHostCheck`
 `parameters: 51`, `state: 2505 bytes`, all 20 `RESULT` fields ok - the state unchanged because a
 project that routes nothing writes no matrix element.
