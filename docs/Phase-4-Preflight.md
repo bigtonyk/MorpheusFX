@@ -28,8 +28,8 @@ Modern module is a later slice.
 | Host state | **2012 bytes** (`state: 2012 bytes`, same run) |
 
 Since this was written, S1 and S2 appended six Modern ids (three per pair, twelve host
-parameters), and S5a a seventh: the host list is now **53** and the host state **2583 bytes**
-(`MorphFXHostCheck` at S5a). S3's matrix adds none of them, and S4 implemented it that way: its
+parameters), S5a a seventh and S5b four more: the host list is now **61** and the host state
+**2903 bytes** (`MorphFXHostCheck` at S5b). S3's matrix adds none of them, and S4 implemented it that way: its
 24 cells are program data, so the list stayed at 51 until S5a, and the state grows only by one
 element per pair when a cell exists.
 
@@ -198,7 +198,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S2 | A third delay structure with a tap - **shipped**, `Phase-4-S2-Tap-Delay.md` | 1, 6 | D2's ceiling; a `ModuleType` and its budget line |
 | S3 | Matrix representation decision record - **decided**, `Phase-4-S3-Matrix-Representation.md` | 2 | D3 |
 | S4 | Matrix cells for the three sources - **shipped**, `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
-| S5 | Expanded filter types (LP/HP/BP) and a reverb - **S5a shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md`; S5b planned | 5 | D6, D2's measured figure |
+| S5 | Expanded filter types (LP/HP/BP) and a reverb - **shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
@@ -264,6 +264,13 @@ At the tree S5a was completed against: `all_build` exit 0, no warnings; `DelayTe
 (four filter-type cases), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 57,
 `MorphFXPresetCheck` 56, and `MorphFXHostCheck` `parameters: 53`, `state: 2583 bytes`, all 20
 `RESULT` fields ok.
+
+At the tree S5b was completed against: `all_build` exit 0, no warnings; `DelayTest` 100 PASS
+(twelve of them reverb cases, including the four memory measurements), `MorphFXRegisterCheck`
+109, `MorphFXProgramCheck` 59, `MorphFXPresetCheck` 59, and `MorphFXHostCheck`
+`parameters: 61`, `state: 2903 bytes`, all 20 `RESULT` fields ok. The reverb's four lines
+measure 273,536 bytes at 192 kHz stereo against the record's 325,632 prediction, leaving
+1,202,976 of the engine's 8 MiB.
 
 At the tree S4 was completed against: `all_build` exit 0, `DelayTest` 84 PASS (eight of them
 matrix cases), `MorphFXRegisterCheck` `registers=ok`, `MorphFXProgramCheck` `progbox=ok`

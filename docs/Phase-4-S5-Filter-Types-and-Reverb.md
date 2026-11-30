@@ -140,12 +140,54 @@ predelay and modulation of the line lengths. Each costs memory or per-sample wor
 would have to come out of the figures above, and the DSP specification asks for them to be
 *documented*; the first shipped network is the one that fits D2's ceiling with room left.
 
+### 3.1 What that came to (shipped)
+
+Built as recorded, with four things settled while building:
+
+- **The four lines measure 273,536 bytes at 192 kHz stereo**, not the 325,632 the table above
+  charged. The table was the worst case - four copies of the 53 ms line - and each line is
+  allocated at its own length: 7,108 + 7,876 + 9,028 + 10,180 frames (each with the delay
+  line's four guard frames) times two channels times four bytes. At 48 kHz the four are 68,480
+  and at 96 kHz 136,832; mono at 192 kHz is 136,768. The engine goes from 6,912,096 to
+  7,185,632 bytes (6.85 MiB of the 8 MiB ceiling), leaving **1,202,976 bytes (1.15 MiB)**, and
+  a transition to 14,371,264 (13.71 MiB of 16, 2.29 MiB left). `MorphFXDelayTest` asserts the
+  four figures and prints the comparison with the prediction.
+- **The network is skipped entirely at level 0**, rather than fed with its output muted: no
+  reads, no writes, no adds, so a patch that never touches the reverb does the work it did
+  before the module existed, and the level-0 render is bit-identical to the same patch with
+  the other reverb controls at their extremes. Reaching 0 clears the tail once, so turning it
+  back up cannot replay a tail from before the mute.
+- **Width is the engine's, not the network's.** Each channel runs its own four lines, so the
+  network returns two wet samples; width is mid/side on them (`mid ± width · side`), 0 being
+  the mono sum and 1 the two channels as produced. That is why S5b adds destinations to no
+  matrix row and no parameter to the network itself.
+- **Damping is bypassed at 20 kHz**, like each path's tone control, and each line's decay gain
+  comes from its own length (`10^(-3 L / T60)`), so four different lengths decay together. The
+  Householder matrix is one sum and one subtraction per line, so a 4×4 mix is four adds and
+  four multiplies per frame.
+
+The adapter surface came to: host list **53 → 61** (eight parameters, 3 + 34 + 22 + 2), host
+state **2583 → 2903 bytes** (+320, 40 a parameter), preset schema **version 6** with a
+version-5 document loading at level 0 and the 2 s default decay, and the editor's Modern strip
+split into two rows of five per end (ten rotaries each) with the filter-type row kept below
+them; the window grew two rows rather than one, because a ten-control row would put a
+62-pixel rotary on "Reverb Damping".
+
+**The checks** at this tree: `all_build` exit 0, no warnings; `DelayTest` **100 PASS** (twelve
+reverb cases: the level-0 bypass, a tail outliving its input, the level's square law, decay
+length, damping's high end, width mono/spread, the network hearing the filtered signal, reset,
+no allocations, the four memory figures, the module standing alone in a topology, and the
+longest decay falling rather than sustaining); `MorphFXPresetCheck` **59 PASS**; 
+`MorphFXProgramCheck` **59 PASS** (the reverb reaching the engine at both morph ends); the
+`MorphFXRegisterCheck` bank unchanged at 109; `MorphFXHostCheck` `parameters: 61`,
+`state: 2903 bytes`, all 20 `RESULT` fields ok.
+
 ## 4. Order of work
 
 | Step | What ships | Why it comes first |
 |---|---|---|
 | S5a | Filter types: band-pass, the id, the adapter surface, schema v5 - **shipped** | Small, no new buffers, and it pins the pattern the reverb's parameters will copy |
-| S5b | The reverb: module, buffers, four ids, schema v6 | Needs S5a's parameter and schema pattern, and its own memory measurement |
+| S5b | The reverb: module, buffers, four ids, schema v6 - **shipped** | Needs S5a's parameter and schema pattern, and its own memory measurement |
 
 Each step ends with its own checks and its own paragraph in the preflight's verification
 note; neither is committed with a predicted number.
