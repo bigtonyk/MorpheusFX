@@ -14,15 +14,19 @@
 /// The adapter owns no DSP. It translates the host's block, channel layout and
 /// parameter values into the core's contract, and the core does the processing.
 ///
-/// Parameters are in two groups:
+/// Parameters are in three groups:
 ///
 /// - The morph controls (position, curve, duration), exposed with their numeric
 ///   ParameterId as the id.
-/// - The program parameters of both morph ends: every parameter except the three
+/// - The program parameters of both morph ends: every Classic parameter except the three
 ///   morph controls, once for A and once for B, with ids "a<id>" and "b<id>". They
 ///   are automatable like any other parameter, and the controller republishes the
 ///   pair whenever one changes, so editing a program is audible without moving the
 ///   morph position.
+/// - The Modern parameters (`kModernParameters`), the same A/B shape but a separate list:
+///   they belong to no Classic program row, register slot or preset document, and the
+///   Classic panel is drawn from `kProgramParameters`, so a Modern control gets its own
+///   section in the editor rather than appearing among the Classic ones.
 ///
 /// The parameters are the single source of truth, and that includes the two
 /// configurations: state is the parameter tree alone (each value under its id), and
@@ -64,6 +68,16 @@ public:
             MorphFX::ParameterId::Lfo2DepthMs,
             MorphFX::ParameterId::EnvelopeDestination,
             MorphFX::ParameterId::EnvelopeAmount};
+
+    /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
+    ///        preset document or register slot. They are exposed to the host as the same A/B
+    ///        pair every program parameter uses, so host state, automation and morphing work,
+    ///        but the list is the boundary: the Classic editor draws kProgramParameters and a
+    ///        Modern control is drawn from this one, in its own section (Phase 4 S1).
+    static constexpr std::size_t kModernParameterCount = 2;
+    static constexpr std::array<MorphFX::ParameterId, kModernParameterCount> kModernParameters{
+        MorphFX::ParameterId::FeedbackToneA,
+        MorphFX::ParameterId::FeedbackToneB};
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -402,6 +416,11 @@ private:
     MorphFX::MorphConfiguration m_configB;
     std::array<std::atomic<float>*, kProgramParameterCount> m_programA{};
     std::array<std::atomic<float>*, kProgramParameterCount> m_programB{};
+
+    /// The Modern parameters' two ends, held by pointer for the same reason as the program
+    /// ones: the block folds them into the morph configurations without building an id.
+    std::array<std::atomic<float>*, kModernParameterCount> m_modernA{};
+    std::array<std::atomic<float>*, kModernParameterCount> m_modernB{};
 
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.

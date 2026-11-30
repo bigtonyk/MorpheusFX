@@ -69,6 +69,13 @@ void test_parameter_updates_make_no_allocations();
 void test_parameter_handoff_with_concurrent_writer();
 void test_envelope_destination_plumbing();
 
+// Defined in FeedbackToneTest.cpp.
+void test_feedback_tone_default_is_the_old_render();
+void test_feedback_tone_damps_a_repeat();
+void test_feedback_tone_paths_are_independent();
+void test_feedback_tone_reaches_the_cross_path();
+void test_feedback_tone_state_is_per_channel();
+
 int g_testFailures = 0;
 
 namespace {
@@ -510,6 +517,12 @@ int main() {
     test_reset_clears_the_delay_tail();
     test_parameter_updates_make_no_allocations();
     test_parameter_handoff_with_concurrent_writer();
+
+    test_feedback_tone_default_is_the_old_render();
+    test_feedback_tone_damps_a_repeat();
+    test_feedback_tone_paths_are_independent();
+    test_feedback_tone_reaches_the_cross_path();
+    test_feedback_tone_state_is_per_channel();
 
     test_morph_configuration();
     test_parameter_interpolation_policies();

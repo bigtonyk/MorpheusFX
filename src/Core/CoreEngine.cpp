@@ -3,6 +3,7 @@
 #include "DelayLine.h"
 #include "Filter.h"
 #include "LFO.h"
+#include "MathConstants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,6 +30,15 @@ constexpr float kEnvelopeReleaseMs = 150.0f;
 constexpr float kEnvelopeCutoffOctaves = 4.0f;
 constexpr float kEnvelopeGainSpan = 1.8f;
 constexpr float kEnvelopeDepthSpanMs = 2000.0f;
+// Feedback damping is bypassed at the top of its range rather than run there: a one-pole at
+// 20 kHz still colours the loop, and the default has to leave the sound it had before the
+// control existed.
+constexpr float kFeedbackToneOpenHz = 20000.0f;
+
+/// @brief One-pole low-pass coefficient for a cutoff: y += a * (x - y).
+float onePoleCoefficient(float cutoffHz, int sampleRate) {
+    return 1.0f - std::exp(-2.0f * kPi * cutoffHz / static_cast<float>(sampleRate));
+}
 
 std::size_t slot(ParameterId id) {
     return static_cast<std::size_t>(id);
@@ -115,6 +125,10 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     m_appliedCutoff = -1.0f;
     m_appliedResonance = -1.0f;
     m_envelope = 0.0f;
+    for (int ch = 0; ch < kMaxChannels; ++ch) {
+        m_toneStateA[ch] = 0.0f;
+        m_toneStateB[ch] = 0.0f;
+    }
     m_envelopeAttack =
         1.0f - std::exp(-1.0f / (kEnvelopeAttackMs * 0.001f * static_cast<float>(m_sampleRate)));
     m_envelopeRelease = 1.0f - std::exp(-1.0f / (kEnvelopeReleaseMs * 0.001f *
@@ -285,6 +299,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotMix = slot(ParameterId::Mix);
     const std::size_t slotModFx = slot(ParameterId::ModFxLevel);
     const std::size_t slotEchoFx = slot(ParameterId::EchoFxLevel);
+    const std::size_t slotToneA = slot(ParameterId::FeedbackToneA);
+    const std::size_t slotToneB = slot(ParameterId::FeedbackToneB);
 
     // The dry path is the input as it arrived. Copied before anything writes to the
     // output, because the adapter processes in place and the two pointers are the same
@@ -302,6 +318,35 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         const float cutoff = m_smoothers[slotCutoff].advance(frames);
         const float resonance = m_smoothers[slotResonance].advance(frames);
         applyFilterCoefficients(cutoff, resonance);
+
+        // Feedback damping needs an exp() per coefficient, so it is resolved once per
+        // control block like the biquad, and a cutoff at the top of its range is a bypass
+        // branch per sample rather than a coefficient of its own.
+        const float toneA = m_smoothers[slotToneA].advance(frames);
+        const float toneB = m_smoothers[slotToneB].advance(frames);
+        const bool dampingA = toneA < kFeedbackToneOpenHz;
+        const bool dampingB = toneB < kFeedbackToneOpenHz;
+        const float toneCoefficientA =
+            dampingA ? onePoleCoefficient(toneA, m_sampleRate) : 0.0f;
+        const float toneCoefficientB =
+            dampingB ? onePoleCoefficient(toneB, m_sampleRate) : 0.0f;
+
+        // A bypassed path keeps no state, so engaging starts the one-pole from rest rather
+        // than from a sample that could be seconds old. Clearing here costs two stores per
+        // control block; following the signal per sample would cost the bypass path two
+        // stores per frame for a continuity nothing can hear - the filter touches only the
+        // feedback, converges within a millisecond, and is fed a cutoff that is itself
+        // ramping over 20 ms.
+        if (!dampingA) {
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                m_toneStateA[ch] = 0.0f;
+            }
+        }
+        if (!dampingB) {
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                m_toneStateB[ch] = 0.0f;
+            }
+        }
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
@@ -335,8 +380,23 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 const float outA = m_delayA->readSample(ch, delayA);
                 const float outB = m_delayB->readSample(ch, delayB);
 
-                frameA[ch] = dry + selfA * outA + cross * outB;
-                frameB[ch] = dry + selfB * outB + cross * outA;
+                // Each line's output is damped once, before the matrix reads it, so the
+                // damped signal is what feeds this line and the cross path alike. A bypassed
+                // path has no state at all (cleared above), so the open case is exactly the
+                // arithmetic this engine had before the control existed.
+                float feedbackA = outA;
+                float feedbackB = outB;
+                if (dampingA) {
+                    m_toneStateA[ch] += toneCoefficientA * (outA - m_toneStateA[ch]);
+                    feedbackA = m_toneStateA[ch];
+                }
+                if (dampingB) {
+                    m_toneStateB[ch] += toneCoefficientB * (outB - m_toneStateB[ch]);
+                    feedbackB = m_toneStateB[ch];
+                }
+
+                frameA[ch] = dry + selfA * feedbackA + cross * feedbackB;
+                frameB[ch] = dry + selfB * feedbackB + cross * feedbackA;
 
                 const float levelA = outA * modLevel;
                 const float levelB = outB * echoLevel;
@@ -401,6 +461,10 @@ void CoreEngine::reset() {
     }
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
     std::fill(m_modBuffer2.begin(), m_modBuffer2.end(), 0.0f);
+    for (int ch = 0; ch < kMaxChannels; ++ch) {
+        m_toneStateA[ch] = 0.0f;
+        m_toneStateB[ch] = 0.0f;
+    }
     m_envelope = 0.0f;
 
     // State was cleared, so there is nothing to glide from: parameters resume

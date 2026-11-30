@@ -148,6 +148,14 @@ private:
     float m_appliedCutoff{-1.0f};
     float m_appliedResonance{-1.0f};
 
+    // One-pole damping state for each path's feedback, per channel. Each path's delayed
+    // output passes through its filter before the feedback matrix reads it, so a damped
+    // repeat loses high end on every pass; with the cutoff at the top of its range the
+    // filter is bypassed and the state simply follows the signal, which is what makes
+    // engaging it continuous. Cleared by prepare() and reset().
+    float m_toneStateA[kMaxChannels]{};
+    float m_toneStateB[kMaxChannels]{};
+
     // Envelope follower on the input's left channel, with the coefficients that set how
     // fast it rises and falls. Its sensitivity is a parameter; the follower runs either
     // way and a sensitivity of 0 leaves the filter where it was.

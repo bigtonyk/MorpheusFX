@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 20);
+    CHECK(MorphFX::kParameterCount == 22);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -82,6 +82,24 @@ void test_parameter_metadata() {
     checkClassic(MorphFX::ParameterId::Envelope, "envelope", 0.0f);
     checkClassic(MorphFX::ParameterId::Lfo2FrequencyHz, "lfo2Frequency", 0.5f);
     checkClassic(MorphFX::ParameterId::Lfo2DepthMs, "lfo2Depth", 0.0f);
+
+    // Phase 4's first slice appends two ids rather than inserting them: 20 and 21, the
+    // feedback damping, both open at the top of their range so the render they default to
+    // is the one the engine produced before they existed.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::FeedbackToneA) == 20);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::FeedbackToneB) == 21);
+    const auto checkModern = [](MorphFX::ParameterId id, const char* name) {
+        const MorphFX::ParameterInfo* info = MorphFX::getParameterInfo(id);
+        CHECK(info != nullptr);
+        if (info != nullptr) {
+            CHECK(std::strcmp(info->name, name) == 0);
+            CHECK(info->defaultValue == info->maxValue);
+            CHECK(std::strcmp(info->unit, "Hz") == 0);
+            CHECK(info->minValue > 0.0f);
+        }
+    };
+    checkModern(MorphFX::ParameterId::FeedbackToneA, "feedbackToneA");
+    checkModern(MorphFX::ParameterId::FeedbackToneB, "feedbackToneB");
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount
               << " stable ids with complete metadata\n";

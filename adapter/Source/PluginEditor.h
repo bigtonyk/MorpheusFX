@@ -9,8 +9,8 @@
 #include "PluginProcessor.h"
 
 /// @brief Minimal editor: a program selector, a register chooser and store for each end,
-///        the three morph controls with timed moves, plus a rotary for every program
-///        parameter of both morph ends.
+///        the three morph controls with timed moves, a Modern section, plus a rotary for
+///        every program parameter of both morph ends.
 ///
 /// The point is reachability, not presentation: everything that is automatable is
 /// also visible and editable here, so a patch can be dialled in without dropping to
@@ -114,6 +114,11 @@ private:
     /// Label, chooser and store button across one row.
     static void placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row);
 
+    /// @brief Build the Modern section: its own list of engine ids, not kProgramParameters,
+    ///        so these controls never appear among the Classic ones. A's two rotaries then
+    ///        B's, in kModernParameters order.
+    void buildModernSection();
+
     PluginProcessor& m_processor;
 
     juce::Label m_programLabel;
@@ -144,6 +149,13 @@ private:
     std::array<Choice, 2> m_destinations;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
+
+    /// Modern mode's own strip. It is drawn between the morph row and the two Classic
+    /// panels, from kModernParameters rather than kProgramParameters: the Classic panel is
+    /// unchanged by a Modern id existing, and the strip's heading says which surface it is.
+    static constexpr std::size_t kModernCount = PluginProcessor::kModernParameterCount;
+    juce::Label m_modernHeading;
+    std::array<Control, 2 * kModernCount> m_modern{};
 
     /// The two panel headings, drawn as labels rather than paint so the provisional note can
     /// change with the selected slot and a check can read it.

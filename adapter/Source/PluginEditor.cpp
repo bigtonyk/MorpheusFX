@@ -208,6 +208,8 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         prepareRegisterChoice(side);
     }
 
+    buildModernSection();
+
     refreshPanelHeadings();
 
     // A host can change the program too, so poll rather than leaving the box showing a
@@ -217,8 +219,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // Seventeen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
     // getting narrower, so the text-box measurement still holds. The register row costs
-    // one more row of 24 px at the top of each panel.
-    setSize(620, 798);
+    // one more row of 24 px at the top of each panel, and the Modern strip one labelled
+    // row of rotaries between the morph controls and the panels.
+    setSize(620, 918);
 }
 
 void PluginEditor::exportPreset()
@@ -395,6 +398,30 @@ void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId
         m_processor.getValueTreeState(), parameterId, choice.box);
 }
 
+void PluginEditor::buildModernSection()
+{
+    m_modernHeading.setText("Modern - feedback damping (open at 20 kHz)",
+                            juce::dontSendNotification);
+    m_modernHeading.setFont(juce::FontOptions(12.0f));
+    m_modernHeading.setJustificationType(juce::Justification::centredLeft);
+    m_modernHeading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    m_modernHeading.setComponentID("modernHeading");
+    addAndMakeVisible(m_modernHeading);
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const char letter = (side == 0) ? 'a' : 'b';
+        for (std::size_t i = 0; i < kModernCount; ++i)
+        {
+            const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
+            prepareControl(m_modern[side * kModernCount + i],
+                           PluginProcessor::programParameterId(id, letter),
+                           juce::String(side == 0 ? "A: " : "B: ") +
+                               PluginProcessor::parameterLabel(id));
+        }
+    }
+}
+
 void PluginEditor::prepareRegisterChoice(std::size_t side)
 {
     RegisterChoice& choice = m_registerChoices[side];
@@ -546,6 +573,21 @@ void PluginEditor::resized()
     for (Control* const control : {&m_position, &m_curve, &m_duration})
     {
         placeControl(*control, morphRow.removeFromLeft(morphWidth));
+    }
+
+    // Modern mode's strip, between the morph controls and the two Classic panels. One
+    // labelled row of four rotaries: A's two, then B's.
+    area.removeFromTop(kRowGap);
+    m_modernHeading.setBounds(area.removeFromTop(kPanelHeading));
+    auto modernRow = area.removeFromTop(kCellHeight);
+    constexpr int kModernControls = 2 * static_cast<int>(kModernCount);
+    const int modernWidth = modernRow.getWidth() / kModernControls;
+    for (int i = 0; i < kModernControls; ++i)
+    {
+        // The last cell takes the remainder, so rounding cannot leave a gap on the right.
+        const juce::Rectangle<int> cell =
+            (i + 1 == kModernControls) ? modernRow : modernRow.removeFromLeft(modernWidth);
+        placeControl(m_modern[static_cast<std::size_t>(i)], cell);
     }
 
     area.removeFromTop(kRowGap);

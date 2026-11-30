@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <thread>
 #include <vector>
@@ -32,6 +34,9 @@ struct BenchmarkCase {
     const char* name;
     int sampleRate;
     int channels;
+    /// Feedback damping cutoff for both paths. 20000 Hz is the parameter's top, where the
+    /// engine bypasses the filter: the case that must cost what it cost before Phase 4 S1.
+    float feedbackToneHz;
 };
 
 struct Result {
@@ -102,6 +107,8 @@ Result runCase(const BenchmarkCase& testCase) {
     MorphFX::CoreEngine engine;
     engine.create(testCase.sampleRate, kBlockSize, testCase.channels);
     configureEngine(engine);
+    engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
+    engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
 
     std::vector<float> input = makeInput(testCase.channels);
     std::vector<float> output(input.size(), 0.0f);
@@ -125,6 +132,28 @@ Result runCase(const BenchmarkCase& testCase) {
     result.framesPerSecond = frames / seconds;
     result.nanosecondsPerFrame = (seconds * 1e9) / frames;
     result.realtimeFactor = result.framesPerSecond / testCase.sampleRate;
+    return result;
+}
+
+/// Median of kReps independent runCase() passes: a single 500-block window on this host
+/// moves by tens of percent, so an A/B probe needs repeats even inside one process.
+Result runProbe(const BenchmarkCase& testCase) {
+    std::vector<double> nanoseconds;
+    nanoseconds.reserve(kReps);
+    double framesPerSecond = 0.0;
+    double realtimeFactor = 0.0;
+    for (int rep = 0; rep < kReps; ++rep) {
+        const Result pass = runCase(testCase);
+        nanoseconds.push_back(pass.nanosecondsPerFrame);
+        framesPerSecond = pass.framesPerSecond;
+        realtimeFactor = pass.realtimeFactor;
+    }
+    std::sort(nanoseconds.begin(), nanoseconds.end());
+
+    Result result{};
+    result.nanosecondsPerFrame = nanoseconds[nanoseconds.size() / 2];
+    result.framesPerSecond = framesPerSecond;
+    result.realtimeFactor = realtimeFactor;
     return result;
 }
 
@@ -194,11 +223,27 @@ double measureTrigPerCall() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // A/B probe mode: one configuration, printed alone, so a caller can alternate two builds
+    // or two tone settings in one session instead of comparing two long runs.
+    //   MorphFXBenchmark --engine <sampleRate> <channels> [toneHz]
+    if (argc >= 3 && std::strcmp(argv[1], "--engine") == 0) {
+        const int sampleRate = std::atoi(argv[2]);
+        const int channels = (argc >= 4) ? std::atoi(argv[3]) : 2;
+        const float toneHz = (argc >= 5) ? static_cast<float>(std::atof(argv[4])) : 20000.0f;
+        const Result result = runProbe({ "engine probe", sampleRate, channels, toneHz });
+        std::printf("engine %d Hz %d ch tone %.0f: median %.2f ns/frame (%.0f frames/s)\n",
+                    sampleRate, channels, toneHz, result.nanosecondsPerFrame,
+                    result.framesPerSecond);
+        return 0;
+    }
+
+    // The damping cases are not in this table: one timed pass per case is context, not a
+    // measurement on this host. The paired block below is what compares them.
     const BenchmarkCase cases[] = {
-        {"mono 44.1 kHz", 44100, 1},
-        {"stereo 48 kHz", 48000, 2},
-        {"stereo 96 kHz", 96000, 2},
+        {"mono 44.1 kHz", 44100, 1, 20000.0f},
+        {"stereo 48 kHz", 48000, 2, 20000.0f},
+        {"stereo 96 kHz", 96000, 2, 20000.0f},
     };
 
     std::printf("MorphFX DSP benchmark\n");
@@ -257,6 +302,23 @@ int main() {
     preparePair(staticFade);
     staticFade.setMix(0.5f);
 
+    // Feedback damping against its own bypass: two engines with an identical configuration
+    // that differ only in the tone parameter, run alternately in the loop below. This is the
+    // comparison the independent probe cannot make reliably on this host - the per-sample
+    // difference is a few compares plus the one-pole - because between-process drift is
+    // larger than the effect.
+    MorphFX::CoreEngine bypassed;
+    bypassed.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(bypassed);
+    bypassed.setParameter(MorphFX::ParameterId::FeedbackToneA, 20000.0f);
+    bypassed.setParameter(MorphFX::ParameterId::FeedbackToneB, 20000.0f);
+
+    MorphFX::CoreEngine dampedLoop;
+    dampedLoop.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(dampedLoop);
+    dampedLoop.setParameter(MorphFX::ParameterId::FeedbackToneA, 800.0f);
+    dampedLoop.setParameter(MorphFX::ParameterId::FeedbackToneB, 800.0f);
+
     std::vector<Measurement> measurements = {
         {"single graph", [&] {
              single.process(input.data(), mixed.data(), kBlockSize);
@@ -273,6 +335,12 @@ int main() {
          }, {}},
         {"swap fallback, moving", [&] {
              swapFade.process(input.data(), mixed.data(), kBlockSize);
+         }, {}},
+        {"feedback bypass (20 kHz)", [&] {
+             bypassed.process(input.data(), outA.data(), kBlockSize);
+         }, {}},
+        {"feedback damped (800 Hz)", [&] {
+             dampedLoop.process(input.data(), outB.data(), kBlockSize);
          }, {}},
     };
 
@@ -293,14 +361,18 @@ int main() {
     const Timing swapMoving = medianOf(measurements[4].samples);
 
     const double singleNs = singleTiming.nanosecondsPerFrame;
+    const Timing bypassTiming = medianOf(measurements[5].samples);
+    const Timing dampedTiming = medianOf(measurements[6].samples);
     const Measurement* all[] = {&measurements[0], &measurements[1], &measurements[2],
-                                &measurements[3], &measurements[4]};
+                                &measurements[3], &measurements[4], &measurements[5],
+                                &measurements[6]};
     const Timing timings[] = {singleTiming, twoUnmixed, crossfadeStatic, crossfadeMoving,
-                              swapMoving};
+                              swapMoving, bypassTiming, dampedTiming};
+    constexpr int kMeasurementCount = 7;
 
     std::printf("%-26s %9s %8s %8s %10s\n", "case", "median", "min", "max",
                 "x single");
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < kMeasurementCount; ++i) {
         std::vector<double> sorted = all[i]->samples;
         std::sort(sorted.begin(), sorted.end());
         std::printf("%-26s %9.2f %8.2f %8.2f %10.3f\n", all[i]->name,
@@ -313,7 +385,47 @@ int main() {
     const double moveCost =
         crossfadeMoving.nanosecondsPerFrame - crossfadeStatic.nanosecondsPerFrame;
 
-    std::printf("\nequalPowerGains(): %.1f ns per call (cos + sin)\n", trigNs);
+    // The two feedback cases again, with more passes and paired differences: the per-sample
+    // cost is smaller than this host's drift, and a paired median needs the passes to be
+    // adjacent rather than separated by the other five cases.
+    constexpr int kDampingReps = 31;
+    std::vector<double> bypassSamples;
+    std::vector<double> dampedSamples;
+    std::vector<double> differences;
+    bypassSamples.reserve(kDampingReps);
+    dampedSamples.reserve(kDampingReps);
+    differences.reserve(kDampingReps);
+    const auto runBypassed = [&] {
+        bypassed.process(input.data(), outA.data(), kBlockSize);
+    };
+    const auto runDamped = [&] { dampedLoop.process(input.data(), outB.data(), kBlockSize); };
+    for (int rep = 0; rep < kDampingReps; ++rep) {
+        const double openNsPass = timedPass(runBypassed);
+        const double dampedNsPass = timedPass(runDamped);
+        bypassSamples.push_back(openNsPass);
+        dampedSamples.push_back(dampedNsPass);
+        differences.push_back(dampedNsPass - openNsPass);
+    }
+    std::sort(bypassSamples.begin(), bypassSamples.end());
+    std::sort(dampedSamples.begin(), dampedSamples.end());
+    std::sort(differences.begin(), differences.end());
+    const double bypassMedian = bypassSamples[bypassSamples.size() / 2];
+    const double dampedMedian = dampedSamples[dampedSamples.size() / 2];
+    const double differenceMedian = differences[differences.size() / 2];
+    int slower = 0;
+    for (const double difference : differences) {
+        slower += (difference > 0.0) ? 1 : 0;
+    }
+    std::printf("\nfeedback damping, stereo 48 kHz, %d paired passes: bypass %.2f, damped "
+                "%.2f ns/frame; paired difference median %+.2f ns/frame (%+0.1f%%), damped "
+                "slower in %d of %d\n",
+                kDampingReps, bypassMedian, dampedMedian, differenceMedian,
+                100.0 * differenceMedian / bypassMedian, slower, kDampingReps);
+    std::printf("single-pass table above: %.2f ns/frame difference (%+0.1f%%)\n",
+                dampedTiming.nanosecondsPerFrame - bypassTiming.nanosecondsPerFrame,
+                100.0 * (dampedTiming.nanosecondsPerFrame - bypassTiming.nanosecondsPerFrame) /
+                    bypassTiming.nanosecondsPerFrame);
+    std::printf("equalPowerGains(): %.1f ns per call (cos + sin)\n", trigNs);
     std::printf("crossfade overhead over two graphs: %.2f ns/frame (%.1f%% of the "
                 "crossfade)\n",
                 mixCost, 100.0 * mixCost / crossfadeStatic.nanosecondsPerFrame);

@@ -271,10 +271,11 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    // 23 before the Classic surface: three morph controls, nine program parameters
-    // twice, plus the wrapper's Bypass and Program. The eight new core ids are program
-    // parameters too, so they arrive twice: 23 + 16 = 39.
-    constexpr int kExpectedParameterCount = 39;
+    // 3 morph controls, 17 program parameters twice, the 2 Modern ids twice (Phase 4 S1),
+    // plus the wrapper's Bypass and Program: 3 + 34 + 4 + 2 = 43. A Modern id is exposed to
+    // the host like any other A/B parameter; only the editor and the preset document keep
+    // it out of the Classic surface.
+    constexpr int kExpectedParameterCount = 43;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -295,6 +296,7 @@ int main(int argc, char** argv)
         {12, "Mix", "1.00"},       {13, "Mod FX", "1.00"},     {14, "Echo FX", "1.00"},
         {15, "Envelope", "0.00"},  {16, "LFO 2 Rate", "0.50"}, {17, "LFO 2 Depth", "0.00"},
         {18, "Envelope Destination", "None"}, {19, "Envelope Amount", "0.00"},
+        {20, "Damping A", "20000.00"},          {21, "Damping B", "20000.00"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -326,7 +328,7 @@ int main(int argc, char** argv)
             }
         }
     }
-    std::printf("new parameters: 6 core -> 12 host, A defaults \"%s\", B defaults \"%s\"%s\n",
+    std::printf("new parameters: 10 core ids -> 20 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
 
@@ -1229,7 +1231,7 @@ int main(int argc, char** argv)
     juce::AudioProcessorParameter* const duration =
         findParameter(*plugin, "11", "Morph Duration");
     // Two of the Classic surface go in as well: a parameter that exists and is never
-    // saved would be a lie about the state carrying all 39.
+    // saved would be a lie about the state carrying all 43.
     juce::AudioProcessorParameter* const mix = findParameter(*plugin, "a12", "A: Mix");
     juce::AudioProcessorParameter* const lfo2Depth =
         findParameter(*plugin, "a17", "A: LFO 2 Depth");

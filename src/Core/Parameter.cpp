@@ -62,6 +62,13 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::Stepped, NormalisationCurve::Linear},
     {ParameterId::EnvelopeAmount, "envelopeAmount", "", -1.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // Modern feedback damping (Phase 4 S1). A cutoff is heard as a ratio, and the default
+    // sits at the top of the range where the engine bypasses the filter entirely: 20 kHz - 1
+    // would still colour the loop and change every existing render.
+    {ParameterId::FeedbackToneA, "feedbackToneA", "Hz", 200.0f, 20000.0f, 20000.0f,
+     20.0f, InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
+    {ParameterId::FeedbackToneB, "feedbackToneB", "Hz", 200.0f, 20000.0f, 20000.0f,
+     20.0f, InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -120,7 +127,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::EnvelopeAmount,
+static_assert(kParameterTable.back().id == ParameterId::FeedbackToneB,
               "the table must cover every ParameterId");
 
 } // namespace

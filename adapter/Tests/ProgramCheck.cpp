@@ -399,6 +399,71 @@ int main()
         }
     }
 
+    // Phase 4 S1: Modern parameters are a surface of their own. The Classic panel is drawn
+    // from kProgramParameters and the Modern strip from kModernParameters, so a Modern id
+    // gets a rotary in its own labelled row while both panel headings stay clear of it.
+    {
+        PluginEditor editor(processor);
+        auto* const heading = dynamic_cast<juce::Label*>(editor.findChildWithID("modernHeading"));
+        auto* const panelA = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingA"));
+        auto* const panelB = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingB"));
+        check(heading != nullptr && panelA != nullptr && panelB != nullptr,
+              "the editor has a Modern heading and both panel headings");
+        check(heading != nullptr && panelA != nullptr && panelB != nullptr &&
+                  !heading->getBounds().intersects(panelA->getBounds()) &&
+                  !heading->getBounds().intersects(panelB->getBounds()),
+              "the Modern row sits apart from the Classic panels");
+
+        bool modernControls = true;
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id : PluginProcessor::kModernParameters)
+            {
+                modernControls = modernControls &&
+                                 editor.findChildWithID(
+                                     PluginProcessor::programParameterId(id, side)) != nullptr;
+            }
+        }
+        check(modernControls, "every Modern id has a rotary on both ends");
+
+        // The separation is the lists, not the layout: a Modern id must never also be a
+        // Classic program parameter, or it would appear in the panel, a program row, a
+        // register slot and the preset document as well as its own strip.
+        bool separateLists = true;
+        for (const MorphFX::ParameterId modern : PluginProcessor::kModernParameters)
+        {
+            for (const MorphFX::ParameterId classic : PluginProcessor::kProgramParameters)
+            {
+                separateLists = separateLists && modern != classic;
+            }
+        }
+        check(separateLists, "no Modern id is also a Classic program parameter");
+    }
+
+    // A Modern value survives a processed block. processBlock folds each end's value into the
+    // morph configuration and the controller republishes every interpolated id; a Modern id
+    // left out of that fold would be reset to the metadata default on the first block, which
+    // is exactly what this reads back from the engine.
+    {
+        PluginProcessor modern;
+        modern.prepareToPlay(44100.0, 256);
+        setSide(modern, MorphFX::ParameterId::FeedbackToneA, 'a', 500.0f);
+        setSide(modern, MorphFX::ParameterId::FeedbackToneA, 'b', 600.0f);
+
+        juce::AudioBuffer<float> buffer(2, 256);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        modern.processBlock(buffer, midi);
+        MorphFX::CoreEngine& engine = modern.getEngine();
+        check(sameValue(engine.getParameter(MorphFX::ParameterId::FeedbackToneA), 500.0f),
+              "the A end's damping reaches the engine at morph 0");
+
+        setGlobal(modern, MorphFX::ParameterId::MorphPosition, 1.0f);
+        modern.processBlock(buffer, midi);
+        check(sameValue(engine.getParameter(MorphFX::ParameterId::FeedbackToneA), 600.0f),
+              "the B end's damping is what the morph selects at 1");
+    }
+
     // The program index is part of the state, because ten of the eighteen rows store the
     // same parameter values as Init and no comparison can name them.
     juce::MemoryBlock state;

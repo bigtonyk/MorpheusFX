@@ -37,7 +37,13 @@ enum class ParameterId : std::uint32_t {
     // move it. Both are program values like the rest of this surface.
     EnvelopeDestination = 18,
     EnvelopeAmount = 19,
-    Count = 20
+    // Modern mode (Phase 4 slice S1): a one-pole low-pass at the output of each delay
+    // line, before the feedback matrix, so a repeat loses its high end on every pass.
+    // Both default to the top of their range, where the engine bypasses the filter, so a
+    // patch that never touches them renders exactly as it did before they existed.
+    FeedbackToneA = 20,
+    FeedbackToneB = 21,
+    Count = 22
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

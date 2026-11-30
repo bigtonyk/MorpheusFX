@@ -75,8 +75,10 @@ juce::String toJson(const Preset& preset)
     root->setProperty("morph", juce::var(morph));
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
-    // the values it stored rather than a rounded copy.
-    const auto addSide = [](juce::DynamicObject& parameters, char side, const auto& values) {
+    // the values it stored rather than a rounded copy. Every field the reader requires is
+    // written: a document is the whole sound, never a diff against a default.
+    const auto addSide = [](juce::DynamicObject& parameters, char side, const auto& values,
+                            const auto& modern) {
         auto* const block = new juce::DynamicObject();
         for (std::size_t i = 0; i < values.size(); ++i)
         {
@@ -84,12 +86,18 @@ juce::String toJson(const Preset& preset)
                 PluginProcessor::programParameterId(PluginProcessor::kProgramParameters[i], side),
                 static_cast<double>(values[i]));
         }
+        for (std::size_t i = 0; i < modern.size(); ++i)
+        {
+            block->setProperty(
+                PluginProcessor::programParameterId(PluginProcessor::kModernParameters[i], side),
+                static_cast<double>(modern[i]));
+        }
         parameters.setProperty(side == 'a' ? "a" : "b", juce::var(block));
     };
 
     auto* const parameters = new juce::DynamicObject();
-    addSide(*parameters, 'a', preset.a);
-    addSide(*parameters, 'b', preset.b);
+    addSide(*parameters, 'a', preset.a, preset.modernA);
+    addSide(*parameters, 'b', preset.b, preset.modernB);
     root->setProperty("parameters", juce::var(parameters));
 
     return juce::JSON::toString(juce::var(root), false);
@@ -148,7 +156,7 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
     const int version = versionValue.isInt()
                             ? static_cast<int>(versionValue)
                             : static_cast<int>(static_cast<juce::int64>(versionValue));
-    if (version != kVersion)
+    if (version != kVersion && version != kLegacyVersion)
     {
         error = "version " + juce::String(version) + " is not supported; this reader is version " +
                 juce::String(kVersion);
@@ -205,6 +213,25 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             const ParameterId id = PluginProcessor::kProgramParameters[i];
             const juce::String key = PluginProcessor::programParameterId(id, letter);
             float& value = side == 0 ? preset.a[i] : preset.b[i];
+            if (!readRanged(block, key, "parameters." + key, id, value, error))
+            {
+                return std::nullopt;
+            }
+        }
+
+        // Version 1 predates the Modern ids. Such a document described a pair with no
+        // damping, and the parameter's default is the bypass, so the default is what it
+        // translates to - not a guess, and not a value the author could have written.
+        for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+        {
+            const ParameterId id = PluginProcessor::kModernParameters[i];
+            float& value = side == 0 ? preset.modernA[i] : preset.modernB[i];
+            if (version == kLegacyVersion)
+            {
+                value = getParameterInfo(id)->defaultValue;
+                continue;
+            }
+            const juce::String key = PluginProcessor::programParameterId(id, letter);
             if (!readRanged(block, key, "parameters." + key, id, value, error))
             {
                 return std::nullopt;

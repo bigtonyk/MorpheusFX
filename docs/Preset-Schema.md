@@ -1,15 +1,19 @@
 # MorphFX Preset Schema
 
-**Version 1.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 2.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
+
+Version 2 adds the Modern feedback-damping ids to the document (Phase 4 S1). Version 1
+files still load - see "Versioning" - and are written no longer.
 
 ---
 
 ## What a preset is
 
-A preset is **one A/B pair**: both morph ends' seventeen program values, in engine units, plus
-the three morph controls. That is the whole sound of a pair, and nothing else:
+A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' two
+Modern feedback-damping values, in engine units, plus the three morph controls. That is the
+whole sound of a pair, and nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
   and the provenance flags;
@@ -27,7 +31,7 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 1,
+    "version": 2,
     "mode": "classic",
     "morph": {
         "position": 0.35,
@@ -52,7 +56,9 @@ never a display name, a widget position or a panel reading.
             "a16": 0.4,
             "a17": 0.0,
             "a18": 5.0,
-            "a19": 0.3
+            "a19": 0.3,
+            "a20": 3000.0,
+            "a21": 20000.0
         },
         "b": {
             "b0": 375.0,
@@ -71,7 +77,9 @@ never a display name, a widget position or a panel reading.
             "b16": 0.5,
             "b17": 0.0,
             "b18": 1.0,
-            "b19": 0.2
+            "b19": 0.2,
+            "b20": 20000.0,
+            "b21": 6000.0
         }
     }
 }
@@ -86,13 +94,13 @@ the table.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | Always `morphfx-engine-preset`. A reader refuses any other name, so a random JSON file cannot be mistaken for a preset. |
-| `version` | integer | `1`. See "Versioning" below. |
+| `version` | integer | `2` for documents this build writes; `1` is read and translated. See "Versioning" below. |
 | `mode` | string | `classic`. The Modern mode is not built; a document naming another mode is refused rather than guessed at. |
 | `morph.position` | number | The morph position, 0 (all A) to 1 (all B). |
 | `morph.curve` | number | The morph curve, 0 to 1, as the engine's curve control stores it. |
 | `morph.durationMs` | number | A timed move's duration in milliseconds, 1 to 30000. |
 | `parameters.a`, `parameters.b` | object | One program configuration per morph end. |
-| `<side><id>` | number | One program parameter's engine value. `<side>` is `a` or `b`; `<id>` is the numeric `MorphFX::ParameterId`. |
+| `<side><id>` | number | One parameter's engine value. `<side>` is `a` or `b`; `<id>` is the numeric `MorphFX::ParameterId`. |
 
 ### Values and ids
 
@@ -104,11 +112,14 @@ the table.
   letter plus the numeric `MorphFX::ParameterId` (`a7` is end A's filter cutoff). Display names
   like `"Filter Cutoff"` are deliberately absent: they are translated and renamed, and the
   project's rule is to persist state by id, never by name or array position.
-- **All seventeen program parameters per end** are required: `DelayTimeAMs`, `DelayTimeBMs`,
+- **All seventeen Classic parameters per end** are required: `DelayTimeAMs`, `DelayTimeBMs`,
   `FeedbackA`, `FeedbackB`, `CrossFeedback`, `LfoFrequencyHz`, `LfoDepthMs`, `FilterCutoffHz`,
   `FilterResonance`, `Mix`, `ModFxLevel`, `EchoFxLevel`, `Envelope`, `Lfo2FrequencyHz`,
   `Lfo2DepthMs`, `EnvelopeDestination`, `EnvelopeAmount` - ids 0-8 and 12-19. There is no
   default for a missing one, because a default would import a sound the author did not write.
+- **Both Modern ids per end are required from version 2**: `FeedbackToneA` and `FeedbackToneB`,
+  ids 20 and 21, each a hertz cutoff of 200-20000 where 20000 is the engine's bypass. They are
+  audible, so they are part of the sound and not an optional extra.
 
 ## Validation
 
@@ -116,12 +127,13 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `1` (not `1.0`, not a string);
+3. `version` is the integer `2`, or the integer `1` (not `1.0`, not a string);
 4. `mode` is `classic`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range;
 6. `parameters.a` and `parameters.b` exist and each carries every `<side><id>` key listed above,
-   numeric, finite, inside that parameter's range.
+   numeric, finite, inside that parameter's range. A version-1 document is exempt from the two
+   Modern keys, which are filled from their parameter defaults instead.
 
 A value outside its range is **refused, not clamped**: clamping would silently import a sound
 nobody wrote. A failure names the field and, for a range failure, the value and the range.
@@ -165,30 +177,45 @@ one bad value cannot leave a half-imported pair.
 
 `version` is the compatibility gate, not a hint.
 
-- A reader of one version refuses every other version with a message naming what it saw. It
-  never guesses at an unknown layout.
+- A reader of one version refuses every other version with a message naming what it saw, except
+  for the one translation listed below. It never guesses at an unknown layout.
 - Adding a **required** field, changing a unit, renaming a key, or changing what an existing
   field means requires a new version and a migration path from the old one.
 - Adding an **optional** field that a version-1 reader can ignore is allowed within version 1
   only if ignoring it still reproduces version 1's sound exactly; otherwise it is a new version.
+  The Modern ids are why version 2 exists: a version-1 reader that ignored them would play a
+  different tail under the same preset name, so it must refuse the file instead.
 - A migration, when one exists, reads the old version and writes the new one; it does not read
   two layouts at once behind one version number.
 
-The current implementation is one reader and one writer at version 1. No migration exists
-because no earlier version was ever written.
+**Version 1 to 2.** The only difference is the four Modern keys. A version-1 document is read
+and translated: its seventeen Classic values and three morph controls load unchanged, and the
+four Modern ids take their parameter default, 20000 Hz, which is the engine's bypass. That is
+not a guess about what the author meant - a version-1 document was written by a build that had
+no damping, so the bypass is exactly the sound it described. The translated document is never
+written back; the next export writes version 2.
+
+The current implementation is one reader that accepts versions 1 and 2, and one writer at
+version 2.
 
 ## Verification
 
 `adapter/Tests/PresetCheck.cpp` (`MorphFXPresetCheck`) pins, by reading parameters and documents
 rather than audio:
 
-- the emitted shape: schema name, version, mode, both full ends and the three morph controls;
+- the emitted shape: schema name, version, mode, both full ends, both Modern ids and the three
+  morph controls;
 - the numbers in the document are the values the parameters hold after their own resolution;
-- a full round trip of all 34 program values and the three morph controls;
+- a full round trip of all 34 Classic values, both ends' Modern values and the three morph
+  controls;
+- a version-1 document loading its Classic values with the damping at the bypass, so an
+  existing file keeps working and keeps its sound;
+- a version-2 document missing a Modern key being refused by key, and a Modern value outside
+  its range being refused rather than clamped;
 - an import clears the register pairing and leaves the program index alone;
-- refusals - another version, another document name, another mode, a missing schema, a missing
-  value, an out-of-range value, an out-of-range morph control, malformed JSON - each leaving
-  every parameter as it was, with the version refusal naming the version;
+- refusals - an unknown version, another document name, another mode, a missing schema, a
+  missing value, an out-of-range value, an out-of-range morph control, malformed JSON - each
+  leaving every parameter as it was, with the version refusal naming the version;
 - an unknown key being ignored;
 - an imported pair's absolute delays surviving a tempo change, both directly and after the
   project state is saved and reloaded;

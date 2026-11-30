@@ -665,6 +665,15 @@ PluginProcessor::PluginProcessor()
         jassert(m_programParameters[0][i] != nullptr && m_programParameters[1][i] != nullptr);
     }
 
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        m_modernA[i] =
+            m_state.getRawParameterValue(programParameterId(kModernParameters[i], 'a'));
+        m_modernB[i] =
+            m_state.getRawParameterValue(programParameterId(kModernParameters[i], 'b'));
+        jassert(m_modernA[i] != nullptr && m_modernB[i] != nullptr);
+    }
+
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
@@ -714,6 +723,10 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::Lfo2DepthMs: return "LFO 2 Depth";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
+    // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
+    // what a player hears is each repeat losing its high end.
+    case MorphFX::ParameterId::FeedbackToneA: return "Damping A";
+    case MorphFX::ParameterId::FeedbackToneB: return "Damping B";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -828,15 +841,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
         add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
     }
 
-    for (const MorphFX::ParameterId id : kProgramParameters)
-    {
-        for (const char side : {'a', 'b'})
+    // Both lists are exposed as the same A/B pair. The split is the editor's and the
+    // preset document's, not the host's: a Modern control automates and saves like any
+    // other parameter, and only kProgramParameters defines a Classic program row.
+    const auto addSides = [&add](const auto& ids) {
+        for (const MorphFX::ParameterId id : ids)
         {
-            const juce::String prefix(side == 'a' ? "A: " : "B: ");
-            add(programParameterId(id, side), prefix + parameterName(id), id,
-                defaultForSide(id, side));
+            for (const char side : {'a', 'b'})
+            {
+                const juce::String prefix(side == 'a' ? "A: " : "B: ");
+                add(programParameterId(id, side), prefix + parameterName(id), id,
+                    defaultForSide(id, side));
+            }
         }
-    }
+    };
+    addSides(kProgramParameters);
+    addSides(kModernParameters);
 
     return layout;
 }
@@ -1496,7 +1516,25 @@ void PluginProcessor::syncProgramsFromParameters()
             m_configB.set(id, b);
         }
     }
-    // Copies of two twelve-float configurations: no allocation, once per block.
+
+    // The Modern ids are morph parameters too: the controller publishes every interpolated
+    // id each block, so leaving them out here would overwrite the editor's damping with the
+    // configuration defaults.
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        const MorphFX::ParameterId id = kModernParameters[i];
+        const float a = m_modernA[i]->load(std::memory_order_relaxed);
+        if (a != m_configA.get(id))
+        {
+            m_configA.set(id, a);
+        }
+        const float b = m_modernB[i]->load(std::memory_order_relaxed);
+        if (b != m_configB.get(id))
+        {
+            m_configB.set(id, b);
+        }
+    }
+    // Copies of two complete configurations: no allocation, once per block.
     m_morph.setConfigA(m_configA);
     m_morph.setConfigB(m_configB);
 }
@@ -1592,6 +1630,13 @@ juce::String PluginProcessor::presetAsJson() const
         preset.a[i] = m_programA[i]->load(std::memory_order_relaxed);
         preset.b[i] = m_programB[i]->load(std::memory_order_relaxed);
     }
+    // The Modern ids are part of the sound from schema version 2 on: they are audible, so a
+    // document without them would reopen with a different tail.
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        preset.modernA[i] = m_modernA[i]->load(std::memory_order_relaxed);
+        preset.modernB[i] = m_modernB[i]->load(std::memory_order_relaxed);
+    }
     return MorphFX::PresetSchema::toJson(preset);
 }
 
@@ -1615,6 +1660,23 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
                 const float value = side == 0 ? preset->a[i] : preset->b[i];
                 parameter->setValueNotifyingHost(
                     MorphFX::normaliseParameter(kProgramParameters[i], value));
+            }
+        }
+    }
+
+    // A version-1 document has already been translated to the Modern defaults, so applying
+    // them unconditionally is what makes an old file load as the sound it described.
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            const char letter = side == 0 ? 'a' : 'b';
+            if (auto* parameter =
+                    m_state.getParameter(programParameterId(kModernParameters[i], letter)))
+            {
+                const float value = side == 0 ? preset->modernA[i] : preset->modernB[i];
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(kModernParameters[i], value));
             }
         }
     }

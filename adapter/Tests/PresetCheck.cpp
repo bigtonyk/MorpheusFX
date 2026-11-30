@@ -61,6 +61,14 @@ float morphValue(PluginProcessor& processor, MorphFX::ParameterId id)
     return processor.getValueTreeState().getRawParameterValue(PluginProcessor::parameterId(id))->load();
 }
 
+/// One end's Modern value. The Modern ids are addressed like program parameters in the host.
+float modernValue(PluginProcessor& processor, MorphFX::ParameterId id, char side)
+{
+    return processor.getValueTreeState()
+        .getRawParameterValue(PluginProcessor::programParameterId(id, side))
+        ->load();
+}
+
 std::array<float, kValueCount> snapshot(PluginProcessor& processor)
 {
     std::array<float, kValueCount> values{};
@@ -143,10 +151,12 @@ int main()
     const juce::var exportedB = sideOf(exported, 'b');
     check(exportedA.isObject() && exportedB.isObject() &&
               exportedA.getDynamicObject()->getProperties().size() ==
-                  static_cast<int>(PluginProcessor::kProgramParameterCount) &&
+                  static_cast<int>(PluginProcessor::kProgramParameterCount +
+                                   PluginProcessor::kModernParameterCount) &&
               exportedB.getDynamicObject()->getProperties().size() ==
-                  static_cast<int>(PluginProcessor::kProgramParameterCount),
-          "both ends carry all seventeen program values");
+                  static_cast<int>(PluginProcessor::kProgramParameterCount +
+                                   PluginProcessor::kModernParameterCount),
+          "both ends carry all seventeen Classic values and both Modern ids");
     const juce::var exportedMorph = exported.getProperty("morph", {});
     check(exportedMorph.isObject() && !exportedMorph.getProperty("position", {}).isVoid() &&
               !exportedMorph.getProperty("curve", {}).isVoid() &&
@@ -194,6 +204,86 @@ int main()
           "an imported pair is not a register pairing");
     check(processor.getCurrentProgram() == 1, "an import leaves the host's program index alone");
 
+    // The Modern ids (schema version 2): both ends' damping is part of the document. Without
+    // this an export would reopen with the loop open and a different tail, which is a sound
+    // the author never wrote.
+    {
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneA, 'a', 500.0f);
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneB, 'b', 700.0f);
+        const float storedA = modernValue(processor, MorphFX::ParameterId::FeedbackToneA, 'a');
+        const float storedB = modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b');
+
+        const juce::String text = processor.presetAsJson();
+        const juce::var document = documentFrom(text);
+        check(sameValue(static_cast<float>(numberProperty(sideOf(document, 'a'), "a20")), storedA) &&
+                  sameValue(static_cast<float>(numberProperty(sideOf(document, 'b'), "b21")),
+                            storedB) &&
+                  sameValue(static_cast<float>(numberProperty(sideOf(document, 'a'), "a21")),
+                            20000.0f),
+              "the document carries both ends' damping, including the untouched id");
+
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneA, 'a', 1000.0f);
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneB, 'b', 1200.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(text, reason) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneA, 'a'),
+                            storedA) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b'),
+                            storedB),
+              "a round trip restores the damping it stored");
+    }
+
+    // A version-1 document carries no Modern ids. It still loads, and its damping is the
+    // parameter default - the bypass - because that is the sound a version-1 document
+    // described. The Classic values load unchanged, which is what keeps existing files
+    // working.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 1);
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id : PluginProcessor::kModernParameters)
+            {
+                sideOf(doc, side).getDynamicObject()->removeProperty(juce::Identifier(
+                    PluginProcessor::programParameterId(id, side)));
+            }
+        }
+
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneA, 'a', 3000.0f);
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneB, 'b', 3000.0f);
+        const std::array<float, kValueCount> before = snapshot(processor);
+
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason) && unchanged(processor, before) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneA, 'a'),
+                            20000.0f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b'),
+                            20000.0f),
+              "a version-1 document loads: its Classic values, and damping at the bypass");
+    }
+
+    // A version-2 document must carry every Modern id: one missing is refused rather than
+    // defaulted, because a default would import a sound nobody wrote.
+    {
+        juce::var doc = documentFrom(savedText);
+        sideOf(doc, 'b').getDynamicObject()->removeProperty(juce::Identifier("b21"));
+        const float before = modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b');
+        juce::String reason;
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("b21") &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b'),
+                            before),
+              "a version-2 document without a Modern value is refused by key");
+    }
+
+    // And a Modern value outside its range is refused, not clamped, like every other value.
+    {
+        juce::var doc = documentFrom(savedText);
+        sideOf(doc, 'a').getDynamicObject()->setProperty("a20", 21000.0);
+        juce::String reason;
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("a20"),
+              "a Modern value outside its range is refused");
+    }
+
     // The documents this reader must refuse. Each is a copy of a good document with one thing
     // wrong, and a refusal has to leave every parameter as it was: a half-imported pair is the
     // failure mode a validating reader exists to prevent.
@@ -205,7 +295,7 @@ int main()
     std::vector<Rejection> rejections;
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 2);
+        doc.getDynamicObject()->setProperty("version", 3);
         rejections.push_back({"a version this reader does not know", textOf(doc)});
     }
     {
@@ -254,9 +344,9 @@ int main()
 
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 2);
+        doc.getDynamicObject()->setProperty("version", 3);
         juce::String reason;
-        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 2"),
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 3"),
               "a version refusal names the version it saw");
     }
 
