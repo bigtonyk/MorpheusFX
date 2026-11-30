@@ -6,8 +6,11 @@
 
 namespace MorphFX::PresetSchema
 {
-namespace
-{
+static_assert(PluginProcessor::kModernIdVersion.back() == kVersion,
+              "the newest Modern id arrived in the version this build writes");
+
+namespace {
+
 /// The value a JSON object names, in the shape the writer emits it: a number, never a string
 /// or a boolean. A missing property is a missing field, not a zero.
 bool readNumber(const juce::var& object, const juce::String& name, const juce::String& path,
@@ -244,16 +247,16 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             }
         }
 
-        // A document predates the Modern ids it does not carry: version 1 all of them, version
-        // 2 the tap ids. Such a document described a pair with no damping and no tap, and
-        // those parameters' defaults are the bypass and silence, so the default is what it
-        // translates to - not a guess, and not a value the author could have written.
+        // A document predates the Modern ids it does not carry - version 1 all of them, version
+        // 2 the tap ids, version 4 the filter type. Such a document described a pair with no
+        // damping, no tap and one low-pass, and those parameters' defaults are those exact
+        // sounds, so the default is what it translates to - not a guess, and not a value the
+        // author could have written.
         for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
         {
             const ParameterId id = PluginProcessor::kModernParameters[i];
             float& value = side == 0 ? preset.modernA[i] : preset.modernB[i];
-            const bool carried =
-                version > kDampingVersion || (version == kDampingVersion && i < kDampingIdCount);
+            const bool carried = version >= PluginProcessor::kModernIdVersion[i];
             if (!carried)
             {
                 value = getParameterInfo(id)->defaultValue;

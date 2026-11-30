@@ -424,7 +424,16 @@ int main()
                                      PluginProcessor::programParameterId(id, side)) != nullptr;
             }
         }
-        check(modernControls, "every Modern id has a rotary on both ends");
+        check(modernControls, "every Modern id has a control on both ends");
+
+        // The filter type is the one Modern id that is not a dial: a rot named Filter Type
+        // would show 0, 1 or 2, so it is a chooser of the three names instead (S5a).
+        auto* const typeChooser = dynamic_cast<juce::ComboBox*>(editor.findChildWithID(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, 'a')));
+        check(typeChooser != nullptr && typeChooser->getNumItems() == 3 &&
+                  typeChooser->getItemText(0) == "Low-pass" &&
+                  typeChooser->getItemText(2) == "Band-pass",
+              "the filter type is a three-name chooser on both ends");
 
         // The separation is the lists, not the layout: a Modern id must never also be a
         // Classic program parameter, or it would appear in the panel, a program row, a
@@ -438,6 +447,35 @@ int main()
             }
         }
         check(separateLists, "no Modern id is also a Classic program parameter");
+    }
+
+    // The filter type is a Modern id like any other: it reaches the engine at both morph ends,
+    // and being stepped, a morph takes the nearer end rather than averaging two filters into
+    // one that does not exist.
+    {
+        PluginProcessor typed;
+        typed.prepareToPlay(44100.0, 256);
+        setSide(typed, MorphFX::ParameterId::FilterType, 'a', 0.0f);
+        setSide(typed, MorphFX::ParameterId::FilterType, 'b', 2.0f);
+
+        const auto typeAt = [&typed](float position) {
+            if (auto* parameter = typed.getValueTreeState().getParameter(
+                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
+            {
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, position));
+            }
+            juce::AudioBuffer<float> buffer(2, 256);
+            buffer.clear();
+            juce::MidiBuffer midi;
+            typed.processBlock(buffer, midi);
+            return typed.getEngine().getParameter(MorphFX::ParameterId::FilterType);
+        };
+
+        check(sameValue(typeAt(0.0f), 0.0f) && sameValue(typeAt(1.0f), 2.0f),
+              "the filter type reaches the engine at both morph ends");
+        check(sameValue(typeAt(0.5f), 2.0f),
+              "a stepped type takes the nearer end at the middle of a morph");
     }
 
     // A Modern value survives a processed block. processBlock folds each end's value into the

@@ -181,6 +181,10 @@ private:
     SmoothedValue m_smoothers[kParameterCount];
     std::uint64_t m_processedFrames{0};
 
+    /// The filter type last applied, so a stepped choice is compared rather than re-applied
+    /// every control block (a type change clears the filter's state, so it must not happen
+    /// when the value has not moved).
+    int m_appliedFilterType{-1};
     float m_appliedCutoff{-1.0f};
     float m_appliedResonance{-1.0f};
 

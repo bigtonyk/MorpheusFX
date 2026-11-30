@@ -10,6 +10,7 @@ add_executable(DelayTest
     FeedbackToneTest.cpp
     TapDelayTest.cpp
     MatrixTest.cpp
+    FilterTypeTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

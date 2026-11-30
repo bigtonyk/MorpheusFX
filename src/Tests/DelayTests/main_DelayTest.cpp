@@ -93,6 +93,10 @@ void test_matrix_cell_is_deterministic();
 void test_matrix_cells_sum_and_clamp();
 void test_matrix_lfo_row_moves_its_destination();
 void test_matrix_cell_fades_in_across_a_morph();
+void test_filter_type_default_is_low_pass();
+void test_filter_type_high_pass_rejects_low_tones();
+void test_filter_type_band_pass_rejects_both_sides();
+void test_filter_type_change_clears_the_state();
 void test_matrix_configuration_carries_cells();
 void test_matrix_rejects_cells_out_of_range();
 
@@ -560,6 +564,10 @@ int main() {
     test_matrix_lfo_row_moves_its_destination();
     test_matrix_cell_fades_in_across_a_morph();
     test_matrix_configuration_carries_cells();
+    test_filter_type_default_is_low_pass();
+    test_filter_type_high_pass_rejects_low_tones();
+    test_filter_type_band_pass_rejects_both_sides();
+    test_filter_type_change_clears_the_state();
     test_matrix_rejects_cells_out_of_range();
 
     test_morph_configuration();

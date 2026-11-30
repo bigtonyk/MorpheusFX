@@ -51,7 +51,12 @@ enum class ParameterId : std::uint32_t {
     TapOffsetMs = 23,
     TapFeedback = 24,
     TapLevel = 25,
-    Count = 26
+    // Modern mode (Phase 4 slice S5a): the shared filter's type - 0 low-pass, 1 high-pass,
+    // 2 band-pass. A stepped choice, like the envelope's destination: a filter has no meaning
+    // between two types, so a morph takes the nearer end. Low-pass is the default, which is the
+    // type every render before this id used.
+    FilterType = 26,
+    Count = 27
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

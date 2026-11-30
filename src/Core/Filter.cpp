@@ -38,10 +38,14 @@ void Filter::updateCoefficients() {
         m_b0 = ((1.0f - cs) * 0.5f) / a0;
         m_b1 = (1.0f - cs) / a0;
         m_b2 = ((1.0f - cs) * 0.5f) / a0;
-    } else { // high-pass
+    } else if (m_type == 1) { // high-pass
         m_b0 = ((1.0f + cs) * 0.5f) / a0;
         m_b1 = (-(1.0f + cs)) / a0;
         m_b2 = ((1.0f + cs) * 0.5f) / a0;
+    } else { // band-pass, RBJ's constant-peak form: 0 dB at the centre
+        m_b0 = alpha / a0;
+        m_b1 = 0.0f;
+        m_b2 = -alpha / a0;
     }
 }
 
@@ -91,8 +95,15 @@ float Filter::getResonance() const {
 }
 
 void Filter::setType(int type) {
-    m_type = ((type % 2) + 2) % 2; // 0 or 1, including negative input
+    const int clamped = std::clamp(type, 0, 2);
+    if (clamped == m_type) {
+        return;
+    }
+    m_type = clamped;
     updateCoefficients();
+    // The state belongs to the type that produced it: a high-pass's history fed into a
+    // band-pass is a thump, where a cleared state is one sample's click.
+    reset();
 }
 
 int Filter::getType() const {

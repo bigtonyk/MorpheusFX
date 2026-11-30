@@ -114,9 +114,14 @@ private:
     /// Label, chooser and store button across one row.
     static void placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row);
 
+    /// @brief Build one end's filter-type chooser: three names, in FilterType order, bound to
+    ///        the numeric parameter through the state tree, like the destination chooser.
+    void prepareFilterTypeChoice(Choice& choice, const juce::String& parameterId,
+                                 const juce::String& text);
+
     /// @brief Build the Modern section: its own list of engine ids, not kProgramParameters,
-    ///        so these controls never appear among the Classic ones. A's two rotaries then
-    ///        B's, in kModernParameters order.
+    ///        so these controls never appear among the Classic ones. A's rotaries then B's, in
+    ///        kModernParameters order, then one row with the two filter-type choosers.
     void buildModernSection();
 
     PluginProcessor& m_processor;
@@ -154,8 +159,15 @@ private:
     /// panels, from kModernParameters rather than kProgramParameters: the Classic panel is
     /// unchanged by a Modern id existing, and the strip's heading says which surface it is.
     static constexpr std::size_t kModernCount = PluginProcessor::kModernParameterCount;
+    /// The ids the strip draws as rotaries: every Modern id but the filter type, which is a
+    /// chooser of three names rather than a dial (S5a). It is the last entry in the list, and
+    /// PluginProcessor pins that with a static_assert.
+    static constexpr std::size_t kModernRotaryCount = kModernCount - 1;
     juce::Label m_modernHeading;
-    std::array<Control, 2 * kModernCount> m_modern{};
+    std::array<Control, 2 * kModernRotaryCount> m_modern{};
+    /// The filter-type choosers, A then B. No brace initialiser: juce::ComboBox's constructor
+    /// is explicit.
+    std::array<Choice, 2> m_filterTypes;
 
     /// The two panel headings, drawn as labels rather than paint so the provisional note can
     /// change with the selected slot and a check can read it.

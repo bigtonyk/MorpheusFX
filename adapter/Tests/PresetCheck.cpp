@@ -301,6 +301,40 @@ int main()
               "a version-2 document loads its damping and its tap at silence");
     }
 
+    // A version-4 document predates the filter type (schema version 5). It still loads, with
+    // the type at low-pass - the only filter such a document could have described - and a
+    // current document carries the choice through both ends.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 4);
+        for (const char side : {'a', 'b'})
+        {
+            sideOf(doc, side).getDynamicObject()->removeProperty(juce::Identifier(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, side)));
+        }
+        writeProgram(processor, MorphFX::ParameterId::FilterType, 'a', 2.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FilterType, 'a'), 0.0f),
+              "a version-4 document loads: the filter type is low-pass");
+
+        writeProgram(processor, MorphFX::ParameterId::FilterType, 'a', 2.0f);
+        writeProgram(processor, MorphFX::ParameterId::FilterType, 'b', 1.0f);
+        const juce::String typedDocument = processor.presetAsJson();
+        juce::String rereadReason;
+        check(processor.applyPresetJson(typedDocument, rereadReason) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FilterType, 'a'), 2.0f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FilterType, 'b'), 1.0f),
+              "the filter type round trips through the document");
+
+        // The type is a value, not a free number: past band-pass there is no fourth name.
+        juce::var bad = documentFrom(typedDocument);
+        sideOf(bad, 'a').getDynamicObject()->setProperty("a26", 3.0);
+        check(!processor.applyPresetJson(textOf(bad), rereadReason) &&
+                  rereadReason.isNotEmpty(),
+              "a filter type past band-pass is refused");
+    }
+
     // A version-3 document must carry every Modern id: one missing is refused rather than
     // defaulted, because a default would import a sound nobody wrote.
     {
@@ -433,7 +467,7 @@ int main()
     std::vector<Rejection> rejections;
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 5);
+        doc.getDynamicObject()->setProperty("version", 6);
         rejections.push_back({"a version this reader does not know", textOf(doc)});
     }
 
@@ -528,9 +562,9 @@ int main()
 
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 5);
+        doc.getDynamicObject()->setProperty("version", 6);
         juce::String reason;
-        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 5"),
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 6"),
               "a version refusal names the version it saw");
     }
 

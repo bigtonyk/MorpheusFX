@@ -74,14 +74,25 @@ public:
     ///        pair every program parameter uses, so host state, automation and morphing work,
     ///        but the list is the boundary: the Classic editor draws kProgramParameters and a
     ///        Modern control is drawn from this one, in its own section (Phase 4 S1).
-    static constexpr std::size_t kModernParameterCount = 6;
+    static constexpr std::size_t kModernParameterCount = 7;
     static constexpr std::array<MorphFX::ParameterId, kModernParameterCount> kModernParameters{
         MorphFX::ParameterId::FeedbackToneA,
         MorphFX::ParameterId::FeedbackToneB,
         MorphFX::ParameterId::TapDelayMs,
         MorphFX::ParameterId::TapOffsetMs,
         MorphFX::ParameterId::TapFeedback,
-        MorphFX::ParameterId::TapLevel};
+        MorphFX::ParameterId::TapLevel,
+        MorphFX::ParameterId::FilterType};
+    /// The editor draws every Modern id but this one as a rotary: a type is three names, not a
+    /// dial, so it has a chooser of its own (S5a). The last entry is the one that is not a dial.
+    static_assert(kModernParameters.back() == MorphFX::ParameterId::FilterType,
+                  "the Modern strip draws all but its last id as rotaries");
+    /// The preset version each Modern id arrived in, in kModernParameters order: the two damping
+    /// ids in 2, the four tap ids in 3, the filter type in 5. A document older than an id's
+    /// version did not carry it, and the default is what it translates to.
+    static constexpr std::array<int, kModernParameterCount> kModernIdVersion{2, 2, 3, 3, 3, 3, 5};
+    static_assert(kModernIdVersion.back() == 5,
+                  "the newest Modern id arrived in the version this build writes");
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -103,6 +114,11 @@ public:
     ///        The parameter's text and the editor's chooser both read this list, so a
     ///        destination cannot be called one thing in the popup and another in the host.
     static juce::String envelopeDestinationName(int destination);
+
+    /// @brief Name of one filter type, in `ParameterId::FilterType` order: 0 low-pass,
+    ///        1 high-pass, 2 band-pass. A value outside the three names is low-pass, which is
+    ///        what the engine clamps to.
+    static juce::String filterTypeName(int type);
 
     /// @brief Text for a value, as a host and the editor display it. Most parameters show
     ///        two decimals; the envelope destination shows the destination's name, because

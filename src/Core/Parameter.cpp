@@ -81,6 +81,11 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::TapLevel, "tapLevel", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // The filter's type (Phase 4 S5a). A choice of three, stepped because there is no
+    // filter between a low-pass and a band-pass; low-pass is what every render before the
+    // id used, so the default leaves them bit-identical.
+    {ParameterId::FilterType, "filterType", "", 0.0f, 2.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Stepped, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -139,7 +144,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::TapLevel,
+static_assert(kParameterTable.back().id == ParameterId::FilterType,
               "the table must cover every ParameterId");
 
 } // namespace

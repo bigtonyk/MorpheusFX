@@ -24,18 +24,14 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 4;
+inline constexpr int kVersion = 5;
 /// The version that added the matrix block. Earlier documents carried no routing, which is an
 /// empty grid.
 inline constexpr int kMatrixVersion = 4;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
-/// default. They are read, never written.
+/// default. They are read, never written. Which version introduced which id lives beside the
+/// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.
 inline constexpr int kLegacyVersion = 1;
-/// The version that added the feedback-damping ids (the first `kDampingIdCount` entries of
-/// PluginProcessor::kModernParameters). Version 1 predates all of them, version 2 all of the
-/// tap ids.
-inline constexpr int kDampingVersion = 2;
-inline constexpr std::size_t kDampingIdCount = 2;
 inline constexpr const char* kModeClassic = "classic";
 /// The file extension the editor's chooser uses. The format is the JSON text itself, so a
 /// preset copied out of a project or pasted into another tool still reads.
@@ -66,7 +62,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 4, translating what a version predates to its default.
+/// Accepts versions 1 to 5, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside

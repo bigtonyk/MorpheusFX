@@ -2,7 +2,7 @@
 
 namespace MorphFX {
 
-/// @brief Stereo/mono resonant low-pass or high-pass biquad (Direct Form I).
+/// @brief Stereo/mono resonant low-pass, high-pass or band-pass biquad (Direct Form I).
 /// Real-time contract: no allocation or locking in process(); coefficients are
 /// recomputed by the control-thread setters.
 class Filter {
@@ -28,7 +28,11 @@ public:
     void setResonance(float q);
     float getResonance() const;
 
-    /// @param type 0 = low-pass, 1 = high-pass
+    /// @param type 0 = low-pass, 1 = high-pass, 2 = band-pass (clamped to 0..2)
+    ///
+    /// A type has no meaning between two values, so the filter changes type rather than
+    /// blending: the coefficients are recomputed and the state is cleared, which is a click
+    /// at one sample instead of a thump from carrying one type's state into another.
     void setType(int type);
     int getType() const;
 

@@ -731,6 +731,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::TapOffsetMs: return "Tap Head";
     case MorphFX::ParameterId::TapFeedback: return "Tap Feedback";
     case MorphFX::ParameterId::TapLevel: return "Tap Level";
+    case MorphFX::ParameterId::FilterType: return "Filter Type";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -776,11 +777,27 @@ juce::String PluginProcessor::envelopeDestinationName(int destination)
     return "None";
 }
 
+juce::String PluginProcessor::filterTypeName(int type)
+{
+    switch (type)
+    {
+    case 0: return "Low-pass";
+    case 1: return "High-pass";
+    case 2: return "Band-pass";
+    }
+    // A type outside the three is low-pass, the direction the engine clamps in.
+    return "Low-pass";
+}
+
 juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value)
 {
     if (id == MorphFX::ParameterId::EnvelopeDestination)
     {
         return envelopeDestinationName(static_cast<int>(std::lround(value)));
+    }
+    if (id == MorphFX::ParameterId::FilterType)
+    {
+        return filterTypeName(static_cast<int>(std::lround(value)));
     }
     return parameterText(value);
 }
@@ -792,6 +809,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         for (int i = 0; i < static_cast<int>(MorphFX::kEnvelopeDestinationCount); ++i)
         {
             if (text.trim().equalsIgnoreCase(envelopeDestinationName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::FilterType)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            if (text.trim().equalsIgnoreCase(filterTypeName(i)))
             {
                 return static_cast<float>(i);
             }

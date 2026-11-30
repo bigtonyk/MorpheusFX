@@ -223,7 +223,8 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // row of rotaries between the morph controls and the panels.
     // Two Modern rows rather than one: six controls per end do not fit a single row at this
     // width, and a 50-pixel rotary cannot show its label or its value.
-    setSize(620, 918 + kCellHeight + kRowGap);
+    // The Modern strip's third row is the filter-type chooser pair (S5a).
+    setSize(620, 918 + 2 * (kCellHeight + kRowGap));
 }
 
 void PluginEditor::exportPreset()
@@ -400,10 +401,34 @@ void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId
         m_processor.getValueTreeState(), parameterId, choice.box);
 }
 
+void PluginEditor::prepareFilterTypeChoice(Choice& choice, const juce::String& parameterId,
+                                           const juce::String& text)
+{
+    choice.label.setText(text, juce::dontSendNotification);
+    choice.label.setJustificationType(juce::Justification::centred);
+    choice.label.setFont(labelFont());
+    choice.label.setMinimumHorizontalScale(0.75f);
+    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    addAndMakeVisible(choice.label);
+
+    // One item per type, in ParameterId::FilterType order: the parameter is linear over 0..2,
+    // so item i is value i and ComboBoxAttachment's index mapping lands on the integer.
+    for (int i = 0; i < 3; ++i)
+    {
+        choice.box.addItem(PluginProcessor::filterTypeName(i), i + 1);
+    }
+    choice.box.setComponentID(parameterId);
+    addAndMakeVisible(choice.box);
+
+    choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        m_processor.getValueTreeState(), parameterId, choice.box);
+}
+
 void PluginEditor::buildModernSection()
 {
-    m_modernHeading.setText("Modern - feedback damping (open at 20 kHz) and tap (silent at 0)",
-                            juce::dontSendNotification);
+    m_modernHeading.setText(
+        "Modern - damping, tap, filter type (low-pass at 0)",
+        juce::dontSendNotification);
     m_modernHeading.setFont(juce::FontOptions(12.0f));
     m_modernHeading.setJustificationType(juce::Justification::centredLeft);
     m_modernHeading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -413,14 +438,18 @@ void PluginEditor::buildModernSection()
     for (std::size_t side = 0; side < 2; ++side)
     {
         const char letter = (side == 0) ? 'a' : 'b';
-        for (std::size_t i = 0; i < kModernCount; ++i)
+        for (std::size_t i = 0; i < kModernRotaryCount; ++i)
         {
             const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
-            prepareControl(m_modern[side * kModernCount + i],
+            prepareControl(m_modern[side * kModernRotaryCount + i],
                            PluginProcessor::programParameterId(id, letter),
                            juce::String(side == 0 ? "A: " : "B: ") +
                                PluginProcessor::parameterLabel(id));
         }
+        prepareFilterTypeChoice(
+            m_filterTypes[side],
+            PluginProcessor::programParameterId(PluginProcessor::kModernParameters.back(), letter),
+            juce::String(side == 0 ? "A: " : "B: ") + "Filter Type");
     }
 }
 
@@ -578,11 +607,11 @@ void PluginEditor::resized()
     }
 
     // Modern mode's strip, between the morph controls and the two Classic panels. Two labelled
-    // rows of rotaries: A's ids in kModernParameters order, then B's, so every control keeps
-    // the width a label and a value need.
+    // rows of rotaries - A's ids in kModernParameters order, then B's - and one row with the
+    // two filter-type choosers, which are names rather than numbers.
     area.removeFromTop(kRowGap);
     m_modernHeading.setBounds(area.removeFromTop(kPanelHeading));
-    constexpr int kModernPerRow = static_cast<int>(kModernCount);
+    constexpr int kModernPerRow = static_cast<int>(kModernRotaryCount);
     const int modernWidth = area.getWidth() / kModernPerRow;
     for (std::size_t side = 0; side < 2; ++side)
     {
@@ -593,9 +622,16 @@ void PluginEditor::resized()
             // The last cell takes the remainder, so rounding cannot leave a gap on the right.
             const juce::Rectangle<int> cell =
                 (i + 1 == kModernPerRow) ? modernRow : modernRow.removeFromLeft(modernWidth);
-            placeControl(m_modern[side * kModernCount + static_cast<std::size_t>(i)], cell);
+            placeControl(m_modern[side * kModernRotaryCount + static_cast<std::size_t>(i)], cell);
         }
     }
+
+    auto typeRow = area.removeFromTop(kCellHeight);
+    area.removeFromTop(kRowGap);
+    const int typeWidth = (typeRow.getWidth() - kRowGap) / 2;
+    placeChoice(m_filterTypes[0], typeRow.removeFromLeft(typeWidth));
+    typeRow.removeFromLeft(kRowGap);
+    placeChoice(m_filterTypes[1], typeRow);
 
     area.removeFromTop(kRowGap);
     const int panelWidth = (area.getWidth() - kRowGap) / 2;

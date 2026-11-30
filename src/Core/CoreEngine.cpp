@@ -118,6 +118,11 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     m_filter->initialize(m_sampleRate, m_numChannels);
     m_filter->setCutoffFrequency(getParameter(ParameterId::FilterCutoffHz));
     m_filter->setResonance(getParameter(ParameterId::FilterResonance));
+    // The type is a choice, not a ramp: set here and whenever the stepped value changes, so a
+    // patch at the default low-pass takes exactly the path it took before the id existed.
+    m_appliedFilterType =
+        static_cast<int>(std::lround(getParameter(ParameterId::FilterType)));
+    m_filter->setType(m_appliedFilterType);
 
     allocateBuffers(m_blockSize);
 
@@ -331,6 +336,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotTapOffset = slot(ParameterId::TapOffsetMs);
     const std::size_t slotTapFeedback = slot(ParameterId::TapFeedback);
     const std::size_t slotTapLevel = slot(ParameterId::TapLevel);
+    const std::size_t slotFilterType = slot(ParameterId::FilterType);
 
     // The dry path is the input as it arrived. Copied before anything writes to the
     // output, because the adapter processes in place and the two pointers are the same
@@ -347,6 +353,16 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         // once per control block and then applied to that sub-block.
         const float cutoff = m_smoothers[slotCutoff].advance(frames);
         const float resonance = m_smoothers[slotResonance].advance(frames);
+        // A type is read where the coefficients are resolved, but it is compared first: the
+        // setter clears the filter's state, and that must happen once per change, not per block.
+        const int filterType = std::clamp(
+            static_cast<int>(std::lround(
+                m_parameterTargets[slotFilterType].load(std::memory_order_acquire))),
+            0, 2);
+        if (filterType != m_appliedFilterType) {
+            m_filter->setType(filterType);
+            m_appliedFilterType = filterType;
+        }
         applyFilterCoefficients(cutoff, resonance);
 
         // Feedback damping needs an exp() per coefficient, so it is resolved once per
