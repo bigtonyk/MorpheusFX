@@ -63,7 +63,7 @@ line.push(dry + tapFeedback * main)
 
 ## 4. Measurements
 
-`DelayTest` (74 checks, all passing) adds six cases in `TapDelayTest.cpp`:
+`DelayTest` (76 checks, all passing) adds eight cases in `TapDelayTest.cpp`:
 
 - **Silent at level 0.** The module's standalone validation, and a render at the defaults
   against the same engine with the delay at its top, the heads crossed and the feedback at its
@@ -76,13 +76,24 @@ line.push(dry + tapFeedback * main)
 - **Feedback repeats the main head.** 100 ms line, feedback 0.5: repeat energies 0.244701 ->
   0.0611752 -> 0.0152938, a factor of 4 per repeat (a half in amplitude), and the tap head
   repeats 20 ms behind each main arrival.
-- **One level for both heads.** Level 0.5 against level 1: energy 0.489402 -> 0.12235, a
-  quarter, so halving the level halves amplitude and not only the dry/wet balance.
+- **One level for both heads, and a head is half a path.** Level 0.5 against level 1: energy
+  0.489402 -> 0.12235, a quarter, so halving the level halves amplitude and not only the
+  dry/wet balance. The same case measures the gain absolutely, against a path's echo of the
+  same impulse at the same delay (0.978804): each head at level 1 is 0.244701, a quarter of it,
+  which is the `0.5` in `output += tapLevel * 0.5f * (main + head)` and what makes two
+  coincident heads unity. Replacing `0.5` with `1.0` was measured to leave every ratio-based
+  tap check passing and fail exactly these two.
 - **The tap clamps to the main head.** At level 1 with the offset past the delay (300 ms
   against 100 ms) the two reads coincide: the arrival's energy is four times a single head's
   (0.244701 -> 0.978804, a doubled amplitude) and there is nothing at 300 ms. Removing the
-  `std::min` guard fails exactly these two assertions - the energy stays at one head's and the
-  offset gains an arrival - which is how the clamp is pinned rather than assumed.
+  `std::min` guard fails both assertions - the energy stays at one head's and the offset gains
+  an arrival.
+- **The shared filter shapes the tap.** The same render at 20 kHz and at 200 Hz: the tap
+  head's energy falls from 0.244701 to 0.0025869 (about 1%), so an add placed after the filter
+  - which would render both cutoffs identically - fails.
+- **The tap is not scaled by a path's level or the morph.** Muting path A at morph 0, and
+  path B at morph 1, leaves the tap head at exactly the same energy as the normal render
+  (0.244701 in all three), which fails for a tap added to each path before the crossfade.
 - **Wet signal.** Mix 0 leaves the dry input bit-identical, tap included.
 
 `MorphFXProgramCheck` (54 PASS) gains two: the A end's tap level reaches the engine at morph 0
@@ -98,7 +109,7 @@ range refusals.
 | Check | Result |
 |-------|--------|
 | `build/all_build.bat` | exit 0 |
-| `DelayTest` | 74 PASS, exit 0 |
+| `DelayTest` | 76 PASS, exit 0 |
 | `MorphFXRegisterCheck` | exit 0, `registers=ok` |
 | `MorphFXProgramCheck` | exit 0, `progbox=ok`, 54 PASS |
 | `MorphFXPresetCheck` | exit 0, `preset=ok`, 37 PASS |
@@ -184,15 +195,19 @@ with the same command.
   `0 * signal` passes it exactly as the gate does. What separates the two is cost, not output:
   only the benchmark's level-0 figures differ, and no test asserts the dry push that keeps the
   line warm. A regression to "always read, multiply by level" would be measured, not caught.
-- **The tap's place in the chain is pinned at the mix only.** `Mix` 0 catching an add after the
-  mix is real, but every tap render uses a 20 kHz cutoff, so moving the add after the shared
-  filter would pass: nothing asserts that the filter shapes the tap.
-- **The crossfade placement is unasserted.** The add sits after the A/B morph crossfade; a tap
-  added to each path before the crossfade would pass the two-heads case (morph 0, unity levels)
-  and fail nothing, because no case moves the morph with the tap engaged.
-- **The 0.5 head gain is unpinned.** Every assertion is a ratio, so removing the 0.5 would
-  scale the structure by two and pass everything; the constant is a headroom choice (unity for
-  two coincident heads) rather than a measured one.
+- **The filter case pins attenuation, not a response.** One cutoff (200 Hz) against 20 kHz
+  shows the tap passes through the filter - 0.0106 of the open energy. It reads total energy at
+  one arrival, so it cannot tell filtering from a cutoff-dependent gain, and it would pass if
+  the structure filtered its output through a private copy of the same biquad rather than the
+  shared one; nothing compares the tap's filtering against a path's sample for sample.
+- **The crossfade case pins the add's position at two endpoints, to 2%.** Muting either path at
+  its own end leaves the tap untouched. A placement that scaled the tap by a crossfade gain
+  elsewhere (a partial morph, a level between 0 and 1) is not swept, and a scale error under
+  2% passes at both ends.
+- **The gain is pinned as a net value, at one setting.** The path reference and both heads use
+  level 1, one head at a time, with the tap's feedback at 0; an error under 2% passes, and no
+  check compares the feedback path's gain against a path's. What it does pin absolutely is the
+  number that a ratio cannot: removing the `0.5` doubles every arrival and fails it.
 - **The tap head does not recirculate separately.** `tapFeedback` feeds the line from the main
   head only; a design where each head had its own feedback path would fail the "repeat energy
   falls by four" check, but no check names that choice.

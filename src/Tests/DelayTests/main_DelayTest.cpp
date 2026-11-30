@@ -82,6 +82,8 @@ void test_tap_places_two_heads();
 void test_tap_feedback_repeats_the_main_head();
 void test_tap_head_clamps_to_the_main_head();
 void test_tap_level_scales_both_heads();
+void test_tap_passes_through_the_shared_filter();
+void test_tap_follows_the_morph_crossfade();
 void test_tap_is_part_of_the_wet_signal();
 
 int g_testFailures = 0;
@@ -537,6 +539,8 @@ int main() {
     test_tap_feedback_repeats_the_main_head();
     test_tap_head_clamps_to_the_main_head();
     test_tap_level_scales_both_heads();
+    test_tap_passes_through_the_shared_filter();
+    test_tap_follows_the_morph_crossfade();
     test_tap_is_part_of_the_wet_signal();
 
     test_morph_configuration();

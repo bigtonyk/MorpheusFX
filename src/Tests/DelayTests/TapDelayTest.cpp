@@ -48,17 +48,29 @@ double energyAround(const std::vector<float>& buffer, int centre) {
     return energy(buffer, centre - kWindow, centre + kWindow);
 }
 
+/// The settings a tap case may move away from the defaults the others share.
+struct TapRig
+{
+    float cutoffHz = 20000.0f;
+    float modLevel = 1.0f;
+    float echoLevel = 1.0f;
+    float morph = 0.0f;
+};
+
 /// One tap render: an impulse into an engine whose two main paths are parked a second away,
 /// so nothing they produce lands in the first 300 ms the tap cases read.
 std::vector<float> renderTap(float level, float feedback, float mix, float delayMs,
-                             float offsetMs) {
+                             float offsetMs, const TapRig& rig = {}) {
     MorphFX::CoreEngine engine;
     CHECK(engine.create(kSampleRate, kBlockSize, 1));
     engine.setDelayTimeA(1000.0f);
     engine.setDelayTimeB(1000.0f);
     engine.setFeedbackA(0.0f);
     engine.setFeedbackB(0.0f);
-    engine.setFilterCutoff(20000.0f);
+    engine.setFilterCutoff(rig.cutoffHz);
+    engine.setParameter(MorphFX::ParameterId::ModFxLevel, rig.modLevel);
+    engine.setParameter(MorphFX::ParameterId::EchoFxLevel, rig.echoLevel);
+    engine.setMorphPosition(rig.morph);
     engine.setParameter(MorphFX::ParameterId::Mix, mix);
     engine.setParameter(MorphFX::ParameterId::TapDelayMs, delayMs);
     engine.setParameter(MorphFX::ParameterId::TapOffsetMs, offsetMs);
@@ -184,14 +196,79 @@ void test_tap_level_scales_both_heads() {
 
     const int tapFrame = kSampleRate / 20;
     const int mainFrame = kSampleRate / 5;
-    const double fullEnergy = energyAround(full, tapFrame) + energyAround(full, mainFrame);
+    const double fullTap = energyAround(full, tapFrame);
+    const double fullMain = energyAround(full, mainFrame);
+    const double fullEnergy = fullTap + fullMain;
     const double halfEnergy = energyAround(half, tapFrame) + energyAround(half, mainFrame);
 
     CHECK(fullEnergy > 1.0e-4);
     CHECK(halfEnergy > 0.24 * fullEnergy && halfEnergy < 0.26 * fullEnergy);
 
-    std::cout << "[PASS] tap: one level scales both heads (energy " << fullEnergy << " -> "
-              << halfEnergy << ")\n";
+    // The 0.5 head gain, measured against a path rather than against another tap render: at
+    // level 1 each head carries a quarter of a path's echo energy - half its amplitude - so two
+    // coincident heads are unity, which is the clamp case's ratio. Every other tap assertion is
+    // a ratio between tap renders, so an implementation missing the 0.5 would pass them all and
+    // run twice as loud.
+    MorphFX::CoreEngine pathEngine;
+    CHECK(pathEngine.create(kSampleRate, kBlockSize, 1));
+    pathEngine.setDelayTimeA(50.0f);
+    pathEngine.setDelayTimeB(1000.0f);
+    pathEngine.setFeedbackA(0.0f);
+    pathEngine.setFeedbackB(0.0f);
+    pathEngine.setFilterCutoff(20000.0f);
+    std::vector<float> pathInput(static_cast<std::size_t>(kSampleRate) / 2, 0.0f);
+    pathInput[0] = 1.0f;
+    const double pathEnergy = energyAround(render(pathEngine, pathInput), tapFrame);
+
+    CHECK(pathEnergy > 1.0e-4);
+    CHECK(fullTap > 0.24 * pathEnergy && fullTap < 0.26 * pathEnergy);
+    CHECK(fullMain > 0.24 * pathEnergy && fullMain < 0.26 * pathEnergy);
+
+    std::cout << "[PASS] tap: one level scales both heads, a head is half a path (" << fullEnergy
+              << " -> " << halfEnergy << ", heads " << fullTap << " / " << fullMain
+              << " against " << pathEnergy << ")\n";
+}
+
+void test_tap_passes_through_the_shared_filter() {
+    // The structure joins the wet signal before the filter, so closing the filter takes its top
+    // and most of its energy the way it takes a path's. An add placed after the filter would
+    // render the two cutoffs identically.
+    const std::vector<float> open = renderTap(1.0f, 0.0f, 1.0f, 100.0f, 20.0f);
+    const std::vector<float> closed =
+        renderTap(1.0f, 0.0f, 1.0f, 100.0f, 20.0f, {.cutoffHz = 200.0f});
+
+    const int headFrame = kSampleRate / 10;  // 100 ms, the main head of this render
+    const double openEnergy = energyAround(open, headFrame);
+    const double closedEnergy = energyAround(closed, headFrame);
+
+    CHECK(openEnergy > 1.0e-4);
+    CHECK(closedEnergy < 0.1 * openEnergy);
+
+    std::cout << "[PASS] tap: the shared filter shapes the tap (" << openEnergy << " -> "
+              << closedEnergy << " at 200 Hz)\n";
+}
+
+void test_tap_follows_the_morph_crossfade() {
+    // The add sits after the A/B crossfade, so neither path's level scales it: muting path A at
+    // morph 0, or path B at morph 1, leaves the tap at the same energy. A tap added to each
+    // path before the crossfade would go silent with the path it was added to.
+    const std::vector<float> normal = renderTap(1.0f, 0.0f, 1.0f, 100.0f, 20.0f);
+    const std::vector<float> mutedA =
+        renderTap(1.0f, 0.0f, 1.0f, 100.0f, 20.0f, {.modLevel = 0.0f});
+    const std::vector<float> mutedB = renderTap(1.0f, 0.0f, 1.0f, 100.0f, 20.0f,
+                                               {.echoLevel = 0.0f, .morph = 1.0f});
+
+    const int headFrame = kSampleRate / 10;  // 100 ms, the main head of this render
+    const double normalEnergy = energyAround(normal, headFrame);
+    const double mutedAEnergy = energyAround(mutedA, headFrame);
+    const double mutedBEnergy = energyAround(mutedB, headFrame);
+
+    CHECK(normalEnergy > 1.0e-4);
+    CHECK(mutedAEnergy > 0.98 * normalEnergy && mutedAEnergy < 1.02 * normalEnergy);
+    CHECK(mutedBEnergy > 0.98 * normalEnergy && mutedBEnergy < 1.02 * normalEnergy);
+
+    std::cout << "[PASS] tap: the tap is not scaled by a path's level or the morph ("
+              << normalEnergy << " / " << mutedAEnergy << " / " << mutedBEnergy << ")\n";
 }
 
 void test_tap_is_part_of_the_wet_signal() {
