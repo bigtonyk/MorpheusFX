@@ -77,6 +77,9 @@ CoreEngine::CoreEngine()
         m_parameterTargets[i].store(value, std::memory_order_relaxed);
         m_smoothers[i].reset(value);
     }
+    for (auto& cell : m_matrixCells) {
+        cell.store(0, std::memory_order_relaxed);
+    }
 }
 
 CoreEngine::~CoreEngine() {
@@ -187,62 +190,76 @@ void CoreEngine::snapParameters() {
     m_appliedResonance = -1.0f;
 }
 
-void CoreEngine::applyEnvelopeTarget(int frames) {
-    // The follower runs per sample, so this reads the level the previous chunk ended on.
-    const float scale = m_smoothers[slot(ParameterId::Envelope)].advance(frames) *
-                        m_envelope *
-                        m_smoothers[slot(ParameterId::EnvelopeAmount)].advance(frames);
-    if (scale == 0.0f) {
-        return;  // off, or aimed at nothing
+void CoreEngine::applyModulationTargets(int frames) {
+    // Both envelope parameters advance every chunk, whether or not the row is assigned, so a
+    // ramp resumes where it was rather than jumping when sensitivity or amount returns. The
+    // follower runs per sample, so its level is the one the previous chunk ended on.
+    const float sensitivity = m_smoothers[slot(ParameterId::Envelope)].advance(frames);
+    const float amount = m_smoothers[slot(ParameterId::EnvelopeAmount)].advance(frames);
+    const float envelopeScale = sensitivity * m_envelope;
+
+    // One accumulated displacement per destination, in units of its span. The stepped pair,
+    // every matrix cell and, later, other sources add here; each destination is written once,
+    // so two cells aimed at one target sum and are clamped together rather than overwriting.
+    float scale[kEnvelopeDestinationCount] = {};
+
+    const auto pairDestination = static_cast<std::uint32_t>(envelopeDestinationFromValue(
+        m_parameterTargets[slot(ParameterId::EnvelopeDestination)].load(
+            std::memory_order_acquire)));
+    if (pairDestination > 0 && pairDestination <= kMatrixDestinationCount) {
+        scale[pairDestination] += envelopeScale * amount;
     }
 
-    const EnvelopeDestination destination = envelopeDestinationFromValue(
-        m_parameterTargets[slot(ParameterId::EnvelopeDestination)].load(
-            std::memory_order_acquire));
+    // A cell's weight is a percent of the destination's span, and the source's own level
+    // scales it - the follower's for the envelope row, the oscillator's for an LFO row.
+    const float sources[kMatrixSourceCount] = {m_lfoValue, m_lfo2Value, envelopeScale};
+    for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
+        if (sources[source] == 0.0f) {
+            continue;  // an idle source routes nothing, whatever its cells say
+        }
+        for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
+             ++destination) {
+            const int percent = m_matrixCells[MatrixGrid::index(source, destination)].load(
+                std::memory_order_acquire);
+            if (percent == 0) {
+                continue;
+            }
+            scale[destination] += sources[source] * (static_cast<float>(percent) /
+                                                     static_cast<float>(kMatrixWeightMax));
+        }
+    }
 
     // Offset the target itself and clamp there, so the ramps stay inside the parameter's
     // range and the audio loop needs no clamp of its own. The target is the parameter's own
     // value, not the smoothed one: the smoother is what turns this into a ramp.
-    const auto move = [this, scale](ParameterId id, float span) {
+    const auto move = [this, &scale](ParameterId id, float span, EnvelopeDestination destination) {
+        const float displacement = scale[static_cast<std::uint32_t>(destination)];
+        if (displacement == 0.0f) {
+            return;  // nothing aimed here this chunk
+        }
         const float target = m_parameterTargets[slot(id)].load(std::memory_order_acquire);
-        m_smoothers[slot(id)].setTarget(clampParameterValue(id, target + scale * span));
+        m_smoothers[slot(id)].setTarget(clampParameterValue(id, target + displacement * span));
     };
 
-    switch (destination) {
-    case EnvelopeDestination::None:
-        break;
-    case EnvelopeDestination::LfoDepth:
-        move(ParameterId::LfoDepthMs, kEnvelopeDepthSpanMs);
-        break;
-    case EnvelopeDestination::Lfo2Depth:
-        move(ParameterId::Lfo2DepthMs, kEnvelopeDepthSpanMs);
-        break;
-    case EnvelopeDestination::FeedbackA:
-        move(ParameterId::FeedbackA, kEnvelopeGainSpan);
-        break;
-    case EnvelopeDestination::FeedbackB:
-        move(ParameterId::FeedbackB, kEnvelopeGainSpan);
-        break;
-    case EnvelopeDestination::CrossFeedback:
-        move(ParameterId::CrossFeedback, kEnvelopeGainSpan);
-        break;
-    case EnvelopeDestination::EchoFxLevel:
-        // The level's own range is 0..1, so the signed scale is the span.
-        move(ParameterId::EchoFxLevel, 1.0f);
-        break;
-    case EnvelopeDestination::ModFxLevel:
-        // Path A's level, with the same range and therefore the same span as the echo one.
-        move(ParameterId::ModFxLevel, 1.0f);
-        break;
-    case EnvelopeDestination::FilterCutoff: {
-        // A cutoff is heard in ratios, so it moves in octaves rather than hertz; a positive
-        // amount closes the filter, the direction the placeholder used.
+    move(ParameterId::LfoDepthMs, kEnvelopeDepthSpanMs, EnvelopeDestination::LfoDepth);
+    move(ParameterId::Lfo2DepthMs, kEnvelopeDepthSpanMs, EnvelopeDestination::Lfo2Depth);
+    move(ParameterId::FeedbackA, kEnvelopeGainSpan, EnvelopeDestination::FeedbackA);
+    move(ParameterId::FeedbackB, kEnvelopeGainSpan, EnvelopeDestination::FeedbackB);
+    move(ParameterId::CrossFeedback, kEnvelopeGainSpan, EnvelopeDestination::CrossFeedback);
+    // The levels' own range is 0..1, so the signed displacement is the span.
+    move(ParameterId::EchoFxLevel, 1.0f, EnvelopeDestination::EchoFxLevel);
+    move(ParameterId::ModFxLevel, 1.0f, EnvelopeDestination::ModFxLevel);
+
+    // A cutoff is heard in ratios, so it moves in octaves rather than hertz; a positive
+    // displacement closes the filter, the direction the stepped pair always moved it.
+    const float cutoffDisplacement =
+        scale[static_cast<std::uint32_t>(EnvelopeDestination::FilterCutoff)];
+    if (cutoffDisplacement != 0.0f) {
         const float target = m_parameterTargets[slot(ParameterId::FilterCutoffHz)].load(
             std::memory_order_acquire);
         m_smoothers[slot(ParameterId::FilterCutoffHz)].setTarget(clampParameterValue(
-            ParameterId::FilterCutoffHz, target * std::exp2(-scale * kEnvelopeCutoffOctaves)));
-        break;
-    }
+            ParameterId::FilterCutoffHz,
+            target * std::exp2(-cutoffDisplacement * kEnvelopeCutoffOctaves)));
     }
 }
 
@@ -265,10 +282,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     if (m_processedFrames == 0) {
         snapParameters();
     }
-    // The envelope moves the destination parameter's own target, once per chunk. The
-    // per-sample loop below is the code this engine had before the parameter existed, so
-    // an unselected destination costs nothing per sample.
-    applyEnvelopeTarget(numFrames);
+    // The envelope's pair and the matrix cells move their destinations' targets once per
+    // chunk. The per-sample loop below is the code this engine had before either existed, so
+    // an unassigned row costs nothing per sample.
+    applyModulationTargets(numFrames);
 
     // The LFO rate is part of the oscillator step, so it follows the smoothed
     // value once per chunk; the depth is applied per frame below.
@@ -279,6 +296,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     // The LFO writes only into its own modulation buffer: it must never touch
     // the audio buffer.
     m_lfo->process(m_modBuffer.data(), numFrames);
+    m_lfoValue = (numFrames > 0) ? m_modBuffer[static_cast<std::size_t>(numFrames) - 1] : 0.0f;
 
     // The second LFO has its own rate and its own buffer, and modulates the echo path. Its
     // depth defaults to 0, which multiplies its output away exactly, so a render that does
@@ -287,6 +305,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         m_smoothers[slot(ParameterId::Lfo2FrequencyHz)].advance(numFrames);
     m_lfo2->setFrequency(lfo2Rate);
     m_lfo2->process(m_modBuffer2.data(), numFrames);
+    m_lfo2Value =
+        (numFrames > 0) ? m_modBuffer2[static_cast<std::size_t>(numFrames) - 1] : 0.0f;
 
     float frameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float frameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
@@ -497,6 +517,8 @@ void CoreEngine::reset() {
     }
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
     std::fill(m_modBuffer2.begin(), m_modBuffer2.end(), 0.0f);
+    m_lfoValue = 0.0f;
+    m_lfo2Value = 0.0f;
     for (int ch = 0; ch < kMaxChannels; ++ch) {
         m_toneStateA[ch] = 0.0f;
         m_toneStateB[ch] = 0.0f;
@@ -546,6 +568,32 @@ float CoreEngine::getSmoothedParameter(ParameterId id) const {
         return 0.0f;
     }
     return m_smoothers[slot(id)].getCurrent();
+}
+
+bool CoreEngine::setMatrixCell(std::uint32_t source, std::uint32_t destination, int percent) {
+    if (source >= kMatrixSourceCount || destination < 1 ||
+        destination > kMatrixDestinationCount) {
+        return false;
+    }
+    const int clamped = std::clamp(percent, -kMatrixWeightMax, kMatrixWeightMax);
+    m_matrixCells[MatrixGrid::index(source, destination)].store(
+        static_cast<std::int8_t>(clamped), std::memory_order_release);
+    return true;
+}
+
+void CoreEngine::clearMatrixCells() {
+    for (auto& cell : m_matrixCells) {
+        cell.store(0, std::memory_order_release);
+    }
+}
+
+int CoreEngine::getMatrixCell(std::uint32_t source, std::uint32_t destination) const {
+    if (source >= kMatrixSourceCount || destination < 1 ||
+        destination > kMatrixDestinationCount) {
+        return 0;
+    }
+    return m_matrixCells[MatrixGrid::index(source, destination)].load(
+        std::memory_order_acquire);
 }
 
 void CoreEngine::followEnvelope(float sample) {

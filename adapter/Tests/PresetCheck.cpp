@@ -311,6 +311,64 @@ int main()
               "a version-3 document without a tap value is refused by key");
     }
 
+    // The matrix (schema version 4): cells are program data, so the document carries them per
+    // side and the round trip has to reach the configurations the controller publishes from.
+    {
+        juce::var doc = documentFrom(savedText);
+        auto* const matrix = doc.getDynamicObject()->getProperty("matrix").getDynamicObject();
+        check(matrix != nullptr, "a version-4 document carries a matrix block");
+
+        juce::Array<juce::var> cells;
+        auto* const cell = new juce::DynamicObject();
+        cell->setProperty("source", 2);
+        cell->setProperty("destination", 6);
+        cell->setProperty("depth", 0.6);
+        cells.add(juce::var(cell));
+        matrix->setProperty("a", juce::var(cells));
+
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason),
+              "a preset can route a matrix cell");
+        check(processor.getMorphController().getConfigA().matrix.get(2, 6) == 60,
+              "the document's cell reaches the end the controller publishes");
+
+        const juce::var reread = documentFrom(processor.presetAsJson());
+        const juce::var rereadCells = reread.getProperty("matrix", {}).getProperty("a", {});
+        check(rereadCells.isArray() && rereadCells.size() == 1 &&
+                  numberProperty(rereadCells[0], "source") == 2.0 &&
+                  numberProperty(rereadCells[0], "destination") == 6.0 &&
+                  std::abs(numberProperty(rereadCells[0], "depth") - 0.6) < 1.0e-3,
+              "a cell round trips through the document");
+
+        // The project state carries the cells too, beside the parameters: program data has no
+        // host id, so it cannot travel in the parameter tree.
+        juce::MemoryBlock state;
+        processor.getStateInformation(state);
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        check(reloaded.getMorphController().getConfigA().matrix.get(2, 6) == 60,
+              "a project state reloads the matrix cells it saved");
+
+        // A program row and a register slot carry the Classic values; the matrix, like the
+        // Modern ids, is not part of either, so selecting one leaves the routing alone.
+        processor.setCurrentProgram(2);
+        check(processor.getMorphController().getConfigA().matrix.get(2, 6) == 60,
+              "a program change leaves the matrix cells as they were");
+        check(processor.selectRegister('a', 5), "the seed slot selects");
+        check(processor.getMorphController().getConfigA().matrix.get(2, 6) == 60,
+              "a register selection leaves the matrix cells as they were");
+
+        // A version-3 document predates the matrix: it carried no routing, and an empty grid
+        // is the routing it described.
+        juce::var older = documentFrom(savedText);
+        older.getDynamicObject()->setProperty("version", 3);
+        older.getDynamicObject()->removeProperty(juce::Identifier("matrix"));
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  processor.getMorphController().getConfigA().matrix.empty() &&
+                  processor.getMorphController().getConfigB().matrix.empty(),
+              "a version-3 document loads with no matrix cells");
+    }
+
     // And a version-2 document missing one of the ids it does define is refused the same way.
     {
         juce::var doc = documentFrom(savedText);
@@ -344,8 +402,48 @@ int main()
     std::vector<Rejection> rejections;
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 4);
+        doc.getDynamicObject()->setProperty("version", 5);
         rejections.push_back({"a version this reader does not know", textOf(doc)});
+    }
+
+    // Cells the reader cannot place. A cell names a source and a destination slot, so a number
+    // outside either enum is refused rather than approximated; a depth is a value and is
+    // checked against its range the same way a parameter is.
+    const auto documentWithCell = [&savedText](int source, int destination, double depth) {
+        juce::var doc = documentFrom(savedText);
+        auto* const matrix = doc.getDynamicObject()->getProperty("matrix").getDynamicObject();
+        juce::Array<juce::var> cells;
+        auto* const cell = new juce::DynamicObject();
+        cell->setProperty("source", source);
+        cell->setProperty("destination", destination);
+        cell->setProperty("depth", depth);
+        cells.add(juce::var(cell));
+        matrix->setProperty("a", juce::var(cells));
+        return textOf(doc);
+    };
+    rejections.push_back(
+        {"a cell from a source that does not exist", documentWithCell(3, 6, 0.5)});
+    rejections.push_back(
+        {"a cell aimed at destination zero", documentWithCell(0, 0, 0.5)});
+    rejections.push_back(
+        {"a cell aimed past the last destination", documentWithCell(0, 9, 0.5)});
+    rejections.push_back(
+        {"a cell depth outside -1..1", documentWithCell(0, 6, 1.5)});
+    {
+        juce::var doc = documentFrom(documentWithCell(0, 6, 0.5));
+        auto* const matrix = doc.getDynamicObject()->getProperty("matrix").getDynamicObject();
+        auto* const cells = matrix->getProperty("a").getArray();
+        auto* const duplicate = new juce::DynamicObject();
+        duplicate->setProperty("source", 0);
+        duplicate->setProperty("destination", 6);
+        duplicate->setProperty("depth", -0.5);
+        cells->add(juce::var(duplicate));
+        rejections.push_back({"two cells for one source and destination", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("matrix", 3);
+        rejections.push_back({"a matrix that is not an object", textOf(doc)});
     }
     {
         juce::var doc = documentFrom(savedText);
@@ -385,17 +483,23 @@ int main()
     for (const Rejection& rejection : rejections)
     {
         const std::array<float, kValueCount> before = snapshot(processor);
+        const MorphFX::MatrixGrid matrixABefore =
+            processor.getMorphController().getConfigA().matrix;
+        const MorphFX::MatrixGrid matrixBBefore =
+            processor.getMorphController().getConfigB().matrix;
         juce::String reason;
         check(!processor.applyPresetJson(rejection.text, reason) && reason.isNotEmpty() &&
-                  unchanged(processor, before),
+                  unchanged(processor, before) &&
+                  processor.getMorphController().getConfigA().matrix == matrixABefore &&
+                  processor.getMorphController().getConfigB().matrix == matrixBBefore,
               juce::String("a refused import changes nothing: ") + rejection.what);
     }
 
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 4);
+        doc.getDynamicObject()->setProperty("version", 5);
         juce::String reason;
-        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 4"),
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 5"),
               "a version refusal names the version it saw");
     }
 

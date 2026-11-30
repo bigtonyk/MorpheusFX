@@ -86,6 +86,16 @@ void test_tap_passes_through_the_shared_filter();
 void test_tap_follows_the_morph_crossfade();
 void test_tap_is_part_of_the_wet_signal();
 
+// Defined in MatrixTest.cpp.
+void test_matrix_default_routes_nothing();
+void test_matrix_pair_and_cell_are_one_row();
+void test_matrix_cell_is_deterministic();
+void test_matrix_cells_sum_and_clamp();
+void test_matrix_lfo_row_moves_its_destination();
+void test_matrix_cell_fades_in_across_a_morph();
+void test_matrix_configuration_carries_cells();
+void test_matrix_rejects_cells_out_of_range();
+
 int g_testFailures = 0;
 
 namespace {
@@ -542,6 +552,15 @@ int main() {
     test_tap_passes_through_the_shared_filter();
     test_tap_follows_the_morph_crossfade();
     test_tap_is_part_of_the_wet_signal();
+
+    test_matrix_default_routes_nothing();
+    test_matrix_pair_and_cell_are_one_row();
+    test_matrix_cell_is_deterministic();
+    test_matrix_cells_sum_and_clamp();
+    test_matrix_lfo_row_moves_its_destination();
+    test_matrix_cell_fades_in_across_a_morph();
+    test_matrix_configuration_carries_cells();
+    test_matrix_rejects_cells_out_of_range();
 
     test_morph_configuration();
     test_parameter_interpolation_policies();

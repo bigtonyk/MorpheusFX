@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Matrix.h"
 #include "Parameter.h"
 #include "SmoothedValue.h"
 
@@ -78,6 +79,25 @@ public:
     /// @brief Value the audio thread is using right now (diagnostics/tests).
     float getSmoothedParameter(ParameterId id) const;
 
+    // Modulation matrix ------------------------------------------------------
+
+    /// @brief Set one matrix cell from any thread while audio is running.
+    ///
+    /// A cell is program data, not a parameter: it is the routing a preset and a project
+    /// carry, so a host never automates it. The audio thread takes one acquire load per
+    /// cell per chunk and applies it with the envelope's row, once per chunk.
+    /// @param source MatrixSource value, 0 .. kMatrixSourceCount-1
+    /// @param destination EnvelopeDestination value, 1 .. kMatrixDestinationCount
+    /// @param percent the share of the destination's modulation span, -100 .. 100
+    /// @return false for a source or destination out of range (nothing is changed)
+    bool setMatrixCell(std::uint32_t source, std::uint32_t destination, int percent);
+
+    /// @brief Remove every cell: the routing an untouched engine has.
+    void clearMatrixCells();
+
+    /// @return a cell's weight in percent; 0 when unset or out of range
+    int getMatrixCell(std::uint32_t source, std::uint32_t destination) const;
+
     /// @brief Sample rate the engine was prepared with (44100 before create()).
     int getSampleRate() const { return m_sampleRate; }
 
@@ -125,9 +145,10 @@ private:
     void processChunk(const float* input, float* output, int numFrames);
     void syncParameterTargets();
     void snapParameters();
-    /// @brief Point the envelope at its destination by offsetting that parameter's target.
-    ///        Called once per chunk, after the targets are synced.
-    void applyEnvelopeTarget(int frames);
+    /// @brief Apply the envelope's stepped pair and every matrix cell to their destinations,
+    ///        once per chunk, by offsetting the parameter targets. A cell and the pair aimed
+    ///        at the same destination add before the target is clamped.
+    void applyModulationTargets(int frames);
     void applyFilterCoefficients(float cutoff, float resonance);
     void applyFeedbackLimit();
     void followEnvelope(float sample);
@@ -149,6 +170,13 @@ private:
 
     // Written by the control thread, read once per block by the audio thread.
     std::atomic<float> m_parameterTargets[kParameterCount];
+    // The matrix, same contract: program data written off the audio thread and read once per
+    // chunk. Zero is an absent cell, so a default engine routes nothing.
+    std::atomic<std::int8_t> m_matrixCells[kMatrixCellCount];
+    // The LFOs' most recent outputs. A cell is applied once per chunk like the envelope's row,
+    // so an LFO row is block-rate modulation while the LFO's own depth stays per frame.
+    float m_lfoValue{0.0f};
+    float m_lfo2Value{0.0f};
     // Owned entirely by the audio thread.
     SmoothedValue m_smoothers[kParameterCount];
     std::uint64_t m_processedFrames{0};

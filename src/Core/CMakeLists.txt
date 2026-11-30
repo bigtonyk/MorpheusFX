@@ -15,6 +15,8 @@ add_library(MorphFXCore
     LFO.h
     LFO.cpp
     MathConstants.h
+    Matrix.h
+    Matrix.cpp
     MorphConfiguration.h
     MorphConfiguration.cpp
     MorphController.h

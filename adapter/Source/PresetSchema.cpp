@@ -100,6 +100,31 @@ juce::String toJson(const Preset& preset)
     addSide(*parameters, 'b', preset.b, preset.modernB);
     root->setProperty("parameters", juce::var(parameters));
 
+    // The matrix is program data, so it is written as cells rather than keys: only the cells
+    // that exist, per side. A patch that routes nothing writes two empty arrays.
+    auto* const matrix = new juce::DynamicObject();
+    const auto addGrid = [](juce::DynamicObject& block, char side, const MatrixGrid& grid) {
+        juce::Array<juce::var> cells;
+        for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
+            for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
+                 ++destination) {
+                const int weight = grid.get(source, destination);
+                if (weight == 0) {
+                    continue;
+                }
+                auto* const cell = new juce::DynamicObject();
+                cell->setProperty("source", static_cast<int>(source));
+                cell->setProperty("destination", static_cast<int>(destination));
+                cell->setProperty("depth", static_cast<double>(weight) / 100.0);
+                cells.add(juce::var(cell));
+            }
+        }
+        block.setProperty(side == 'a' ? "a" : "b", juce::var(cells));
+    };
+    addGrid(*matrix, 'a', preset.matrixA);
+    addGrid(*matrix, 'b', preset.matrixB);
+    root->setProperty("matrix", juce::var(matrix));
+
     return juce::JSON::toString(juce::var(root), false);
 }
 
@@ -238,6 +263,94 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             if (!readRanged(block, key, "parameters." + key, id, value, error))
             {
                 return std::nullopt;
+            }
+        }
+    }
+
+    // Version 4 adds the matrix. A v3 document carried no routing and an empty grid is the
+    // routing it described; a version-4 document without the block is read the same way, and a
+    // cell is refused rather than clamped when any of its three numbers is out of range.
+    if (version >= kMatrixVersion) {
+        const juce::var matrix = document.getProperty("matrix", {});
+        if (!matrix.isVoid()) {
+            if (!matrix.isObject()) {
+                error = "matrix is not an object";
+                return std::nullopt;
+            }
+            for (std::size_t side = 0; side < 2; ++side) {
+                const char letter = side == 0 ? 'a' : 'b';
+                const juce::var cells = matrix.getProperty(letter == 'a' ? "a" : "b", {});
+                if (cells.isVoid()) {
+                    continue;
+                }
+                const juce::String path = juce::String("matrix.") + letter;
+                if (!cells.isArray()) {
+                    error = path + " is not an array";
+                    return std::nullopt;
+                }
+
+                MatrixGrid& grid = side == 0 ? preset.matrixA : preset.matrixB;
+                std::array<bool, kMatrixCellCount> seen{};
+                for (int index = 0; index < cells.size(); ++index) {
+                    const juce::var cell = cells[index];
+                    const juce::String at = path + "[" + juce::String(index) + "]";
+                    if (!cell.isObject()) {
+                        error = at + " is not an object";
+                        return std::nullopt;
+                    }
+
+                    const auto readWhole = [&cell, &at, &error](const char* name,
+                                                                int& out) {
+                        const juce::var value = cell.getProperty(juce::Identifier(name), {});
+                        if (!value.isInt() && !value.isInt64()) {
+                            error = at + "." + name + " is missing or not an integer";
+                            return false;
+                        }
+                        out = value.isInt() ? static_cast<int>(value)
+                                            : static_cast<int>(static_cast<juce::int64>(value));
+                        return true;
+                    };
+
+                    int source = 0;
+                    int destination = 0;
+                    if (!readWhole("source", source) ||
+                        !readWhole("destination", destination)) {
+                        return std::nullopt;
+                    }
+                    if (source < 0 || source >= static_cast<int>(kMatrixSourceCount)) {
+                        error = at + ".source " + juce::String(source) + " is not a source";
+                        return std::nullopt;
+                    }
+                    if (destination < 1 ||
+                        destination > static_cast<int>(kMatrixDestinationCount)) {
+                        error = at + ".destination " + juce::String(destination) +
+                                " is not a destination";
+                        return std::nullopt;
+                    }
+
+                    float depth = 0.0f;
+                    if (!readNumber(cell, "depth", at + ".depth", depth, error)) {
+                        return std::nullopt;
+                    }
+                    if (depth < -1.0f || depth > 1.0f) {
+                        error = at + ".depth " + juce::String(static_cast<double>(depth)) +
+                                " is outside -1..1";
+                        return std::nullopt;
+                    }
+
+                    const std::size_t slot = static_cast<std::size_t>(source) *
+                                             kMatrixDestinationCount +
+                                             static_cast<std::size_t>(destination) - 1;
+                    if (seen[slot]) {
+                        error = at + " duplicates a cell already given for this source";
+                        return std::nullopt;
+                    }
+                    seen[slot] = true;
+                    grid.set(static_cast<std::uint32_t>(source),
+                             static_cast<std::uint32_t>(destination),
+                             static_cast<int>(std::lround(static_cast<double>(depth) *
+                                                          kMatrixWeightMax)));
+                }
             }
         }
     }

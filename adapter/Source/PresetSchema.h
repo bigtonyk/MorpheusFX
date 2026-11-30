@@ -7,7 +7,7 @@
 
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 3.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 4.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
 /// and the three morph controls, in engine units. It is not host state and not the user bank:
@@ -15,16 +15,19 @@
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
 ///
-/// Each version adds Modern ids to the same document: version 2 the two feedback-damping ids,
-/// version 3 the four tap-structure ids. An older document is still read, and its faithful
-/// translation is the ids it predates at their default - the bypass for the damping, level 0
-/// for the tap - because that is the sound the document described. The bump is deliberate: an
-/// older reader must refuse a newer file rather than drop a control and play a different
-/// sound under the same name.
+/// Each version adds to the same document: version 2 the two feedback-damping ids, version 3
+/// the four tap-structure ids, version 4 the modulation matrix. An older document is still
+/// read, and its faithful translation is the ids it predates at their default - the bypass for
+/// the damping, level 0 for the tap, no cells for the matrix - because that is the sound the
+/// document described. The bump is deliberate: an older reader must refuse a newer file rather
+/// than drop a control and play a different sound under the same name.
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 3;
+inline constexpr int kVersion = 4;
+/// The version that added the matrix block. Earlier documents carried no routing, which is an
+/// empty grid.
+inline constexpr int kMatrixVersion = 4;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written.
 inline constexpr int kLegacyVersion = 1;
@@ -51,6 +54,10 @@ struct Preset
     /// pair that loads.
     std::array<float, PluginProcessor::kModernParameterCount> modernA{};
     std::array<float, PluginProcessor::kModernParameterCount> modernB{};
+    /// Each end's matrix cells. Program data, written as cells rather than parameter keys: a
+    /// patch that routes nothing carries none, which is what an older document translates to.
+    MatrixGrid matrixA{};
+    MatrixGrid matrixB{};
 };
 
 /// @brief Serialise one pair. The writer emits every field the reader requires - both
@@ -59,7 +66,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 3, translating the Modern ids a version predates to their default.
+/// Accepts versions 1 to 4, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside

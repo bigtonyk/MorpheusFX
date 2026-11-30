@@ -77,14 +77,16 @@ matrix that could not differ between A and B would not be worth persisting.
 
 **M3 - The stepped pair is a virtual cell of the envelope's row.** The envelope's
 `EnvelopeDestination` and `EnvelopeAmount` stay parameters, and the engine reads them as one
-more cell of the envelope's row: a cell whose destination comes from the parameter, whose
-weight is fixed at 1, and whose row depth is `envelopeAmount` (its sign is the polarity). So
-the row is a set of
-cells, one of which is automatable and the rest of which are data - not two mechanisms that
-happen to meet. That is why a version-3 document needs no translation: its pair *is* the row,
-evaluated per chunk instead of stored. A grid cell at weight 1 with the same amount must
-render identically to the pair, and S4 should test that identity, because it is the fold done
-early.
+more cell of the envelope's row: a cell whose destination comes from the parameter and whose
+weight is `envelopeAmount` - sign and size both. So the row is a set of cells, one of which is
+automatable and the rest of which are data - not two mechanisms that happen to meet. That is
+why a version-3 document needs no translation: its pair *is* the row, evaluated per chunk
+instead of stored. A grid cell at the same weight must render identically to the pair, and S4
+tests that identity (`Phase-4-S4-Matrix-Cells.md` §4), because it is the fold done early.
+
+The weight is the amount rather than a fixed 1 with the amount as a row depth, and that is
+deliberate: a row depth would make a cell inaudible until the Classic amount was raised, which
+would tie Modern routing to a control the cell is supposed not to need.
 
 A destination reached by two cells sums, so it is louder rather than ambiguous, and the sum is
 clamped by `clampParameterValue()`, the one place that already guarantees a target stays inside
@@ -140,10 +142,10 @@ unknown source, a depth outside -1..1 or a non-finite value.
   cutoff by the same 4 octaves the stepped pair moves it by.
 - **Sums clamp.** A cell and the stepped pair aimed at the same destination stay inside the
   parameter's range.
-- **The pair is a weight-1 cell.** A render with `envelopeDestination` = D and amount x is
+- **The pair is a cell.** A render with `envelopeDestination` = D and amount x is
   sample-identical to the same render with the destination at None and a single grid cell at D
-  of weight 1 and the same x. That identity is what would let a later version fold the pair into
-  the data without changing a sound, and it is the assertion that keeps M3 honest.
+  of weight x. That identity is what would let a later version fold the pair into the data
+  without changing a sound, and it is the assertion that keeps M3 honest.
 - **Older documents are unchanged.** A version-3 preset with `envelopeDestination` and
   `envelopeAmount` set loads with an empty matrix and renders as it did at S2.
 - **Bad data is refused, not folded.** An unknown destination, an unknown source, a duplicate

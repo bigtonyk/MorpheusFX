@@ -1,12 +1,12 @@
 # MorphFX Preset Schema
 
-**Version 3.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 4.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
-Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 adds the tap
-structure's four ids (Phase 4 S2). Version 1 and version 2 files still load - see "Versioning" -
-and are written no longer.
+Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 the tap structure's
+four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4). Older files still
+load - see "Versioning" - and are written no longer.
 
 ---
 
@@ -33,12 +33,22 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 3,
+    "version": 4,
     "mode": "classic",
     "morph": {
         "position": 0.35,
         "curve": 0.5,
         "durationMs": 1400.0
+    },
+    "matrix": {
+        "a": [
+            {
+                "source": 2,
+                "destination": 6,
+                "depth": 0.6
+            }
+        ],
+        "b": []
     },
     "parameters": {
         "a": {
@@ -104,13 +114,15 @@ the table.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | Always `morphfx-engine-preset`. A reader refuses any other name, so a random JSON file cannot be mistaken for a preset. |
-| `version` | integer | `3` for documents this build writes; `1` and `2` are read and translated. See "Versioning" below. |
+| `version` | integer | `4` for documents this build writes; `1`, `2` and `3` are read and translated. See "Versioning" below. |
 | `mode` | string | `classic`. The Modern mode is not built; a document naming another mode is refused rather than guessed at. |
 | `morph.position` | number | The morph position, 0 (all A) to 1 (all B). |
 | `morph.curve` | number | The morph curve, 0 to 1, as the engine's curve control stores it. |
 | `morph.durationMs` | number | A timed move's duration in milliseconds, 1 to 30000. |
 | `parameters.a`, `parameters.b` | object | One program configuration per morph end. |
 | `<side><id>` | number | One parameter's engine value. `<side>` is `a` or `b`; `<id>` is the numeric `MorphFX::ParameterId`. |
+| `matrix.a`, `matrix.b` | array | One end's modulation cells. Only cells that exist are written; an empty array is a patch that routes nothing. |
+| `source`, `destination`, `depth` | integer, integer, number | One cell: the source's row (0 LFO 1, 1 LFO 2, 2 envelope), the destination's `EnvelopeDestination` value (1-8), and the share of that destination's span (-1 to 1, signed). |
 
 ### Values and ids
 
@@ -135,6 +147,11 @@ the table.
   is silence). Level 0 is the default and the structure is inaudible there, but the four are
   written and required like every other value: a preset is the whole sound, and a reported
   level is a sound its author chose even when it is zero.
+- **The matrix is cells, not keys (from version 4).** A cell is program data with no host
+  parameter, so it is written as `{source, destination, depth}` in the end's array rather than
+  as a `<side><id>` key. Only cells that exist are written, and a depth of 0 is no cell, so an
+  empty array is exactly a patch that routes nothing - which is what a version-3 document
+  translates to. Depth is stored to 1% of the destination's span.
 
 ## Validation
 
@@ -142,7 +159,7 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `3`, or the integer `1` or `2` (not `3.0`, not a string);
+3. `version` is the integer `4`, or `1`, `2` or `3` (not `4.0`, not a string);
 4. `mode` is `classic`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range;
@@ -151,6 +168,10 @@ A reader accepts a document only if all of this holds:
    Modern keys; a version-2 document from the four tap keys. Those are filled from their
    parameter defaults instead - the bypass and silence, which is what the older document
    described.
+7. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
+   has an integer `source` in 0-2, an integer `destination` in 1-8 and a finite `depth` in
+   -1 to 1, and no source/destination pair may appear twice in one end. A version-3 document
+   has no block and translates to no cells.
 
 A value outside its range is **refused, not clamped**: clamping would silently import a sound
 nobody wrote. A failure names the field and, for a range failure, the value and the range.
@@ -217,8 +238,14 @@ document is read and translated: every value it carries loads unchanged, and the
 take their parameter default, level 0, which is the silence a version-2 document described.
 The translated document is never written back; the next export writes version 3.
 
-The current implementation is one reader that accepts versions 1, 2 and 3, and one writer at
-version 3.
+**Version 3 to 4.** The only difference is the `matrix` block. A version-3 document is read
+and translated: every value it carries loads unchanged, and both ends' matrices are empty,
+which is the routing a version-3 document described. Its `EnvelopeDestination` and
+`EnvelopeAmount` keep working - the stepped pair is the envelope row's automatable cell, and a
+document that only ever used the pair is a grid with that one cell.
+
+The current implementation is one reader that accepts versions 1, 2, 3 and 4, and one writer at
+version 4.
 
 ## Verification
 
@@ -237,6 +264,12 @@ rather than audio:
 - a version-3 document missing a tap key being refused by key, a version-2 document missing a
   damping key being refused by key, and a Modern value outside its range being refused rather
   than clamped;
+- a version-4 document's cells round-tripping through the document, reaching the end the
+  controller publishes, and surviving a project state save and reload;
+- a version-3 document loading, from a file that has no matrix block, with no cells at all;
+- cells refused rather than folded: an unknown source, destination 0, a destination past the
+  last one, a depth outside -1 to 1, two cells for one source and destination, a matrix that is
+  not an object - each leaving the parameters and the cells as they were;
 - an import clears the register pairing and leaves the program index alone;
 - refusals - an unknown version, another document name, another mode, a missing schema, a
   missing value, an out-of-range value, an out-of-range morph control, malformed JSON - each

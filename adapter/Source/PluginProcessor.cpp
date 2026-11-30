@@ -1543,6 +1543,14 @@ void PluginProcessor::syncProgramsFromParameters()
     m_morph.setConfigB(m_configB);
 }
 
+void PluginProcessor::pushMatrixIntoConfigurations()
+{
+    m_configA.matrix = m_matrixA;
+    m_configB.matrix = m_matrixB;
+    m_morph.setConfigA(m_configA);
+    m_morph.setConfigB(m_configB);
+}
+
 void PluginProcessor::publishAutomatedParameters()
 {
     m_engine.setParameter(MorphFX::ParameterId::MorphPosition, m_positionValue->load());
@@ -1641,6 +1649,9 @@ juce::String PluginProcessor::presetAsJson() const
         preset.modernA[i] = m_modernA[i]->load(std::memory_order_relaxed);
         preset.modernB[i] = m_modernB[i]->load(std::memory_order_relaxed);
     }
+    // The matrix is not derived from a parameter: it is the program data beside them.
+    preset.matrixA = m_matrixA;
+    preset.matrixB = m_matrixB;
     return MorphFX::PresetSchema::toJson(preset);
 }
 
@@ -1698,6 +1709,13 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         }
     }
 
+    // The matrix is not a parameter, so it does not travel through the host's automation: the
+    // document's cells are copied straight into the configurations the controller publishes
+    // from, and the next block sends them to the engine.
+    m_matrixA = preset->matrixA;
+    m_matrixB = preset->matrixB;
+    pushMatrixIntoConfigurations();
+
     // The pair is the document now: it comes from no slot and from no program row. The index
     // the host reads is left alone, because the host still needs one.
     clearRegisterPairing();
@@ -1748,6 +1766,35 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // must not read every line as the user's and stop following. A state written before
         // this attribute existed reads as 0 and re-resolves on the first tempo change.
         xml->setAttribute("resolvedBpm", m_resolvedBpm.load(std::memory_order_relaxed));
+
+        // The matrix is program data, not a parameter: one element with the cells that exist,
+        // per side. An untouched project writes none, so a state stays the size it was.
+        if (!m_matrixA.empty() || !m_matrixB.empty())
+        {
+            auto* matrix = xml->createNewChildElement("MATRIX");
+            matrix->setAttribute("version", 1);
+            const auto writeSide = [matrix](const char* tag, const MorphFX::MatrixGrid& grid) {
+                auto* side = matrix->createNewChildElement(tag);
+                for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount; ++source)
+                {
+                    for (std::uint32_t destination = 1;
+                         destination <= MorphFX::kMatrixDestinationCount; ++destination)
+                    {
+                        const int weight = grid.get(source, destination);
+                        if (weight == 0)
+                        {
+                            continue;
+                        }
+                        auto* cell = side->createNewChildElement("CELL");
+                        cell->setAttribute("source", static_cast<int>(source));
+                        cell->setAttribute("destination", static_cast<int>(destination));
+                        cell->setAttribute("weight", weight);
+                    }
+                }
+            };
+            writeSide("SIDE_A", m_matrixA);
+            writeSide("SIDE_B", m_matrixB);
+        }
 
         // The user bank: the pairing and the slots the user has stored into, under a version
         // so a later layout can be migrated rather than guessed. A slot without a row is the
@@ -1850,6 +1897,42 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
 
         xml->removeChildElement(registers, true);
     }
+
+    // The matrix travels beside the parameters for the same reason: it is program data the host
+    // has no id for. One element, one child per side, one element per cell that exists - an
+    // untouched project writes none, so its state stays the size it was.
+    m_matrixA = {};
+    m_matrixB = {};
+    if (auto* matrix = xml->getChildByName("MATRIX"))
+    {
+        if (matrix->getIntAttribute("version", 0) == 1)
+        {
+            for (int sideIndex = 0; sideIndex < 2; ++sideIndex)
+            {
+                auto* side = matrix->getChildByName(sideIndex == 0 ? "SIDE_A" : "SIDE_B");
+                if (side == nullptr)
+                {
+                    continue;
+                }
+                MorphFX::MatrixGrid& grid = sideIndex == 0 ? m_matrixA : m_matrixB;
+                for (int cellIndex = 0; cellIndex < side->getNumChildElements(); ++cellIndex)
+                {
+                    auto* cell = side->getChildElement(cellIndex);
+                    if (cell == nullptr || !cell->hasTagName("CELL"))
+                    {
+                        continue;
+                    }
+                    const int source = cell->getIntAttribute("source", -1);
+                    const int destination = cell->getIntAttribute("destination", -1);
+                    const int weight = cell->getIntAttribute("weight", 0);
+                    grid.set(static_cast<std::uint32_t>(source),
+                             static_cast<std::uint32_t>(destination), weight);
+                }
+            }
+        }
+        xml->removeChildElement(matrix, true);
+    }
+    pushMatrixIntoConfigurations();
 
     // A state written by the removed saved-pair bank still carries a USERPROGRAMS child.
     // The tree below is the APVTS's own, and a child it does not know would be carried

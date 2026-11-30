@@ -54,6 +54,18 @@ void MorphController::publish(CoreEngine& engine) {
             id, interpolateParameter(id, m_configA.values[i], m_configB.values[i], shaped));
     }
 
+    // The matrix travels the same way as the parameters: each cell's weight is interpolated
+    // from the two ends, so a cell that exists only at B fades in over the transition rather
+    // than switching on. Every cell is written, zeros included, which is what clears one the
+    // morph has moved away from.
+    const MatrixGrid grid = interpolateMatrices(m_configA.matrix, m_configB.matrix, shaped);
+    for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
+        for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
+             ++destination) {
+            engine.setMatrixCell(source, destination, grid.get(source, destination));
+        }
+    }
+
     // The controller owns the position; it is published so hosts, meters and
     // state save can read where the morph actually is. Recording what we wrote
     // is what makes the next external write detectable.

@@ -390,6 +390,8 @@ private:
     /// Pick up host automation of the A/B program parameters. Values that have not
     /// changed are left alone, so the common case is a compare per parameter.
     void syncProgramsFromParameters();
+    /// @brief Copy the matrix into the two configurations the controller publishes from.
+    void pushMatrixIntoConfigurations();
 
     /// 0 for 'a', 1 for 'b', -1 for anything else.
     static int sideIndex(char side);
@@ -418,6 +420,11 @@ private:
     // automation of a program parameter can be folded in without allocating.
     MorphFX::MorphConfiguration m_configA;
     MorphFX::MorphConfiguration m_configB;
+    /// Each end's matrix cells: program data, not parameters, because a cell would cost a host
+    /// parameter per entry (Phase-4-S3). Held here so a preset and a project carry them, and
+    /// pushed into the configurations the controller reads.
+    MorphFX::MatrixGrid m_matrixA;
+    MorphFX::MatrixGrid m_matrixB;
     std::array<std::atomic<float>*, kProgramParameterCount> m_programA{};
     std::array<std::atomic<float>*, kProgramParameterCount> m_programB{};
 

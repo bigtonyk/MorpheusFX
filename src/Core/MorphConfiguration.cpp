@@ -42,11 +42,24 @@ void MorphConfiguration::captureFrom(const CoreEngine& engine) {
         const ParameterId id = static_cast<ParameterId>(i);
         values[i] = engine.getParameter(id);
     }
+    for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
+        for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
+             ++destination) {
+            matrix.set(source, destination, engine.getMatrixCell(source, destination));
+        }
+    }
 }
 
 void MorphConfiguration::applyTo(CoreEngine& engine) const {
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         engine.setParameter(static_cast<ParameterId>(i), values[i]);
+    }
+    for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
+        for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
+             ++destination) {
+            engine.setMatrixCell(source, destination,
+                                 matrix.get(source, destination));
+        }
     }
 }
 

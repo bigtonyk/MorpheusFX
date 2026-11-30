@@ -9,6 +9,7 @@ add_executable(DelayTest
     GraphStateTest.cpp
     FeedbackToneTest.cpp
     TapDelayTest.cpp
+    MatrixTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h
