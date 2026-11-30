@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <vector>
 
 #include "CoreEngine.h"
@@ -338,6 +339,22 @@ public:
     ///        applyPresetJson() does. Both are message-thread calls, like the state hooks.
     bool savePresetToFile(const juce::File& file, juce::String& error) const;
     bool loadPresetFromFile(const juce::File& file, juce::String& error);
+
+    /// @brief Set one cell of one end's routing.
+    ///
+    /// A cell is program data rather than a parameter, so this is the only path an edit takes
+    /// to the sound: it writes the end's grid, folds both grids into the configurations the
+    /// controller publishes from, and tells the host that state outside its parameters has
+    /// changed - the call that makes a project save keep the routing. The grid clamps the
+    /// percent to -100..100, so a value from a control can never be out of range.
+    /// @param side 'a' or 'b'
+    /// @param source MatrixSource value, 0 .. kMatrixSourceCount-1
+    /// @param destination EnvelopeDestination value, 1 .. kMatrixDestinationCount
+    /// @return false for a side other than 'a'/'b', or a slot outside the grid (nothing changes)
+    bool setMatrixCell(char side, std::uint32_t source, std::uint32_t destination, int percent);
+
+    /// @return one end's cell in percent; 0 for a side or slot outside the grid
+    int getMatrixCell(char side, std::uint32_t source, std::uint32_t destination) const;
 
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral

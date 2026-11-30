@@ -531,6 +531,102 @@ int main()
                     kInitDelayMs),
           "the restored state carries the values");
 
+    // Phase 4 S4 left the matrix without a surface: its 24 cells per end could only arrive
+    // from a document. The routing page edits them, and a cell is program data, so its path is
+    // the processor's setter - grid, configurations, host dirty state - not a parameter.
+    {
+        PluginProcessor matrix;
+        matrix.prepareToPlay(44100.0, 256);
+
+        struct DirtyWatcher final : juce::AudioProcessorListener
+        {
+            void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
+
+            void audioProcessorChanged(juce::AudioProcessor*,
+                                       const ChangeDetails& details) override
+            {
+                if (details.nonParameterStateChanged)
+                {
+                    ++nonParameterChanges;
+                }
+            }
+
+            int nonParameterChanges = 0;
+        } watcher;
+        matrix.addListener(&watcher);
+
+        PluginEditor editor(matrix);
+        auto* const button =
+            dynamic_cast<juce::TextButton*>(editor.findChildWithID("matrixPage"));
+        // The page is one component of its own, so the cells are its children: findChildWithID
+        // looks at direct children only.
+        auto* const page = editor.findChildWithID("matrixPageArea");
+        auto* const cell = page != nullptr
+                               ? dynamic_cast<juce::Slider*>(
+                                     page->findChildWithID("matrixA_2_6"))
+                               : nullptr;
+        auto* const delayLabel = editor.findChildWithID(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a'));
+        check(button != nullptr && button->getClickingTogglesState(),
+              "the editor offers the routing page");
+        check(cell != nullptr && page != nullptr && !page->isVisible() && delayLabel != nullptr &&
+                  delayLabel->isVisible(),
+              "the routing page starts behind the Classic panels");
+
+        // triggerClick() only posts a command message and nothing pumps it here, so the toggle
+        // state is set the way a click would leave it and the notification runs the handler.
+        if (button != nullptr)
+        {
+            button->setToggleState(true, juce::sendNotification);
+        }
+        check(cell != nullptr && page != nullptr && page->isVisible() && delayLabel != nullptr &&
+                  !delayLabel->isVisible(),
+              "the button puts the routing page in the panels' place");
+
+        // Shown is not laid out: a page that never took the panels' space would leave every
+        // cell at 0 x 0, which no value check would notice.
+        check(cell != nullptr && page != nullptr && !cell->getBounds().isEmpty() &&
+                  page->getLocalBounds().contains(cell->getBounds()),
+              "the routing page lays its cells out inside itself");
+
+        if (cell != nullptr)
+        {
+            // A drag reports synchronously; sendNotification would only queue the callback
+            // for a message loop this test never runs.
+            cell->setValue(60.0, juce::sendNotificationSync);
+        }
+        check(matrix.getMatrixCell('a', 2, 6) == 60, "a cell edit reaches the processor's grid");
+        check(watcher.nonParameterChanges == 1,
+              "a cell edit tells the host its non-parameter state changed");
+
+        juce::AudioBuffer<float> buffer(2, 256);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        matrix.processBlock(buffer, midi);
+        check(matrix.getEngine().getMatrixCell(2, 6) == 60,
+              "the edited cell is what the engine routes with");
+
+        // That flag is what a save is for: the state the host writes has to carry the cell.
+        juce::MemoryBlock saved;
+        matrix.getStateInformation(saved);
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+        check(reloaded.getMatrixCell('a', 2, 6) == 60, "a project save keeps the edit");
+        check(reloaded.getMatrixCell('a', 2, 5) == 0, "and leaves the cells beside it alone");
+        check(!matrix.setMatrixCell('c', 0, 1, 10) && !matrix.setMatrixCell('a', 3, 1, 10),
+              "a side or a slot outside the grid is refused");
+
+        if (button != nullptr)
+        {
+            button->setToggleState(false, juce::sendNotification);
+        }
+        check(cell != nullptr && page != nullptr && !page->isVisible() && delayLabel != nullptr &&
+                  delayLabel->isVisible(),
+              "the button brings the panels back");
+
+        matrix.removeListener(&watcher);
+    }
+
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),

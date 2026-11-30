@@ -53,6 +53,35 @@ static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == PluginProcessor::kProgramParameterCount,
               "the chooser layout assumes the envelope pair closes kProgramParameters");
 
+constexpr std::size_t kMatrixSlotsPerSide =
+    MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
+
+/// The page holds A's cells then B's, each end in MatrixGrid order.
+constexpr std::size_t matrixCellIndex(std::size_t side, std::uint32_t source,
+                                      std::uint32_t destination)
+{
+    return side * MorphFX::kMatrixCellCount + MorphFX::MatrixGrid::index(source, destination);
+}
+
+/// An end's labels are its three source names, then its eight destination names.
+constexpr std::size_t matrixLabelIndex(std::size_t side, std::uint32_t slot)
+{
+    return side * kMatrixSlotsPerSide + slot;
+}
+
+/// The name of one matrix row. The engine's sources are LFO 1, LFO 2 and the envelope, in
+/// MatrixSource order.
+juce::String matrixSourceName(std::uint32_t source)
+{
+    switch (source)
+    {
+    case 0: return "LFO 1";
+    case 1: return "LFO 2";
+    case 2: return "Envelope";
+    }
+    return {};
+}
+
 /// The font the label is drawn with, and the one used to measure it.
 juce::Font labelFont()
 {
@@ -210,6 +239,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     }
 
     buildModernSection();
+    buildMatrixPage();
 
     refreshPanelHeadings();
 
@@ -336,6 +366,13 @@ void PluginEditor::timerCallback()
     }
 
     refreshPanelHeadings();
+
+    // A cell can change without this editor touching it - an imported preset, a reloaded
+    // project - so the page is read back while it is up.
+    if (m_matrixPage.isVisible())
+    {
+        refreshMatrixPage();
+    }
 }
 
 void PluginEditor::refreshPanelHeadings()
@@ -578,9 +615,14 @@ void PluginEditor::paint(juce::Graphics& g)
     g.drawText("MorphFX - prototype", getLocalBounds().removeFromTop(30),
                juce::Justification::centred);
 
-    g.setColour(juce::Colour(0xff23232e));
-    g.fillRoundedRectangle(m_panelA.expanded(2).toFloat(), 4.0f);
-    g.fillRoundedRectangle(m_panelB.expanded(2).toFloat(), 4.0f);
+    // The panel backdrops are the routing page's too: while it is up, two empty rounded
+    // rectangles behind it would read as panels that failed to draw.
+    if (!m_matrixPage.isVisible())
+    {
+        g.setColour(juce::Colour(0xff23232e));
+        g.fillRoundedRectangle(m_panelA.expanded(2).toFloat(), 4.0f);
+        g.fillRoundedRectangle(m_panelB.expanded(2).toFloat(), 4.0f);
+    }
 
     // The two headings are labels, not paint: the provisional note belongs to the selected
     // slot and changes under the heading, so it has to be a component.
@@ -598,6 +640,9 @@ void PluginEditor::resized()
                                  .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
     programRow.removeFromRight(kRegisterGap);
     m_exportPreset.setBounds(programRow.removeFromRight(kButtonWidth)
+                                 .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+    programRow.removeFromRight(kRegisterGap);
+    m_matrixButton.setBounds(programRow.removeFromRight(kButtonWidth)
                                  .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
     area.removeFromTop(kRowGap);
 
@@ -652,6 +697,15 @@ void PluginEditor::resized()
     placeChoice(m_filterTypes[1], typeRow);
 
     area.removeFromTop(kRowGap);
+
+    // The routing page takes the two panels' place rather than growing the window: 48 cells
+    // need a grid, and the panels already own the space a grid wants.
+    if (m_matrixPage.isVisible())
+    {
+        placeMatrixPage(area);
+        return;
+    }
+
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
     area.removeFromLeft(kRowGap);
@@ -684,4 +738,212 @@ void PluginEditor::resized()
         placeChoice(m_destinations[side], envelopeRow.removeFromLeft(2 * cellWidth));
         placeControl(m_programs[side * kProgramCount + kAmountIndex], envelopeRow);
     }
+}
+
+void PluginEditor::buildMatrixPage()
+{
+    m_matrixButton.setComponentID("matrixPage");
+    m_matrixButton.setTitle("Matrix page");
+    m_matrixButton.setTooltip("Edit the modulation matrix's routing");
+    m_matrixButton.setClickingTogglesState(true);
+    m_matrixButton.onClick = [this] { showMatrixPage(m_matrixButton.getToggleState()); };
+    addAndMakeVisible(m_matrixButton);
+
+    m_matrixPage.setComponentID("matrixPageArea");
+    addChildComponent(m_matrixPage);
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const char letter = side == 0 ? 'a' : 'b';
+
+        juce::Label& heading = m_matrixHeadings[side];
+        heading.setText(side == 0 ? "A - routing" : "B - routing",
+                        juce::dontSendNotification);
+        heading.setFont(juce::FontOptions(12.0f));
+        heading.setJustificationType(juce::Justification::centredLeft);
+        heading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        heading.setComponentID(side == 0 ? "matrixHeadingA" : "matrixHeadingB");
+        m_matrixPage.addAndMakeVisible(heading);
+
+        for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount; ++source)
+        {
+            juce::Label& label = m_matrixLabels[matrixLabelIndex(side, source)];
+            label.setText(matrixSourceName(source), juce::dontSendNotification);
+            label.setFont(labelFont());
+            label.setJustificationType(juce::Justification::centredRight);
+            label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+            m_matrixPage.addAndMakeVisible(label);
+        }
+        for (std::uint32_t destination = 1;
+             destination <= MorphFX::kMatrixDestinationCount; ++destination)
+        {
+            juce::Label& label = m_matrixLabels[matrixLabelIndex(
+                side, MorphFX::kMatrixSourceCount + destination - 1)];
+            label.setText(PluginProcessor::envelopeDestinationName(
+                              static_cast<int>(destination)),
+                          juce::dontSendNotification);
+            // Eight names across less than a panel's width: a tenth of the size and a lower
+            // squeeze, because "Cross Feedback" is what has to fit.
+            label.setFont(juce::FontOptions(10.0f));
+            label.setJustificationType(juce::Justification::centred);
+            label.setMinimumHorizontalScale(0.6f);
+            label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+            m_matrixPage.addAndMakeVisible(label);
+        }
+
+        for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount; ++source)
+        {
+            for (std::uint32_t destination = 1;
+                 destination <= MorphFX::kMatrixDestinationCount; ++destination)
+            {
+                const std::size_t at = matrixCellIndex(side, source, destination);
+                juce::Slider& cell = m_matrixCells[at];
+                // A bar rather than a dial: a cell is 66 pixels wide, and the value is the
+                // thing to read back, not a pointer's angle.
+                cell.setSliderStyle(juce::Slider::LinearBar);
+                cell.setRange(-static_cast<double>(MorphFX::kMatrixWeightMax),
+                              static_cast<double>(MorphFX::kMatrixWeightMax), 1.0);
+                // The number inside the bar. A bar draws no text of its own, and JUCE gives a
+                // bar's text box the whole control, so this is one read-only label as wide as
+                // the cell rather than a box the layout has no room for.
+                cell.setTextBoxStyle(juce::Slider::TextBoxLeft, true, 0, 0);
+                cell.setValue(m_processor.getMatrixCell(letter, source, destination),
+                              juce::dontSendNotification);
+                cell.setComponentID(
+                    juce::String("matrix") + (side == 0 ? 'A' : 'B') + "_" +
+                    juce::String(static_cast<int>(source)) + "_" +
+                    juce::String(static_cast<int>(destination)));
+                cell.setTitle(matrixSourceName(source) + " to " +
+                              PluginProcessor::envelopeDestinationName(
+                                  static_cast<int>(destination)));
+                cell.onValueChange = [this, letter, source, destination, at] {
+                    m_processor.setMatrixCell(
+                        letter, source, destination,
+                        static_cast<int>(std::lround(m_matrixCells[at].getValue())));
+                };
+                m_matrixPage.addAndMakeVisible(cell);
+            }
+        }
+    }
+
+    m_matrixHint.setText("Each cell is a signed percent of its destination's span; 0 is no cell.",
+                         juce::dontSendNotification);
+    m_matrixHint.setFont(juce::FontOptions(10.0f));
+    m_matrixHint.setJustificationType(juce::Justification::centredLeft);
+    m_matrixHint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_matrixHint.setComponentID("matrixHint");
+    m_matrixPage.addAndMakeVisible(m_matrixHint);
+
+    // The panels are the editor's own members rather than a container, so the page hides them
+    // by list. The envelope chooser's pair is included: it is a panel control too.
+    m_classicControls = {&m_panelHeadings[0], &m_panelHeadings[1]};
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        m_classicControls.push_back(&m_registerChoices[side].label);
+        m_classicControls.push_back(&m_registerChoices[side].box);
+        m_classicControls.push_back(&m_registerChoices[side].store);
+        m_classicControls.push_back(&m_destinations[side].label);
+        m_classicControls.push_back(&m_destinations[side].box);
+        for (std::size_t i = 0; i < kProgramCount; ++i)
+        {
+            // That slot is the envelope chooser, prepended above as m_destinations.
+            if (i == kDestinationIndex)
+            {
+                continue;
+            }
+            m_classicControls.push_back(&m_programs[side * kProgramCount + i].label);
+            m_classicControls.push_back(&m_programs[side * kProgramCount + i].slider);
+        }
+    }
+}
+
+void PluginEditor::placeMatrixPage(juce::Rectangle<int> area)
+{
+    m_matrixPage.setBounds(area);
+    auto page = m_matrixPage.getLocalBounds().reduced(8);
+
+    constexpr int kHeadingHeight = 18;
+    constexpr int kHeaderHeight = 30;
+    constexpr int kRowHeight = 40;
+    constexpr int kSourceLabelWidth = 68;
+    const auto destinations = static_cast<int>(MorphFX::kMatrixDestinationCount);
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const int blockHeight = kHeadingHeight + kHeaderHeight +
+                                static_cast<int>(MorphFX::kMatrixSourceCount) * kRowHeight;
+        juce::Rectangle<int> block = page.removeFromTop(blockHeight);
+        page.removeFromTop(kRowGap);
+
+        m_matrixHeadings[side].setBounds(block.removeFromTop(kHeadingHeight));
+
+        const int cellWidth = (block.getWidth() - kSourceLabelWidth) / destinations;
+
+        auto header = block.removeFromTop(kHeaderHeight);
+        header.removeFromLeft(kSourceLabelWidth);
+        for (std::uint32_t destination = 1;
+             destination <= MorphFX::kMatrixDestinationCount; ++destination)
+        {
+            // The last column takes the remainder, so rounding cannot leave a gap.
+            const juce::Rectangle<int> cell =
+                (static_cast<int>(destination) == destinations) ? header
+                                                               : header.removeFromLeft(cellWidth);
+            m_matrixLabels[matrixLabelIndex(side,
+                                            MorphFX::kMatrixSourceCount + destination - 1)]
+                .setBounds(cell.reduced(1, 3));
+        }
+
+        for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount; ++source)
+        {
+            auto row = block.removeFromTop(kRowHeight);
+            m_matrixLabels[matrixLabelIndex(side, source)].setBounds(
+                row.removeFromLeft(kSourceLabelWidth).reduced(2, 0));
+            for (std::uint32_t destination = 1;
+                 destination <= MorphFX::kMatrixDestinationCount; ++destination)
+            {
+                const juce::Rectangle<int> cell =
+                    (static_cast<int>(destination) == destinations)
+                        ? row
+                        : row.removeFromLeft(cellWidth);
+                m_matrixCells[matrixCellIndex(side, source, destination)].setBounds(
+                    cell.reduced(2, 5));
+            }
+        }
+    }
+
+    m_matrixHint.setBounds(page.removeFromTop(18));
+}
+
+void PluginEditor::refreshMatrixPage()
+{
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const char letter = side == 0 ? 'a' : 'b';
+        for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount; ++source)
+        {
+            for (std::uint32_t destination = 1;
+                 destination <= MorphFX::kMatrixDestinationCount; ++destination)
+            {
+                const std::size_t at = matrixCellIndex(side, source, destination);
+                juce::Slider& cell = m_matrixCells[at];
+                const int weight = m_processor.getMatrixCell(letter, source, destination);
+                // Only when it differs: setValue() would otherwise fire onValueChange and
+                // write the cell back every tenth of a second.
+                if (static_cast<int>(std::lround(cell.getValue())) != weight)
+                {
+                    cell.setValue(weight, juce::dontSendNotification);
+                }
+            }
+        }
+    }
+}
+
+void PluginEditor::showMatrixPage(bool show)
+{
+    m_matrixPage.setVisible(show);
+    for (juce::Component* const control : m_classicControls)
+    {
+        control->setVisible(!show);
+    }
+    resized();
 }

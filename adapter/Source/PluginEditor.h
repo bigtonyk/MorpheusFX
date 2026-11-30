@@ -5,6 +5,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "PluginProcessor.h"
 
@@ -124,6 +125,20 @@ private:
     ///        kModernParameters order, then one row with the two filter-type choosers.
     void buildModernSection();
 
+    /// @brief Build the routing page: three source rows against eight destination columns for
+    ///        each end, one signed percent per cell. The cells are program data, so a control
+    ///        is bound to the processor's setter rather than to a parameter (Phase 4 S4b).
+    void buildMatrixPage();
+
+    /// @brief Lay the routing page out in the space the two Classic panels would use.
+    void placeMatrixPage(juce::Rectangle<int> area);
+
+    /// @brief Draw every cell from the processor, so an import or a project load shows.
+    void refreshMatrixPage();
+
+    /// @brief Show the routing page instead of the Classic panels, or bring the panels back.
+    void showMatrixPage(bool show);
+
     PluginProcessor& m_processor;
 
     juce::Label m_programLabel;
@@ -168,6 +183,21 @@ private:
     /// The filter-type choosers, A then B. No brace initialiser: juce::ComboBox's constructor
     /// is explicit.
     std::array<Choice, 2> m_filterTypes;
+
+    /// The routing page and the button that swaps it with the Classic panels. The page is one
+    /// child so showing it is one call, and m_classicControls is what it hides: the panels are
+    /// drawn from the editor's own members rather than from a container of their own.
+    juce::TextButton m_matrixButton{"Matrix"};
+    juce::Component m_matrixPage;
+    std::array<juce::Label, 2> m_matrixHeadings;
+    /// Per end: the three source names, then the eight destination names.
+    std::array<juce::Label,
+               2 * (MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount)>
+        m_matrixLabels;
+    /// Per end: 3 sources by 8 destinations, indexed by MatrixGrid::index().
+    std::array<juce::Slider, 2 * MorphFX::kMatrixCellCount> m_matrixCells;
+    juce::Label m_matrixHint;
+    std::vector<juce::Component*> m_classicControls;
 
     /// The two panel headings, drawn as labels rather than paint so the provisional note can
     /// change with the selected slot and a check can read it.

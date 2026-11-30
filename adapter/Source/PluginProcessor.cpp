@@ -1576,6 +1576,43 @@ void PluginProcessor::syncProgramsFromParameters()
     m_morph.setConfigB(m_configB);
 }
 
+bool PluginProcessor::setMatrixCell(char side, std::uint32_t source,
+                                    std::uint32_t destination, int percent)
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return false;
+    }
+
+    // The grid holds the slot check and the clamp, so the only validation this adds is the
+    // side: the adapter is the layer that knows an end is 'a' or 'b'.
+    MorphFX::MatrixGrid& grid = (which == 0) ? m_matrixA : m_matrixB;
+    if (!grid.set(source, destination, percent))
+    {
+        return false;
+    }
+
+    pushMatrixIntoConfigurations();
+    // The routing is program data, so no parameter change tells the host to save it: this is
+    // the flag that makes a project save carry an edit made in the editor.
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+    return true;
+}
+
+int PluginProcessor::getMatrixCell(char side, std::uint32_t source,
+                                   std::uint32_t destination) const
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return 0;
+    }
+    const MorphFX::MatrixGrid& grid = (which == 0) ? m_matrixA : m_matrixB;
+    return grid.get(source, destination);
+}
+
 void PluginProcessor::pushMatrixIntoConfigurations()
 {
     m_configA.matrix = m_matrixA;
