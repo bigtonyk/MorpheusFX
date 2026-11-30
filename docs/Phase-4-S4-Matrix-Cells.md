@@ -1,9 +1,10 @@
 # Phase 4 S4: the modulation matrix's cells
 
 Phase 4 task 2 is "add modulation sources and routing matrix". S3 decided the representation
-(`Phase-4-S3-Matrix-Representation.md`); this slice implements it: the cells exist, the engine
-applies them, the morph interpolates them, and a project and a preset carry them. It adds no
-parameter, no module and no UI.
+(`Phase-4-S3-Matrix-Representation.md`); S4a implemented the data path: the cells exist, the
+engine applies them, the morph interpolates them, and a project and a preset carry them. S4b
+(section 8) then added the surface that edits them - an editor page and a processor setter -
+without adding a parameter or a module.
 
 ## 1. What ships
 
@@ -16,8 +17,12 @@ parameter, no module and no UI.
   cell that exists only at one end fades in rather than switching on at the midpoint.
 - **Persistence**: one `<MATRIX version="1">` element in the project state, written only when a
   cell exists, and a `matrix` block in preset schema version 4, written only cells that exist.
-- **Nothing else.** No editor surface, no host parameter, no `ModuleType`. The host list stays
-  at 51 and the host state at 2505 bytes for a patch that routes nothing.
+- **A surface, in S4b** (section 8): a `Matrix` button swaps the two Classic panels for a grid
+  of 24 cells per end, and `PluginProcessor::setMatrixCell()` writes a cell into the grid, the
+  configurations and the host's dirty state.
+- **Nothing else.** S4a added no host parameter and no `ModuleType`, and the page added neither:
+  the host list stays at 51 at this slice's tree (61 after S5) and the host state at 2505 bytes
+  for a patch that routes nothing.
 
 ## 2. How a cell moves its destination
 
@@ -119,9 +124,11 @@ not an object - each leaving the parameters and both ends' cells as they were.
 
 ## 6. Limits and what stays open
 
-1. **No editor surface.** Cells are loaded and saved, not drawn: there is no grid page, so a
-   routing arrives only from a document or a project. S3 left this open, and it is the next
-   thing the matrix needs before a user can make one.
+1. **A cell is edited on its own.** S4a's "no editor surface" was closed in section 8, but the
+   page edits one cell at a time and nothing else: no copying a row or an end, no clearing the
+   whole grid, no typed entry outside the cell's own bar. Setting a cell to 0 is how one is
+   cleared. The two ends are stacked vertically rather than shown side by side, so comparing
+   them means reading down instead of across.
 2. **Block-rate LFO rows.** A cell from an LFO moves its destination once per chunk, so a fast
    LFO on a cell steps at the block rate rather than gliding. Fine for feedback and depth, less
    so for a cutoff at audio-adjacent rates; a per-frame matrix target would need a smoother per
@@ -130,8 +137,9 @@ not an object - each leaving the parameters and both ends' cells as they were.
    cell.
 4. **A fourth source.** The grid is fixed at three rows; adding a source with an existing depth
    costs eight cells and a row constant.
-5. **The pair and a cell at one destination sum.** The engine clamps, so it is safe, and no
-   editor exists yet to prevent the duplicate a user would otherwise have to discover.
+5. **The pair and a cell at one destination sum.** The engine clamps, so it is safe. The page
+   shows both ends, so a duplicate is visible, but nothing guards against it: a user can still
+   route the envelope pair and an envelope cell to the same destination and hear both.
 
 ## 7. What the checks would still pass with broken
 
@@ -159,12 +167,55 @@ not an object - each leaving the parameters and both ends' cells as they were.
   because only a published block writes the engine's cells.
 - **The fade-in pins the interpolation, not the source.** It moves an envelope row; a build that
   routed every row with the envelope's level would pass it.
+- **The page's check drives one cell and reads the processor, not the picture.** It writes
+  `matrixA_2_6` through the control and compares the grid, the engine after one block, the saved
+  state and the host-dirty flag; a page whose columns were labelled with the wrong destination
+  while writing the right cell would pass it, and the drawing itself was not inspected. The
+  toggle is driven through the button's own state, so a layout that left the page hidden shows
+  up as the panels failing to return, but the pixel layout is not measured.
 
-## 8. Verification
+## 8. The surface (S4b)
+
+A cell could only arrive from a document, which is not a surface. S4b adds both ends of the
+path, in the adapter only; the core is untouched.
+
+- **`PluginProcessor::setMatrixCell(char side, source, destination, percent)`** validates the
+  side and hands the cell to the end's `MatrixGrid`, which is where the slot check and the
+  -100..100 clamp live - the processor adds only what the core cannot know, that an end is
+  'a' or 'b'. A refused side or slot changes nothing and returns false; a written cell calls
+  `pushMatrixIntoConfigurations()` so the configurations the controller publishes from carry the
+  edit, and then `updateHostDisplay(...withNonParameterStateChanged(true))`. That flag is the
+  whole dirty-state answer: a cell is not a parameter, so no parameter notification tells the
+  host to re-save. `getMatrixCell()` is the read side the page and the checks use.
+- **The page.** A `Matrix` toggle button in the program row swaps the two Classic panels for one
+  `Component` holding, per end, a heading, eight destination columns, three source rows and 24
+  `Slider::LinearBar` cells (-100..100, step 1), each bar carrying its percent in the middle and
+  a line below the grid saying that a cell is a signed percent of its destination's span. The
+  panels are hidden through a list of their components rather than by moving them into a
+  container, so no `prepare*` helper changed and the window stayed 620 x 1326. The page is read
+  back from the processor at the timer's 10 Hz while it is up, which is what draws a preset
+  import or a reloaded project; a read calls `setValue` only when the cell differs, so it cannot
+  re-enter the setter.
+- **What did not change.** No parameter, no host id, no preset key, no state byte: an edit
+  changes the values inside the existing `<MATRIX>` element. `MorphFXHostCheck` still reports 61
+  parameters and 2903 bytes at this tree, both from S5.
+- **What the check covers.** `MorphFXProgramCheck` opens the page through its button, edits
+  `matrixA_2_6` to 60, and reads back: the processor's grid, one `audioProcessorChanged` with
+  `nonParameterStateChanged`, the engine's cell after a block, the restored state reporting 60
+  while the neighbouring cell stays 0, a side or slot outside the grid refused, the page's cells
+  laid out inside it rather than only built, and the panels returning when the button is pressed
+  again.
+
+## 9. Verification
 
 At this tree: `all_build` exit 0; `DelayTest` 84 PASS, 0 FAIL; `MorphFXRegisterCheck`
 `registers=ok`; `MorphFXProgramCheck` `progbox=ok` (54 PASS); `MorphFXPresetCheck` `preset=ok`
 (53 PASS); `MorphFXHostCheck` `parameters: 51`, `state: 2505 bytes`, all 20 `RESULT` fields ok.
+
+At S4b's tree (the page on top of S5b): `all_build` exit 0, no warnings; `DelayTest` 100 PASS;
+`MorphFXPresetCheck` 59; `MorphFXRegisterCheck` 109; `MorphFXProgramCheck` 70 PASS, eleven of
+them the matrix page's; `MorphFXHostCheck` `parameters: 61`, `state: 2903 bytes`, all 20
+`RESULT` fields ok.
 
 One note on the build environment: the adapter's CMake cache held a `GIT_EXECUTABLE` path that
 no longer exists (the desktop's bundled git moved), so reconfiguring the JUCE fetch failed

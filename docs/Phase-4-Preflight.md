@@ -197,7 +197,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S1 | Loop damping in both feedback paths | 1 | none - specified in §5 |
 | S2 | A third delay structure with a tap - **shipped**, `Phase-4-S2-Tap-Delay.md` | 1, 6 | D2's ceiling; a `ModuleType` and its budget line |
 | S3 | Matrix representation decision record - **decided**, `Phase-4-S3-Matrix-Representation.md` | 2 | D3 |
-| S4 | Matrix cells for the three sources - **shipped**, `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
+| S4 | Matrix cells for the three sources - **shipped** (S4a the data path, S4b the editor page), `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
 | S5 | Expanded filter types (LP/HP/BP) and a reverb - **shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
@@ -271,6 +271,11 @@ At the tree S5b was completed against: `all_build` exit 0, no warnings; `DelayTe
 `parameters: 61`, `state: 2903 bytes`, all 20 `RESULT` fields ok. The reverb's four lines
 measure 273,536 bytes at 192 kHz stereo against the record's 325,632 prediction, leaving
 1,202,976 of the engine's 8 MiB.
+
+At the tree S4b was completed against (the page on top of S5b): `all_build` exit 0, no warnings;
+`DelayTest` 100 PASS, `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 70 (eleven of them the
+matrix page's own), `MorphFXPresetCheck` 59, and `MorphFXHostCheck` `parameters: 61`, `state:
+2903 bytes`, all 20 `RESULT` fields ok.
 
 At the tree S4 was completed against: `all_build` exit 0, `DelayTest` 84 PASS (eight of them
 matrix cases), `MorphFXRegisterCheck` `registers=ok`, `MorphFXProgramCheck` `progbox=ok`
