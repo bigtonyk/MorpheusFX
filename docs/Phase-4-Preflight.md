@@ -198,7 +198,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S2 | A third delay structure with a tap - **shipped**, `Phase-4-S2-Tap-Delay.md` | 1, 6 | D2's ceiling; a `ModuleType` and its budget line |
 | S3 | Matrix representation decision record - **decided**, `Phase-4-S3-Matrix-Representation.md` | 2 | D3 |
 | S4 | Matrix cells for the three sources - **shipped**, `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
-| S5 | Expanded filter types (LP/HP/BP) and a reverb | 5 | D6, D2's measured figure |
+| S5 | Expanded filter types (LP/HP/BP) and a reverb - **planned**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
