@@ -43,7 +43,15 @@ enum class ParameterId : std::uint32_t {
     // patch that never touches them renders exactly as it did before they existed.
     FeedbackToneA = 20,
     FeedbackToneB = 21,
-    Count = 22
+    // Modern mode (Phase 4 slice S2): a third delay line with a tap - its own line, read at
+    // a main head and a shorter one, with its own feedback and one output level. Every one of
+    // the four defaults is the neutral value (level 0), so a patch that never touches the
+    // structure renders exactly as it did before it existed.
+    TapDelayMs = 22,
+    TapOffsetMs = 23,
+    TapFeedback = 24,
+    TapLevel = 25,
+    Count = 26
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

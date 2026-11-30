@@ -37,6 +37,9 @@ struct BenchmarkCase {
     /// Feedback damping cutoff for both paths. 20000 Hz is the parameter's top, where the
     /// engine bypasses the filter: the case that must cost what it cost before Phase 4 S1.
     float feedbackToneHz;
+    /// Output level of the tap structure (Phase 4 S2). 0 is its default and the value at which
+    /// it is inaudible; 1 engages both heads and the output mix.
+    float tapLevel;
 };
 
 struct Result {
@@ -109,6 +112,7 @@ Result runCase(const BenchmarkCase& testCase) {
     configureEngine(engine);
     engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
     engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
+    engine.setParameter(MorphFX::ParameterId::TapLevel, testCase.tapLevel);
 
     std::vector<float> input = makeInput(testCase.channels);
     std::vector<float> output(input.size(), 0.0f);
@@ -226,24 +230,27 @@ double measureTrigPerCall() {
 int main(int argc, char** argv) {
     // A/B probe mode: one configuration, printed alone, so a caller can alternate two builds
     // or two tone settings in one session instead of comparing two long runs.
-    //   MorphFXBenchmark --engine <sampleRate> <channels> [toneHz]
+    //   MorphFXBenchmark --engine <sampleRate> <channels> [toneHz] [tapLevel]
     if (argc >= 3 && std::strcmp(argv[1], "--engine") == 0) {
         const int sampleRate = std::atoi(argv[2]);
         const int channels = (argc >= 4) ? std::atoi(argv[3]) : 2;
         const float toneHz = (argc >= 5) ? static_cast<float>(std::atof(argv[4])) : 20000.0f;
-        const Result result = runProbe({ "engine probe", sampleRate, channels, toneHz });
-        std::printf("engine %d Hz %d ch tone %.0f: median %.2f ns/frame (%.0f frames/s)\n",
-                    sampleRate, channels, toneHz, result.nanosecondsPerFrame,
-                    result.framesPerSecond);
+        const float tapLevel = (argc >= 6) ? static_cast<float>(std::atof(argv[5])) : 0.0f;
+        const Result result =
+            runProbe({ "engine probe", sampleRate, channels, toneHz, tapLevel });
+        std::printf(
+            "engine %d Hz %d ch tone %.0f tap %.2f: median %.2f ns/frame (%.0f frames/s)\n",
+            sampleRate, channels, toneHz, tapLevel, result.nanosecondsPerFrame,
+            result.framesPerSecond);
         return 0;
     }
 
     // The damping cases are not in this table: one timed pass per case is context, not a
     // measurement on this host. The paired block below is what compares them.
     const BenchmarkCase cases[] = {
-        {"mono 44.1 kHz", 44100, 1, 20000.0f},
-        {"stereo 48 kHz", 48000, 2, 20000.0f},
-        {"stereo 96 kHz", 96000, 2, 20000.0f},
+        {"mono 44.1 kHz", 44100, 1, 20000.0f, 0.0f},
+        {"stereo 48 kHz", 48000, 2, 20000.0f, 0.0f},
+        {"stereo 96 kHz", 96000, 2, 20000.0f, 0.0f},
     };
 
     std::printf("MorphFX DSP benchmark\n");
@@ -429,6 +436,47 @@ int main(int argc, char** argv) {
     std::printf("crossfade overhead over two graphs: %.2f ns/frame (%.1f%% of the "
                 "crossfade)\n",
                 mixCost, 100.0 * mixCost / crossfadeStatic.nanosecondsPerFrame);
+    // The tap structure against its own silence, paired like the damping block: the same
+    // engine configuration, differing only in the level parameter, which is the gate on both
+    // the reads and the output mix.
+    MorphFX::CoreEngine tapIdle;
+    tapIdle.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(tapIdle);
+    tapIdle.setParameter(MorphFX::ParameterId::TapLevel, 0.0f);
+
+    MorphFX::CoreEngine tapOn;
+    tapOn.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    configureEngine(tapOn);
+    tapOn.setParameter(MorphFX::ParameterId::TapLevel, 1.0f);
+
+    std::vector<double> idleSamples;
+    std::vector<double> onSamples;
+    std::vector<double> tapDifferences;
+    for (int rep = 0; rep < kDampingReps; ++rep) {
+        const double idleNs = timedPass(
+            [&] { tapIdle.process(input.data(), outA.data(), kBlockSize); });
+        const double onNs =
+            timedPass([&] { tapOn.process(input.data(), outB.data(), kBlockSize); });
+        idleSamples.push_back(idleNs);
+        onSamples.push_back(onNs);
+        tapDifferences.push_back(onNs - idleNs);
+    }
+    std::sort(idleSamples.begin(), idleSamples.end());
+    std::sort(onSamples.begin(), onSamples.end());
+    std::sort(tapDifferences.begin(), tapDifferences.end());
+    const double idleMedian = idleSamples[idleSamples.size() / 2];
+    const double onMedian = onSamples[onSamples.size() / 2];
+    const double tapDifference = tapDifferences[tapDifferences.size() / 2];
+    int tapSlower = 0;
+    for (const double difference : tapDifferences) {
+        tapSlower += (difference > 0.0) ? 1 : 0;
+    }
+    std::printf("\ntap structure, stereo 48 kHz, %d paired passes: level 0 %.2f, level 1 %.2f "
+                "ns/frame; paired difference median %+.2f ns/frame (%+0.1f%%), level 1 slower "
+                "in %d of %d\n",
+                kDampingReps, idleMedian, onMedian, tapDifference,
+                100.0 * tapDifference / idleMedian, tapSlower, kDampingReps);
+
     std::printf("per-sample advance + trig during a move: %.2f ns/frame\n", moveCost);
     std::printf("documented kDualGraphCostRatio = %.2f, measured %.3f\n",
                 MorphFX::kDualGraphCostRatio,

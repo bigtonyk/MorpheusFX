@@ -74,10 +74,14 @@ public:
     ///        pair every program parameter uses, so host state, automation and morphing work,
     ///        but the list is the boundary: the Classic editor draws kProgramParameters and a
     ///        Modern control is drawn from this one, in its own section (Phase 4 S1).
-    static constexpr std::size_t kModernParameterCount = 2;
+    static constexpr std::size_t kModernParameterCount = 6;
     static constexpr std::array<MorphFX::ParameterId, kModernParameterCount> kModernParameters{
         MorphFX::ParameterId::FeedbackToneA,
-        MorphFX::ParameterId::FeedbackToneB};
+        MorphFX::ParameterId::FeedbackToneB,
+        MorphFX::ParameterId::TapDelayMs,
+        MorphFX::ParameterId::TapOffsetMs,
+        MorphFX::ParameterId::TapFeedback,
+        MorphFX::ParameterId::TapLevel};
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 

@@ -66,6 +66,7 @@ float sanitize(float value) {
 CoreEngine::CoreEngine()
     : m_delayA(std::make_unique<DelayLine>())
     , m_delayB(std::make_unique<DelayLine>())
+    , m_tapDelay(std::make_unique<DelayLine>())
     , m_lfo(std::make_unique<LFO>())
     , m_lfo2(std::make_unique<LFO>())
     , m_filter(std::make_unique<Filter>())
@@ -101,6 +102,10 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     m_delayB->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
     m_delayA->setDelayTime(delayA);
     m_delayB->setDelayTime(delayB);
+
+    // The tap line is shorter than the two main paths, which is what keeps the third
+    // structure inside the preflight's memory ceiling (see kMaxTapDelayMs).
+    m_tapDelay->initialize(m_sampleRate, kMaxTapDelayMs, m_numChannels);
 
     m_lfo->initialize(m_sampleRate);
     m_lfo->setFrequency(getParameter(ParameterId::LfoFrequencyHz));
@@ -285,6 +290,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 
     float frameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float frameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+    float tapFrame[DelayLine::kMaxChannels] = {0.0f, 0.0f};
 
     const std::size_t slotDelayA = slot(ParameterId::DelayTimeAMs);
     const std::size_t slotDelayB = slot(ParameterId::DelayTimeBMs);
@@ -301,6 +307,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotEchoFx = slot(ParameterId::EchoFxLevel);
     const std::size_t slotToneA = slot(ParameterId::FeedbackToneA);
     const std::size_t slotToneB = slot(ParameterId::FeedbackToneB);
+    const std::size_t slotTapDelay = slot(ParameterId::TapDelayMs);
+    const std::size_t slotTapOffset = slot(ParameterId::TapOffsetMs);
+    const std::size_t slotTapFeedback = slot(ParameterId::TapFeedback);
+    const std::size_t slotTapLevel = slot(ParameterId::TapLevel);
 
     // The dry path is the input as it arrived. Copied before anything writes to the
     // output, because the adapter processes in place and the two pointers are the same
@@ -347,6 +357,15 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 m_toneStateB[ch] = 0.0f;
             }
         }
+
+        // The third structure's controls, resolved once per control block like the rest. The
+        // tap sits at or before the main head, so the two reads cannot cross.
+        const float tapDelay = m_smoothers[slotTapDelay].advance(frames);
+        const float tapOffset =
+            std::min(m_smoothers[slotTapOffset].advance(frames), tapDelay);
+        const float tapFeedback = m_smoothers[slotTapFeedback].advance(frames);
+        const float tapLevel = m_smoothers[slotTapLevel].advance(frames);
+        const bool tapActive = tapLevel > 0.0f;
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
@@ -403,6 +422,19 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 
                 // Morph crossfade between the two paths (0 = A, 1 = B).
                 output[index] = levelA + (levelB - levelA) * morph;
+
+                // The third structure, mixed into the wet signal the morph selects. Its two
+                // heads share one level: the main head at the line's delay, and the tap at
+                // the shorter offset. At level 0 nothing is added, so the structure is
+                // inaudible; the line still receives the dry input either way, which is what
+                // lets switching it on start from recent audio instead of a stale tail.
+                tapFrame[ch] = dry;
+                if (tapActive) {
+                    const float tapMain = m_tapDelay->readSample(ch, tapDelay);
+                    const float tapHead = m_tapDelay->readSample(ch, tapOffset);
+                    output[index] += tapLevel * 0.5f * (tapMain + tapHead);
+                    tapFrame[ch] = dry + tapFeedback * tapMain;
+                }
             }
 
             // The follower reads the left input only, as the original does when both channels
@@ -411,6 +443,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 
             m_delayA->pushFrame(frameA);
             m_delayB->pushFrame(frameB);
+            m_tapDelay->pushFrame(tapFrame);
         }
 
         const std::size_t sampleOffset =
@@ -449,6 +482,9 @@ void CoreEngine::reset() {
     }
     if (m_delayB) {
         m_delayB->reset();
+    }
+    if (m_tapDelay) {
+        m_tapDelay->reset();
     }
     if (m_lfo) {
         m_lfo->reset();

@@ -1,0 +1,252 @@
+# Phase 4 preflight: Modern mode
+
+The Phase 4 plan puts a preflight before its eleven tasks: verify Phase 3 and approval,
+review the CPU/memory measurements, confirm the module APIs and the graph validation
+model, and select pitch and reverb algorithms only after a quality, latency, CPU and
+licensing evaluation. This records what was checked on 2026-11-30 at `269c4a7`, the
+decisions it makes, and what it deliberately leaves open. It writes no DSP: the first
+Modern module is a later slice.
+
+## 1. The gate
+
+- **Phase 3 approval is still pending.** `Phase-3-Completion-Report.md` was written and
+  committed for approval; tasks 4, 8 and 9 stay open because they need a unit. Nothing in
+  Phase 4 consumes the Classic inventory, so Modern work can start without closing them -
+  but it must not quietly change what a Classic program does, and the checks below are
+  what holds that line.
+- **No equivalence claim** to the original is made or implied by anything here.
+
+## 2. What Phase 4 inherits (measured)
+
+### 2.1 Parameters and the host surface
+
+| Item | Today |
+|------|-------|
+| Engine parameters | 20 (`ParameterId` 0-19, `Parameter.h`; a `static_assert` pins the last id) |
+| Program parameters | 17 (`PluginProcessor::kProgramParameters`, A/B per side) |
+| Host parameters | **39** - 3 morph controls, 34 program parameters, the wrapper's Bypass and the Program list; `MorphFXHostCheck` printed `parameters: 39 (expected 39)` today |
+| Host state | **2012 bytes** (`state: 2012 bytes`, same run) |
+
+Since this was written, S1 and S2 have appended six Modern ids (three per pair, twelve host
+parameters): the host list is now **51** and the host state **2505 bytes** (`MorphFXHostCheck`
+at S2).
+
+The cost of a parameter is therefore fixed and worth stating before a matrix is designed:
+one appended engine id is **two host parameters** and grows the host state, because every
+program parameter exists twice. The eight ids Phase 3 appended - Mix, the two path levels,
+the envelope, the second LFO's rate and depth, then the envelope's destination and amount -
+took the host list from 23 to 39 and the host state from 1210 to 2012 bytes (the plugin's
+own state inside it, 823 to 1424).
+
+### 2.2 Modules and the graph model
+
+`GraphTopology` is a fixed-size set: a `uint32_t` mask over `ModuleType`
+(`DelayA`, `DelayB`, `CrossFeedback`, `Lfo`, `Filter`, `Count` = 5). It is a set, not an
+ordered graph, because the engine's processing order is fixed. `validateTopology()`
+returns one of three errors (`NoModules`, `CrossFeedbackNeedsBothDelays`,
+`ModulationNeedsDelay`), and `decideMorph()` chooses `ParameterMorph` or
+`TopologyCrossfade` from two valid sets.
+
+The transition side already exists: `GraphCrossfade` over a two-graph
+`GraphStateHandoff` pool, `TransitionBudget{maxGraphEquivalents = 2.5}`,
+`kDualGraphCostRatio = 2.4` (documented from six Release runs of 2.05-2.39), and a
+`SingleGraphSwap` fallback at about one graph plus two multiplies per frame.
+
+Two hard limits fall out of the code and constrain everything Phase 4 adds:
+
+- **The mask is 32 bits**, so the module set can never exceed 32 types. Five are used.
+- **The pool holds two graphs**, never three (`beginChange()` is refused until the
+  outgoing graph is retired), so the memory ceiling of a transition is twice an engine.
+
+### 2.3 Memory (computed from `DelayLine::initialize`)
+
+A line allocates `ceil(sampleRate * maxDelayMs / 1000) + 4` frames per channel at
+`kMaxDelayMs = 2000`, interleaved, 4 bytes per float - and it allocates for the maximum
+delay, not the current one, at every `prepare()`.
+
+| Format (stereo) | Frames per line | Bytes per line | One engine | Two-graph pool |
+|-----------------|-----------------|----------------|------------|----------------|
+| 48 kHz | 96,004 | 768,032 | 1,536,064 (1.46 MiB) | 3,072,128 (2.93 MiB) |
+| 96 kHz | 192,004 | 1,536,032 | 3,072,064 (2.93 MiB) | 6,144,128 (5.86 MiB) |
+| 192 kHz | 384,004 | 3,072,032 | 6,144,064 (5.86 MiB) | 12,288,128 (11.72 MiB) |
+
+Per-chunk buffers add `blockSize * channels * 4` bytes each for the two modulation
+buffers and the dry copy - 4 KiB apiece at 512 frames stereo. Nothing else in the engine
+allocates.
+
+### 2.4 CPU (measured today, Debug)
+
+`build/src/Tests/Benchmark/MorphFXBenchmark.exe` at this tree, 4 hardware threads, 500
+blocks of 512 frames after warm-up, Debug build - the same build the checks run:
+
+| Case | ns/frame | x realtime |
+|------|----------|------------|
+| mono 44.1 kHz | 1387.32 | 16x |
+| stereo 48 kHz | 2346.99 | 9x |
+| stereo 96 kHz | 2169.68 | 5x |
+
+Transition cost, stereo 48 kHz, median of nine interleaved runs:
+
+| Case | Median ns/frame | x single |
+|------|-----------------|----------|
+| single graph | 3018.37 | 1.000 |
+| two graphs, unmixed | 6831.34 | 2.263 |
+| crossfade, static mix | 6296.65 | 2.086 |
+| crossfade, moving | 6823.47 | 2.261 |
+| swap fallback, moving | 3316.11 | 1.099 |
+
+Three honest caveats about that table. It is Debug, so the absolute figures are not a
+shipping cost. The single-graph figure here (3018) is the transition configuration, not
+the 2347 of the row above, because the transition cases carry feedback, a filter and LFO
+depth the first table does not. And the run printed a *negative* mix overhead
+(-534.68 ns/frame, -8.5%), which cannot be true of the DSP: the static crossfade came out
+cheaper than running two graphs unmixed, and its own spread was 5282-9404 ns/frame. This
+host cannot resolve the mix cost in Debug, so the budget below keeps using the
+`kDualGraphCostRatio = 2.4` planning figure measured in Release rather than anything from
+this run. What the run does establish is the shape Phase 4 must not break: a transition
+costs about two engines, and the swap fallback about one.
+
+### 2.5 Latency
+
+`setLatencySamples` appears nowhere in the adapter, so the plugin reports **0 frames**.
+That is correct today - both delay paths are the effect, not lookahead - and it is the
+fact that governs the pitch decision below: any module that buffers will change the
+host's delay compensation, which is a visible change to every existing project.
+
+## 3. Decisions
+
+**D1 - The graph model stays a constrained module set.** A Modern module is a new
+`ModuleType` plus appended parameters, processed in a fixed, documented position. No
+dynamic edge graph and no graph compiler. Reasons: the engine's order is fixed and
+real-time safe today; a compiler would need per-node persistence, a cycle policy and its
+own latency model, none of which a Phase 4 acceptance criterion asks for; and the mask
+already gives validation something finite to check. Consequence: "routing" in this
+project means *which modules are present and how deep each modulation path is*, not
+arbitrary connections, and the graph's own budget is the module count (32) and the memory
+in D2.
+
+**D2 - Resource ceilings, stated before any module is written.** One engine at 192 kHz
+stereo stays **under 8 MiB** (today 5.86 MiB, leaving ~2 MiB for a reverb and a third
+structure), and a dual-graph transition stays **under 16 MiB** (today 11.72 MiB).
+**S2's budget line**, as this decision requires: the tap's own line is capped at 500 ms rather
+than the paths' 2000 ms, so it adds 0.73 MiB per engine at 192 kHz stereo and 1.46 MiB to a
+dual-graph transition. One engine becomes 6.59 MiB and a transition 13.19 MiB - both inside
+the ceilings, with ~1.4 MiB of the engine's 2 MiB still unspent. The arithmetic is in
+`Phase-4-S2-Tap-Delay.md` §6. A
+module that would cross either figure must be recorded here with its own number before it
+lands, and `prepare()` should eventually refuse rather than allocate past it - that
+refusal is a later slice, listed in §5. The host-parameter ceiling is softer but real: a
+module may append up to four ids (eight host parameters) without a new measured state
+figure being recorded here.
+
+**D3 - The modulation matrix is not one parameter per entry.** Four sources by nine
+destinations is 36 entries, which at two host parameters each would add 72 to a host list
+of 39. The representation is the matrix's own decision record, with two candidates named
+there: (a) per-entry depth parameters, rejected on that count; (b) a small fixed matrix
+held in program data, versioned with the state and the preset schema, with only a depth
+per source and the existing stepped destination exposed as parameters. (b) is the
+preferred candidate; it costs per-entry automation, and that cost is the thing the
+decision record has to justify or refuse. Phase 4 modifies nothing about the matrix until
+that record exists.
+
+**D4 - The envelope keeps its pattern and gains rows, not a rewrite.** Today one
+step-`EnvelopeDestination` plus signed `EnvelopeAmount` moves one target per chunk
+(`applyEnvelopeTarget()`). Task 3 generalises this to the matrix: one destination and one
+signed amount per source, same stepped-plus-signed shape, same "applied to the target
+once per chunk" placement, so an unassigned source still costs nothing per sample.
+
+**D5 - Pitch is not selected, and it goes last.** The DSP specification asks for quality,
+transient behaviour, stereo coherence, latency and CPU to be evaluated before a
+selection, and the architecture forbids an unreviewed dependency or licence. Nothing is
+chosen here. The criteria this project will judge a candidate by: a permissive licence
+(MIT/BSD/Apache or in-house - the adapter is AGPLv3, so no GPL-incompatible or
+proprietary DSP), reported latency that the adapter can pass to the host, bounded CPU
+inside D2's ceiling, and behaviour on drums and speech rather than only on tones. Pitch
+stays out of every Classic program, per the DSP specification.
+
+**D6 - Reverb is not selected either; in-house is the default.** A Schroeder/FDN network
+written here has no licence question, fits D2's remaining ~2 MiB at 192 kHz, and needs no
+latency. A vendored algorithm is chosen only if it wins a listening comparison against
+that, and the comparison is a person's job.
+
+**D7 - Randomization derives its bounds; it does not carry its own table.** Task 8 will
+draw from `ParameterInfo` for ranges and defaults, from the engine's existing limits
+(`±0.9` feedback with `limitCrossGain()`, delays to 2000 ms, cutoff 20 Hz-20 kHz) and from
+`validateTopology()` for structure; it will be deterministic from a seed and will never
+write the three controller-owned ids (`MorphPosition`, `MorphCurve`, `MorphDurationMs`).
+A randomizer with a second copy of the ranges is the failure mode to avoid: it drifts
+from the parameter table the first time a range changes.
+
+## 4. Order of work
+
+The eleven tasks in one sequence, each with what it needs before it can be measured:
+
+| # | Slice | Task | Gate or dependency |
+|---|-------|------|--------------------|
+| S1 | Loop damping in both feedback paths | 1 | none - specified in §5 |
+| S2 | A third delay structure with a tap - **shipped**, `Phase-4-S2-Tap-Delay.md` | 1, 6 | D2's ceiling; a `ModuleType` and its budget line |
+| S3 | Matrix representation decision record | 2 | D3 |
+| S4 | Matrix depth parameters and the second source row | 2, 3 | S3, D4 |
+| S5 | Expanded filter types (LP/HP/BP) and a reverb | 5 | D6, D2's measured figure |
+| S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
+| S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
+| S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
+| S9 | Modern curve set and transition policy | 9 | a curve-parameter decision (the current curve is one continuous power law) |
+| S10 | Modern presets and schema tests | 10 | the schema's `mode` field and a version bump |
+| S11 | Stress and performance cases at the ceiling | 11 | S7's ceiling, S8's generator |
+
+## 5. The first slice, specified
+
+**S1: a one-pole low-pass in each feedback path.** The engine feeds the delay lines back
+through gains and a cross matrix only (`applyFeedbackLimit()`, `limitCrossGain()`), so a
+repeat is a copy of the previous repeat at full bandwidth. A damping control is the
+cheapest genuine "additional feedback structure": one sample of filter state per channel
+per path, no latency, no new buffer, and no change to the memory ceiling.
+
+- **Two appended ids**, `FeedbackToneA` and `FeedbackToneB` (20, 21), Hz, geometric,
+  default at the top of the range so the loop is open and the render is bit-identical to
+  today's - the Phase 3 rule for every appended parameter: its default is the sound that
+  existed before it.
+- **Acceptance as a measurement, not a description:** `DelayTest` renders an impulse into
+  a 100 ms line with a fixed feedback, eight repeats, once with the tone open and once
+  damped, and asserts (a) the open render is sample-identical to the engine without the
+  control, and (b) the damped tail's high-band energy at repeat eight is a stated fraction
+  of the open tail's while its low-band energy is within a stated tolerance - a damping
+  that acted on the whole tail rather than its high end would fail (b)'s second half.
+- **What it must not do:** touch the dry path, the cross-feedback matrix, or the Classic
+  programs' defaults. Whether it appears on the Classic editor at all is the open surface
+  question in §6.
+
+## 6. Open, and who has to settle it
+
+1. **Phase 3 approval** - the user, on `Phase-3-Completion-Report.md`.
+2. **The Modern surface.** Every program parameter is drawn by the editor from
+   `kProgramParameters`, so a Modern id appears on the Classic panel the moment it exists.
+   Either Modern gets its own page/section, or its parameters are hidden from the Classic
+   surface until a mode exists. This is a design decision, not a code one, and it changes
+   what S1 looks like in the UI.
+3. **The matrix representation** (S3) and whether per-entry modulation may be
+   unautomatable.
+4. **Pitch and reverb selection** - a listening comparison, by a person, against D5/D6's
+   criteria.
+5. **A named-machine Release CPU figure.** Every figure in §2.4 is Debug on this machine;
+   Phase 4's acceptance asks for a maximum-graph cost, and that needs a Release build and
+   a recorded machine before it means anything. S2 measured its own cost in Release
+   (`Phase-4-S2-Tap-Delay.md` §6), but the maximum-graph figure is still open.
+6. **The tap is neither damped nor morphed.** S2 gives the third structure its own feedback
+   and level but no tone control; whether the S1 damping belongs on it too, and whether a
+   Modern value should be morphed rather than held across both ends, is a design question for
+   the slice that first needs either.
+
+## 7. Verification
+
+Docs only: no source changed, so no check was rebuilt or re-run for this document except
+the two that supply its figures, both run today at `269c4a7`:
+
+- `MorphFXBenchmark.exe` - exit 0, the tables in §2.4.
+- `MorphFXHostCheck.exe <vst3>` - exit 0, `parameters: 39 (expected 39)`,
+  `state: 2012 bytes`, all 20 `RESULT` fields ok.
+
+The remaining figures - `DelayTest` 63 PASS, `MorphFXRegisterCheck` 109,
+`MorphFXProgramCheck` 46, `MorphFXPresetCheck` 30 - were last measured at `446603f` and
+are not re-run here; only documentation has changed since.

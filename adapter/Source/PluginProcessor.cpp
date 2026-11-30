@@ -727,6 +727,10 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // what a player hears is each repeat losing its high end.
     case MorphFX::ParameterId::FeedbackToneA: return "Damping A";
     case MorphFX::ParameterId::FeedbackToneB: return "Damping B";
+    case MorphFX::ParameterId::TapDelayMs: return "Tap Delay";
+    case MorphFX::ParameterId::TapOffsetMs: return "Tap Head";
+    case MorphFX::ParameterId::TapFeedback: return "Tap Feedback";
+    case MorphFX::ParameterId::TapLevel: return "Tap Level";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

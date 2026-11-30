@@ -156,7 +156,7 @@ int main()
               exportedB.getDynamicObject()->getProperties().size() ==
                   static_cast<int>(PluginProcessor::kProgramParameterCount +
                                    PluginProcessor::kModernParameterCount),
-          "both ends carry all seventeen Classic values and both Modern ids");
+          "both ends carry all seventeen Classic values and every Modern id");
     const juce::var exportedMorph = exported.getProperty("morph", {});
     check(exportedMorph.isObject() && !exportedMorph.getProperty("position", {}).isVoid() &&
               !exportedMorph.getProperty("curve", {}).isVoid() &&
@@ -210,8 +210,10 @@ int main()
     {
         writeProgram(processor, MorphFX::ParameterId::FeedbackToneA, 'a', 500.0f);
         writeProgram(processor, MorphFX::ParameterId::FeedbackToneB, 'b', 700.0f);
+        writeProgram(processor, MorphFX::ParameterId::TapLevel, 'a', 0.6f);
         const float storedA = modernValue(processor, MorphFX::ParameterId::FeedbackToneA, 'a');
         const float storedB = modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b');
+        const float storedTap = modernValue(processor, MorphFX::ParameterId::TapLevel, 'a');
 
         const juce::String text = processor.presetAsJson();
         const juce::var document = documentFrom(text);
@@ -219,18 +221,25 @@ int main()
                   sameValue(static_cast<float>(numberProperty(sideOf(document, 'b'), "b21")),
                             storedB) &&
                   sameValue(static_cast<float>(numberProperty(sideOf(document, 'a'), "a21")),
-                            20000.0f),
-              "the document carries both ends' damping, including the untouched id");
+                            20000.0f) &&
+                  sameValue(static_cast<float>(numberProperty(sideOf(document, 'a'), "a25")),
+                            storedTap) &&
+                  sameValue(static_cast<float>(numberProperty(sideOf(document, 'b'), "b25")),
+                            0.0f),
+              "the document carries both ends' damping and tap, including untouched ids");
 
         writeProgram(processor, MorphFX::ParameterId::FeedbackToneA, 'a', 1000.0f);
         writeProgram(processor, MorphFX::ParameterId::FeedbackToneB, 'b', 1200.0f);
+        writeProgram(processor, MorphFX::ParameterId::TapLevel, 'a', 0.1f);
         juce::String reason;
         check(processor.applyPresetJson(text, reason) &&
                   sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneA, 'a'),
                             storedA) &&
                   sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b'),
-                            storedB),
-              "a round trip restores the damping it stored");
+                            storedB) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::TapLevel, 'a'),
+                            storedTap),
+              "a round trip restores the damping and the tap it stored");
     }
 
     // A version-1 document carries no Modern ids. It still loads, and its damping is the
@@ -262,17 +271,57 @@ int main()
               "a version-1 document loads: its Classic values, and damping at the bypass");
     }
 
-    // A version-2 document must carry every Modern id: one missing is refused rather than
+    // A version-2 document predates the tap ids. It still loads, with its damping as stored
+    // and the tap at level 0 - the silence a version-2 document described - so a file written
+    // before S2 keeps the sound it was written for.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 2);
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id : {MorphFX::ParameterId::TapDelayMs,
+                                                  MorphFX::ParameterId::TapOffsetMs,
+                                                  MorphFX::ParameterId::TapFeedback,
+                                                  MorphFX::ParameterId::TapLevel})
+            {
+                sideOf(doc, side).getDynamicObject()->removeProperty(juce::Identifier(
+                    PluginProcessor::programParameterId(id, side)));
+            }
+        }
+
+        const float documentDamping =
+            static_cast<float>(numberProperty(sideOf(doc, 'a'), "a20"));
+        writeProgram(processor, MorphFX::ParameterId::FeedbackToneA, 'a', 900.0f);
+        writeProgram(processor, MorphFX::ParameterId::TapLevel, 'a', 0.5f);
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneA, 'a'),
+                            documentDamping) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::TapLevel, 'a'), 0.0f),
+              "a version-2 document loads its damping and its tap at silence");
+    }
+
+    // A version-3 document must carry every Modern id: one missing is refused rather than
     // defaulted, because a default would import a sound nobody wrote.
     {
         juce::var doc = documentFrom(savedText);
+        sideOf(doc, 'a').getDynamicObject()->removeProperty(juce::Identifier("a22"));
+        juce::String reason;
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("a22"),
+              "a version-3 document without a tap value is refused by key");
+    }
+
+    // And a version-2 document missing one of the ids it does define is refused the same way.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 2);
         sideOf(doc, 'b').getDynamicObject()->removeProperty(juce::Identifier("b21"));
         const float before = modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b');
         juce::String reason;
         check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("b21") &&
                   sameValue(modernValue(processor, MorphFX::ParameterId::FeedbackToneB, 'b'),
                             before),
-              "a version-2 document without a Modern value is refused by key");
+              "a version-2 document without a damping value is refused by key");
     }
 
     // And a Modern value outside its range is refused, not clamped, like every other value.
@@ -295,7 +344,7 @@ int main()
     std::vector<Rejection> rejections;
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 3);
+        doc.getDynamicObject()->setProperty("version", 4);
         rejections.push_back({"a version this reader does not know", textOf(doc)});
     }
     {
@@ -344,9 +393,9 @@ int main()
 
     {
         juce::var doc = documentFrom(savedText);
-        doc.getDynamicObject()->setProperty("version", 3);
+        doc.getDynamicObject()->setProperty("version", 4);
         juce::String reason;
-        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 3"),
+        check(!processor.applyPresetJson(textOf(doc), reason) && reason.contains("version 4"),
               "a version refusal names the version it saw");
     }
 

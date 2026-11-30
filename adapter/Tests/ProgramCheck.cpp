@@ -449,6 +449,8 @@ int main()
         modern.prepareToPlay(44100.0, 256);
         setSide(modern, MorphFX::ParameterId::FeedbackToneA, 'a', 500.0f);
         setSide(modern, MorphFX::ParameterId::FeedbackToneA, 'b', 600.0f);
+        setSide(modern, MorphFX::ParameterId::TapLevel, 'a', 0.35f);
+        setSide(modern, MorphFX::ParameterId::TapLevel, 'b', 0.45f);
 
         juce::AudioBuffer<float> buffer(2, 256);
         buffer.clear();
@@ -458,10 +460,15 @@ int main()
         check(sameValue(engine.getParameter(MorphFX::ParameterId::FeedbackToneA), 500.0f),
               "the A end's damping reaches the engine at morph 0");
 
+        check(sameValue(engine.getParameter(MorphFX::ParameterId::TapLevel), 0.35f),
+              "the A end's tap level reaches the engine at morph 0");
+
         setGlobal(modern, MorphFX::ParameterId::MorphPosition, 1.0f);
         modern.processBlock(buffer, midi);
         check(sameValue(engine.getParameter(MorphFX::ParameterId::FeedbackToneA), 600.0f),
               "the B end's damping is what the morph selects at 1");
+        check(sameValue(engine.getParameter(MorphFX::ParameterId::TapLevel), 0.45f),
+              "the B end's tap level is what the morph selects at 1");
     }
 
     // The program index is part of the state, because ten of the eighteen rows store the

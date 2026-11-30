@@ -1,18 +1,20 @@
 # MorphFX Preset Schema
 
-**Version 2.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 3.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
-Version 2 adds the Modern feedback-damping ids to the document (Phase 4 S1). Version 1
-files still load - see "Versioning" - and are written no longer.
+Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 adds the tap
+structure's four ids (Phase 4 S2). Version 1 and version 2 files still load - see "Versioning" -
+and are written no longer.
 
 ---
 
 ## What a preset is
 
-A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' two
-Modern feedback-damping values, in engine units, plus the three morph controls. That is the
+A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' six
+Modern values (feedback damping and the tap structure), in engine units, plus the three morph
+controls. That is the
 whole sound of a pair, and nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
@@ -31,7 +33,7 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 2,
+    "version": 3,
     "mode": "classic",
     "morph": {
         "position": 0.35,
@@ -58,7 +60,11 @@ never a display name, a widget position or a panel reading.
             "a18": 5.0,
             "a19": 0.3,
             "a20": 3000.0,
-            "a21": 20000.0
+            "a21": 20000.0,
+            "a22": 375.0,
+            "a23": 120.0,
+            "a24": 0.3,
+            "a25": 0.4
         },
         "b": {
             "b0": 375.0,
@@ -79,7 +85,11 @@ never a display name, a widget position or a panel reading.
             "b18": 1.0,
             "b19": 0.2,
             "b20": 20000.0,
-            "b21": 6000.0
+            "b21": 6000.0,
+            "b22": 250.0,
+            "b23": 80.0,
+            "b24": 0.0,
+            "b25": 0.0
         }
     }
 }
@@ -94,7 +104,7 @@ the table.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | Always `morphfx-engine-preset`. A reader refuses any other name, so a random JSON file cannot be mistaken for a preset. |
-| `version` | integer | `2` for documents this build writes; `1` is read and translated. See "Versioning" below. |
+| `version` | integer | `3` for documents this build writes; `1` and `2` are read and translated. See "Versioning" below. |
 | `mode` | string | `classic`. The Modern mode is not built; a document naming another mode is refused rather than guessed at. |
 | `morph.position` | number | The morph position, 0 (all A) to 1 (all B). |
 | `morph.curve` | number | The morph curve, 0 to 1, as the engine's curve control stores it. |
@@ -120,6 +130,11 @@ the table.
 - **Both Modern ids per end are required from version 2**: `FeedbackToneA` and `FeedbackToneB`,
   ids 20 and 21, each a hertz cutoff of 200-20000 where 20000 is the engine's bypass. They are
   audible, so they are part of the sound and not an optional extra.
+- **The four tap ids per end are required from version 3**: `TapDelayMs` (22, 1-500 ms),
+  `TapOffsetMs` (23, 1-500 ms), `TapFeedback` (24, -0.9-0.9) and `TapLevel` (25, 0-1, whose 0
+  is silence). Level 0 is the default and the structure is inaudible there, but the four are
+  written and required like every other value: a preset is the whole sound, and a reported
+  level is a sound its author chose even when it is zero.
 
 ## Validation
 
@@ -127,13 +142,15 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `2`, or the integer `1` (not `1.0`, not a string);
+3. `version` is the integer `3`, or the integer `1` or `2` (not `3.0`, not a string);
 4. `mode` is `classic`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range;
 6. `parameters.a` and `parameters.b` exist and each carries every `<side><id>` key listed above,
-   numeric, finite, inside that parameter's range. A version-1 document is exempt from the two
-   Modern keys, which are filled from their parameter defaults instead.
+   numeric, finite, inside that parameter's range. A version-1 document is exempt from the six
+   Modern keys; a version-2 document from the four tap keys. Those are filled from their
+   parameter defaults instead - the bypass and silence, which is what the older document
+   described.
 
 A value outside its range is **refused, not clamped**: clamping would silently import a sound
 nobody wrote. A failure names the field and, for a range failure, the value and the range.
@@ -195,8 +212,13 @@ not a guess about what the author meant - a version-1 document was written by a 
 no damping, so the bypass is exactly the sound it described. The translated document is never
 written back; the next export writes version 2.
 
-The current implementation is one reader that accepts versions 1 and 2, and one writer at
-version 2.
+**Version 2 to 3.** The only difference is the eight tap keys, four per end. A version-2
+document is read and translated: every value it carries loads unchanged, and the four tap ids
+take their parameter default, level 0, which is the silence a version-2 document described.
+The translated document is never written back; the next export writes version 3.
+
+The current implementation is one reader that accepts versions 1, 2 and 3, and one writer at
+version 3.
 
 ## Verification
 
@@ -206,12 +228,15 @@ rather than audio:
 - the emitted shape: schema name, version, mode, both full ends, both Modern ids and the three
   morph controls;
 - the numbers in the document are the values the parameters hold after their own resolution;
-- a full round trip of all 34 Classic values, both ends' Modern values and the three morph
+- a full round trip of all 34 Classic values, both ends' six Modern values and the three morph
   controls;
-- a version-1 document loading its Classic values with the damping at the bypass, so an
-  existing file keeps working and keeps its sound;
-- a version-2 document missing a Modern key being refused by key, and a Modern value outside
-  its range being refused rather than clamped;
+- a version-1 document loading its Classic values with the damping at the bypass and the tap at
+  silence, so an existing file keeps working and keeps its sound;
+- a version-2 document loading its damping with the tap at silence, so a file written before S2
+  reopens as the pair it described;
+- a version-3 document missing a tap key being refused by key, a version-2 document missing a
+  damping key being refused by key, and a Modern value outside its range being refused rather
+  than clamped;
 - an import clears the register pairing and leaves the program index alone;
 - refusals - an unknown version, another document name, another mode, a missing schema, a
   missing value, an out-of-range value, an out-of-range morph control, malformed JSON - each
@@ -226,4 +251,4 @@ rather than audio:
 - **HaloLoop.** The bridge, its C ABI and its own reader are Phase 5. This document is the
   shared contract; there is no second implementation to test for agreement yet.
 - **A preset browser or a factory preset library.** The editor has file import/export only.
-- **Tempo-synced presets.** Not expressible in version 1; see the table above.
+- **Tempo-synced presets.** Not expressible in this version; see the table above.

@@ -271,11 +271,11 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    // 3 morph controls, 17 program parameters twice, the 2 Modern ids twice (Phase 4 S1),
-    // plus the wrapper's Bypass and Program: 3 + 34 + 4 + 2 = 43. A Modern id is exposed to
-    // the host like any other A/B parameter; only the editor and the preset document keep
-    // it out of the Classic surface.
-    constexpr int kExpectedParameterCount = 43;
+    // 3 morph controls, 17 program parameters twice, the 6 Modern ids twice (Phase 4 S1's
+    // damping and S2's tap), plus the wrapper's Bypass and Program: 3 + 34 + 12 + 2 = 51. A
+    // Modern id is exposed to the host like any other A/B parameter; only the editor and the
+    // preset document keep it out of the Classic surface.
+    constexpr int kExpectedParameterCount = 51;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -297,6 +297,8 @@ int main(int argc, char** argv)
         {15, "Envelope", "0.00"},  {16, "LFO 2 Rate", "0.50"}, {17, "LFO 2 Depth", "0.00"},
         {18, "Envelope Destination", "None"}, {19, "Envelope Amount", "0.00"},
         {20, "Damping A", "20000.00"},          {21, "Damping B", "20000.00"},
+        {22, "Tap Delay", "250.00"},            {23, "Tap Head", "80.00"},
+        {24, "Tap Feedback", "0.00"},           {25, "Tap Level", "0.00"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -328,7 +330,7 @@ int main(int argc, char** argv)
             }
         }
     }
-    std::printf("new parameters: 10 core ids -> 20 host, A defaults \"%s\", B defaults \"%s\"%s\n",
+    std::printf("new parameters: 14 core ids -> 28 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
 

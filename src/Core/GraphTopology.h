@@ -12,7 +12,10 @@ enum class ModuleType : std::uint8_t {
     CrossFeedback = 2,
     Lfo = 3,
     Filter = 4,
-    Count = 5
+    /// A third delay line with a tap: two read heads on one line, its own feedback and one
+    /// output level. Standalone - it needs neither of the other delays and no cross-feed.
+    TapDelay = 5,
+    Count = 6
 };
 
 inline constexpr std::size_t kModuleCount = static_cast<std::size_t>(ModuleType::Count);

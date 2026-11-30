@@ -76,6 +76,14 @@ void test_feedback_tone_paths_are_independent();
 void test_feedback_tone_reaches_the_cross_path();
 void test_feedback_tone_state_is_per_channel();
 
+// Defined in TapDelayTest.cpp.
+void test_tap_is_silent_until_its_level();
+void test_tap_places_two_heads();
+void test_tap_feedback_repeats_the_main_head();
+void test_tap_head_clamps_to_the_main_head();
+void test_tap_level_scales_both_heads();
+void test_tap_is_part_of_the_wet_signal();
+
 int g_testFailures = 0;
 
 namespace {
@@ -523,6 +531,13 @@ int main() {
     test_feedback_tone_paths_are_independent();
     test_feedback_tone_reaches_the_cross_path();
     test_feedback_tone_state_is_per_channel();
+
+    test_tap_is_silent_until_its_level();
+    test_tap_places_two_heads();
+    test_tap_feedback_repeats_the_main_head();
+    test_tap_head_clamps_to_the_main_head();
+    test_tap_level_scales_both_heads();
+    test_tap_is_part_of_the_wet_signal();
 
     test_morph_configuration();
     test_parameter_interpolation_policies();

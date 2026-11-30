@@ -156,7 +156,7 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
     const int version = versionValue.isInt()
                             ? static_cast<int>(versionValue)
                             : static_cast<int>(static_cast<juce::int64>(versionValue));
-    if (version != kVersion && version != kLegacyVersion)
+    if (version < kLegacyVersion || version > kVersion)
     {
         error = "version " + juce::String(version) + " is not supported; this reader is version " +
                 juce::String(kVersion);
@@ -219,14 +219,17 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             }
         }
 
-        // Version 1 predates the Modern ids. Such a document described a pair with no
-        // damping, and the parameter's default is the bypass, so the default is what it
+        // A document predates the Modern ids it does not carry: version 1 all of them, version
+        // 2 the tap ids. Such a document described a pair with no damping and no tap, and
+        // those parameters' defaults are the bypass and silence, so the default is what it
         // translates to - not a guess, and not a value the author could have written.
         for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
         {
             const ParameterId id = PluginProcessor::kModernParameters[i];
             float& value = side == 0 ? preset.modernA[i] : preset.modernB[i];
-            if (version == kLegacyVersion)
+            const bool carried =
+                version > kDampingVersion || (version == kDampingVersion && i < kDampingIdCount);
+            if (!carried)
             {
                 value = getParameterInfo(id)->defaultValue;
                 continue;

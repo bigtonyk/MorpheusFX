@@ -69,6 +69,18 @@ constexpr std::array<ParameterInfo,
      20.0f, InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
     {ParameterId::FeedbackToneB, "feedbackToneB", "Hz", 200.0f, 20000.0f, 20000.0f,
      20.0f, InterpolationPolicy::Logarithmic, NormalisationCurve::Logarithmic},
+    // The third delay structure (Phase 4 S2). Its own line is capped at the 500 ms its delay
+    // control spans, which is what keeps it inside the preflight's memory ceiling; the tap is
+    // a second read head inside that same line, so it costs no memory of its own. Level 0 is
+    // the default and gates the output, so the structure is inaudible until it is asked for.
+    {ParameterId::TapDelayMs, "tapDelay", "ms", 1.0f, 500.0f, 250.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::TapOffsetMs, "tapOffset", "ms", 1.0f, 500.0f, 80.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::TapFeedback, "tapFeedback", "", -0.9f, 0.9f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::TapLevel, "tapLevel", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -127,7 +139,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::FeedbackToneB,
+static_assert(kParameterTable.back().id == ParameterId::TapLevel,
               "the table must cover every ParameterId");
 
 } // namespace

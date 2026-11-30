@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 22);
+    CHECK(MorphFX::kParameterCount == 26);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -100,6 +100,30 @@ void test_parameter_metadata() {
     };
     checkModern(MorphFX::ParameterId::FeedbackToneA, "feedbackToneA");
     checkModern(MorphFX::ParameterId::FeedbackToneB, "feedbackToneB");
+
+    // Phase 4's second slice appends four more, for the tap structure. Their neutral default
+    // is not the top of a range but level 0, the one value at which the structure is
+    // inaudible, so the check is that the level's default is its minimum and the other three
+    // are inside their ranges rather than pinned anywhere.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::TapDelayMs) == 22);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::TapLevel) == 25);
+    const auto checkTap = [](MorphFX::ParameterId id, const char* name, float minValue,
+                             float maxValue, float defaultValue) {
+        const MorphFX::ParameterInfo* info = MorphFX::getParameterInfo(id);
+        CHECK(info != nullptr);
+        if (info != nullptr) {
+            CHECK(std::strcmp(info->name, name) == 0);
+            CHECK(info->minValue == minValue);
+            CHECK(info->maxValue == maxValue);
+            CHECK(info->defaultValue == defaultValue);
+        }
+    };
+    checkTap(MorphFX::ParameterId::TapDelayMs, "tapDelay", 1.0f, 500.0f, 250.0f);
+    checkTap(MorphFX::ParameterId::TapOffsetMs, "tapOffset", 1.0f, 500.0f, 80.0f);
+    checkTap(MorphFX::ParameterId::TapFeedback, "tapFeedback", -0.9f, 0.9f, 0.0f);
+    checkTap(MorphFX::ParameterId::TapLevel, "tapLevel", 0.0f, 1.0f, 0.0f);
+    CHECK(MorphFX::getParameterInfo(MorphFX::ParameterId::TapLevel)->defaultValue ==
+          MorphFX::getParameterInfo(MorphFX::ParameterId::TapLevel)->minValue);
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount
               << " stable ids with complete metadata\n";

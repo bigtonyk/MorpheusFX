@@ -221,7 +221,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // getting narrower, so the text-box measurement still holds. The register row costs
     // one more row of 24 px at the top of each panel, and the Modern strip one labelled
     // row of rotaries between the morph controls and the panels.
-    setSize(620, 918);
+    // Two Modern rows rather than one: six controls per end do not fit a single row at this
+    // width, and a 50-pixel rotary cannot show its label or its value.
+    setSize(620, 918 + kCellHeight + kRowGap);
 }
 
 void PluginEditor::exportPreset()
@@ -400,7 +402,7 @@ void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId
 
 void PluginEditor::buildModernSection()
 {
-    m_modernHeading.setText("Modern - feedback damping (open at 20 kHz)",
+    m_modernHeading.setText("Modern - feedback damping (open at 20 kHz) and tap (silent at 0)",
                             juce::dontSendNotification);
     m_modernHeading.setFont(juce::FontOptions(12.0f));
     m_modernHeading.setJustificationType(juce::Justification::centredLeft);
@@ -575,19 +577,24 @@ void PluginEditor::resized()
         placeControl(*control, morphRow.removeFromLeft(morphWidth));
     }
 
-    // Modern mode's strip, between the morph controls and the two Classic panels. One
-    // labelled row of four rotaries: A's two, then B's.
+    // Modern mode's strip, between the morph controls and the two Classic panels. Two labelled
+    // rows of rotaries: A's ids in kModernParameters order, then B's, so every control keeps
+    // the width a label and a value need.
     area.removeFromTop(kRowGap);
     m_modernHeading.setBounds(area.removeFromTop(kPanelHeading));
-    auto modernRow = area.removeFromTop(kCellHeight);
-    constexpr int kModernControls = 2 * static_cast<int>(kModernCount);
-    const int modernWidth = modernRow.getWidth() / kModernControls;
-    for (int i = 0; i < kModernControls; ++i)
+    constexpr int kModernPerRow = static_cast<int>(kModernCount);
+    const int modernWidth = area.getWidth() / kModernPerRow;
+    for (std::size_t side = 0; side < 2; ++side)
     {
-        // The last cell takes the remainder, so rounding cannot leave a gap on the right.
-        const juce::Rectangle<int> cell =
-            (i + 1 == kModernControls) ? modernRow : modernRow.removeFromLeft(modernWidth);
-        placeControl(m_modern[static_cast<std::size_t>(i)], cell);
+        auto modernRow = area.removeFromTop(kCellHeight);
+        area.removeFromTop(kRowGap);
+        for (int i = 0; i < kModernPerRow; ++i)
+        {
+            // The last cell takes the remainder, so rounding cannot leave a gap on the right.
+            const juce::Rectangle<int> cell =
+                (i + 1 == kModernPerRow) ? modernRow : modernRow.removeFromLeft(modernWidth);
+            placeControl(m_modern[side * kModernCount + static_cast<std::size_t>(i)], cell);
+        }
     }
 
     area.removeFromTop(kRowGap);

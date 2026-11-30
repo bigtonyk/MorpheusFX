@@ -33,6 +33,11 @@ public:
     static constexpr int kMaxChannels = 2;
     /// Maximum delay time for either path, in milliseconds.
     static constexpr float kMaxDelayMs = 2000.0f;
+    /// Maximum delay of the tap structure's line, in milliseconds. Shorter than the two main
+    /// paths on purpose: the preflight's memory ceiling (D2) leaves about 2 MiB at 192 kHz
+    /// stereo for everything Phase 4 adds, and a 500 ms line is 0.73 MiB of it, where a
+    /// second 2000 ms line would be 5.86 MiB and cross the ceiling on its own.
+    static constexpr float kMaxTapDelayMs = 500.0f;
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
 
@@ -134,6 +139,9 @@ private:
 
     std::unique_ptr<DelayLine> m_delayA;
     std::unique_ptr<DelayLine> m_delayB;
+    /// The Modern tap structure's own line (S2): a third structure, not a third read of A or
+    /// B, fed by the dry input and output through its own level.
+    std::unique_ptr<DelayLine> m_tapDelay;
     std::unique_ptr<LFO> m_lfo;
     // The second oscillator modulates the echo path's delay, not the first one's.
     std::unique_ptr<LFO> m_lfo2;
