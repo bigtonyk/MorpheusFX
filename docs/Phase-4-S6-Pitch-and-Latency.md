@@ -44,19 +44,49 @@ at the same positions, so stereo coherence is exact by construction. That is del
 alternative, an independent head per channel, buys detune nobody asked for and costs the
 coherence the DSP specification lists as a criterion.
 
-At the default semitones of 0 the ratio is 1 and the heads move at unity, which is why the
-module's own bypass can be exact arithmetic rather than an approximation (§2.2).
+At the default semitones of 0 the ratio is 1, the heads hold still at the centre of their span
+(§2.2), and the path is a plain delay, which is why the module's own bypass can be exact
+arithmetic rather than an approximation.
 
 ### 2.2 The latency model - the part this slice is really about
 
-- **Latency `L = W = 50 ms`**, and the line is `L + 2W = 150 ms` long: at `+12` the ratio is
-  2, so a head sweeps `2W` of input in `W` of output, and the buffer has to hold that beyond
-  the minimum delay. Measured in frames, `L` is 2205 at 44.1 kHz, 2400 at 48, 4800 at 96 and
-  9600 at 192.
+- **Latency `L = W = 50 ms`, and the sweep is centred on it.** A head's delay runs from
+  `L - W` to `L + W`, 0 to 100 ms, and its window is a raised cosine whose period is
+  `2W / |r - 1|` of output time. The gain is largest halfway through a head's sweep and 0 at
+  both of its ends, so the delay the shifted signal really lives at is the centre of the span,
+  not either of its edges: the window-weighted mean is exactly `L`, for a shift up and for a
+  shift down alike. The span is `2W` from half a semitone outwards and shrinks in proportion to
+  the deviation below that, which is what puts both heads on the centre at a ratio of exactly
+  1: unity is an exact delay rather than a comb of two copies `W` apart, and the sweep's period
+  settles at `2W / 0.0293` rather than growing without bound as the shift approaches nothing.
+  Measured in frames, `L` is 2205 at 44.1 kHz, 2400 at 48, 4800 at 96 and 9600 at 192, and 50
+  ms is a whole number of frames at every one of those rates, so the unity case is an exact
+  delay with no interpolation between it and the dry.
+- **The line is `L + W = 100 ms`.** At `+12` the ratio is 2, so a head takes in `2W` of input
+  per `W` of output and its delay falls by `W`; a whole window moves it `2W`, which is the span
+  it needs, and that span is all the line has to hold. The low edge is delay 0, reached only at
+  the instant that head's gain is 0, so the line's own one-sample clamp is never used.
+- **Why the earlier draft of this paragraph was wrong, and why the fix is the span rather than
+  the figure.** The draft hung the span off `L` and upwards, `L` to `L + 2W`, and reported `L`.
+  That number was the earliest arrival, while the window weighted the signal to a mean of
+  `L + W`; the dry it delayed by `L` therefore sat a whole `W` ahead of the wet's centre, the
+  slapback the next bullet refuses, only in the other direction. Reporting `L + W` instead
+  would put the dry where the wet is, but describes the same geometry at twice the delay and
+  one and a half times the buffer. Centring the span on `L` costs neither: the mean is the
+  reported figure, the dry sits at the centre of the wet's arrivals, and the line is shorter
+  than the draft's. The wet does still arrive up to `W` either side of the dry. That is the
+  module's dry/wet sound rather than an error in the number - at a small shift it is a slow
+  chorus around the dry, and at a large one the two are different pitches and their offset is
+  not a comb.
+- **At ratio 1 the span is 0 and both heads read `L`.** The two windows still sum to 1, so the
+  module is an exact `L` delay - the check measures a difference of 0 against the input delayed
+  by 2400 frames - and the reported latency is `L` at every engaged setting, whichever way
+  semitones crosses 0.
 - **Latency is engaged, not constant.** Level 0 is a true bypass: no reads, no writes, nothing
   added, and 0 frames reported. Level above 0 is `L`, and the dry signal the final mix uses is
-  delayed by the same `L` - a mix of dry against 50 ms-late wet would be a slapback, not a mix.
-  Both of those are the module's outputs: shifted, and delayed dry.
+  delayed by the same `L`, which is where the wet's arrivals are centred - a mix of dry against
+  a wet whose mean is 50 ms later would be a slapback, not a mix. Both of those are the
+  module's outputs: shifted, and delayed dry.
 - **Returning to 0 clears the state once and disengages the latency.** The line and the head
   phases are cleared on the way down, as the reverb clears its tail, so turning pitch back up
   cannot replay a tail from before the drop: a bypassed module renders nothing stale and adds
@@ -93,11 +123,12 @@ module's own bypass can be exact arithmetic rather than an approximation (§2.2)
 - **Editor.**   The Modern strip's two rows of five per end become two rows of **six**, because
   twelve rotaries across 620 pixels are about 100 pixels each, still wide enough for a label
   and a value. The window does not grow - still four rotary rows and the type row below them.
-- **Memory, predicted.** 150 ms at 192 kHz stereo is 230,400 bytes (28,800 frames x 2 x 4), and
-  57,600 at 48 kHz. One engine goes from 7,185,632 to 7,416,032 bytes of its 8 MiB, leaving
-  **972,576**; a transition from 14,371,264 to 14,832,064 of 16 MiB, leaving 1,945,152. The
-  measured figure replaces this in §3.1 when the module is built, the way S5b's 273,536
-  replaced its 325,632 prediction.
+- **Memory, measured.** 153,632 bytes at 192 kHz stereo and 38,432 at 48 kHz stereo: one line
+  of the span, `L + W` = 100 ms, plus the delay line's four guard frames, which the prediction
+  of 153,600 and 38,400 did not count. One engine goes from 7,185,632 to 7,339,264 bytes of its
+  8 MiB, leaving **1,049,344**; a transition from 14,371,264 to 14,678,528 of 16 MiB, leaving
+  2,098,688. The prediction was under by exactly the guards' 32 bytes; S5b's missed the other
+  way, charging four lines of the longest length.
 - **CPU.** Two interpolated reads and one crossfade add per frame per channel, about 20
   operations; measured with the rest rather than estimated here.
 
@@ -109,8 +140,16 @@ module's own bypass can be exact arithmetic rather than an approximation (§2.2)
 - **The other modules keep their placement and their numbers.** The existing delay, tap,
   filter and reverb checks all run unchanged; the state figure moves by exactly the two ids'
   160 bytes and nothing else.
-- **The shifter's latency is measured, not asserted.** An impulse through the engaged module
-  at two sample rates reads the delay in frames, and the same impulse at level 0 reads 0.
+- **The shifter's latency is measured, not asserted.** Three things are read off the signal:
+  the delayed dry's impulse arrives at exactly the reported frames (2205 and 4800 at 44.1 and
+  96 kHz); at the peak of its window the module's output is the input from `L` ago, which the
+  check compares against a tone delayed by 2400 frames at 48 kHz and finds a difference of 0;
+  and an impulse's arrivals stay inside the span, so the wet never leaves `L +/- W`. A tone's
+  *phase* is not a probe for the mean, which this slice learned by trying it: the output is two
+  copies at delays either side of `L`, and their phases add as vectors rather than as numbers,
+  so the phase of the mix is not the mean of the two delays. The mean is `L` because the window
+  weights the span symmetrically, and that is a property of the schedule the checks above pin
+  down rather than a figure to be read off a tone.
 - **The ratio is measured on the signal.** A sine at a known frequency through a known interval
   reads the shifted frequency, for one interval up and one down, and a stereo pair of identical
   sines stays coherent (the two channels' outputs agree to the last denormal).
@@ -148,7 +187,26 @@ module's own bypass can be exact arithmetic rather than an approximation (§2.2)
 
 ## 6. Verification
 
-Nothing was built for this record: it changes no source, so nothing was rebuilt or re-run. The
-figures it quotes for the engine, the transition and the state are S5b's measurements, and the
-memory, latency and CPU figures for the shifter are predictions the slice replaces with
-measurements when it lands.
+Writing this record changed no source, so nothing was rebuilt or re-run for it. The figures it
+quoted then for the engine, the transition and the state were S5b's measurements, and the
+memory and latency figures for the shifter were predictions - §2.3 now carries the measured
+ones.
+
+The latency model in §2.2 was re-derived on paper before any shifter code existed, and the
+figures above are that derivation: `L` is the weighted mean of a centred span, which is 2205,
+2400, 4800 and 9600 frames at the four rates.
+
+The core module then landed: `src/Core/PitchShifter.{h,cpp}` and
+`src/Tests/DelayTests/PitchShiftTest.cpp`, with `build/all_build.bat` clean and `DelayTest`
+passing all 110 checks. At 48 kHz it measured: the ratio 1.9977 at +12, 0.5011 at -12 and
+1.4972 at +7 on a 441 Hz tone, the 0.1 % shortfall at +12 being inside the estimator's
+one-hertz bin; the delayed dry's impulse exactly at the reported frames at 44.1 and 96 kHz; the
+module at the peak of its window matching the input delayed by 2400 frames with a difference of
+0; an impulse's arrivals running 300..4500 frames of the 4800-frame span at +12 and 599..4201
+at -12; the channels identical to the bit; level 0 adding nothing and leaving the input
+untouched, with no stale tail on re-engagement, and half the level a quarter of the shifted
+energy; the buffer 153,632 bytes at 192 kHz stereo; and
+0 allocations over 64 blocks of processFrame(). The peak check found two things worth keeping:
+the head phase has to accumulate in double - in single precision it landed about two samples
+off `L` after one sweep - and a mix of two interpolated reads stays inside the input's own
+range, measured at 0.9995 of full scale on noise at both ends of the shift.
