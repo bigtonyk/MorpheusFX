@@ -476,6 +476,50 @@ int main()
         }
         check(modernControls, "every Modern id has a control on both ends");
 
+        // Six rotaries a row make each cell about a hundred pixels wide, so every Modern label has
+        // to fit the one it is drawn in. The editor's own floor is the threshold, not full size: a
+        // label is allowed to shrink to 75 % of its font and is clipped below it, so the figure to
+        // pin is the scale the text needs against that floor, read off the label rather than
+        // repeated here. Nothing else in the suite reads text width.
+        bool labelsFit = true;
+        juce::String tightest;
+        float tightestScale = 1.0e9f;
+        float tightestFloor = 0.0f;
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id : PluginProcessor::kModernParameters)
+            {
+                if (id == MorphFX::ParameterId::FilterType)
+                {
+                    continue;  // a chooser, whose label spans a row of its own
+                }
+                auto* const label = dynamic_cast<juce::Label*>(editor.findChildWithID(
+                    PluginProcessor::programParameterId(id, side) + "Label"));
+                if (label == nullptr)
+                {
+                    labelsFit = false;  // the strip stopped drawing a label the suite can measure
+                    continue;
+                }
+
+                const float textWidth =
+                    juce::GlyphArrangement::getStringWidth(label->getFont(), label->getText());
+                // Zero for a label with no text, so that fails too instead of dividing by it.
+                const float scale =
+                    textWidth > 0.0f ? static_cast<float>(label->getWidth()) / textWidth : 0.0f;
+                if (scale < tightestScale)
+                {
+                    tightestScale = scale;
+                    tightestFloor = label->getMinimumHorizontalScale();
+                    tightest = label->getText();
+                }
+                labelsFit = labelsFit && scale >= label->getMinimumHorizontalScale();
+            }
+        }
+        std::printf("modern labels: tightest \"%s\" needs %.2f of its font width (floor %.2f)\n",
+                    tightest.toRawUTF8(), static_cast<double>(tightestScale),
+                    static_cast<double>(tightestFloor));
+        check(labelsFit, "every Modern label fits the cell it is drawn in");
+
         // The filter type is the one Modern id that is not a dial: a rot named Filter Type
         // would show 0, 1 or 2, so it is a chooser of the three names instead (S5a).
         auto* const typeChooser = dynamic_cast<juce::ComboBox*>(editor.findChildWithID(

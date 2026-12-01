@@ -402,6 +402,9 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     // of a panel at 11 px, and this keeps the layout honest if a name gets longer.
     control.label.setMinimumHorizontalScale(0.75f);
     control.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    // The label takes the control's id with a suffix, so a check finds the text the way it finds
+    // the slider - which is how the strip's labels are measured against the cells they sit in.
+    control.label.setComponentID(parameterId + "Label");
     addAndMakeVisible(control.label);
 
     control.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
