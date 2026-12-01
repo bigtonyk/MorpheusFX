@@ -172,6 +172,43 @@ target_link_libraries(MorphFXHostCheck PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+# The listening rig for D5's pitch comparison. That comparison is a person's job, so the target
+# exists to hand them matched renders rather than to assert anything, and it is the only place
+# the build touches a third-party DSP library: this option off means the plugin and every check
+# fetch and compile nothing new. On, it fetches signalsmith-stretch (MIT) at a pinned tag.
+option(MORPHFX_LISTENING_RIG "Build MorphFXShiftCompare, which fetches signalsmith-stretch" OFF)
+
+if(MORPHFX_LISTENING_RIG)
+    include(FetchContent)
+    FetchContent_Declare(
+        signalsmith_stretch
+        GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+        GIT_TAG 1.4.0
+        GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(signalsmith_stretch)
+
+    juce_add_console_app(MorphFXShiftCompare PRODUCT_NAME "MorphFXShiftCompare")
+
+    target_sources(MorphFXShiftCompare PRIVATE Tools/ShiftCompare.cpp)
+
+    target_compile_definitions(MorphFXShiftCompare PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+
+    if(MSVC)
+        # The challenger's template instantiation is large; this is the flag its own CMake sets.
+        target_compile_options(MorphFXShiftCompare PRIVATE /bigobj)
+    endif()
+
+    target_link_libraries(MorphFXShiftCompare PRIVATE
+        MorphFXCore
+        signalsmith-stretch
+        juce::juce_audio_formats
+        PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+endif()
+
 target_link_libraries(MorphFXPresetCheck PRIVATE
     MorphFXCore
     MorphFXPresetSeeds
