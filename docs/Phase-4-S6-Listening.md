@@ -6,6 +6,11 @@ every number the suite reports is about the signal's frequency, latency or level
 question is whether it sounds acceptable in a patch. That is a person's job, and §5 item 1 says
 so.
 
+A prepared session is already in `listening/D5`: the two sources, the seven settings rendered
+through both shifters, an empty copy of §7's sheet with the pair numbers filled in, and the key
+kept aside for after the rows are written. `listening/D5/README.md` is the run order, and
+`listening/D5/sources/PROVENANCE.md` cites the public-domain recordings behind the material.
+
 This record is the setup for that job and nothing else. It fixes the material to bring, the
 settings worth comparing, one frozen patch, a rig that renders both shifters for the same
 material at the same setting and level, and a sheet to write the answer on. It does not prefer
@@ -135,7 +140,8 @@ At -12 st that walk is several cents deep. The tone's period inside a sweep wand
 216.91 and 217.63 samples against the ratio's own 217.69 - a swing of about six cents at the
 sweep's rate, five times a second there. A held note is therefore the material that shows this:
 the ratio is exact, and what a listener hears is a slow waver whose depth depends on where the
-note's partials sit against the comb. §6 asks for that listen.
+note's partials sit against the comb. §6 asks for that listen; which frequencies it lands on
+and how to place a patch around them are in `Phase-4-S6-Pitch-Patch-Notes.md`.
 
 ## 4. The settings worth comparing
 
