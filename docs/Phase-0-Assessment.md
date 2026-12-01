@@ -59,15 +59,19 @@ Assessment and gate documents:
 
 ## Source inventory (verified)
 
-| Path | Contents |
-| --- | --- |
-| `src/Core/CoreEngine.{h,cpp}` | Host-independent engine: two delay paths, bounded self and cross feedback, morph crossfade, LFO routed to delay-A time, filter in the chain, block chunking |
-| `src/Core/DelayLine.{h,cpp}` | Interleaved, channel-aware delay line (≤ 2 channels, 2 s maximum); linear interpolated `readSample()` plus `pushFrame()`; wet output only |
-| `src/Core/Filter.{h,cpp}` | Per-channel Direct Form I resonant biquad, low-pass or high-pass, coefficient changes preserve state |
-| `src/Core/LFO.{h,cpp}` | Sine / triangle / square LFO writing to its own buffer |
-| `src/Core/MathConstants.h` | `inline constexpr float kPi` (MSVC does not expose `M_PI` from `<cmath>`) |
-| `src/Tests/DelayTests/` | `main_DelayTest.cpp`, `DelayLineTest.cpp`, `TestSupport.h` (`CHECK` / `CHECK_NEAR` harness), `AllocationProbe.{h,cpp}` |
-| `src/Tests/Benchmark/` | `Benchmark.cpp`, three-case offline CPU benchmark |
+- **`src/Core/CoreEngine.{h,cpp}`** - Host-independent engine: two delay paths, bounded self
+  and cross feedback, morph crossfade, LFO routed to delay-A time, filter in the chain, block
+  chunking.
+- **`src/Core/DelayLine.{h,cpp}`** - Interleaved, channel-aware delay line (≤ 2 channels, 2 s
+  maximum); linear interpolated `readSample()` plus `pushFrame()`; wet output only.
+- **`src/Core/Filter.{h,cpp}`** - Per-channel Direct Form I resonant biquad, low-pass or
+  high-pass, coefficient changes preserve state.
+- **`src/Core/LFO.{h,cpp}`** - Sine / triangle / square LFO writing to its own buffer.
+- **`src/Core/MathConstants.h`** - `inline constexpr float kPi` (MSVC does not expose `M_PI`
+  from `<cmath>`).
+- **`src/Tests/DelayTests/`** - `main_DelayTest.cpp`, `DelayLineTest.cpp`, `TestSupport.h`
+  (`CHECK` / `CHECK_NEAR` harness), `AllocationProbe.{h,cpp}`.
+- **`src/Tests/Benchmark/`** - `Benchmark.cpp`, three-case offline CPU benchmark.
 
 There are no JUCE, VST3 or host headers anywhere in the source tree, and
 `MorphFXCore` links no audio framework. The duplicate, unbuildable stubs that once sat
@@ -98,15 +102,14 @@ revisiting at the first release gate.
 
 ## Compiler, build tools and SDK status (verified)
 
-| Item | Value |
-| --- | --- |
-| Compiler | MSVC 19.50.35728.0 (toolset 14.50.35717), x64 |
-| Environment setup | `vcvars64.bat` from the Visual Studio 18 **BuildTools** install; the Community install's `vcvars64.bat` does not provide `cl.exe` on this machine |
-| CMake | 4.2.3-msvc3, shipped with Visual Studio 18 BuildTools; **not on `PATH`** |
-| Generator | Ninja (also shipped with the BuildTools install) |
-| C++ standard | C++20, extensions off, confirmed by a clean build |
-| IDE | Not configured; command-line CMake and Ninja only |
-| Windows SDK | Present through the BuildTools install |
+- **Compiler** - MSVC 19.50.35728.0 (toolset 14.50.35717), x64.
+- **Environment setup** - `vcvars64.bat` from the Visual Studio 18 **BuildTools** install; the
+  Community install's `vcvars64.bat` does not provide `cl.exe` on this machine.
+- **CMake** - 4.2.3-msvc3, shipped with Visual Studio 18 BuildTools; **not on `PATH`**.
+- **Generator** - Ninja (also shipped with the BuildTools install).
+- **C++ standard** - C++20, extensions off, confirmed by a clean build.
+- **IDE** - Not configured; command-line CMake and Ninja only.
+- **Windows SDK** - Present through the BuildTools install.
 
 Because CMake is not on `PATH`, the commands below assume either a `PATH` entry for
 `...\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` (plus `...\CMake\Ninja`)
