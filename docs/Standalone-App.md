@@ -11,8 +11,8 @@ committed, and separates what was measured from what the code only implies.
 The generated application is a `juce::StandaloneFilterWindow`, and its `StandalonePluginHolder`
 opens the audio device in the holder's constructor - before any window exists. A device can take
 seconds to open; the Realtek output on the development machine needed about five. Until the
-driver returns there is no window at all, so a launch reads as a hung program: the editor and the
-device come up together, and the editor is only shown once both have. That is the whole
+driver returns there is no window at all, so a launch reads as a hung program: the editor and
+the device come up together, and the editor is only shown once both have. That is the whole
 complaint this file answers.
 
 The custom application keeps the same parts and reorders them. The frame is built, filled with
@@ -22,15 +22,16 @@ message thread.
 
 What it does not keep: the state file chooser, "reset to default state", the input mute button
 and the remembered window position. None of them is needed to open the editor or make sound, and
-each would add ownership the app otherwise does not have - `moreThanOneInstanceAllowed()` returns
-true and `anotherInstanceStarted()` does nothing, so there is no second instance to hand state to.
+each would add ownership the app otherwise does not have - `moreThanOneInstanceAllowed()`
+returns true and `anotherInstanceStarted()` does nothing, so there is no second instance to
+hand state to.
 
 ## How a launch goes
 
 `initialise()` creates the `ApplicationProperties` before anything else, with application name
 `MorphFX`, suffix `.settings` and an empty `folderName`. JUCE falls back to the application name
-for the folder, so on Windows the file is `%APPDATA%\MorphFX\MorphFX.settings` - the same one the
-generated application wrote, which is what lets an existing settings file carry over.
+for the folder, so on Windows the file is `%APPDATA%\MorphFX\MorphFX.settings` - the same one
+the generated application wrote, which is what lets an existing settings file carry over.
 
 Then, in order:
 
@@ -46,8 +47,8 @@ Then, in order:
 - `addAudioCallback(&m_player)` before `initialise()`, because the callback has to be registered
   before a device can call it.
 - `initialise()` with the processor's main-bus channel counts as both minimum and maximum, the
-  saved `audioSetup` XML as its preferred setup (a null pointer on a first run), `selectDefaultDeviceOnFailure`
-  true, and no separate saved state or device object.
+  saved `audioSetup` XML as its preferred setup (a null pointer on a first run),
+  `selectDefaultDeviceOnFailure` true, and no separate saved state or device object.
 - `setProcessor()` only after `initialise()` returns: the player reads the sample rate and block
   size from the device, and its callback asserts that a device is current, so assigning the
   processor before the open would trip that assert.
@@ -97,8 +98,8 @@ the default device. A first run therefore has no XML to save from that call and 
 `audioSetup`, which the next launch then read as "no preference" and ignored: the device was
 never remembered until someone opened the dialog. Reading the live device instead means the
 default device of a first run is saved like any other, and only a launch where
-`getCurrentAudioDevice()` is null leaves the previous value untouched - a run with no device open
-has nothing better to say than the last one that did.
+`getCurrentAudioDevice()` is null leaves the previous value untouched - a run with no device
+open has nothing better to say than the last one that did.
 
 ## What was checked
 
@@ -107,11 +108,11 @@ On the running application, not in a test:
 - The window appears with its editor, before the device opens; the Options button opens the menu
   and the Audio/MIDI Settings dialog, and both close.
 - Selecting DirectSound in the dialog, closing the app and relaunching brought DirectSound back
-  with 44100 Hz and 2560 samples - read from the dialog after the relaunch, and matching what was
-  chosen before it.
+  with 44100 Hz and 2560 samples - read from the dialog after the relaunch, and matching what
+  was chosen before it.
 - The settings file then carried a `DEVICESETUP` element with the attributes above rather than
-  an empty value. The machine was returned to Windows Audio at 48000 Hz and 480 samples afterwards,
-  so the saved setup is now that device; a later launch restores it.
+  an empty value. The machine was returned to Windows Audio at 48000 Hz and 480 samples
+  afterwards, so the saved setup is now that device; a later launch restores it.
 - The program box can be driven without a mouse. UI Automation exposes the box's invoke action
   and the popup's rows as menu items, and invoking a row is a pick. From Init, choosing
   Slapback changed seventeen of the thirty-five rotaries; choosing Init again put all
@@ -123,4 +124,5 @@ On the running application, not in a test:
 
 Not checked: the file has no automated test - `HostCheck` drives the VST3 and never constructs
 this application - and the device-open delay was observed, not timed per driver. The five-second
-figure above is from the development machine's Realtek output at the time the window was written.
+figure above is from the development machine's Realtek output at the time the window was
+written.
