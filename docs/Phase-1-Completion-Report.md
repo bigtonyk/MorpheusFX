@@ -49,12 +49,15 @@ adding that directory to `PATH` or invoking it by full path.
 
 22 files changed, +1603 / −517 across four commits.
 
-| Commit | Scope |
-| --- | --- |
-| `ccd31aa` build: repair the CMake graph and Phase 1 compile errors | Root/`src/Core`/`src/Tests` `CMakeLists.txt`, removal of the orphan `src/Dsp/*` stubs, `.gitignore`, `src/Core/MathConstants.h`, compile fixes in `LFO.cpp` |
-| `169b68e` core: give the engine a real delay signal path | `DelayLine.{h,cpp}`, `Filter.{h,cpp}`, `CoreEngine.{h,cpp}` rewritten |
-| `c05af90` tests: replace the stale delay tests with behavioural coverage | `src/Tests/DelayTests/*` rewritten, new `TestSupport.h` |
-| `d5549eb` tests: add allocation instrumentation and a CPU benchmark | `AllocationProbe.{h,cpp}`, `src/Tests/Benchmark/*`, test-probe wiring |
+- **`ccd31aa` build: repair the CMake graph and Phase 1 compile errors** -
+  Root/`src/Core`/`src/Tests` `CMakeLists.txt`, removal of the orphan `src/Dsp/*` stubs,
+  `.gitignore`, `src/Core/MathConstants.h`, compile fixes in `LFO.cpp`.
+- **`169b68e` core: give the engine a real delay signal path** - `DelayLine.{h,cpp}`,
+  `Filter.{h,cpp}`, `CoreEngine.{h,cpp}` rewritten.
+- **`c05af90` tests: replace the stale delay tests with behavioural coverage** -
+  `src/Tests/DelayTests/*` rewritten, new `TestSupport.h`.
+- **`d5549eb` tests: add allocation instrumentation and a CPU benchmark** -
+  `AllocationProbe.{h,cpp}`, `src/Tests/Benchmark/*`, test-probe wiring.
 
 ---
 
@@ -330,19 +333,27 @@ trade for halving the cost.
 
 ## 8. Acceptance criteria
 
-| Criterion (Phase-1 doc) | Status | Evidence |
-| --- | --- | --- |
-| Clean build from documented commands | Pass | §4, configure and build exit 0 in Debug and Release |
-| Unit tests pass | Pass | §5 and §15, 26/26, exit 0 in Debug and Release |
-| Mono/stereo processing behaves as documented | Pass | Filter stereo/mono checks, engine stereo isolation |
-| Delay impulse timing within stated tolerance | Pass | Peak at sample 4410 (44.1 kHz) and 9600 (96 kHz), exact |
-| Feedback bounded under worst-case tests | Pass | 200 000 frames, max &#124;out&#124; 0.845, finite, clamped |
-| LFO frequency and phase tests pass | Pass | All three shapes sine-aligned and checked at the quarter points; rate within 0.01% at 44.1/48/88.2/96/192 kHz (§15) |
-| Parameter smoothing avoids discontinuities | Pass | Per-parameter linear ramps; ramp length, slew bound and retarget are tested (§14) |
-| Works across supported sample rates and variable blocks | Pass | 100 ms echo onset exact at 44.1/48/88.2/96/192 kHz, including a re-prepare to 192 kHz, plus variable blocks in one call and in slices (§15) |
-| Allocation instrumentation shows none in `process()` | Pass | §6, 0 over 64 blocks with a probe self-check |
-| CPU baseline recorded on identified hardware | Pass | §7, with the variance caveat |
-| No audio-framework dependency in the core library | Pass | `MorphFXCore` links no JUCE/VST3/host code |
+- **Clean build from documented commands** (Pass) - §4, configure and build exit 0 in Debug
+  and Release.
+- **Unit tests pass** (Pass) - §5 and §15, 26/26, exit 0 in Debug and Release.
+- **Mono/stereo processing behaves as documented** (Pass) - Filter stereo/mono checks, engine
+  stereo isolation.
+- **Delay impulse timing within stated tolerance** (Pass) - Peak at sample 4410 (44.1 kHz) and
+  9600 (96 kHz), exact.
+- **Feedback bounded under worst-case tests** (Pass) - 200 000 frames, max &#124;out&#124;
+  0.845, finite, clamped.
+- **LFO frequency and phase tests pass** (Pass) - All three shapes sine-aligned and checked at
+  the quarter points; rate within 0.01% at 44.1/48/88.2/96/192 kHz (§15).
+- **Parameter smoothing avoids discontinuities** (Pass) - Per-parameter linear ramps; ramp
+  length, slew bound and retarget are tested (§14).
+- **Works across supported sample rates and variable blocks** (Pass) - 100 ms echo onset exact
+  at 44.1/48/88.2/96/192 kHz, including a re-prepare to 192 kHz, plus variable blocks in one
+  call and in slices (§15).
+- **Allocation instrumentation shows none in `process()`** (Pass) - §6, 0 over 64 blocks with
+  a probe self-check.
+- **CPU baseline recorded on identified hardware** (Pass) - §7, with the variance caveat.
+- **No audio-framework dependency in the core library** (Pass) - `MorphFXCore` links no
+  JUCE/VST3/host code.
 
 ---
 
@@ -372,16 +383,30 @@ morphing); they were closed in the Phase 1.5 pass (§14).
 
 ## 10. Architecture deviations
 
-| Deviation | Reason |
-| --- | --- |
-| Core modules live in `src/Core/` rather than `src/DSP/<Module>/` (`Architecture.md` §5) | The Phase 1 tree had the real sources in `src/Core` and duplicate, unbuildable stubs under `src/Dsp`. One home per module was required, so the stubs were deleted. Splitting into `src/DSP` is a mechanical move to do when modules multiply. |
-| No effect graph; the two paths are hard-wired in the engine | Phase 1 explicitly forbids an arbitrary graph engine ("Do not add an arbitrary graph engine in this phase"). |
-| `DelayLine` outputs the wet signal only; dry/wet mixing lives in the engine | Separating the module from the mix policy is what makes the delay timing testable to the sample, and it keeps the module reusable for multi-tap and modulated use in later phases. |
-| `DelayLine` enforces a one-sample minimum delay | A frame cannot be read in the same sample it is written; this keeps the read causal without a special case at 0 ms. |
-| Feedback ceilings hard-coded (0.9 per gain, &#124;self&#124;+&#124;cross&#124; ≤ 0.95, output clamp 4.0) | The Phase 1 spec requires bounded feedback and output protection; making them parameters belongs with the parameter system (task 4). |
-| Test executable is `DelayTest`, not `DspTestHost`; no `Benchmark --report=csv` | The Phase 0 document's command list described targets that were never created. The names here match what exists; `docs/Phase-0-Assessment.md` was corrected against the tree in the Phase 1.5 pass (§14). |
-| New public API: `setFeedbackA/B`, `setCrossFeedback`, `setModulationDepth`, `Filter::setChannels`, channel-count arguments on `initialize()` | Required by the acceptance criteria (bounded feedback, channel handling, LFO routed to something); no API existed for them. |
-| `src/Core/MathConstants.h` added | MSVC does not expose `M_PI` from `<cmath>` without `_USE_MATH_DEFINES`; a `constexpr` constant is portable and keeps the formulas unchanged. |
+- **Core modules live in `src/Core/` rather than `src/DSP/<Module>/` (`Architecture.md` §5)**
+  - The Phase 1 tree had the real sources in `src/Core` and duplicate, unbuildable stubs under
+  `src/Dsp`. One home per module was required, so the stubs were deleted. Splitting into
+  `src/DSP` is a mechanical move to do when modules multiply.
+- **No effect graph; the two paths are hard-wired in the engine** - Phase 1 explicitly forbids
+  an arbitrary graph engine ("Do not add an arbitrary graph engine in this phase").
+- **`DelayLine` outputs the wet signal only; dry/wet mixing lives in the engine** - Separating
+  the module from the mix policy is what makes the delay timing testable to the sample, and it
+  keeps the module reusable for multi-tap and modulated use in later phases.
+- **`DelayLine` enforces a one-sample minimum delay** - A frame cannot be read in the same
+  sample it is written; this keeps the read causal without a special case at 0 ms.
+- Feedback ceilings hard-coded (0.9 per gain, &#124;self&#124;+&#124;cross&#124; ≤ 0.95,
+  output clamp 4.0) - The Phase 1 spec requires bounded feedback and output protection; making
+  them parameters belongs with the parameter system (task 4).
+- **Test executable is `DelayTest`, not `DspTestHost`; no `Benchmark --report=csv`** - The
+  Phase 0 document's command list described targets that were never created. The names here
+  match what exists; `docs/Phase-0-Assessment.md` was corrected against the tree in the Phase
+  1.5 pass (§14).
+- New public API: `setFeedbackA/B`, `setCrossFeedback`, `setModulationDepth`,
+  `Filter::setChannels`, channel-count arguments on `initialize()` - Required by the
+  acceptance criteria (bounded feedback, channel handling, LFO routed to something); no API
+  existed for them.
+- **`src/Core/MathConstants.h` added** - MSVC does not expose `M_PI` from `<cmath>` without
+  `_USE_MATH_DEFINES`; a `constexpr` constant is portable and keeps the formulas unchanged.
 
 ---
 
@@ -523,17 +548,21 @@ thin wrappers over this layer, so existing callers keep exact behaviour.
 
 ### 14.5 Tests added
 
-| Test | Proves |
-| --- | --- |
-| Metadata | 11 ids, id equals slot, unique non-empty names, well-formed ranges, `Count` rejected |
-| Normalisation | Normalised mid-point is 0.5 and the round trip returns the original |
-| Clamping / NaN / unknown ids | Range clamping, NaN falls back to the default, unknown id returns false |
-| `SmoothedValue` ramp | Zero smoothing steps, 441-sample ramp is monotonic, bounded slew, no overshoot, retarget mid-ramp |
-| Engine ramp | A live morph change ramps over 1323 samples and lands exactly on the target |
-| Feedback ramp | `|self| + |cross|` never exceeds 0.95 while both gains ramp |
-| Prepare / reset | Parameter values survive `prepare()` and `reset()` and are used immediately |
-| `setParameter` allocations | 22 parameter updates allocate nothing |
-| Concurrent writer | 512 blocks processed while a writer thread made ~300 000 parameter updates: output finite and inside the clamp |
+- **Metadata** - 11 ids, id equals slot, unique non-empty names, well-formed ranges, `Count`
+  rejected.
+- **Normalisation** - Normalised mid-point is 0.5 and the round trip returns the original.
+- **Clamping / NaN / unknown ids** - Range clamping, NaN falls back to the default, unknown id
+  returns false.
+- **`SmoothedValue` ramp** - Zero smoothing steps, 441-sample ramp is monotonic, bounded slew,
+  no overshoot, retarget mid-ramp.
+- **Engine ramp** - A live morph change ramps over 1323 samples and lands exactly on the
+  target.
+- **Feedback ramp** - `|self| + |cross|` never exceeds 0.95 while both gains ramp.
+- **Prepare / reset** - Parameter values survive `prepare()` and `reset()` and are used
+  immediately.
+- **`setParameter` allocations** - 22 parameter updates allocate nothing.
+- **Concurrent writer** - 512 blocks processed while a writer thread made ~300 000 parameter
+  updates: output finite and inside the clamp.
 
 ### 14.6 Results
 
@@ -573,11 +602,21 @@ median of five runs at a fixed power plan.
 
 The two coverage gaps the Phase 1 gate left open are now tested.
 
-| Test | Location | What it establishes |
-| --- | --- | --- |
-| `test_lfo_rate_and_phase` | `DelayLineTest.cpp` | Sine and triangle both hit 0, +1, 0 and −1 at the start and quarter points; the square is +1 through the sine's positive half and flips at the half period; `setPhase` starts the sine at its peak and reaches zero a quarter period later; 5 Hz measures within 0.01% from crossing intervals at 44.1, 48, 88.2, 96 and 192 kHz; triangle and square reach full scale with half-period intervals within 2 samples |
-| `test_engine_processes_blocks_larger_than_prepared` | `main_DelayTest.cpp` | A 1000-frame call on a 256-frame prepared size is bit-identical to the same audio in 97-frame slices (max difference 0), with delays short enough that the window contains echoes and a guard that the reference output is not silent; an impulse through one 8192-frame call peaks at sample 4410; the chunked call allocates nothing |
-| `test_engine_timing_across_supported_sample_rates` | `main_DelayTest.cpp` | A 100 ms echo starts on exactly sample rate/10 at 44.1, 48, 88.2, 96 and 192 kHz; an engine re-prepared from 44.1 to 192 kHz keeps the delay and lands at 19200; block splitting at 192 kHz (128-frame prepared size, 1000-frame call) is bit-identical to 61-frame slices |
+- **`test_lfo_rate_and_phase`** (`DelayLineTest.cpp`) - Sine and triangle both hit 0, +1, 0
+  and −1 at the start and quarter points; the square is +1 through the sine's positive half
+  and flips at the half period; `setPhase` starts the sine at its peak and reaches zero a
+  quarter period later; 5 Hz measures within 0.01% from crossing intervals at 44.1, 48, 88.2,
+  96 and 192 kHz; triangle and square reach full scale with half-period intervals within 2
+  samples.
+- **`test_engine_processes_blocks_larger_than_prepared`** (`main_DelayTest.cpp`) - A
+  1000-frame call on a 256-frame prepared size is bit-identical to the same audio in 97-frame
+  slices (max difference 0), with delays short enough that the window contains echoes and a
+  guard that the reference output is not silent; an impulse through one 8192-frame call peaks
+  at sample 4410; the chunked call allocates nothing.
+- **`test_engine_timing_across_supported_sample_rates`** (`main_DelayTest.cpp`) - A 100 ms
+  echo starts on exactly sample rate/10 at 44.1, 48, 88.2, 96 and 192 kHz; an engine
+  re-prepared from 44.1 to 192 kHz keeps the delay and lands at 19200; block splitting at 192
+  kHz (128-frame prepared size, 1000-frame call) is bit-identical to 61-frame slices.
 
 An earlier revision of this section recorded the triangle and square as inverted
 relative to the sine. Only the triangle was: it started at +1, a quarter cycle ahead of
