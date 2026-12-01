@@ -114,6 +114,18 @@ void test_reverb_memory_matches_the_measurement();
 void test_reverb_may_stand_alone();
 void test_reverb_stays_bounded();
 
+// Defined in PitchShiftTest.cpp.
+void test_pitch_reports_the_engaged_latency();
+void test_pitch_shift_ratio_is_measured();
+void test_pitch_unity_is_the_reported_delay();
+void test_pitch_peak_of_the_window_is_the_reported_delay();
+void test_pitch_stereo_is_coherent();
+void test_pitch_impulse_stays_inside_the_span();
+void test_pitch_level_blends_and_bypasses();
+void test_pitch_process_makes_no_allocations();
+void test_pitch_memory_matches_the_measurement();
+void test_pitch_stays_bounded();
+
 int g_testFailures = 0;
 
 namespace {
@@ -596,6 +608,17 @@ int main() {
     test_reverb_memory_matches_the_measurement();
     test_reverb_may_stand_alone();
     test_reverb_stays_bounded();
+
+    test_pitch_reports_the_engaged_latency();
+    test_pitch_shift_ratio_is_measured();
+    test_pitch_unity_is_the_reported_delay();
+    test_pitch_peak_of_the_window_is_the_reported_delay();
+    test_pitch_stereo_is_coherent();
+    test_pitch_impulse_stays_inside_the_span();
+    test_pitch_level_blends_and_bypasses();
+    test_pitch_process_makes_no_allocations();
+    test_pitch_memory_matches_the_measurement();
+    test_pitch_stays_bounded();
 
     test_morph_configuration();
     test_parameter_interpolation_policies();
