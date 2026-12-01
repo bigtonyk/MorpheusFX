@@ -122,18 +122,24 @@ the table.
 
 ### Fields
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `schema` | string | Always `morphfx-engine-preset`. A reader refuses any other name, so a random JSON file cannot be mistaken for a preset. |
-| `version` | integer | `6` for documents this build writes; `1` to `5` are read and translated. See "Versioning" below. |
-| `mode` | string | `classic`. The Modern mode is not built; a document naming another mode is refused rather than guessed at. |
-| `morph.position` | number | The morph position, 0 (all A) to 1 (all B). |
-| `morph.curve` | number | The morph curve, 0 to 1, as the engine's curve control stores it. |
-| `morph.durationMs` | number | A timed move's duration in milliseconds, 1 to 30000. |
-| `parameters.a`, `parameters.b` | object | One program configuration per morph end. |
-| `<side><id>` | number | One parameter's engine value. `<side>` is `a` or `b`; `<id>` is the numeric `MorphFX::ParameterId`. |
-| `matrix.a`, `matrix.b` | array | One end's modulation cells. Only cells that exist are written; an empty array is a patch that routes nothing. |
-| `source`, `destination`, `depth` | integer, integer, number | One cell: the source's row (0 LFO 1, 1 LFO 2, 2 envelope), the destination's `EnvelopeDestination` value (1-8), and the share of that destination's span (-1 to 1, signed). |
+- **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
+  a random JSON file cannot be mistaken for a preset.
+- **`version`** (integer) - `6` for documents this build writes; `1` to `5` are read and
+  translated. See "Versioning" below.
+- **`mode`** (string) - `classic`. The Modern mode is not built; a document naming another
+  mode is refused rather than guessed at.
+- **`morph.position`** (number) - The morph position, 0 (all A) to 1 (all B).
+- **`morph.curve`** (number) - The morph curve, 0 to 1, as the engine's curve control stores
+  it.
+- **`morph.durationMs`** (number) - A timed move's duration in milliseconds, 1 to 30000.
+- **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end.
+- **`<side><id>`** (number) - One parameter's engine value. `<side>` is `a` or `b`; `<id>` is
+  the numeric `MorphFX::ParameterId`.
+- **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
+  written; an empty array is a patch that routes nothing.
+- **`source`, `destination`, `depth`** (integer, integer, number) - One cell: the source's row
+  (0 LFO 1, 1 LFO 2, 2 envelope), the destination's `EnvelopeDestination` value (1-8), and the
+  share of that destination's span (-1 to 1, signed).
 
 ### Values and ids
 
@@ -208,13 +214,17 @@ one bad value cannot leave a half-imported pair.
 
 ## What a preset deliberately does not carry
 
-| Absent | Why |
-| --- | --- |
-| Register bank and the A/B pairing | Project state, not the pair. A preset is portable between instances that have different banks. |
-| Program name and index | Ten factory programs share the same values, and the numbering is the build's. The host's program index is left alone by an import. |
-| Tempo and echo divisions | This build's divisions are factory-row data written by `Program::divisions`; there is no per-instance sync setting to persist. The delays a preset stores are absolute milliseconds, so the pair sounds the same at any tempo. If a tempo-synced parameter is added later, the field that says so is a schema change (see below). |
-| UI state, window size, selected controls | Not the sound. |
-| Audio buffers, DSP state | A preset describes configuration; a delay tail is transient. |
+- **Register bank and the A/B pairing** - Project state, not the pair. A preset is portable
+  between instances that have different banks.
+- **Program name and index** - Ten factory programs share the same values, and the numbering
+  is the build's. The host's program index is left alone by an import.
+- **Tempo and echo divisions** - This build's divisions are factory-row data written by
+  `Program::divisions`; there is no per-instance sync setting to persist. The delays a preset
+  stores are absolute milliseconds, so the pair sounds the same at any tempo. If a
+  tempo-synced parameter is added later, the field that says so is a schema change (see
+  below).
+- **UI state, window size, selected controls** - Not the sound.
+- **Audio buffers, DSP state** - A preset describes configuration; a delay tail is transient.
 
 ## Import and export in the adapter
 
@@ -320,4 +330,4 @@ rather than audio:
 - **HaloLoop.** The bridge, its C ABI and its own reader are Phase 5. This document is the
   shared contract; there is no second implementation to test for agreement yet.
 - **A preset browser or a factory preset library.** The editor has file import/export only.
-- **Tempo-synced presets.** Not expressible in this version; see the table above.
+- **Tempo-synced presets.** Not expressible in this version; see the list above.
