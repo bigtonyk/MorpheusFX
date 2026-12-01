@@ -87,6 +87,15 @@ arithmetic rather than an approximation.
   delayed by the same `L`, which is where the wet's arrivals are centred - a mix of dry against
   a wet whose mean is 50 ms later would be a slapback, not a mix. Both of those are the
   module's outputs: shifted, and delayed dry.
+- **The delay paths hear a blend, not the raw input.** What they read is
+  `(1 - level) * delayed dry + shifted`, so 0 hands them the input exactly as it arrived - which
+  is what keeps an untouched patch bit-identical - and 1 hands them the shifted signal alone.
+  The module's own output is already scaled by the level, so the two weights sum to 1 and a
+  level of 0.5 at a shift of 0 is the same signal as a level of 1: the crossfade decides how
+  much of the shift the echoes hear, not whether they hear anything. It is equal-gain rather
+  than equal-power, so a partial level over decorrelated content sits about 3 dB down; that is
+  the shape an amount control wants, and it is a property of the signal rather than a figure a
+  check reads.
 - **Returning to 0 clears the state once and disengages the latency.** The line and the head
   phases are cleared on the way down, as the reverb clears its tail, so turning pitch back up
   cannot replay a tail from before the drop: a bypassed module renders nothing stale and adds
@@ -156,12 +165,12 @@ arithmetic rather than an approximation.
 
 ## 4. Order of work
 
-1. **Core.** `PitchShifter` next to `ReverbNetwork`: its own line, `setSemitones`, `setLevel`,
-   `processFrame`, a prepared latency query and a buffer-bytes query, with the engine owning
-   nothing of it but the call.
-2. **Engine pass.** The module runs first, over the block, before the delay paths read their
-   input; its delayed dry replaces the engine's dry copy for the final mix; its latency is the
-   engine's latency.
+1. **Core - done.** `PitchShifter` next to `ReverbNetwork`: its own line, `setSemitones`,
+   `setLevel`, `processFrame`, a prepared latency query and a buffer-bytes query, with the
+   engine owning nothing of it but the call.
+2. **Engine pass - done.** The module runs first, over the block, before the delay paths read
+   their input; its delayed dry replaces the engine's dry copy for the final mix; its latency
+   is the engine's latency. §6 carries both steps' figures.
 3. **Ids, module type, schema.** Two parameter ids, `ModuleType::Pitch`, preset version 7 with
    the version-6 translation.
 4. **Adapter.** The `AsyncUpdater` latency path, `setLatencySamples` in `prepareToPlay` for the
@@ -179,7 +188,12 @@ arithmetic rather than an approximation.
 2. **Engaging pitch mid-stream moves the host's compensation by `L`.** A project that toggles it
    on and off sees the track move each time. That is the price of not imposing latency on
    everyone; if it turns out to be the wrong trade, the alternative is in §2.2 and costs every
-   project the same `L`.
+   project the same `L`. It also costs the dry: a bypassed module never writes its line and
+   clears it on the way down, so for the first `L` after engaging there is nothing under the
+   read and the delayed dry is silence until the input reaches it. That follows from those two
+   facts rather than from a measurement, and it is the thing to listen for under a morph, whose
+   ramp leaves 0 while the line is still filling. A dry that faded across the engage would hide
+   it, at the cost of the alignment §2.2 chose.
 3. **Out of scope for this slice:** formant preservation, per-channel detune or a third head,
    and reversal. Each is a different module rather than another setting.
 4. **No Classic program carries pitch**, per the DSP specification, so the factory table, the
@@ -210,3 +224,24 @@ energy; the buffer 153,632 bytes at 192 kHz stereo; and
 the head phase has to accumulate in double - in single precision it landed about two samples
 off `L` after one sweep - and a mix of two interpolated reads stays inside the input's own
 range, measured at 0.9995 of full scale on noise at both ends of the shift.
+
+The engine pass landed next: `src/Core/CoreEngine.{h,cpp}`, with five cases added to
+`PitchShiftTest.cpp` and a sixth when the pass was reviewed, `build/all_build.bat` clean and
+`DelayTest` passing all 116 checks. It measured: an untouched patch renders identically -
+maximum difference 0 between the same patch shifted one way and the other, both at level 0,
+which is the only comparison left once the module is in the tree - and reports 0 frames;
+engaged, the same patch differs by 0.527 and reports 2400; the delayed dry leaves at exactly
+2205, 2400 and 4800 frames at 44.1, 48 and 96 kHz; a 1 ms head reads 881 Hz from a 441 Hz tone
+at +12 and 441 Hz at level 0, so the echoes are fed by the shifter rather than by the input;
+half the level at a shift of 0 renders the same wet path, difference 0; 0 allocations over 64
+blocks with the reverb running too; and `prepare(96000)` keeps 0.5 level and 7 semitones and
+reports 4800, with `reset()` leaving a peak of 0. `ProgramCheck`, `PresetCheck`,
+`RegisterCheck` and `HostCheck` are unchanged at 70, 59, 109 and 61 parameters / 2903 bytes.
+
+Two things the pass settled. The latency figure is published rather than read out of the
+module, because the module's level is the audio thread's state and the adapter's message
+thread is the one that compares the figure: the engine stores it once per control block and
+once in `prepare()`, which also gives `prepareToPlay` the prepared case before any block runs.
+And the dry copy stayed where it was, once per chunk: an engaged module overwrites those
+entries frame by frame with its delayed dry, so copying per control block just to skip the copy
+while engaged bought a branch and five lines and changed nothing the checks could see.
