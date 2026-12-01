@@ -24,28 +24,46 @@ and no claim of equivalence to the original is made anywhere in this project's d
 
 ## 2. What the phase set out to do
 
-| Task | Status | Where it is recorded |
-|------|--------|----------------------|
-| 1. Source/verification matrix | Done for everything a document can settle; the hardware items stay open | `Phase-3-Source-Matrix.md` |
-| 2. Classic control mapping | Done: sixteen rows, each with a law, a role or a recorded deviation | `Phase-3-Control-Mapping.md` |
-| 3. Map DSP modules to each program | Done for the parameters the engine has; the two resonance roles and Cycloid's right cutoff are deviations | `Phase-3-Control-Mapping.md`, `Phase-3-Engine-Wiring.md` |
-| 4. Verified program inventory and A/B pairings | **Not complete.** Pairings, names (mostly) and the seven envelope roles are in; the stored values are not, because no source prints them | `Phase-3-Source-Matrix.md`, `Phase-3-Classic-Mode.md` |
-| 5. Classic control layout and morph behaviour | Done: seventeen controls per side in the editor, D6's timing law at load and at bank-pair selection | `Phase-3-Engine-Wiring.md` |
-| 6. User registers and editable configurations | Done: 32-slot bank, free pairing, store from either end, numbered chooser with a summary, free delay lines | `Phase-3-Classic-Mode.md` |
-| 7. Preset import/export on the common schema | Done: `morphfx-engine-preset` v1, `.mfxp` | `docs/Preset-Schema.md` |
-| 8. Regression tests for all Classic configurations | **Not complete.** The checks cover the laws, the bank, the programs and the state paths they exercise; per-configuration regression tests need the real inventory | this report, section 5 |
-| 9. Hardware comparisons | **Not done.** No unit was available | this report, section 8 |
-| 10. Document approximations and unknowns | Done: the deviations ledger and the unread cells are stated in the docs, the UI summary and the check | `Phase-3-Control-Mapping.md` |
+- **1. Source/verification matrix** (Done for everything a document can settle; the hardware
+  items stay open) - `Phase-3-Source-Matrix.md`.
+- **2. Classic control mapping** (Done: sixteen rows, each with a law, a role or a recorded
+  deviation) - `Phase-3-Control-Mapping.md`.
+- **3. Map DSP modules to each program** (Done for the parameters the engine has; the two
+  resonance roles and Cycloid's right cutoff are deviations) - `Phase-3-Control-Mapping.md`,
+  `Phase-3-Engine-Wiring.md`.
+- **4. Verified program inventory and A/B pairings** (**Not complete.** Pairings, names
+  (mostly) and the seven envelope roles are in; the stored values are not, because no source
+  prints them) - `Phase-3-Source-Matrix.md`, `Phase-3-Classic-Mode.md`.
+- **5. Classic control layout and morph behaviour** (Done: seventeen controls per side in the
+  editor, D6's timing law at load and at bank-pair selection) - `Phase-3-Engine-Wiring.md`.
+- **6. User registers and editable configurations** (Done: 32-slot bank, free pairing, store
+  from either end, numbered chooser with a summary, free delay lines) -
+  `Phase-3-Classic-Mode.md`.
+- **7. Preset import/export on the common schema** (Done: `morphfx-engine-preset` v1, `.mfxp`)
+  - `docs/Preset-Schema.md`.
+- **8. Regression tests for all Classic configurations** (**Not complete.** The checks cover
+  the laws, the bank, the programs and the state paths they exercise; per-configuration
+  regression tests need the real inventory) - this report, section 5.
+- **9. Hardware comparisons** (**Not done.** No unit was available) - this report, section 8.
+- **10. Document approximations and unknowns** (Done: the deviations ledger and the unread
+  cells are stated in the docs, the UI summary and the check) - `Phase-3-Control-Mapping.md`.
 
 ## 3. Source confidence
 
-| Grade | What it covers |
-|-------|----------------|
-| Verified | The 32 presets in 16 pairs, 32 free-pairing registers, the sixteen shared parameters and their 1-64 ranges, the morph-rate law and its 10 s-0.01 s span, the 923 ms delay maximum, the echo divisions' arithmetic (via the manual's own example), the per-effect descriptions |
-| Verified, one value | Choir B's MIX = 17 (the manual quotes it) and the owner's 1A readings (MIX 1, ECHO 1 32, 27 November 2026, unit and firmware unrecorded) |
-| Inferred | The name-to-number mapping for pairs 1, 7 and 16 (by elimination from the manual's ordering) |
-| Needs person / hardware | The 509 unread preset values; the processing-path chart on p.6; the ECHO/division chart on p.15; envelope attack/release; the parameter curves for FEEDBACK, DEPTH and RESONANCE |
-| Assumption | Every law endpoint the source does not state: MOD FX LVL, ECHO FX LVL, ENVELOPE and MIX's 64, DEPTH's 0.1-2000 ms span, the cutoff's 20 Hz-20 kHz span, the feedback blend |
+- **Verified** - The 32 presets in 16 pairs, 32 free-pairing registers, the sixteen shared
+  parameters and their 1-64 ranges, the morph-rate law and its 10 s-0.01 s span, the 923 ms
+  delay maximum, the echo divisions' arithmetic (via the manual's own example), the per-effect
+  descriptions.
+- **Verified, one value** - Choir B's MIX = 17 (the manual quotes it) and the owner's 1A
+  readings (MIX 1, ECHO 1 32, 27 November 2026, unit and firmware unrecorded).
+- **Inferred** - The name-to-number mapping for pairs 1, 7 and 16 (by elimination from the
+  manual's ordering).
+- **Needs person / hardware** - The 509 unread preset values; the processing-path chart on
+  p.6; the ECHO/division chart on p.15; envelope attack/release; the parameter curves for
+  FEEDBACK, DEPTH and RESONANCE.
+- **Assumption** - Every law endpoint the source does not state: MOD FX LVL, ECHO FX LVL,
+  ENVELOPE and MIX's 64, DEPTH's 0.1-2000 ms span, the cutoff's 20 Hz-20 kHz span, the
+  feedback blend.
 
 No source prints the stored values of the 32 presets. The unit has no MIDI port, so the
 only route is a person reading PARAMETER and VALUE off the front panel: 512 numbers, of
@@ -145,16 +163,21 @@ What they do not establish:
 
 Against the phase plan's list:
 
-| Criterion | Status |
-|-----------|--------|
-| Every included program loads and processes | Met for the eighteen rows the build ships; they are this project's working programs, not the original's settings |
-| All mappings documented | Met: sixteen rows, each verified, chosen or a recorded deviation |
-| All A/B pairings tested | Met for the seven documented envelope roles (rendered by the host check) and for the bank's pairing and store paths |
-| Preset save/load and register behaviour pass | Met: `REGISTERS` round trip, three state paths (absent, unknown version, truncated), preset import/export round trip |
-| Morph behaviour stable | Met for the measured cases: endpoint sweep, automation during a morph, tempo change mid-morph; not judged by ear |
-| No audio-thread allocations | Met in the core (allocation probe); the adapter's per-block work is atomic stores and the published `MorphConfiguration` copy |
-| Known differences documented | Met: the nine-item deviations ledger |
-| No unsupported claim of exact hardware equivalence | Met: no equivalence claim appears in docs or UI, and no hardware comparison was made |
+- **Every included program loads and processes** - Met for the eighteen rows the build ships;
+  they are this project's working programs, not the original's settings.
+- **All mappings documented** - Met: sixteen rows, each verified, chosen or a recorded
+  deviation.
+- **All A/B pairings tested** - Met for the seven documented envelope roles (rendered by the
+  host check) and for the bank's pairing and store paths.
+- **Preset save/load and register behaviour pass** - Met: `REGISTERS` round trip, three state
+  paths (absent, unknown version, truncated), preset import/export round trip.
+- **Morph behaviour stable** - Met for the measured cases: endpoint sweep, automation during a
+  morph, tempo change mid-morph; not judged by ear.
+- **No audio-thread allocations** - Met in the core (allocation probe); the adapter's
+  per-block work is atomic stores and the published `MorphConfiguration` copy.
+- **Known differences documented** - Met: the nine-item deviations ledger.
+- **No unsupported claim of exact hardware equivalence** - Met: no equivalence claim appears
+  in docs or UI, and no hardware comparison was made.
 
 Two criteria are met in the letter and not in the spirit, and the difference is the
 inventory: "every included program loads and processes" and "all A/B pairings are tested"
