@@ -8,28 +8,23 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
-#include <string>
 #include <vector>
 
 // Phase 4 S6's last open item: D5 asks whether the in-house shifter holds up against
-// signalsmith-stretch, and only a person can answer that. So this program decides nothing. Its
-// job is to remove the reasons a comparison would be unfair or unrepeatable: one dry file, the
-// same semitone settings through both shifters, each output scaled to the dry file's level and
-// trimmed to the same time origin, written where a person can A/B them - and, on request, a blind
-// copy whose mapping is in a separate file.
-//
-// It renders nothing else. The listening patch in docs/Phase-4-S6-Listening.md is played in the
-// plugin or the standalone, because the comparison here is shifter against shifter and anything
-// the patch adds would colour both.
+// signalsmith-stretch, and only a person can answer that. So this program decides nothing. It
+// removes the reasons a comparison would be unfair or unrepeatable: one dry file, the same
+// semitone settings through both shifters, each output scaled to the dry file's level and put at
+// the same time origin, written where a person can A/B them - and, on request, blind copies whose
+// key is in a separate file. The patch itself is played in the plugin, because anything it adds
+// would colour both.
 //
 // Neither shifter's output is preferred, ranked or scored here.
 
 namespace {
-
-constexpr int kBlock = 512;
 
 /// The settings the comparison is made at, in the order the record lists them. Not an option: a
 /// rig that could be pointed at a different set would be comparing something the record does not
@@ -52,20 +47,6 @@ juce::String settingName(float semitones)
     return (rounded > 0 ? "+" : "") + juce::String(rounded);
 }
 
-/// @brief Drop the first @p count frames, which is what aligning a renderer to the dry file
-///        means: its output begins before the input does, by the latency it reports.
-juce::AudioBuffer<float> trimFront(const juce::AudioBuffer<float>& buffer, int count)
-{
-    const int skip = juce::jlimit(0, buffer.getNumSamples(), count);
-    juce::AudioBuffer<float> trimmed(buffer.getNumChannels(), buffer.getNumSamples() - skip);
-
-    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-    {
-        trimmed.copyFrom(channel, 0, buffer, channel, skip, trimmed.getNumSamples());
-    }
-    return trimmed;
-}
-
 bool readWav(const juce::File& file, Audio& audio)
 {
     juce::AudioFormatManager formats;
@@ -86,38 +67,32 @@ bool readWav(const juce::File& file, Audio& audio)
     if (static_cast<int>(reader->numChannels) > channels)
     {
         std::printf("note: %s has %d channels, the first %d are used\n",
-                    file.getFileName().toRawUTF8(), static_cast<int>(reader->numChannels), channels);
+                    file.getFileName().toRawUTF8(), static_cast<int>(reader->numChannels),
+                    channels);
     }
     return true;
 }
 
 bool writeWav(const juce::File& file, const juce::AudioBuffer<float>& audio, double sampleRate)
 {
-    file.deleteFile();
-    auto fileStream = std::make_unique<juce::FileOutputStream>(file);
-
-    if (!fileStream->openedOk())
-    {
-        std::printf("cannot write %s\n", file.getFullPathName().toRawUTF8());
-        return false;
-    }
-
-    std::unique_ptr<juce::OutputStream> stream = std::move(fileStream);
-
     // 32-bit float: the renders are compared by ear, and nothing in the comparison should be the
     // file format's rounding.
     juce::WavAudioFormat format;
-    const auto options =
-        juce::AudioFormatWriterOptions{}
-            .withSampleRate(sampleRate)
-            .withNumChannels(audio.getNumChannels())
-            .withBitsPerSample(32)
-            .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    const auto options = juce::AudioFormatWriterOptions{}
+                             .withSampleRate(sampleRate)
+                             .withNumChannels(audio.getNumChannels())
+                             .withBitsPerSample(32)
+                             .withSampleFormat(
+                                 juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+
+    // createOutputStream() truncates an existing file and returns null where the directory is not
+    // writable, so the writer's own null check covers both.
+    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
     std::unique_ptr<juce::AudioFormatWriter> writer = format.createWriterFor(stream, options);
 
     if (writer == nullptr)
     {
-        std::printf("cannot write 32-bit float to %s\n", file.getFullPathName().toRawUTF8());
+        std::printf("cannot write %s\n", file.getFullPathName().toRawUTF8());
         return false;
     }
 
@@ -130,15 +105,16 @@ bool writeWav(const juce::File& file, const juce::AudioBuffer<float>& audio, dou
 ///        filling its line, so measuring there would compare different material.
 float middleRms(const juce::AudioBuffer<float>& audio)
 {
-    const int frames = audio.getNumSamples();
-    const int start = frames / 4;
-    const int count = frames / 2;
+    const int start = audio.getNumSamples() / 4;
+    const int count = audio.getNumSamples() / 2;
 
     if (count <= 0)
     {
         return 0.0f;
     }
 
+    // Accumulated in double: the gain applied later is the same number for both shifters, and a
+    // float sum over a few seconds of material would not be.
     double sum = 0.0;
     for (int channel = 0; channel < audio.getNumChannels(); ++channel)
     {
@@ -153,20 +129,19 @@ float middleRms(const juce::AudioBuffer<float>& audio)
     return static_cast<float>(std::sqrt(sum / samples));
 }
 
-/// @brief A static gain that puts @p audio at @p targetRms, capped so a near-silent render does
-///        not become noise. A gain here matches levels; it says nothing about the algorithm.
+/// @brief The gain that puts @p audio at @p targetRms. A gain here matches levels; it says nothing
+///        about the algorithm, and the printed value is what tells a person how far it moved.
 float gainToMatch(const juce::AudioBuffer<float>& audio, float targetRms)
 {
     const float rms = middleRms(audio);
-
-    if (rms <= 1.0e-6f || targetRms <= 0.0f)
-    {
-        return 1.0f;
-    }
-    return juce::jlimit(0.25f, 4.0f, targetRms / rms);
+    return rms <= 1.0e-6f || targetRms <= 0.0f ? 1.0f : targetRms / rms;
 }
 
-/// @brief The in-house module on its own: level 1, the shifted signal only, trimmed by its `L`.
+/// @brief The in-house module on its own: level 1, the shifted signal only.
+///
+/// Its output carries the module's `L` of latency, so the first `L` frames are dropped and the end
+/// padded to the dry file's length: the two files then start on the same sample of the material
+/// and run the same length, which is what lets a player switch between them mid-file.
 juce::AudioBuffer<float> renderInHouse(const Audio& dry, float semitones)
 {
     MorphFX::PitchShifter shifter;
@@ -174,12 +149,12 @@ juce::AudioBuffer<float> renderInHouse(const Audio& dry, float semitones)
     shifter.setSemitones(semitones);
     shifter.setLevel(1.0f);
 
-    juce::AudioBuffer<float> output(dry.channels(), dry.frames());
-    output.clear();
+    juce::AudioBuffer<float> rendered(dry.channels(), dry.frames());
+    rendered.clear();
 
-    std::vector<float> input(static_cast<std::size_t>(dry.channels()));
-    std::vector<float> shifted(input.size());
-    std::vector<float> delayedDry(input.size());
+    std::array<float, 2> input{};
+    std::array<float, 2> shifted{};
+    std::array<float, 2> delayedDry{};
 
     for (int frame = 0; frame < dry.frames(); ++frame)
     {
@@ -192,22 +167,18 @@ juce::AudioBuffer<float> renderInHouse(const Audio& dry, float semitones)
 
         for (int channel = 0; channel < dry.channels(); ++channel)
         {
-            output.setSample(channel, frame, shifted[static_cast<std::size_t>(channel)]);
+            rendered.setSample(channel, frame, shifted[static_cast<std::size_t>(channel)]);
         }
     }
 
-    // Trimmed by `L`, then padded back to the dry length: the trim aligns the first sample with the
-    // dry file's first sample, and the pad keeps the two files the same length so a player can
-    // switch between them mid-file without the timing jumping.
-    const juce::AudioBuffer<float> aligned = trimFront(output, shifter.getLatencySamples());
-    juce::AudioBuffer<float> sameLength(dry.channels(), dry.frames());
-    sameLength.clear();
+    const int latency = juce::jmin(shifter.getLatencySamples(), dry.frames());
+    juce::AudioBuffer<float> aligned(dry.channels(), dry.frames());
+    aligned.clear();
     for (int channel = 0; channel < dry.channels(); ++channel)
     {
-        sameLength.copyFrom(channel, 0, aligned, channel, 0,
-                            juce::jmin(aligned.getNumSamples(), dry.frames()));
+        aligned.copyFrom(channel, 0, rendered, channel, latency, dry.frames() - latency);
     }
-    return sameLength;
+    return aligned;
 }
 
 /// @brief The challenger on its own, pitch-only and with no tonality limit.
@@ -225,12 +196,9 @@ juce::AudioBuffer<float> renderChallenger(const Audio& dry, float semitones)
 
     const int frames = dry.frames();
     const int interval = stretch.intervalSamples();
-    const int inputLatency = stretch.inputLatency();
-    const int outputLatency = stretch.outputLatency();
-
     const int seekLength = stretch.outputSeekLength(1.0);
     const int outputIndex = juce::jmax(0, frames - interval);
-    const int inputIndex = outputIndex + outputLatency + inputLatency;
+    const int inputIndex = outputIndex + stretch.outputLatency() + stretch.inputLatency();
     const int inputFrames = juce::jmax(seekLength, inputIndex);
 
     // Zero-padded past the file, which is what the recipe asks for: the run reads a little beyond
@@ -246,25 +214,23 @@ juce::AudioBuffer<float> renderChallenger(const Audio& dry, float semitones)
     juce::AudioBuffer<float> output(dry.channels(), frames);
     output.clear();
 
-    const auto channels = static_cast<std::size_t>(dry.channels());
-    std::vector<float*> seekPointers(channels);
-    std::vector<float*> processPointers(channels);
-    std::vector<float*> outputPointers(channels);
-    std::vector<float*> flushPointers(channels);
-
+    // The library takes a pointer per channel, so each stage needs its own view of the buffers.
+    std::array<float*, 2> seek{};
+    std::array<float*, 2> process{};
+    std::array<float*, 2> write{};
+    std::array<float*, 2> flush{};
     for (int channel = 0; channel < dry.channels(); ++channel)
     {
         const auto index = static_cast<std::size_t>(channel);
-        seekPointers[index] = input.data() + static_cast<std::ptrdiff_t>(channel) * inputFrames;
-        processPointers[index] = seekPointers[index] + seekLength;
-        outputPointers[index] = output.getWritePointer(channel);
-        flushPointers[index] = outputPointers[index] + outputIndex;
+        seek[index] = input.data() + static_cast<std::ptrdiff_t>(channel) * inputFrames;
+        process[index] = seek[index] + seekLength;
+        write[index] = output.getWritePointer(channel);
+        flush[index] = write[index] + outputIndex;
     }
 
-    stretch.outputSeek(seekPointers.data(), seekLength);
-    stretch.process(processPointers.data(), inputIndex - seekLength, outputPointers.data(),
-                    outputIndex);
-    stretch.flush(flushPointers.data(), frames - outputIndex);
+    stretch.outputSeek(seek.data(), seekLength);
+    stretch.process(process.data(), inputIndex - seekLength, write.data(), outputIndex);
+    stretch.flush(flush.data(), frames - outputIndex);
 
     return output;
 }
@@ -338,15 +304,19 @@ int main(int argc, char* argv[])
     }
 
     const juce::File abDirectory = outputDirectory.getChildFile("ab");
-    abDirectory.createDirectory();
     const juce::File blindDirectory = outputDirectory.getChildFile("blind");
-    if (blind)
+    if (!abDirectory.createDirectory() || (blind && !blindDirectory.createDirectory()))
     {
-        blindDirectory.createDirectory();
+        std::printf("cannot create the render folders under %s\n",
+                    outputDirectory.getFullPathName().toRawUTF8());
+        return 1;
     }
 
     // The material itself, so a render can always be traced back to what went in.
-    writeWav(outputDirectory.getChildFile("input.wav"), dry.samples, dry.sampleRate);
+    if (!writeWav(outputDirectory.getChildFile("input.wav"), dry.samples, dry.sampleRate))
+    {
+        return 1;
+    }
 
     const float dryRms = middleRms(dry.samples);
     std::printf("input: %s, %d frames, %d channels, %g Hz, middle RMS %.4f\n",
@@ -371,9 +341,14 @@ int main(int argc, char* argv[])
 
         // Both are the dry file's length, so the two files differ only in what was done to them: a
         // length difference is visible in a player and reads as an artefact of its own.
-        writeWav(abDirectory.getChildFile("inhouse_" + name + "st.wav"), inHouse, dry.sampleRate);
-        writeWav(abDirectory.getChildFile("signalsmith_" + name + "st.wav"), challenger,
-                 dry.sampleRate);
+        const bool written =
+            writeWav(abDirectory.getChildFile("inhouse_" + name + "st.wav"), inHouse, dry.sampleRate) &&
+            writeWav(abDirectory.getChildFile("signalsmith_" + name + "st.wav"), challenger,
+                     dry.sampleRate);
+        if (!written)
+        {
+            return 1;
+        }
 
         std::printf("%3s st  in-house %6d frames, gain %+5.2f dB", name.toRawUTF8(),
                     inHouse.getNumSamples(), 20.0 * std::log10(static_cast<double>(inHouseGain)));
@@ -385,11 +360,17 @@ int main(int argc, char* argv[])
             ++pair;
             const bool challengerIsA = random.nextBool();
             const juce::String prefix = "pair" + juce::String(pair).paddedLeft('0', 2);
-            writeWav(blindDirectory.getChildFile(prefix + "_A.wav"),
-                     challengerIsA ? challenger : inHouse, dry.sampleRate);
-            writeWav(blindDirectory.getChildFile(prefix + "_B.wav"),
-                     challengerIsA ? inHouse : challenger, dry.sampleRate);
-            keyLines.add(prefix + "," + juce::String(setting) + " st," +
+            const bool blindWritten =
+                writeWav(blindDirectory.getChildFile(prefix + "_A.wav"),
+                         challengerIsA ? challenger : inHouse, dry.sampleRate) &&
+                writeWav(blindDirectory.getChildFile(prefix + "_B.wav"),
+                         challengerIsA ? inHouse : challenger, dry.sampleRate);
+            if (!blindWritten)
+            {
+                return 1;
+            }
+            // The same label the labelled files carry, so a pair can be looked up by name.
+            keyLines.add(prefix + "," + name + "st," +
                          (challengerIsA ? "A=signalsmith,B=in-house" : "A=in-house,B=signalsmith"));
         }
     }
