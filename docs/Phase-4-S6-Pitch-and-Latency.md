@@ -190,10 +190,14 @@ arithmetic rather than an approximation.
 
 ## 5. Open
 
-1. **The listening comparison is a person's job.** D5 asks for behaviour on drums and speech,
-   and no check this project can run answers it. The in-house shifter ships as D6's reverb did:
-   in-house by default, with the MIT candidate (`signalsmith-stretch`) recorded as the challenger
-   if the comparison goes against it.
+1. **The listening comparison is a person's job, and its setup is written down.**
+   `Phase-4-S6-Listening.md` holds it: the sources to bring (§2), the seven settings worth
+   comparing (§4), one frozen patch to play them through (§5), the rig that renders both
+   shifters at the same setting, level and time origin (§3), and the sheet the answer is
+   written on (§7), with §9 saying what each answer commits to. D5 asks for behaviour on drums
+   and speech, and no check this project can run answers it. The in-house shifter ships as D6's
+   reverb did: in-house by default, with the MIT candidate (`signalsmith-stretch`) recorded as
+   the challenger if the comparison goes against it.
 2. **Engaging pitch mid-stream moves the host's compensation by `L`.** A project that toggles it
    on and off sees the track move each time. That is the price of not imposing latency on
    everyone; if it turns out to be the wrong trade, the alternative is in §2.2 and costs every

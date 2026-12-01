@@ -110,8 +110,32 @@ scalloping while the comb line lands on one. Measured again on the tone alone, t
 32.6 dB down. Sweeping the setting in half-semitone steps puts the peak back on the ratio at
 every point (-8: 278.16 against 277.81, -7.5: 286.30 against 285.95, -6.5: 303.26 against
 302.96, -6: 312.13 against 311.83), which is what a transpose does and what a fixed mistuning
-would not. There is no detune at -7 and no sideband of consequence: the `-7` row was the
-measurement's, and the self-check it came from is no longer in the tool.
+would not. The 288 Hz was the measurement's, not the shifter's. The tone is at 294.68, and
+the paragraph below says what its +2.0 cents is; the check is no longer in the tool.
+
+**What a fine sweep found.** Seven rows cannot separate a mistuned ratio from a tone-dependent
+artefact, so the same check was run in quarter-semitone steps, 97 settings from -12 to +12 st,
+on the same tone and in the same window. Every one of them follows a single rule: the realised
+deviation from unity is 0.99773 of the requested deviation - +3.92 ct at -12 st, +2.30 at -8,
++1.95 at -7, +1.02 at -4, 0.00 at unity, -1.15 at +6, -1.96 at +12. It is one number rather than
+a scatter, it is the same at 48 and at 96 kHz and for a second tone an octave up, and a
+double-precision reference of the same delay schedule reproduces it exactly, so neither the
+module's float path nor the instrument accounts for it.
+
+What the fraction is not is an error in the ratio. Feed tones that are whole multiples of 20 Hz,
+the spacing the heads' 50 ms offset creates, and the deviation is zero at every setting: 60,
+200, 500 and 1000 Hz all measure the ratio to within 0.03 ct. A 441 Hz tone sits 18 degrees
+off a comb tooth and gets the shortfall above. Tones at half a tooth (330, 510 Hz) put the two
+copies in antiphase where the crossfade blends them, and there the blend cancels and the
+measurement degenerates rather than the shifter. What is left is the crossfade itself: two
+copies 50 ms apart, blended by gains that sum to one, so the blend's phase walks across that
+50 ms difference once per sweep.
+
+At -12 st that walk is several cents deep. The tone's period inside a sweep wandered between
+216.91 and 217.63 samples against the ratio's own 217.69 - a swing of about six cents at the
+sweep's rate, five times a second there. A held note is therefore the material that shows this:
+the ratio is exact, and what a listener hears is a slow waver whose depth depends on where the
+note's partials sit against the comb. §6 asks for that listen.
 
 ## 4. The settings worth comparing
 
@@ -159,6 +183,12 @@ the shifter alone at each setting in §4, which is what the A/B decides.
 - On both: whether the pitch is the one that was asked for, and whether anything clicks when the
   sweep wraps. Listen across at least two sweep periods - a single second can fall on the clean
   part of a sweep - and on material with and without transients.
+- On a held note: a sustained vowel, a single held synth note, or a drone, at +/-7 and +/-12 st.
+  §3's fine sweep found a slow waver on sustained tones - up to about six cents, at the sweep's
+  own rate of a few times a second - because the crossfade blends two copies 50 ms apart. Judge
+  whether it reads as chorus, as roughness, or as nothing on the material a patch would use, and
+  write it in the artefacts column. The worst case is a note sitting against the comb (§3), so
+  try more than one pitch rather than one held note.
 - If a file sounds late, say so rather than compensating: the alignment is by each
   implementation's own reported latency, so a fixed offset is a finding about that report.
 
