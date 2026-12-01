@@ -284,8 +284,16 @@ The strip's six-per-row layout came forward with the ids, because two ids a side
 have made three rows of five and squeezed the Classic panels out of the window, so step 4's
 editor half was already done when its adapter half began.
 
-Not measured: whether a Modern label still fits its cell at six per row. Nothing in the suite
-reads text width, so that is a look, or a `Font::getStringWidth` check if a step wants one.
+The label fit is measured now, rather than left to a look. `ProgramCheck` finds each of the
+twenty-four Modern labels through the strip's controls, measures its text in the font it is
+drawn with and compares it to the cell, and the tightest is `B: Reverb Damping (Hz)` at 0.89 of
+its font width against the 0.75 floor `prepareControl` sets. The floor is the threshold and not
+full size, because shrinking is what the layout is built to do - the minimum scale exists so a
+long name compresses instead of clipping - and the check reads it off the label, so raising it
+or dropping it moves the threshold with it. What it catches is a cell about 19 % narrower or a
+name about 19 % longer; setting `kModernPerRow` to 8 makes the same label read 0.71 and fails
+the run. Not measured: whether 0.89 of its font width still reads well, which is a look at the
+window and not a width.
 
 The adapter's latency path and the end-to-end checks landed last: the `AsyncUpdater` in
 `processBlock`, `setLatencySamples` from `prepareToPlay`, and one new check in each of
