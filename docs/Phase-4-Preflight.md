@@ -199,7 +199,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S3 | Matrix representation decision record - **decided**, `Phase-4-S3-Matrix-Representation.md` | 2 | D3 |
 | S4 | Matrix cells for the three sources - **shipped** (S4a the data path, S4b the editor page), `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
 | S5 | Expanded filter types (LP/HP/BP) and a reverb - **shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
-| S6 | Pitch with reported latency | 4 | D5's evaluation; a latency path in the adapter |
+| S6 | Pitch with reported latency - **record written**, `Phase-4-S6-Pitch-and-Latency.md` | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
 | S9 | Modern curve set and transition policy | 9 | a curve-parameter decision (the current curve is one continuous power law) |
