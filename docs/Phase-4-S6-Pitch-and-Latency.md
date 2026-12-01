@@ -101,8 +101,9 @@ arithmetic rather than an approximation.
   cannot replay a tail from before the drop: a bypassed module renders nothing stale and adds
   nothing. The line stays allocated and prepared - nothing is freed on the audio thread - and
   only its contents are dropped. The reported latency returns to 0 by the same `AsyncUpdater`
-  path, one block later, so a patch that drops the level keeps exactly the 0 frames an
-  untouched patch reports.
+  path, one ramp later: the level is an id like any other, so its 20 ms ramp has to reach 0
+  before the module is bypassed. A patch that drops the level therefore keeps exactly the 0
+  frames an untouched patch reports, 20 ms and one block after the drop.
 - **The adapter reports `L`, and only when it changes.** `processBlock` is not allowed to call
   `setLatencySamples`; the adapter notices the engine's figure changed, hands it to an
   `AsyncUpdater`, and the message thread calls `setLatencySamples` and
@@ -124,7 +125,9 @@ arithmetic rather than an approximation.
 
 - **Ids.** `PitchSemitones` (per end, -12 .. +12 semitones, default 0) and `PitchLevel` (per
   end, 0 .. 1, default 0 = bypass). Two ids, so **four host parameters: 61 to 65**, and the
-  state grows by 160 bytes to **3063**, on S5b's measured 40 bytes a parameter.
+  state grows by **154** bytes to **3057** - 38.5 a parameter rather than the 160 bytes and
+  3063 this paragraph predicted from S5b's average of 40, because that average was four ids of
+  different ranges and not a per-id constant.
 - **Schema.** Version 7, with a version-6 document loading at level 0 - the only pitch a build
   without the ids could have played.
 - **Module.** `ModuleType::Pitch = 7`, `Count = 8`. `validateTopology` gains no rule: the
@@ -148,7 +151,7 @@ arithmetic rather than an approximation.
   read back as 0. A bypassed module that still buffered would fail both.
 - **The other modules keep their placement and their numbers.** The existing delay, tap,
   filter and reverb checks all run unchanged; the state figure moves by exactly the two ids'
-  160 bytes and nothing else.
+  154 bytes and nothing else.
 - **The shifter's latency is measured, not asserted.** Three things are read off the signal:
   the delayed dry's impulse arrives at exactly the reported frames (2205 and 4800 at 44.1 and
   96 kHz); at the peak of its window the module's output is the input from `L` ago, which the
@@ -171,8 +174,8 @@ arithmetic rather than an approximation.
 2. **Engine pass - done.** The module runs first, over the block, before the delay paths read
    their input; its delayed dry replaces the engine's dry copy for the final mix; its latency
    is the engine's latency. §6 carries both steps' figures.
-3. **Ids, module type, schema.** Two parameter ids, `ModuleType::Pitch`, preset version 7 with
-   the version-6 translation.
+3. **Ids, module type, schema - done.** Two parameter ids, `ModuleType::Pitch`, preset version
+   7 with the version-6 translation.
 4. **Adapter.** The `AsyncUpdater` latency path, `setLatencySamples` in `prepareToPlay` for the
    prepared case, the two Modern rotaries per end and the strip's six-per-row layout.
 5. **Checks and numbers.** `DelayTest` cases, `HostCheck`'s parameter/state/latency readout,
@@ -245,3 +248,33 @@ once in `prepare()`, which also gives `prepareToPlay` the prepared case before a
 And the dry copy stayed where it was, once per chunk: an engaged module overwrites those
 entries frame by frame with its delayed dry, so copying per control block just to skip the copy
 while engaged bought a branch and five lines and changed nothing the checks could see.
+
+The ids, the module type and the schema landed after that: `PitchSemitones` and `PitchLevel` as
+ordinary parameters, `ModuleType::Pitch = 7`, preset version 7, `build/all_build.bat` clean and
+`DelayTest` passing all 116 checks. It measured: 33 stable ids with complete metadata;
+`HostCheck` at **65 parameters** with both new ids present on both ends at "0.00", and the
+state at **3057 bytes** - 154 above 2903, correcting the 3063 §2.3 predicted, which is what
+38.5 bytes a parameter looks like rather than S5b's average of 40; `PresetCheck` at 62 checks,
+with a version-6 document loading the shifter at 0 semitones and level 0, both values
+round-tripping through a current document, and a shift past 12 refused; `ProgramCheck`
+unchanged at 70, every Modern id still having a control on both ends, now twelve rotaries a
+side; and `RegisterCheck` at 109.
+
+The step came out as a subtraction. Both ids are ordinary parameters, so the engine reads them
+from the smoothers once per control block and the two atomics and four setters the engine pass
+added are gone: the table's clamp and its 20 ms ramp are the whole contract, and `prepare()`
+keeps playing the patch it reports through the same `getParameter`. That is also where the ramp
+the engine pass promised came from - it could not have come from a bare atomic. Nothing in the
+adapter had to carry the values either: `MorphController::publish` already writes every
+parameter with an interpolation policy, so a morph between an end with pitch and one without
+reaches the module on its own, and the version-6 translation is one line of `kModernIdVersion`
+per id, because an absent id falls out at its default and both defaults are the bypass.
+
+Two things step 4 inherits. The strip's six-per-row layout came forward, because two ids a side
+would otherwise have made three rows of five and squeezed the Classic panels out of the window,
+so what remains of step 4's editor work is nothing. And a project that opens with pitch engaged
+reports 0 frames through `prepareToPlay` and `L` one ramp later, because the adapter writes its
+A/B configurations after `prepare()` has snapped the smoothers from the targets it found.
+
+Not measured: whether a Modern label still fits its cell at six per row. Nothing in the suite
+reads text width, so that is a look or a `Font::getStringWidth` check in step 5.
