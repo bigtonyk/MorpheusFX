@@ -13,7 +13,7 @@ way. The question, the rules and what the answer commits to are in
 | `sources/speech.wav` | 7.85 s, 48 kHz mono, middle RMS -23 dBFS, peak -4.4 dBFS |
 | `sources/PROVENANCE.md` | the two recordings, their licences and the cuts made from them |
 | `drums-compare/ab/` | `inhouse_<setting>st.wav` and `signalsmith_<setting>st.wav`, labelled |
-| `drums-compare/blind/` | `pairNN_A.wav` and `pairNN_B.wav`: the same renders, labels withheld |
+| `drums-compare/blind/` | `pairNN_A.wav`, `pairNN_B.wav`: the same renders, labels withheld |
 | `speech-compare/` | the same two folders for speech |
 | `keys/` | which of A or B is which, per pair. Do not open until the sheet is filled |
 | `sheet.md` | §7's sheet, pair numbers in, answers blank |
