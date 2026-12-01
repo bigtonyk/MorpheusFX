@@ -1,4 +1,4 @@
-"""Read PCM WAV files and write the session's dry files.
+"""Read the drum take and write the session's dry files.
 
 Both scripts that write a file into listening/D5/sources/ write it here, so the format and the
 level rule cannot drift between them: 16-bit PCM, mono, 48 kHz, the middle of the buffer at
@@ -23,29 +23,22 @@ def middle_rms(samples):
 
 
 def read_wav(path):
-    """Any PCM WAV as (sample_rate, mono samples). Channels beyond the first are averaged."""
+    """The 16-bit PCM WAV the drum take is as (sample_rate, mono samples). Channels are
+    averaged."""
     with wave.open(path, "rb") as src:
         rate, channels, width = src.getframerate(), src.getnchannels(), src.getsampwidth()
         raw = src.readframes(src.getnframes())
-    if width == 1:
-        values = [(value - 128) / 128.0 for value in raw]
-    elif width == 2:
-        values = [value / 32768.0 for (value,) in struct.iter_unpack("<h", raw)]
-    elif width == 3:
-        values = [int.from_bytes(raw[i:i + 3], "little", signed=True) / 8388608.0
-                  for i in range(0, len(raw), 3)]
-    elif width == 4:
-        values = [value / 2147483648.0 for (value,) in struct.iter_unpack("<i", raw)]
-    else:
-        raise SystemExit(f"{path}: {width * 8}-bit samples are not PCM")
+    if width != 2:
+        raise SystemExit(f"{path}: expected 16-bit PCM, got {width * 8}-bit")
+    values = [value / 32768.0 for (value,) in struct.iter_unpack("<h", raw)]
     if channels > 1:
         values = [sum(values[i:i + channels]) / channels
                   for i in range(0, len(values), channels)]
     return rate, values
 
 
-def write_wav(path, samples, rate=RATE):
-    """16-bit mono PCM, scaled so the middle of the buffer sits at TARGET_RMS."""
+def write_wav(path, samples):
+    """16-bit mono PCM at RATE, scaled so the middle of the buffer sits at TARGET_RMS."""
     scale = TARGET_RMS / (middle_rms(samples) or 1.0)
     top = max(abs(value) for value in samples) or 1.0
     scale = min(scale, CEILING / top)
@@ -53,6 +46,6 @@ def write_wav(path, samples, rate=RATE):
     with wave.open(path, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
-        out.setframerate(rate)
+        out.setframerate(RATE)
         out.writeframes(pcm.tobytes())
-    return len(samples) / rate, top * scale
+    return len(samples) / RATE, top * scale

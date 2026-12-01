@@ -114,6 +114,7 @@ def sentence_span(samples, rate, gate_share=0.02, pause=0.5, shortest=5.0, longe
     """The first stretch of speech that sits between two pauses of at least `pause` seconds and
     runs 5-15 s, so the excerpt starts and ends in silence rather than mid-word."""
     step = int(0.01 * rate)
+    frame = step / rate
     envelope = [math.sqrt(sum(value * value for value in samples[i:i + step]) / step)
                 for i in range(0, len(samples) - step, step)]
     gate = max(envelope) * gate_share
@@ -122,10 +123,10 @@ def sentence_span(samples, rate, gate_share=0.02, pause=0.5, shortest=5.0, longe
         if value > gate and start is None:
             start = index
         elif value <= gate and start is not None:
-            runs.append((start * 0.01, index * 0.01))
+            runs.append((start * frame, index * frame))
             start = None
     if start is not None:
-        runs.append((start * 0.01, len(envelope) * 0.01))
+        runs.append((start * frame, len(envelope) * frame))
 
     gaps = [runs[i + 1][0] - runs[i][1] for i in range(len(runs) - 1)]
     for first in range(1, len(runs) - 1):
@@ -194,27 +195,20 @@ def resample(samples, in_rate, out_rate, half=24, beta=8.6, corner=0.94):
         total = sum(taps)
         phases.append([tap / total for tap in taps])
 
-    count = len(samples)
-    out = [0.0] * int(round(count * up / down))
+    padded = [0.0] * half + list(samples) + [0.0] * half
+    out = [0.0] * int(round(len(samples) * up / down))
     for index in range(len(out)):
         base, phase = divmod(index * down, up)
-        taps = phases[phase]
-        low = base - half + 1
-        if low >= 0 and low + 2 * half <= count:
-            out[index] = sum(tap * samples[low + k] for k, tap in enumerate(taps))
-        else:
-            out[index] = sum(tap * samples[low + k] for k, tap in enumerate(taps)
-                             if 0 <= low + k < count)
+        out[index] = sum(tap * padded[base + 1 + k]
+                         for k, tap in enumerate(phases[phase]))
     return out
 
 
 def main():
     os.makedirs(SOURCES, exist_ok=True)
     for name, (rate, samples) in (("drums", drums()), ("speech", speech())):
-        if rate != wavfile.RATE:
-            samples = resample(samples, rate, wavfile.RATE)
         path = os.path.join(SOURCES, f"{name}.wav")
-        seconds, peak = wavfile.write_wav(path, samples)
+        seconds, peak = wavfile.write_wav(path, resample(samples, rate, wavfile.RATE))
         print(f"{path}: {seconds:.2f} s, 48 kHz mono, middle RMS {wavfile.TARGET_RMS:.3f}, "
               f"peak {peak:.2f}")
 
