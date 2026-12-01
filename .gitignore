@@ -427,3 +427,10 @@ FodyWeavers.xsd
 
 # CMake build output
 build/
+
+# The D5 listening session: the audio and the blind key stay out of git.
+listening/**/*.wav
+listening/**/keys/
+
+# Python byte-code from the session scripts.
+__pycache__/
