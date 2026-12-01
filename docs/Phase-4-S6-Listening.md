@@ -38,8 +38,12 @@ Two sources, both short:
 
 | Source | What it has to have | What it should not be |
 |---|---|---|
-| Drums | A real kit or a sampled loop with kick, snare and hi-hats, 5-15 s, transients intact | A single one-shot, a synth sequence with no noise, or anything already pitch-processed |
-| Speech | One or two spoken sentences, natural pace, some sustained vowels, 5-15 s | Time-stretched or pitch-corrected material, heavy compression, or a whisper |
+| Drums | A real kit or a sampled loop, 5-15 s | A single one-shot or a synth sequence |
+| Speech | One or two spoken sentences, 5-15 s | Time-stretched or pitch-corrected |
+
+- **Drums.** Kick, snare and hi-hats, their transients intact and no noise stripped out;
+  nothing already pitch-processed.
+- **Speech.** A natural pace and some sustained vowels; not heavily compressed, not a whisper.
 
 48 kHz, mono or stereo, at an ordinary level with no clipping. The rig copies the dry file into
 its output folder, so a render can always be traced back to what went into it. A pure tone is
@@ -69,9 +73,13 @@ It writes:
 | Path | What it holds |
 |---|---|
 | `input.wav` | The dry file as the rig read it |
-| `ab/inhouse_<setting>st.wav` | The in-house module alone, level 1, wet only |
-| `ab/signalsmith_<setting>st.wav` | The challenger alone, the same transposition, no tonality limit |
-| `blind/pairNN_A.wav`, `pairNN_B.wav`, `key.csv` | The same pairs with the labels withheld, and their key |
+| `ab/inhouse_<setting>st.wav` | The in-house module alone |
+| `ab/signalsmith_<setting>st.wav` | The challenger alone |
+| `blind/` | The same pairs with the labels withheld |
+
+- **In the `ab/` pair.** The in-house module at level 1, wet only; the challenger at the same
+  transposition, with no tonality limit.
+- **In `blind/`.** `pairNN_A.wav` and `pairNN_B.wav` for each pair, and `key.csv`, their key.
 
 **What it matches.** The semitone setting; the level, by a static gain from each render's middle
 RMS, printed in dB; the file length, both the dry file's; and the time origin - the in-house
