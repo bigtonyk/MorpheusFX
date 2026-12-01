@@ -1,4 +1,5 @@
 #include "AllocationProbe.h"
+#include "CoreEngine.h"
 #include "PitchShifter.h"
 #include "TestSupport.h"
 
@@ -107,6 +108,44 @@ double dominantFrequency(const std::vector<float>& buffer, int fromFrame, int to
         }
     }
     return bestHz;
+}
+
+/// Render interleaved audio through an engine, in host-sized blocks.
+std::vector<float> renderEngine(MorphFX::CoreEngine& engine, const std::vector<float>& input,
+                                int channels) {
+    constexpr int kBlockSize = 256;
+    const int frames = static_cast<int>(input.size()) / channels;
+    std::vector<float> output(input.size(), 0.0f);
+    int offset = 0;
+    while (offset < frames) {
+        const int chunk = std::min(kBlockSize, frames - offset);
+        const std::size_t at = static_cast<std::size_t>(offset) * channels;
+        engine.process(input.data() + at, output.data() + at, chunk);
+        offset += chunk;
+    }
+    return output;
+}
+
+/// The wet path only: one 1 ms head, no feedback and no modulation, the tap and the reverb
+/// off. What leaves the engine is what the delay paths were fed, a millisecond later.
+void configurePitchEngine(MorphFX::CoreEngine& engine, int channels,
+                          int sampleRate = kSampleRate) {
+    CHECK(engine.create(sampleRate, 256, channels));
+    engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::LfoDepthMs, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+    engine.setParameter(MorphFX::ParameterId::FilterResonance, 0.7071f);
+    engine.setParameter(MorphFX::ParameterId::Mix, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::ModFxLevel, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::EchoFxLevel, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::TapLevel, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::Envelope, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::ReverbLevel, 0.0f);
 }
 
 } // namespace
@@ -546,4 +585,214 @@ void test_pitch_stays_bounded() {
     }
 
     std::cout << "[PASS] pitch: the shifted output stays bounded and finite on noise\n";
+}
+
+void test_pitch_engine_untouched_patch_is_the_old_render() {
+    // Level 0 is the module's bypass, so the shifter is never called and the engine renders
+    // what it rendered before the module existed, whatever the semitones say. The engaged
+    // render is the guard that the equality is not two dead paths.
+    constexpr int kFrames = 24000;
+    std::vector<float> input(static_cast<std::size_t>(kFrames) * 2, 0.0f);
+    for (int frame = 0; frame < kFrames; ++frame) {
+        const double time = static_cast<double>(frame) / kSampleRate;
+        const float value = static_cast<float>(
+            0.3 * (std::sin(2.0 * kPiDouble * 220.0 * time) +
+                   std::sin(2.0 * kPiDouble * 1370.0 * time)) /
+            2.0);
+        input[static_cast<std::size_t>(frame) * 2] = value;
+        input[static_cast<std::size_t>(frame) * 2 + 1] = 0.5f * value;
+    }
+
+    MorphFX::CoreEngine down;
+    configurePitchEngine(down, 2);
+    down.setPitchSemitones(-12.0f);
+    const std::vector<float> bypassed = renderEngine(down, input, 2);
+
+    MorphFX::CoreEngine up;
+    configurePitchEngine(up, 2);
+    up.setPitchSemitones(12.0f);
+    const std::vector<float> other = renderEngine(up, input, 2);
+
+    double difference = 0.0;
+    for (std::size_t i = 0; i < bypassed.size(); ++i) {
+        difference = std::max(
+            difference, std::fabs(static_cast<double>(bypassed[i]) - other[i]));
+    }
+    CHECK(difference == 0.0);
+    CHECK(down.getPitchLevel() == 0.0f);
+    CHECK(down.getLatencySamples() == 0);
+    CHECK(down.getPitchBufferBytes() == 38432);  // prepared, and never read or written
+
+    MorphFX::CoreEngine engaged;
+    configurePitchEngine(engaged, 2);
+    engaged.setPitchSemitones(12.0f);
+    engaged.setPitchLevel(1.0f);
+    const std::vector<float> shifted = renderEngine(engaged, input, 2);
+
+    double engagedDifference = 0.0;
+    for (std::size_t i = 0; i < bypassed.size(); ++i) {
+        engagedDifference = std::max(
+            engagedDifference, std::fabs(static_cast<double>(shifted[i]) - bypassed[i]));
+    }
+    CHECK(engagedDifference > 0.05);
+    CHECK(engaged.getLatencySamples() == 2400);
+
+    std::cout << "[PASS] pitch engine: an untouched patch renders identically (max difference "
+              << difference << ") and reports 0 frames; engaged it differs by "
+              << engagedDifference << " and reports 2400\n";
+}
+
+void test_pitch_engine_delays_the_dry_by_the_reported_latency() {
+    // The dry the mix uses is the module's delayed dry, so an impulse at mix 0 arrives exactly
+    // at the figure the engine reports - and the figure is 0 again once the level is down.
+    struct Case
+    {
+        int sampleRate;
+        int frames;
+    };
+    const std::array<Case, 3> cases{{{44100, 2205}, {48000, 2400}, {96000, 4800}}};
+
+    bool allMatch = true;
+    for (const Case& one : cases) {
+        MorphFX::CoreEngine engine;
+        configurePitchEngine(engine, 1, one.sampleRate);
+        engine.setParameter(MorphFX::ParameterId::Mix, 0.0f);  // the dry path alone
+        engine.setPitchSemitones(-7.0f);
+        engine.setPitchLevel(1.0f);
+
+        std::vector<float> input(static_cast<std::size_t>(one.frames) + 256, 0.0f);
+        input[0] = 1.0f;
+        const std::vector<float> output = renderEngine(engine, input, 1);
+
+        CHECK(engine.getLatencySamples() == one.frames);
+        allMatch = allMatch && firstNonZeroIndex(output) == one.frames;
+        allMatch = allMatch &&
+                   std::fabs(output[static_cast<std::size_t>(one.frames)] - 1.0f) <= 1.0e-6f;
+
+        // Back down: one control block later the module is bypassed and the engine reports 0.
+        engine.setPitchLevel(0.0f);
+        const std::vector<float> silence(256, 0.0f);
+        renderEngine(engine, silence, 1);
+        allMatch = allMatch && engine.getLatencySamples() == 0;
+    }
+    CHECK(allMatch);
+
+    std::cout << "[PASS] pitch engine: the dry leaves at the reported 2205/2400/4800 frames, "
+              << "and the engine reports 0 again once the level is down\n";
+}
+
+void test_pitch_engine_feeds_the_shifter_to_the_delay_paths() {
+    // Mix 1, a 1 ms head and no feedback: the output is what the delay paths were fed. At +12
+    // that tone is an octave up, which nothing but the shifter could have put there; at level
+    // 0 the same patch reads the input's own frequency.
+    constexpr int kFrames = 72000;
+    const std::vector<float> input = tone(kFrames, 441.0);
+
+    const auto measure = [&input](float level) {
+        MorphFX::CoreEngine engine;
+        configurePitchEngine(engine, 1);
+        engine.setPitchSemitones(12.0f);
+        engine.setPitchLevel(level);
+        const std::vector<float> output = renderEngine(engine, input, 1);
+        return dominantFrequency(output, 24000, kFrames, kSampleRate, 80.0, 1400.0);
+    };
+
+    const double shifted = measure(1.0f);
+    const double bypassed = measure(0.0f);
+
+    CHECK(std::fabs(shifted - 882.0) <= 4.4);  // half a percent
+    CHECK(std::fabs(bypassed - 441.0) <= 2.2);
+
+    std::cout << "[PASS] pitch engine: the delay paths hear the shifter (" << shifted
+              << " Hz at +12 against " << bypassed << " Hz bypassed)\n";
+}
+
+void test_pitch_engine_blends_the_dry_into_the_wet_input() {
+    // The delay paths are fed `(1 - level) * delayed dry + shifted`. At a shift of 0 the module
+    // returns that same delayed dry, so the two weights have to add to 1 and every level must
+    // produce the same wet path. A weight of `level` on the dry, or an unscaled dry added to
+    // the shifted signal, would show here as a difference of half.
+    constexpr int kFrames = 24000;
+    const std::vector<float> input = tone(kFrames, 441.0);
+
+    const auto renderAt = [&input](float level) {
+        MorphFX::CoreEngine engine;
+        configurePitchEngine(engine, 1);
+        engine.setPitchSemitones(0.0f);
+        engine.setPitchLevel(level);
+        return renderEngine(engine, input, 1);
+    };
+
+    const std::vector<float> full = renderAt(1.0f);
+    const std::vector<float> half = renderAt(0.5f);
+
+    double peak = 0.0;
+    double difference = 0.0;
+    for (std::size_t i = 0; i < full.size(); ++i) {
+        peak = std::max(peak, std::fabs(static_cast<double>(full[i])));
+        difference =
+            std::max(difference, std::fabs(static_cast<double>(full[i]) - half[i]));
+    }
+    CHECK(peak > 0.05);
+    CHECK(difference <= 1.0e-6);
+
+    std::cout << "[PASS] pitch engine: half the level is the same wet path at a shift of 0 "
+              << "(max difference " << difference << ", peak " << peak << ")\n";
+}
+
+void test_pitch_engine_process_makes_no_allocations_with_pitch() {
+    MorphFX::CoreEngine engine;
+    configurePitchEngine(engine, 2);
+    engine.setPitchSemitones(12.0f);
+    engine.setPitchLevel(1.0f);
+    engine.setParameter(MorphFX::ParameterId::ReverbLevel, 0.3f);
+
+    constexpr int kBlockSize = 256;
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    std::vector<float> output(input.size(), 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>((i * 31) % 89) / 89.0f - 0.5f;
+    }
+
+    test::beginAllocationProbe();
+    for (int block = 0; block < 64; ++block) {
+        engine.process(input.data(), output.data(), kBlockSize);
+    }
+    const std::size_t allocations = test::endAllocationProbe();
+
+    CHECK(allocations == 0);
+    CHECK(energy(output, 0, kBlockSize, 2) > 0.0);
+
+    std::cout << "[PASS] pitch engine: process() made " << allocations
+              << " allocations over 64 blocks with the shifter engaged\n";
+}
+
+void test_pitch_engine_pitch_survives_prepare_and_reset() {
+    MorphFX::CoreEngine engine;
+    configurePitchEngine(engine, 1);
+    engine.setPitchLevel(0.5f);
+    engine.setPitchSemitones(7.0f);
+
+    // A new rate re-allocates the line and keeps the settings, so the figure the engine reports
+    // follows the rate rather than the setting.
+    engine.prepare(96000, 512, 1);
+    CHECK_NEAR(engine.getPitchLevel(), 0.5f, 1.0e-6);
+    CHECK_NEAR(engine.getPitchSemitones(), 7.0f, 1.0e-6);
+    CHECK(engine.getLatencySamples() == 4800);
+
+    // Reset clears the line: a tone into the engaged module, then silence, leaves silence.
+    renderEngine(engine, tone(24000, 330.0), 1);
+    engine.reset();
+    CHECK(engine.getLatencySamples() == 4800);
+
+    const std::vector<float> silence(24000, 0.0f);
+    const std::vector<float> output = renderEngine(engine, silence, 1);
+    double peak = 0.0;
+    for (float value : output) {
+        peak = std::max(peak, std::fabs(static_cast<double>(value)));
+    }
+    CHECK(peak == 0.0);
+
+    std::cout << "[PASS] pitch engine: the settings survive prepare (0.5 level, 7 semitones, "
+              << "4800 frames at 96 kHz) and reset clears the line (peak " << peak << ")\n";
 }

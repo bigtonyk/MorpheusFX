@@ -4,6 +4,7 @@
 #include "Filter.h"
 #include "LFO.h"
 #include "MathConstants.h"
+#include "PitchShifter.h"
 #include "ReverbNetwork.h"
 
 #include <algorithm>
@@ -72,6 +73,7 @@ CoreEngine::CoreEngine()
     , m_lfo2(std::make_unique<LFO>())
     , m_filter(std::make_unique<Filter>())
     , m_reverb(std::make_unique<ReverbNetwork>())
+    , m_pitch(std::make_unique<PitchShifter>())
 {
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(i));
@@ -132,6 +134,14 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     m_reverb->setDecaySeconds(getParameter(ParameterId::ReverbDecayS));
     m_reverb->setDampingCutoff(getParameter(ParameterId::ReverbDampingHz));
     m_reverbWasActive = false;
+
+    // The shifter's line is allocated here with the rest, and its controls are taken from the
+    // current targets so a prepared engine plays the patch it reports.
+    m_pitch->initialize(m_sampleRate, m_numChannels);
+    m_pitch->setSemitones(m_pitchSemitonesTarget.load(std::memory_order_acquire));
+    m_pitch->setLevel(m_pitchLevelTarget.load(std::memory_order_acquire));
+    // The prepared figure, so prepareToPlay can report it before the first block runs.
+    m_latencySamples.store(m_pitch->getLatencySamples(), std::memory_order_release);
 
     allocateBuffers(m_blockSize);
 
@@ -351,9 +361,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotReverbWidth = slot(ParameterId::ReverbWidth);
     const std::size_t slotReverbLevel = slot(ParameterId::ReverbLevel);
 
-    // The dry path is the input as it arrived. Copied before anything writes to the
-    // output, because the adapter processes in place and the two pointers are the same
-    // buffer.
+    // The dry path is the input as it arrived. Copied before anything writes to the output,
+    // because the adapter processes in place and the two pointers are the same buffer. While
+    // the shifter is engaged its own delayed dry overwrites these entries frame by frame, and
+    // that is the dry the mix uses in that case.
     const int chunkSamples = numFrames * m_numChannels;
     for (int i = 0; i < chunkSamples; ++i) {
         m_dryBuffer[static_cast<std::size_t>(i)] = input[i];
@@ -433,6 +444,25 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         }
         m_reverbWasActive = reverbActive;
 
+        // The shifter's controls, resolved once per control block like the rest. Level 0 is
+        // its bypass: the module is not called, the delay paths hear the input as it arrived,
+        // and the engine reports no latency. The ids and their ramps arrive in the next step.
+        const float pitchLevel =
+            std::clamp(m_pitchLevelTarget.load(std::memory_order_acquire), 0.0f, 1.0f);
+        const float pitchSemitones = std::clamp(
+            m_pitchSemitonesTarget.load(std::memory_order_acquire), -12.0f, 12.0f);
+        const bool pitchActive = pitchLevel > 0.0f;
+        // The dry's weight in what the delay paths hear: the level crossfades the shifter's
+        // delayed dry into its shifted output, whose own gain already carries the level.
+        const float pitchDryWeight = 1.0f - pitchLevel;
+        m_pitch->setLevel(pitchLevel);
+        if (pitchActive) {
+            m_pitch->setSemitones(pitchSemitones);
+        }
+        // Published here rather than read out of the module on demand: the adapter's message
+        // thread compares this figure, and the module's level is the audio thread's state.
+        m_latencySamples.store(m_pitch->getLatencySamples(), std::memory_order_release);
+
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
 
@@ -456,9 +486,31 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             const float modLevel = m_smoothers[slotModFx].next();
             const float echoLevel = m_smoothers[slotEchoFx].next();
 
+            // The shifter runs over this frame before the delay paths read their input: what
+            // they hear is what it returns, and its delayed dry is the dry the final mix uses.
+            // A bypassed module is not called at all, so an untouched patch runs the code it
+            // ran before the module existed.
+            float shiftedFrame[kMaxChannels] = {0.0f, 0.0f};
+            float pitchDryFrame[kMaxChannels] = {0.0f, 0.0f};
+            if (pitchActive) {
+                m_pitch->processFrame(
+                    input + static_cast<std::size_t>(i) * m_numChannels, shiftedFrame,
+                    pitchDryFrame);
+            }
+
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 const int index = i * m_numChannels + ch;
                 const float dry = input[index];
+                // The delay paths hear one signal: the level crossfades the shifter's delayed
+                // dry into its shifted output, so 0 is the input as it arrived and 1 is the
+                // shifted signal alone. Engaging moves the whole wet path to `L`, which is the
+                // figure the engine reports for it.
+                const float wetIn =
+                    pitchActive ? pitchDryWeight * pitchDryFrame[ch] + shiftedFrame[ch]
+                                : dry;
+                if (pitchActive) {
+                    m_dryBuffer[static_cast<std::size_t>(index)] = pitchDryFrame[ch];
+                }
 
                 // Read both paths before writing either, so the cross-feedback
                 // always uses the delayed (causal) signals.
@@ -480,8 +532,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                     feedbackB = m_toneStateB[ch];
                 }
 
-                frameA[ch] = dry + selfA * feedbackA + cross * feedbackB;
-                frameB[ch] = dry + selfB * feedbackB + cross * feedbackA;
+                frameA[ch] = wetIn + selfA * feedbackA + cross * feedbackB;
+                frameB[ch] = wetIn + selfB * feedbackB + cross * feedbackA;
 
                 const float levelA = outA * modLevel;
                 const float levelB = outB * echoLevel;
@@ -494,12 +546,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 // the shorter offset. At level 0 nothing is added, so the structure is
                 // inaudible; the line still receives the dry input either way, which is what
                 // lets switching it on start from recent audio instead of a stale tail.
-                tapFrame[ch] = dry;
+                tapFrame[ch] = wetIn;
                 if (tapActive) {
                     const float tapMain = m_tapDelay->readSample(ch, tapDelay);
                     const float tapHead = m_tapDelay->readSample(ch, tapOffset);
                     output[index] += tapLevel * 0.5f * (tapMain + tapHead);
-                    tapFrame[ch] = dry + tapFeedback * tapMain;
+                    tapFrame[ch] = wetIn + tapFeedback * tapMain;
                 }
             }
 
@@ -590,6 +642,9 @@ void CoreEngine::reset() {
     if (m_reverb) {
         m_reverb->reset();
     }
+    if (m_pitch) {
+        m_pitch->reset();
+    }
     m_reverbWasActive = false;
     std::fill(m_modBuffer.begin(), m_modBuffer.end(), 0.0f);
     std::fill(m_modBuffer2.begin(), m_modBuffer2.end(), 0.0f);
@@ -641,6 +696,14 @@ float CoreEngine::getParameter(ParameterId id) const {
 
 std::size_t CoreEngine::getReverbBufferBytes() const {
     return m_reverb != nullptr ? m_reverb->getBufferBytes() : 0;
+}
+
+std::size_t CoreEngine::getPitchBufferBytes() const {
+    return m_pitch != nullptr ? m_pitch->getBufferBytes() : 0;
+}
+
+int CoreEngine::getLatencySamples() const {
+    return m_latencySamples.load(std::memory_order_acquire);
 }
 
 float CoreEngine::getSmoothedParameter(ParameterId id) const {
@@ -769,6 +832,27 @@ void CoreEngine::setMorphCurve(float curve) {
 
 float CoreEngine::getMorphCurve() const {
     return getParameter(ParameterId::MorphCurve);
+}
+
+void CoreEngine::setPitchSemitones(float semitones) {
+    // Same contract as a parameter's setter: out of range is clamped, non-finite falls back to
+    // the default, and the range is the id's own -12 .. +12.
+    const float value =
+        std::isfinite(semitones) ? std::clamp(semitones, -12.0f, 12.0f) : 0.0f;
+    m_pitchSemitonesTarget.store(value, std::memory_order_release);
+}
+
+float CoreEngine::getPitchSemitones() const {
+    return m_pitchSemitonesTarget.load(std::memory_order_acquire);
+}
+
+void CoreEngine::setPitchLevel(float level) {
+    const float value = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 0.0f;
+    m_pitchLevelTarget.store(value, std::memory_order_release);
+}
+
+float CoreEngine::getPitchLevel() const {
+    return m_pitchLevelTarget.load(std::memory_order_acquire);
 }
 
 } // namespace MorphFX

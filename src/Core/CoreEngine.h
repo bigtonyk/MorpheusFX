@@ -17,6 +17,7 @@ namespace MorphFX {
 class DelayLine;
 class LFO;
 class Filter;
+class PitchShifter;
 class ReverbNetwork;
 
 /// @brief Host-independent morphing DSP engine.
@@ -117,6 +118,28 @@ public:
     /// length; this is the measurement the slice records instead of that prediction.
     std::size_t getReverbBufferBytes() const;
 
+    /// @brief Bytes the shifter's line holds at the prepared rate and channel count (0 before
+    ///        create()/prepare()).
+    std::size_t getPitchBufferBytes() const;
+
+    /// @brief Frames of latency the plugin has to report: the shifter's `L` while it is
+    ///        engaged, and 0 while it is bypassed - the 0 an untouched patch reports.
+    ///
+    /// The audio thread publishes it once per control block and prepare() publishes it for the
+    /// prepared case, so this may be read from any thread: the adapter's processBlock notices
+    /// when it changes, hands it to the message thread, and prepareToPlay reads it before the
+    /// first block.
+    int getLatencySamples() const;
+
+    // Pitch (S6). The two ids and their ramps arrive in the next step; these are the direct
+    // setters those ids will drive.
+    /// @param semitones -12 .. +12, clamped; 0 shifts nothing
+    void setPitchSemitones(float semitones);
+    float getPitchSemitones() const;
+    /// @param level 0 .. 1; 0 is the module's bypass and the engine's 0 frames of latency
+    void setPitchLevel(float level);
+    float getPitchLevel() const;
+
     // Delay paths
     void setDelayTimeA(float ms);
     void setDelayTimeB(float ms);
@@ -178,9 +201,19 @@ private:
     std::unique_ptr<Filter> m_filter;
     /// The reverb's four lines (S5b). Owned like the delays: prepared off the audio thread.
     std::unique_ptr<ReverbNetwork> m_reverb;
+    /// The shifter (S6). Runs first, over the frame, before the delay paths read their input.
+    std::unique_ptr<PitchShifter> m_pitch;
 
     // Written by the control thread, read once per block by the audio thread.
     std::atomic<float> m_parameterTargets[kParameterCount];
+    // The pitch controls, same contract as the parameters. They are not parameters yet: no id
+    // carries them, so they are stored here and the audio thread takes them once per control
+    // block, without a ramp.
+    std::atomic<float> m_pitchSemitonesTarget{0.0f};
+    std::atomic<float> m_pitchLevelTarget{0.0f};
+    /// The latency above, as the audio thread last applied it: stored rather than read out of
+    /// the module, so no plain float is shared between the threads.
+    std::atomic<int> m_latencySamples{0};
     // The matrix, same contract: program data written off the audio thread and read once per
     // chunk. Zero is an absent cell, so a default engine routes nothing.
     std::atomic<std::int8_t> m_matrixCells[kMatrixCellCount];

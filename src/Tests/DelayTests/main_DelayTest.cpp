@@ -125,6 +125,12 @@ void test_pitch_level_blends_and_bypasses();
 void test_pitch_process_makes_no_allocations();
 void test_pitch_memory_matches_the_measurement();
 void test_pitch_stays_bounded();
+void test_pitch_engine_untouched_patch_is_the_old_render();
+void test_pitch_engine_delays_the_dry_by_the_reported_latency();
+void test_pitch_engine_feeds_the_shifter_to_the_delay_paths();
+void test_pitch_engine_blends_the_dry_into_the_wet_input();
+void test_pitch_engine_process_makes_no_allocations_with_pitch();
+void test_pitch_engine_pitch_survives_prepare_and_reset();
 
 int g_testFailures = 0;
 
@@ -619,6 +625,13 @@ int main() {
     test_pitch_process_makes_no_allocations();
     test_pitch_memory_matches_the_measurement();
     test_pitch_stays_bounded();
+
+    test_pitch_engine_untouched_patch_is_the_old_render();
+    test_pitch_engine_delays_the_dry_by_the_reported_latency();
+    test_pitch_engine_feeds_the_shifter_to_the_delay_paths();
+    test_pitch_engine_blends_the_dry_into_the_wet_input();
+    test_pitch_engine_process_makes_no_allocations_with_pitch();
+    test_pitch_engine_pitch_survives_prepare_and_reset();
 
     test_morph_configuration();
     test_parameter_interpolation_policies();
