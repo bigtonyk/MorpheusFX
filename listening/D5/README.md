@@ -19,7 +19,7 @@ way. The question, the rules and what the answer commits to are in
 | `sheet.md` | §7's sheet, pair numbers in, answers blank |
 | `*-render.log` | the rig's own output, including the gain it applied to each render |
 | `fetch_sources.py` | downloads both recordings and writes the two sources |
-| `wavfile.py` | the reader and the writer both scripts use, so the level rule cannot drift |
+| `wavfile.py` | the writer both scripts use, and the 16-bit reader `fetch_sources.py` uses |
 | `make_sources.py` | an offline stand-in pair, written into `sources/standin/` |
 
 Both sources sit at the same middle RMS, the window the rig matches renders on, so the session
