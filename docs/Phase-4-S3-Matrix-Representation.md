@@ -112,13 +112,13 @@ quantity, which is `InterpolationPolicy::Linear`; the stepped policy belongs to 
 destinations, which is what `EnvelopeDestination` is for. This rule is settled here because
 storing a grid per end forces the question.
 
-**M5 - It is versioned in both places it is stored.** Host state gains one `<MATRIX version="1">`
-element with a sparse set of cells per side, so a project written before it reads as an empty
-matrix. The preset document moves to **version 4** with a sparse `matrix` block - cells as
-`{source, destination, depth}`, only non-zero cells written - so a preset that never routes
-anything is the document it was. A version-3 document loads with an empty matrix, which is
-what it described; the reader's all-or-none rule covers a cell with an unknown destination, an
-unknown source, a depth outside -1..1 or a non-finite value.
+**M5 - It is versioned in both places it is stored.** Host state gains one `<MATRIX
+version="1">` element with a sparse set of cells per side, so a project written before it
+reads as an empty matrix. The preset document moves to **version 4** with a sparse `matrix`
+block - cells as `{source, destination, depth}`, only non-zero cells written - so a preset
+that never routes anything is the document it was. A version-3 document loads with an empty
+matrix, which is what it described; the reader's all-or-none rule covers a cell with an
+unknown destination, an unknown source, a depth outside -1..1 or a non-finite value.
 
 ## 4. What it costs
 
