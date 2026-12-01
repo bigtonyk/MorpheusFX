@@ -20,12 +20,12 @@ Modern module is a later slice.
 
 ### 2.1 Parameters and the host surface
 
-| Item | Today |
-|------|-------|
-| Engine parameters | 20 (`ParameterId` 0-19, `Parameter.h`; a `static_assert` pins the last id) |
-| Program parameters | 17 (`PluginProcessor::kProgramParameters`, A/B per side) |
-| Host parameters | **39** - 3 morph controls, 34 program parameters, the wrapper's Bypass and the Program list; `MorphFXHostCheck` printed `parameters: 39 (expected 39)` today |
-| Host state | **2012 bytes** (`state: 2012 bytes`, same run) |
+- **Engine parameters** - 20 (`ParameterId` 0-19, `Parameter.h`; a `static_assert` pins the
+  last id).
+- **Program parameters** - 17 (`PluginProcessor::kProgramParameters`, A/B per side).
+- **Host parameters** - **39** - 3 morph controls, 34 program parameters, the wrapper's Bypass
+  and the Program list; `MorphFXHostCheck` printed `parameters: 39 (expected 39)` today.
+- **Host state** - **2012 bytes** (`state: 2012 bytes`, same run).
 
 Since this was written, S1 and S2 appended six Modern ids (three per pair, twelve host
 parameters), S5a a seventh and S5b four more: the host list is now **61** and the host state
