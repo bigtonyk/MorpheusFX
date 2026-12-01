@@ -18,7 +18,10 @@ enum class ModuleType : std::uint8_t {
     /// A four-line feedback delay network (Phase 4 S5b). It needs no delay line and no
     /// cross-feed, so a graph may consist of it alone; the network's own lines are the module.
     Reverb = 6,
-    Count = 7
+    /// The two-head pitch shifter (Phase 4 S6). Its own line is the module, and it needs no
+    /// delay path and no cross-feed, so a graph may consist of it alone.
+    Pitch = 7,
+    Count = 8
 };
 
 inline constexpr std::size_t kModuleCount = static_cast<std::size_t>(ModuleType::Count);

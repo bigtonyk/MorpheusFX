@@ -738,6 +738,11 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::ReverbDampingHz: return "Reverb Damping";
     case MorphFX::ParameterId::ReverbWidth: return "Reverb Width";
     case MorphFX::ParameterId::ReverbLevel: return "Reverb Level";
+    // Modern: the shifter's two. "Pitch" is the shift itself, in semitones; "Pitch Level" is
+    // how much of that shift the echoes hear, and 0 is the bypass. Level rather than mix
+    // because Mix is the Classic surface's dry/wet control.
+    case MorphFX::ParameterId::PitchSemitones: return "Pitch";
+    case MorphFX::ParameterId::PitchLevel: return "Pitch Level";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

@@ -138,8 +138,8 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
     // The shifter's line is allocated here with the rest, and its controls are taken from the
     // current targets so a prepared engine plays the patch it reports.
     m_pitch->initialize(m_sampleRate, m_numChannels);
-    m_pitch->setSemitones(m_pitchSemitonesTarget.load(std::memory_order_acquire));
-    m_pitch->setLevel(m_pitchLevelTarget.load(std::memory_order_acquire));
+    m_pitch->setSemitones(getParameter(ParameterId::PitchSemitones));
+    m_pitch->setLevel(getParameter(ParameterId::PitchLevel));
     // The prepared figure, so prepareToPlay can report it before the first block runs.
     m_latencySamples.store(m_pitch->getLatencySamples(), std::memory_order_release);
 
@@ -360,6 +360,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotReverbDamping = slot(ParameterId::ReverbDampingHz);
     const std::size_t slotReverbWidth = slot(ParameterId::ReverbWidth);
     const std::size_t slotReverbLevel = slot(ParameterId::ReverbLevel);
+    const std::size_t slotPitchSemitones = slot(ParameterId::PitchSemitones);
+    const std::size_t slotPitchLevel = slot(ParameterId::PitchLevel);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -444,13 +446,13 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         }
         m_reverbWasActive = reverbActive;
 
-        // The shifter's controls, resolved once per control block like the rest. Level 0 is
-        // its bypass: the module is not called, the delay paths hear the input as it arrived,
-        // and the engine reports no latency. The ids and their ramps arrive in the next step.
-        const float pitchLevel =
-            std::clamp(m_pitchLevelTarget.load(std::memory_order_acquire), 0.0f, 1.0f);
-        const float pitchSemitones = std::clamp(
-            m_pitchSemitonesTarget.load(std::memory_order_acquire), -12.0f, 12.0f);
+        // The shifter's controls, resolved once per control block like the rest, so the ids'
+        // 20 ms ramps reach the module rather than a step. Level 0 is its bypass: the module is
+        // not called, the delay paths hear the input as it arrived, and the engine reports no
+        // latency. The level is still told to the module every block, so a ramp down to 0 is
+        // what tells it to clear its line, once.
+        const float pitchLevel = m_smoothers[slotPitchLevel].advance(frames);
+        const float pitchSemitones = m_smoothers[slotPitchSemitones].advance(frames);
         const bool pitchActive = pitchLevel > 0.0f;
         // The dry's weight in what the delay paths hear: the level crossfades the shifter's
         // delayed dry into its shifted output, whose own gain already carries the level.
@@ -832,27 +834,6 @@ void CoreEngine::setMorphCurve(float curve) {
 
 float CoreEngine::getMorphCurve() const {
     return getParameter(ParameterId::MorphCurve);
-}
-
-void CoreEngine::setPitchSemitones(float semitones) {
-    // Same contract as a parameter's setter: out of range is clamped, non-finite falls back to
-    // the default, and the range is the id's own -12 .. +12.
-    const float value =
-        std::isfinite(semitones) ? std::clamp(semitones, -12.0f, 12.0f) : 0.0f;
-    m_pitchSemitonesTarget.store(value, std::memory_order_release);
-}
-
-float CoreEngine::getPitchSemitones() const {
-    return m_pitchSemitonesTarget.load(std::memory_order_acquire);
-}
-
-void CoreEngine::setPitchLevel(float level) {
-    const float value = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 0.0f;
-    m_pitchLevelTarget.store(value, std::memory_order_release);
-}
-
-float CoreEngine::getPitchLevel() const {
-    return m_pitchLevelTarget.load(std::memory_order_acquire);
 }
 
 } // namespace MorphFX

@@ -271,12 +271,12 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    // 3 morph controls, 17 program parameters twice, the 11 Modern ids twice (Phase 4 S1's
-    // damping, S2's tap, S5a's filter type and S5b's four reverb ids), plus the wrapper's
-    // Bypass and Program: 3 + 34 + 22 + 2 = 61. A Modern id is exposed to the host like any
-    // other A/B parameter; only the editor and the preset document keep it out of the Classic
-    // surface.
-    constexpr int kExpectedParameterCount = 61;
+    // 3 morph controls, 17 program parameters twice, the 13 Modern ids twice (Phase 4 S1's
+    // damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids), plus
+    // the wrapper's Bypass and Program: 3 + 34 + 26 + 2 = 65. A Modern id is exposed to the
+    // host like any other A/B parameter; only the editor and the preset document keep it out of
+    // the Classic surface.
+    constexpr int kExpectedParameterCount = 65;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -303,6 +303,7 @@ int main(int argc, char** argv)
         {26, "Filter Type", "Low-pass"},
         {27, "Reverb Decay", "2.00"},           {28, "Reverb Damping", "20000.00"},
         {29, "Reverb Width", "1.00"},           {30, "Reverb Level", "0.00"},
+        {31, "Pitch", "0.00"},                 {32, "Pitch Level", "0.00"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -334,7 +335,7 @@ int main(int argc, char** argv)
             }
         }
     }
-    std::printf("new parameters: 19 core ids -> 38 host, A defaults \"%s\", B defaults \"%s\"%s\n",
+    std::printf("new parameters: 21 core ids -> 42 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
 

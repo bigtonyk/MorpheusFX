@@ -7,7 +7,7 @@
 
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 6.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 7.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
 /// and the three morph controls, in engine units. It is not host state and not the user bank:
@@ -17,15 +17,16 @@
 ///
 /// Each version adds to the same document: version 2 the two feedback-damping ids, version 3
 /// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
-/// version 6 the reverb's four ids. An older document is still read, and its faithful
-/// translation is the ids it predates at their default - the bypass for the damping, level 0
-/// for the tap and the reverb, no cells for the matrix, low-pass for the type - because that is
-/// the sound the document described. The bump is deliberate: an older reader must refuse a newer file rather
-/// than drop a control and play a different sound under the same name.
+/// version 6 the reverb's four ids, version 7 the shifter's two. An older document is still
+/// read, and its faithful translation is the ids it predates at their default - the bypass for
+/// the damping, level 0 for the tap, the reverb and the pitch, no cells for the matrix,
+/// low-pass for the type - because that is the sound the document described. The bump is
+/// deliberate: an older reader must refuse a newer file rather than drop a control and play a
+/// different sound under the same name.
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 6;
+inline constexpr int kVersion = 7;
 /// The version that added the matrix block. Earlier documents carried no routing, which is an
 /// empty grid.
 inline constexpr int kMatrixVersion = 4;
@@ -63,7 +64,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 5, translating what a version predates to its default.
+/// Accepts versions 1 to 7, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside

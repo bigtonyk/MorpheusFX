@@ -335,7 +335,8 @@ int main()
               "a filter type past band-pass is refused");
     }
 
-    // A version-5 document predates the reverb (schema version 6). It still loads, with the
+    // A version-5 document predates the reverb (schema version 6) and a version-6 one the shifter
+    // (schema version 7). It still loads, with the
     // network at its bypass - level 0, decay at the parameter's own default - because that is
     // the sound such a document described, and a current document carries the four values
     // through both ends.
@@ -379,6 +380,51 @@ int main()
         sideOf(bad, 'a').getDynamicObject()->setProperty("a30", 1.5);
         check(!processor.applyPresetJson(textOf(bad), reread) && reread.isNotEmpty(),
               "a reverb level past unity is refused");
+    }
+
+    // A version-6 document predates the shifter (schema version 7). It still loads, with the
+    // module at its bypass - level 0 and no shift, which is also no latency - because that is
+    // the sound such a document described. A current document carries both values through.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getDynamicObject()->setProperty("version", 6);
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id :
+                 {MorphFX::ParameterId::PitchSemitones, MorphFX::ParameterId::PitchLevel})
+            {
+                sideOf(doc, side).getDynamicObject()->removeProperty(
+                    juce::Identifier(PluginProcessor::programParameterId(id, side)));
+            }
+        }
+        writeProgram(processor, MorphFX::ParameterId::PitchSemitones, 'a', 7.0f);
+        writeProgram(processor, MorphFX::ParameterId::PitchLevel, 'a', 0.8f);
+        juce::String reason;
+        check(processor.applyPresetJson(textOf(doc), reason) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::PitchLevel, 'a'), 0.0f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::PitchSemitones, 'a'),
+                            0.0f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::PitchSemitones, 'b'),
+                            0.0f),
+              "a version-6 document loads: the shifter is bypassed at 0 semitones");
+
+        writeProgram(processor, MorphFX::ParameterId::PitchSemitones, 'b', -5.0f);
+        writeProgram(processor, MorphFX::ParameterId::PitchLevel, 'b', 0.4f);
+        const juce::String typed = processor.presetAsJson();
+        juce::String reread;
+        check(processor.applyPresetJson(typed, reread) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::PitchSemitones, 'b'),
+                            -5.0f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::PitchLevel, 'b'), 0.4f) &&
+                  sameValue(modernValue(processor, MorphFX::ParameterId::PitchLevel, 'a'), 0.0f),
+              "the shifter's two values round trip through the document");
+
+        // Twelve semitones is the top of the range, so a document naming more is refused rather
+        // than clamped: a clamp would import a sound nobody wrote.
+        juce::var bad = documentFrom(typed);
+        sideOf(bad, 'a').getDynamicObject()->setProperty("a31", 13.0);
+        check(!processor.applyPresetJson(textOf(bad), reread) && reread.isNotEmpty(),
+              "a shift past the range is refused");
     }
 
     // A version-3 document must carry every Modern id: one missing is refused rather than

@@ -99,6 +99,15 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
     {ParameterId::ReverbLevel, "reverbLevel", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // The shifter (Phase 4 S6). Semitones are a logarithmic unit already, so the travel is even
+    // steps of it rather than of ratio, and a morph averages two shifts the way a player would
+    // expect; level is the share of the shift the delay paths hear, with 0 the bypass that
+    // leaves a patch bit-identical and reports no latency. Both ramp over the usual 20 ms, so a
+    // host jump in either is a glide rather than a click.
+    {ParameterId::PitchSemitones, "pitchSemitones", "st", -12.0f, 12.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    {ParameterId::PitchLevel, "pitchLevel", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -157,7 +166,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::ReverbLevel,
+static_assert(kParameterTable.back().id == ParameterId::PitchLevel,
               "the table must cover every ParameterId");
 
 } // namespace

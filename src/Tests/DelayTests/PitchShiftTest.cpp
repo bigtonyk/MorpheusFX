@@ -587,6 +587,13 @@ void test_pitch_stays_bounded() {
     std::cout << "[PASS] pitch: the shifted output stays bounded and finite on noise\n";
 }
 
+/// A patch's pitch setting, through the two ids rather than around them: the path a host
+/// parameter, a preset and the morph controller all reach the module by.
+void setPitch(MorphFX::CoreEngine& engine, float semitones, float level) {
+    engine.setParameter(MorphFX::ParameterId::PitchSemitones, semitones);
+    engine.setParameter(MorphFX::ParameterId::PitchLevel, level);
+}
+
 void test_pitch_engine_untouched_patch_is_the_old_render() {
     // Level 0 is the module's bypass, so the shifter is never called and the engine renders
     // what it rendered before the module existed, whatever the semitones say. The engaged
@@ -605,12 +612,12 @@ void test_pitch_engine_untouched_patch_is_the_old_render() {
 
     MorphFX::CoreEngine down;
     configurePitchEngine(down, 2);
-    down.setPitchSemitones(-12.0f);
+    setPitch(down, -12.0f, 0.0f);
     const std::vector<float> bypassed = renderEngine(down, input, 2);
 
     MorphFX::CoreEngine up;
     configurePitchEngine(up, 2);
-    up.setPitchSemitones(12.0f);
+    setPitch(up, 12.0f, 0.0f);
     const std::vector<float> other = renderEngine(up, input, 2);
 
     double difference = 0.0;
@@ -619,14 +626,13 @@ void test_pitch_engine_untouched_patch_is_the_old_render() {
             difference, std::fabs(static_cast<double>(bypassed[i]) - other[i]));
     }
     CHECK(difference == 0.0);
-    CHECK(down.getPitchLevel() == 0.0f);
+    CHECK(down.getParameter(MorphFX::ParameterId::PitchLevel) == 0.0f);
     CHECK(down.getLatencySamples() == 0);
     CHECK(down.getPitchBufferBytes() == 38432);  // prepared, and never read or written
 
     MorphFX::CoreEngine engaged;
     configurePitchEngine(engaged, 2);
-    engaged.setPitchSemitones(12.0f);
-    engaged.setPitchLevel(1.0f);
+    setPitch(engaged, 12.0f, 1.0f);
     const std::vector<float> shifted = renderEngine(engaged, input, 2);
 
     double engagedDifference = 0.0;
@@ -657,8 +663,7 @@ void test_pitch_engine_delays_the_dry_by_the_reported_latency() {
         MorphFX::CoreEngine engine;
         configurePitchEngine(engine, 1, one.sampleRate);
         engine.setParameter(MorphFX::ParameterId::Mix, 0.0f);  // the dry path alone
-        engine.setPitchSemitones(-7.0f);
-        engine.setPitchLevel(1.0f);
+        setPitch(engine, -7.0f, 1.0f);
 
         std::vector<float> input(static_cast<std::size_t>(one.frames) + 256, 0.0f);
         input[0] = 1.0f;
@@ -669,9 +674,10 @@ void test_pitch_engine_delays_the_dry_by_the_reported_latency() {
         allMatch = allMatch &&
                    std::fabs(output[static_cast<std::size_t>(one.frames)] - 1.0f) <= 1.0e-6f;
 
-        // Back down: one control block later the module is bypassed and the engine reports 0.
-        engine.setPitchLevel(0.0f);
-        const std::vector<float> silence(256, 0.0f);
+        // Back down: the level ramps out over its 20 ms, so the module stays engaged while it
+        // does, and the engine reports 0 once the ramp has arrived.
+        setPitch(engine, -7.0f, 0.0f);
+        const std::vector<float> silence(2048, 0.0f);
         renderEngine(engine, silence, 1);
         allMatch = allMatch && engine.getLatencySamples() == 0;
     }
@@ -691,8 +697,7 @@ void test_pitch_engine_feeds_the_shifter_to_the_delay_paths() {
     const auto measure = [&input](float level) {
         MorphFX::CoreEngine engine;
         configurePitchEngine(engine, 1);
-        engine.setPitchSemitones(12.0f);
-        engine.setPitchLevel(level);
+        setPitch(engine, 12.0f, level);
         const std::vector<float> output = renderEngine(engine, input, 1);
         return dominantFrequency(output, 24000, kFrames, kSampleRate, 80.0, 1400.0);
     };
@@ -718,8 +723,7 @@ void test_pitch_engine_blends_the_dry_into_the_wet_input() {
     const auto renderAt = [&input](float level) {
         MorphFX::CoreEngine engine;
         configurePitchEngine(engine, 1);
-        engine.setPitchSemitones(0.0f);
-        engine.setPitchLevel(level);
+        setPitch(engine, 0.0f, level);
         return renderEngine(engine, input, 1);
     };
 
@@ -743,8 +747,7 @@ void test_pitch_engine_blends_the_dry_into_the_wet_input() {
 void test_pitch_engine_process_makes_no_allocations_with_pitch() {
     MorphFX::CoreEngine engine;
     configurePitchEngine(engine, 2);
-    engine.setPitchSemitones(12.0f);
-    engine.setPitchLevel(1.0f);
+    setPitch(engine, 12.0f, 1.0f);
     engine.setParameter(MorphFX::ParameterId::ReverbLevel, 0.3f);
 
     constexpr int kBlockSize = 256;
@@ -770,14 +773,13 @@ void test_pitch_engine_process_makes_no_allocations_with_pitch() {
 void test_pitch_engine_pitch_survives_prepare_and_reset() {
     MorphFX::CoreEngine engine;
     configurePitchEngine(engine, 1);
-    engine.setPitchLevel(0.5f);
-    engine.setPitchSemitones(7.0f);
+    setPitch(engine, 7.0f, 0.5f);
 
     // A new rate re-allocates the line and keeps the settings, so the figure the engine reports
     // follows the rate rather than the setting.
     engine.prepare(96000, 512, 1);
-    CHECK_NEAR(engine.getPitchLevel(), 0.5f, 1.0e-6);
-    CHECK_NEAR(engine.getPitchSemitones(), 7.0f, 1.0e-6);
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::PitchLevel), 0.5f, 1.0e-6);
+    CHECK_NEAR(engine.getParameter(MorphFX::ParameterId::PitchSemitones), 7.0f, 1.0e-6);
     CHECK(engine.getLatencySamples() == 4800);
 
     // Reset clears the line: a tone into the engaged module, then silence, leaves silence.

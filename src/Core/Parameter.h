@@ -65,7 +65,14 @@ enum class ParameterId : std::uint32_t {
     ReverbDampingHz = 28,
     ReverbWidth = 29,
     ReverbLevel = 30,
-    Count = 31
+    // Modern mode (Phase 4 slice S6): the two-head pitch shifter. Semitones is the shift, and
+    // level is its share of what the delay paths hear. Level 0 is the default and a true
+    // bypass - no reads, no writes and no latency - so a patch that never touches it renders
+    // what it rendered before the module existed. Both are per end, so a morph off an end with
+    // no pitch ramps the level up from 0 rather than switching the module in.
+    PitchSemitones = 31,
+    PitchLevel = 32,
+    Count = 33
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).
@@ -130,7 +137,7 @@ EnvelopeDestination envelopeDestinationFromValue(float value);
 struct ParameterInfo {
     ParameterId id;
     const char* name;   ///< Stable machine-readable name, not a display string
-    const char* unit;   ///< "ms", "Hz" or "" for a unitless value
+    const char* unit;   ///< "ms", "Hz", "st" or "" for a unitless value
     float minValue;
     float maxValue;
     float defaultValue;

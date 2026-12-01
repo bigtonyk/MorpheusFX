@@ -468,7 +468,7 @@ void PluginEditor::prepareFilterTypeChoice(Choice& choice, const juce::String& p
 void PluginEditor::buildModernSection()
 {
     m_modernHeading.setText(
-        "Modern - damping, tap, filter type (low-pass at 0), reverb (level 0 is off)",
+        "Modern - damping, tap, filter type (low-pass at 0), reverb and pitch (level 0 is off)",
         juce::dontSendNotification);
     m_modernHeading.setFont(juce::FontOptions(12.0f));
     m_modernHeading.setJustificationType(juce::Justification::centredLeft);
@@ -662,10 +662,11 @@ void PluginEditor::resized()
 
     // Modern mode's strip, between the morph controls and the two Classic panels. Two rows of
     // rotaries per end - A's ids in kModernParameters order (the filter type is a chooser and
-    // is skipped), then B's - and one row with the two filter-type choosers.
+    // is skipped), then B's - and one row with the two filter-type choosers. Six per row keeps
+    // it at two rows as ids are appended, so the window does not grow.
     area.removeFromTop(kRowGap);
     m_modernHeading.setBounds(area.removeFromTop(kPanelHeading));
-    constexpr int kModernPerRow = 5;
+    constexpr int kModernPerRow = 6;
     constexpr int kModernRotaries = static_cast<int>(kModernRotaryCount);
     constexpr int kModernRows = (kModernRotaries + kModernPerRow - 1) / kModernPerRow;
     for (std::size_t side = 0; side < 2; ++side)
