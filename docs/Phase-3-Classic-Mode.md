@@ -238,23 +238,24 @@ Cycloid A's and B's RESONANCE 1 - through `resonanceCutoffHz()`, over the cutoff
 20 Hz-20 kHz geometrically, so panel 28 is 386.14 Hz. No other side plays either cell, and
 Cycloid's right-hand cutoff has no counterpart: the engine has one filter per end. A slot
 playing the clamp says so: the panel has no value that
-names 20 Hz (49 is 19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies and the chooser's
-summary appends `(rate clamped at 20 Hz)` - `provisional (rate clamped at 20 Hz)` for a factory
-slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored. FEEDBACK 1 and FEEDBACK 2
-are the second pair law rather than two transfers: `feedbackGains()` writes `FeedbackA`,
-`FeedbackB` and `CrossFeedback` from the slot's two cells together, because D4 makes the second
-value a blend between the lines' own feedback and the cross-feed, and one cell alone would have
-to guess the other half. Three cells have a value to
-carry: 1A Reflexion's MIX reads 1 and its ECHO 1 reads 32 (the owner's readings, 27 November
-2026; unit and firmware not recorded), which the fill reads as 0 and as 28.85 ms at the 65 bpm
-the build starts with, and the manual quotes Choir B's MIX as 17,
-which it reads as 16/63 = 0.254. The other 509 cells are unread, not guessed - no document
-prints the presets' stored values, so they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and the table is one row per slot in the
-sheet's row order - row i is slot i, so a transcribed sheet row lands in the row of the same
-number. The unread rule is enforced at build time rather than by comment: `kPresetDump` must
-have one row per slot (`static_assert`), the columns must be the enum's sixteen
-(`static_assert`), and every cell must be 0 or 1-64 (`static_assert` over the table), so a
-typo in a transcription fails the build instead of becoming a setting.
+names 20 Hz (49 is 19.3 Hz), so `registerRateIsClamped()` reads the slot's two LFO frequencies
+and the chooser's summary appends `(rate clamped at 20 Hz)` - `provisional (rate clamped at
+20 Hz)` for a factory slot, `120/160 ms (rate clamped at 20 Hz)` for one the user stored.
+FEEDBACK 1 and FEEDBACK 2 are the second pair law rather than two transfers: `feedbackGains()`
+writes `FeedbackA`, `FeedbackB` and `CrossFeedback` from the slot's two cells together,
+because D4 makes the second value a blend between the lines' own feedback and the cross-feed,
+and one cell alone would have to guess the other half. Three cells have a value to carry: 1A
+Reflexion's MIX reads 1 and its ECHO 1 reads 32 (the owner's readings, 27 November 2026; unit
+and firmware not recorded), which the fill reads as 0 and as 28.85 ms at the 65 bpm the build
+starts with, and the manual quotes Choir B's MIX as 17, which it reads as 16/63 = 0.254. The
+other 509 cells are unread, not guessed - no document prints the presets' stored values, so
+they have to be read off a front panel. The sheet for that is `Phase-3-Preset-Sheet.csv`, and
+the table is one row per slot in the sheet's row order - row i is slot i, so a transcribed
+sheet row lands in the row of the same number. The unread rule is enforced at build time
+rather than by comment: `kPresetDump` must have one row per slot (`static_assert`), the
+columns must be the enum's sixteen (`static_assert`), and every cell must be 0 or 1-64
+(`static_assert` over the table), so a typo in a transcription fails the build instead of
+becoming a setting.
 
 For the cells no source states, the slots take the handoff's seeds:
 `vortex-preset-agent-handoff/vortex-factory-presets-provisional.json` is embedded by the build
@@ -269,25 +270,25 @@ for a cell that already has a seed replaces it in the bank without editing the h
 The seeds reach the ten controls whose law passes one: the four levels, RATE 1 and RATE 2,
 DEPTH 1 and DEPTH 2, and FEEDBACK 1 and FEEDBACK 2, because a rate, a depth or a feedback seed
 is a panel value with no tempo in it and the law is the same one a reading takes, and the three
-role-bound RESONANCE cells take their seeds through the cutoff law. The echo columns resolve from the dump alone: a seed's echo value is a
-speculative division, and resolving it at the tempo would retune every slot's delay, so a slot
-whose echo cell no source states keeps the neutral milliseconds. The
-register check pins that half of the rule too: 2A's handoff row carries ECHO 1 = 40, and the
-slot must play 0 ms rather than the 23.08 ms those 40 would become. What the source describes
-structurally rather than quoting as a panel value still reaches the slots: the seven sides the
-matrix records an envelope role for take their destination and amount from the pair table,
-which is why eight of the 32 slots differ from neutral even where a seed does not reach a
-parameter.
+role-bound RESONANCE cells take their seeds through the cutoff law. The echo columns resolve
+from the dump alone: a seed's echo value is a speculative division, and resolving it at the
+tempo would retune every slot's delay, so a slot whose echo cell no source states keeps the
+neutral milliseconds. The register check pins that half of the rule too: 2A's handoff row
+carries ECHO 1 = 40, and the slot must play 0 ms rather than the 23.08 ms those 40 would
+become. What the source describes structurally rather than quoting as a panel value still
+reaches the slots: the seven sides the matrix records an envelope role for take their
+destination and amount from the pair table, which is why eight of the 32 slots differ from
+neutral even where a seed does not reach a parameter.
 
-Provisional is said out loud, not implied. Each panel's heading - now a label rather than painted
-text - reads `A - morph end (provisional)` while that end plays a slot still holding its shipped
-values, and drops the note when the end is not from the bank or the slot has been stored into,
-because the slot is then the user's effect and not factory data. `registerIsProvisional()` is the
-one rule behind the heading, the chooser's per-slot text and the checks: the slot has not been
-stored into and at least one mapped control takes a seed. Storage is recorded as an act - a flag
-per slot, set by a store and by a state's rows - rather than inferred by comparing a slot with
-the effect it ships with, so a slot stored back unchanged stays the user's instead of reading as
-factory data again after a reload.
+Provisional is said out loud, not implied. Each panel's heading - now a label rather than
+painted text - reads `A - morph end (provisional)` while that end plays a slot still holding
+its shipped values, and drops the note when the end is not from the bank or the slot has been
+stored into, because the slot is then the user's effect and not factory data.
+`registerIsProvisional()` is the one rule behind the heading, the chooser's per-slot text and
+the checks: the slot has not been stored into and at least one mapped control takes a seed.
+Storage is recorded as an act - a flag per slot, set by a store and by a state's rows - rather
+than inferred by comparing a slot with the effect it ships with, so a slot stored back
+unchanged stays the user's instead of reading as factory data again after a reload.
 
 #### Transcribing a reading
 
@@ -307,12 +308,13 @@ geometric 0.1-100 Hz span clamped at 20 Hz (so a RATE reading needs a single-par
 like a level), and FEEDBACK 1 and FEEDBACK 2 as the pair law (so a feedback reading needs three
 entries - `FeedbackA`, `FeedbackB` and `CrossFeedback` - and the coverage rule refuses a
 feedback cell until all three are pinned; both of a slot's feedback cells must be read before
-either can play, because the split is theirs), and three cells have readings - 1A's front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin
-table holds three entries. The 1A MIX entry is the one that exercises the precedence with a
-supplied reading rather than a quote: its expected value is 0, against a seed of 39/63. The
-ECHO 1 entry pins a value only a tempo can produce: 28.85 ms at the 65 bpm the build starts
-with, read back from the selected slot's A delay. An echo reading reaches the bank now - a
-slot's cell is resolved at fill time, an un-stored slot follows a tempo change, a playing end's
+either can play, because the split is theirs), and three cells have readings - 1A's
+front-panel MIX = 1 and ECHO 1 = 32, and Choir B's manual MIX = 17 - so the pin table holds
+three entries. The 1A MIX entry is the one that exercises the precedence with a supplied
+reading rather than a quote: its expected value is 0, against a seed of 39/63. The ECHO
+1 entry pins a value only a tempo can produce: 28.85 ms at the 65 bpm the build starts with,
+read back from the selected slot's A delay. An echo reading reaches the bank now - a slot's
+cell is resolved at fill time, an un-stored slot follows a tempo change, a playing end's
 parameters are not rewritten, and a stored slot keeps the milliseconds it was stored with
 (`Phase-3-Engine-Wiring.md`).
 
@@ -323,63 +325,62 @@ treats it like every other cell - a reading wins over the handoff's seed - so al
 with a rate today (24, 32 or 48, from the seed table) while the dump's MORPH A/B column stays 0,
 because no reading has been taken. D6's law is still the pair's: selecting both ends writes
 `MorphDurationMs` and `MorphCurve` from the two selected slots' rates, and one end alone leaves
-the timing alone, because a duration and a curve describe a pair. A program row's own rates still
-write it at load, and that path is unchanged.
+the timing alone, because a duration and a curve describe a pair. A program row's own rates
+still write it at load, and that path is unchanged.
 
 The seeds take part. Selecting two factory slots writes a timing from their provisional rates,
-which is the rule the level seeds already follow: a slot plays what it ships with, and the chooser
-calls it `provisional`. The rate differs from an ECHO seed in the one way that matters here - the
-panel value is exactly what the slot stores, so no transfer stands between the seed and the cell,
-while an echo seed would have to bake a tempo into milliseconds. Keeping the rate seeds out would
-leave a selected pair on the previous program's timing, which neither slot names and which
-`storeRegister` would then record as one slot's rate.
+which is the rule the level seeds already follow: a slot plays what it ships with, and the
+chooser calls it `provisional`. The rate differs from an ECHO seed in the one way that matters
+here - the panel value is exactly what the slot stores, so no transfer stands between the seed
+and the cell, while an echo seed would have to bake a tempo into milliseconds. Keeping the
+rate seeds out would leave a selected pair on the previous program's timing, which neither
+slot names and which `storeRegister` would then record as one slot's rate.
 
 The dump's 512 cells are therefore all representable now, where the earlier decision left the
 MORPH column outside the record and cost 32 of them. A rate reading also has a read-back shape:
 the coverage rule accepts a MORPH A/B cell only through a `TranscribedRate` entry, and
 `rateReadsBack()` proves it by selecting the slot as one end and a known-rate slot as the other
-and comparing the resulting duration and curve with D6's law. The entry table is empty because no
-rate has been read, but the read-back itself is exercised against 1A's shipped 32 beside 1B's 24
-and refuses 31, so the path is not dead; filling a cell is refused until its entry is added and
-that pair check passes.
-The store side is `morphRates()`, the inverse of D6: a store keeps this end's rate only when the
-pair's current timing is exactly one a pair of panel steps produces, and records 0 for an
-imported or hand-set timing off that grid, or for a pair clamped at the asymmetry window, rather
-than a nearby number nobody set. The state carries the rate as a `morphRate` attribute on a
-stored row; a row written before the attribute existed reads as 0, because that build neither
-stored nor applied a rate.
+and comparing the resulting duration and curve with D6's law. The entry table is empty because
+no rate has been read, but the read-back itself is exercised against 1A's shipped 32 beside
+1B's 24 and refuses 31, so the path is not dead; filling a cell is refused until its entry is
+added and that pair check passes. The store side is `morphRates()`, the inverse of D6: a store
+keeps this end's rate only when the pair's current timing is exactly one a pair of panel steps
+produces, and records 0 for an imported or hand-set timing off that grid, or for a pair
+clamped at the asymmetry window, rather than a nearby number nobody set. The state carries the
+rate as a `morphRate` attribute on a stored row; a row written before the attribute existed
+reads as 0, because that build neither stored nor applied a rate.
 
 `MorphFXRegisterCheck` pins the behaviour: a shipped slot carries its seed rate (1A 32, 1B 24);
 one selected end leaves the timing where it was; the second writes D6's 1137.134220 ms and
-0.665486423 for 32/24 (both slots still provisional, so the seeds are what it used); the inverse recovers 22/32 from Pair 1's timing and returns 0 for an
-800 ms/0.5 pair and for a pair clamped at the asymmetry window; a store from Pair 1 keeps 22,
-and the slot selected beside 1B's 24 writes 1803.085722 ms; the rate read-back accepts 1A's 32
-beside 1B's 24 and refuses 31; and the rate survives the state, because the same pair reloads
-and writes that timing again. The clamp D9 asks to be flagged is pinned too: no shipped slot
-ships above 49, a stored slot whose LFO sits at 20 Hz reads
-`120/160 ms (rate clamped at 20 Hz)`, the panel's own 49 (19.3 Hz) is not flagged, and either
-of a slot's two LFOs can clamp it. The feedback pair law is pinned the same way: 1 is a single
-pass, 64/64 is the 0.90 top across the feed, 32/1 keeps it on the lines' own feedback, and
-32/32 splits it 0.224943 / 0.217914; 1B's shipped 20 and 6 play as 0.249887 on both
-`FeedbackA` and `FeedbackB` with 0.021542 across, which fails if the fill reads the two columns
-the wrong way round. The depth law is pinned at both ends and at 43 - 1 is 0.1 ms, 43 is
-73.68063 (a linear law would say 1333) and 64 is 2000 - and 1B's shipped 22 and 32 play
-2.714418 ms and 13.073138 ms on `LfoDepthMs` and `Lfo2DepthMs`, which fails if a column reaches
-the other depth's parameter; swapping the two targets failed exactly that one check, and a
-linear span in the law's place failed it and the law check. The role is pinned the same way: a
-RESONANCE cell plays the cutoff's own 20 Hz-20 kHz (1 is 20 Hz, 22 is 200, 43 is 2 kHz, 64 is
-20 kHz); Shadow B's RESONANCE 2 = 28 and Cycloid A's and B's RESONANCE 1 = 28 all play
-386.139546 Hz, where the other cells those sides hold - 24 and 30 - would play 249.04 and 480.82;
-every other slot leaves the parameter at its 1000 Hz default, so a sweep of all 32 counts
-exactly three that move; and swapping the two tables' cells failed exactly that role check.
-Run at this tree:
-`MorphFXRegisterCheck` 109 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 46
-PASS (`progbox=ok`) and `MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat`
-also exits 0, recompiling `PluginProcessor.cpp` for the VST3, standalone and host check and
-relinking both plugin artefacts. A reading for a resonance on a side with no role stays on the
-sheet: the cell has no target, so the fill never plays it. The coverage rule does not refuse
-such a reading - it pins whatever is transcribed - so the role table is the gate, and the sweep
-above is what shows the bank's cutoff has not moved.
+0.665486423 for 32/24 (both slots still provisional, so the seeds are what it used); the
+inverse recovers 22/32 from Pair 1's timing and returns 0 for an 800 ms/0.5 pair and for a
+pair clamped at the asymmetry window; a store from Pair 1 keeps 22, and the slot selected
+beside 1B's 24 writes 1803.085722 ms; the rate read-back accepts 1A's 32 beside 1B's 24 and
+refuses 31; and the rate survives the state, because the same pair reloads and writes that
+timing again. The clamp D9 asks to be flagged is pinned too: no shipped slot ships above 49, a
+stored slot whose LFO sits at 20 Hz reads `120/160 ms (rate clamped at 20 Hz)`, the panel's
+own 49 (19.3 Hz) is not flagged, and either of a slot's two LFOs can clamp it. The feedback
+pair law is pinned the same way: 1 is a single pass, 64/64 is the 0.90 top across the feed,
+32/1 keeps it on the lines' own feedback, and 32/32 splits it 0.224943 / 0.217914; 1B's
+shipped 20 and 6 play as 0.249887 on both `FeedbackA` and `FeedbackB` with 0.021542 across,
+which fails if the fill reads the two columns the wrong way round. The depth law is pinned at
+both ends and at 43 - 1 is 0.1 ms, 43 is 73.68063 (a linear law would say 1333) and 64 is 2000
+- and 1B's shipped 22 and 32 play 2.714418 ms and 13.073138 ms on `LfoDepthMs` and
+`Lfo2DepthMs`, which fails if a column reaches the other depth's parameter; swapping the two
+targets failed exactly that one check, and a linear span in the law's place failed it and the
+law check. The role is pinned the same way: a RESONANCE cell plays the cutoff's own 20
+Hz-20 kHz (1 is 20 Hz, 22 is 200, 43 is 2 kHz, 64 is 20 kHz); Shadow B's RESONANCE 2 = 28 and
+Cycloid A's and B's RESONANCE 1 = 28 all play 386.139546 Hz, where the other cells those sides
+hold - 24 and 30 - would play 249.04 and 480.82; every other slot leaves the parameter at its
+1000 Hz default, so a sweep of all 32 counts exactly three that move; and swapping the two
+tables' cells failed exactly that role check. Run at this tree: `MorphFXRegisterCheck`
+109 PASS / 0 FAIL (`registers=ok`, exit 0), `MorphFXProgramCheck` 46 PASS (`progbox=ok`) and
+`MorphFXPresetCheck` 30 PASS (`preset=ok`); `build/all_build.bat` also exits 0, recompiling
+`PluginProcessor.cpp` for the VST3, standalone and host check and relinking both plugin
+artefacts. A reading for a resonance on a side with no role stays on the sheet: the cell has
+no target, so the fill never plays it. The coverage rule does not refuse such a reading - it
+pins whatever is transcribed - so the role table is the gate, and the sweep above is what
+shows the bank's cutoff has not moved.
 
 `Phase-3-Preset-Candidates.csv` sits beside the sheet and is not a source: it holds the same 32
 rows and 16 columns, in the same order, filled from
@@ -429,10 +430,10 @@ longer has to know anything about the table to decide what a project owns.
 Values are doubles for the same reason the removed bank used them: a float widens exactly and
 reads back the same. On load the element is lifted out before the parameter tree sees it; a
 version this build does not know, or no element at all, leaves every slot holding its preset
-rather than guessing. The restored pairing is a record, not an instruction: the state's parameters are
-the patch, so loading does not write the slots over them - the same rule the `currentProgram`
-index follows. A register selection leaves that index alone too, so the patch keeps the name
-of the row it was last loaded from, the way an edit does.
+rather than guessing. The restored pairing is a record, not an instruction: the state's
+parameters are the patch, so loading does not write the slots over them - the same rule the
+`currentProgram` index follows. A register selection leaves that index alone too, so the patch
+keeps the name of the row it was last loaded from, the way an edit does.
 
 ### The editor's register controls
 
@@ -477,16 +478,16 @@ then read the parameters - so a slot the selection cannot play fails even when i
 right. Every slot is also compared with the effect it ships with, so transcribing a sheet row
 cannot make the check wrong about the slots it did not touch; the values sources state are read
 back through the bank instead - slot 1 must play 1A's 0 and slot 26 must play Choir B's 16/63 -
-so a fill that ignored the dump, or a table whose rows moved, fails there. That replaced the check's private look into the slot array, so the accessor behind it
-(`getRegisterValues()`) is gone from the processor, and the trivial `getNumRegisters()` went
-with it: callers use `kNumRegisters` and the selection path. The cases that carry weight are the
-pairing (A and B choose different slots, each end plays its own, a factory program clears
-both), the store (it copies and does not select), the round trip (slot 5 holds Slapback's A
-end, slot 31 its B end, and a fresh instance reads both plus the pairing back), the sizes (an
-empty bank writes no rows, one store writes exactly one row and it names the slot that store
-wrote, and the two stored slots add their values), and the editor block described above. The rest were
-merged or cut where they only re-asserted a return value or repeated a claim made one line
-earlier.
+so a fill that ignored the dump, or a table whose rows moved, fails there. That replaced the
+check's private look into the slot array, so the accessor behind it (`getRegisterValues()`) is
+gone from the processor, and the trivial `getNumRegisters()` went with it: callers use
+`kNumRegisters` and the selection path. The cases that carry weight are the pairing (A and B
+choose different slots, each end plays its own, a factory program clears both), the store (it
+copies and does not select), the round trip (slot 5 holds Slapback's A end, slot 31 its B end,
+and a fresh instance reads both plus the pairing back), the sizes (an empty bank writes no
+rows, one store writes exactly one row and it names the slot that store wrote, and the two
+stored slots add their values), and the editor block described above. The rest were merged or
+cut where they only re-asserted a return value or repeated a claim made one line earlier.
 
 The last three cases are the paths this build's writer never produces, which is where a
 writer and a reader can disagree without anything above noticing: a state with no `REGISTERS`
@@ -509,21 +510,22 @@ skipped the reset cannot pass by having done nothing, and their banks must come 
 baseline's - compared as the writer emits the element, pairing attributes and rows together.
 The truncated one must write back slot 5 with `p0` at 300, its other sixteen values at the
 effect that slot ships with (read through `shippedRegister()`, so a preset filled in later
-makes the row's missing values different without making the check wrong), and no rows beyond the baseline's plus that one - the baseline's being none,
-because the presets the bank ships with are not written. The check also moves the A
-delay before each load, so a state that never applied cannot pass as recalled. `regstate=ok`
-is that line, and it bites: accepting `version="2"` in the reader failed the unknown-version
-path, defaulting a truncated row's missing values to zero failed the truncated one, and
-dropping the reset before the element is looked up failed both ignored paths.
+makes the row's missing values different without making the check wrong), and no rows beyond
+the baseline's plus that one - the baseline's being none, because the presets the bank ships
+with are not written. The check also moves the A delay before each load, so a state that never
+applied cannot pass as recalled. `regstate=ok` is that line, and it bites: accepting
+`version="2"` in the reader failed the unknown-version path, defaulting a truncated row's
+missing values to zero failed the truncated one, and dropping the reset before the element is
+looked up failed both ignored paths.
 
 A project that stored nothing pays 1356 bytes for the parameters, the root's `resolvedBpm` and
 the pairing element; the two stored slots add 683 bytes to it (2039), and the host check, which
-stores no register, reports 2012 bytes with its last program loaded - the morph timing a row with
-rates derives is a longer number in the state than the 1000 ms default, so the figure follows the
-program. All three are the Debug build at this tree, measured after the free-delay-line slice
-(HEAD `b8196de` plus that slice's uncommitted work), where `MorphFXRegisterCheck` prints
-`register bytes:` and exits 0 and `MorphFXHostCheck`, run against the built VST3, prints
-`state: 2012 bytes` and exits 0.
+stores no register, reports 2012 bytes with its last program loaded - the morph timing a row
+with rates derives is a longer number in the state than the 1000 ms default, so the figure
+follows the program. All three are the Debug build at this tree, measured after the
+free-delay-line slice (HEAD `b8196de` plus that slice's uncommitted work), where
+`MorphFXRegisterCheck` prints `register bytes:` and exits 0 and `MorphFXHostCheck`, run
+against the built VST3, prints `state: 2012 bytes` and exits 0.
 
 #### Register names: numbers, decided
 
@@ -574,16 +576,17 @@ stores - the same offset this document and the check already use.
 The suffix is built. `describeRegister(index)` on the processor returns `provisional` for a
 slot the project has never stored, `empty` for a stored slot still within half a parameter step
 of the neutral effect - the resolution a selection writes at - and otherwise the two echoes as
-`<a>/<b> ms`, rounded from the slot's own values; an index outside the bank returns nothing. It reads the slot each time it is called
-and caches nothing. The chooser is a `ComboBox` whose `showPopup()` rebuilds its item texts
-first, so the bank is re-read every time the list opens, and a store made while the list is
-open appears the next time it does. A box that has never been opened holds the number alone;
-from the first opening on it holds its selected item's text, number and summary. The list,
-opened from the check, drew thirty-two items: eight `0/0 ms` for the sides a source fills,
-`empty` for the rest, and the slot the check had stored at `250/0 ms`.
-The text never reaches the state, which the check verifies by comparing a save taken before
-and after a refresh. Most slots still hold the neutral effect - 24 of the 32 today - so most
-items read `empty`; the eight a source fills read `0/0 ms` until echoes are stored in them.
+`<a>/<b> ms`, rounded from the slot's own values; an index outside the bank returns nothing.
+It reads the slot each time it is called and caches nothing. The chooser is a `ComboBox` whose
+`showPopup()` rebuilds its item texts first, so the bank is re-read every time the list opens,
+and a store made while the list is open appears the next time it does. A box that has never
+been opened holds the number alone; from the first opening on it holds its selected item's
+text, number and summary. The list, opened from the check, drew thirty-two items: eight
+`0/0 ms` for the sides a source fills, `empty` for the rest, and the slot the check had stored
+at `250/0 ms`. The text never reaches the state, which the check verifies by comparing a save
+taken before and after a refresh. Most slots still hold the neutral effect - 24 of the
+32 today - so most items read `empty`; the eight a source fills read `0/0 ms` until echoes are
+stored in them.
 
 #### What remains for task 6
 
@@ -591,8 +594,9 @@ Built: the 32-slot bank, the presets the dump fills it with, free pairing, stori
 either end, the versioned state element with its round trip, the editor's per-side chooser,
 store and summary, and the numbering decision above. Not built:
 
-- **The values the sources do not print.** 509 of the dump's 512 cells; `Phase-3-Preset-Sheet.csv`
-  is the reading sheet, and each transcribed value is one line in `kPresetDump`.
+- **The values the sources do not print.** 509 of the dump's 512 cells;
+  `Phase-3-Preset-Sheet.csv` is the reading sheet, and each transcribed value is one line in
+  `kPresetDump`.
 - **A host-list indication.** The program list stays the factory pairs; a project playing a
   register pairing has no name in it, and `changeProgramName()` still ignores renames.
 
@@ -626,9 +630,9 @@ pair would be absolute until the project was reopened and relative afterwards.
 
 The tempo path gained a second root attribute for the same reason. A delay line a hand or a host
 moved stops following its row's division, which is decided by comparing the line with the value
-the last resolve wrote; the tempo that resolve used therefore has to survive a save, or a project
-opened at another tempo would read every line as the user's. `resolvedBpm` carries it, missing
-reads as 0, and the first tempo change then re-resolves every divided line.
+the last resolve wrote; the tempo that resolve used therefore has to survive a save, or a
+project opened at another tempo would read every line as the user's. `resolvedBpm` carries it,
+missing reads as 0, and the first tempo change then re-resolves every divided line.
 
 The editor has **Export** and **Import** in the program row, both using an asynchronous
 `FileChooser` (the message thread is never blocked, and no modal loop is enabled for the plugin
@@ -639,13 +643,13 @@ leaving every parameter unchanged, with the version refusal naming the version; 
 accepted; absolute delays surviving a tempo change and a project save/reload; and a file
 round trip. Run at this tree: `MorphFXPresetCheck` 30 PASS / 0 FAIL (`preset=ok`, exit 0),
 with `MorphFXRegisterCheck` passing (`registers=ok`; 81 when this slice landed) and
-`MorphFXProgramCheck` still 46 PASS (`progbox=ok`). The checks construct the editor, but nobody opened either file dialog: the
-chooser callbacks, the `.mfxp` extension being appended and the refusal alert are not exercised.
-The same tree builds through `build/all_build.bat` with exit 0: the plugin targets recompiled
-`PresetSchema.cpp`, `PluginEditor.cpp` and `PluginProcessor.cpp` and relinked the VST3
-(`MorphFX.vst3`) and the standalone (`MorphFX.exe`), so the slice compiles outside the console
-checks; `DelayTest` was already current and reported no work, as the core is not part of this
-change. The build is Debug only.
+`MorphFXProgramCheck` still 46 PASS (`progbox=ok`). The checks construct the editor, but
+nobody opened either file dialog: the chooser callbacks, the `.mfxp` extension being appended
+and the refusal alert are not exercised. The same tree builds through `build/all_build.bat`
+with exit 0: the plugin targets recompiled `PresetSchema.cpp`, `PluginEditor.cpp` and
+`PluginProcessor.cpp` and relinked the VST3 (`MorphFX.vst3`) and the standalone
+(`MorphFX.exe`), so the slice compiles outside the console checks; `DelayTest` was already
+current and reported no work, as the core is not part of this change. The build is Debug only.
 
 What it does not do: there is no preset browser, name or factory preset library - these are
 files, exported and imported one at a time - and the HaloLoop reader is Phase 5, so the schema
