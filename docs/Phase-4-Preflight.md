@@ -29,9 +29,9 @@ Modern module is a later slice.
 
 Since this was written, S1 and S2 appended six Modern ids (three per pair, twelve host
 parameters), S5a a seventh and S5b four more: the host list is now **61** and the host state
-**2903 bytes** (`MorphFXHostCheck` at S5b). S3's matrix adds none of them, and S4 implemented it that way: its
-24 cells are program data, so the list stayed at 51 until S5a, and the state grows only by one
-element per pair when a cell exists.
+**2903 bytes** (`MorphFXHostCheck` at S5b). S3's matrix adds none of them, and S4 implemented
+it that way: its 24 cells are program data, so the list stayed at 51 until S5a, and the state
+grows only by one element per pair when a cell exists.
 
 The cost of a parameter is therefore fixed and worth stating before a matrix is designed:
 one appended engine id is **two host parameters** and grows the host state, because every
