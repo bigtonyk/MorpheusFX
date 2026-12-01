@@ -2,8 +2,10 @@
 
 **Status:** Complete. Baseline re-verified against the tree at `d5549eb`; the Phase 1.5
 parameter pass is recorded in the completion report §14.
-**Repository:** `C:\Development\MorpheusFX`, branch `master`, commits `c80ec42..d5549eb` (not pushed).
-**Environment:** Windows 10 Pro build 19045 (x64), Intel Core i7-6600U, MSVC 19.50, CMake 4.2.3, Ninja, C++20.
+**Repository:** `C:\Development\MorpheusFX`, branch `master`, commits `c80ec42..d5549eb` (not
+pushed).
+**Environment:** Windows 10 Pro build 19045 (x64), Intel Core i7-6600U, MSVC 19.50, CMake
+4.2.3, Ninja, C++20.
 
 ---
 
