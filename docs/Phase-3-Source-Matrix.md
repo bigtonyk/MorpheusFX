@@ -12,24 +12,36 @@ Accessed 2026-11-26. "Original" below means the Lexicon Vortex, not this project
 
 ## How entries are graded
 
-| Grade | Meaning |
-|-------|---------|
-| **Verified** | Stated in the primary manual (S1) and, where noted, corroborated by a second source. |
-| **Reported** | Stated only by a contemporaneous review (S3/S4), not the manual. |
-| **Inferred** | Follows from verified facts by elimination or ordering, with the reasoning given. |
-| **Assumption** | This project's choice, with no source support. Must be resolved or recorded as a deviation before a preset based on it ships. |
-| **Needs person / hardware** | Cannot be settled from documents; a person with the unit (or the printed manual page) has to answer. |
+- ****Verified**** - Stated in the primary manual (S1) and, where noted, corroborated by a
+  second source.
+- ****Reported**** - Stated only by a contemporaneous review (S3/S4), not the manual.
+- ****Inferred**** - Follows from verified facts by elimination or ordering, with the
+  reasoning given.
+- ****Assumption**** - This project's choice, with no source support. Must be resolved or
+  recorded as a deviation before a preset based on it ships.
+- ****Needs person / hardware**** - Cannot be settled from documents; a person with the unit
+  (or the printed manual page) has to answer.
 
 ## Sources
 
-| ID | Source | What it establishes |
-|----|--------|---------------------|
-| S1 | *Lexicon Vortex User Guide*, Lexicon part 070-10646, © 1995 - full text at `https://manuzoid.com/manuals/YGr4r-Lexicon%20VORTEX%20Owner's%20manual`, partial at `https://manualzilla.com/doc/6910189/vortex-user-guide` | Preset/register structure, 16 parameters and their documented behaviour, echo-division rules, morph rates, maximum delay, per-preset effect descriptions |
-| S2 | *Vortex Basic Op* quick guide, `https://lexiconpro.com/en-US/product_documents/vortex_basic_oppdf` | Preset/register structure, 1-64 ranges, morph duration 10 s to .01 s |
-| S3 | Sound On Sound review, `https://www.soundonsound.com/reviews/lexicon-vortex` | Two banks of 16 presets, A/B pairing, morph up to 10 s, tap tempo |
-| S4 | Music Technology, July 1994, "Pan Handler", `https://www.muzines.co.uk/articles/pan-handler/8081` | Two banks of 16 presets and two of 16 registers, morph speed independent, pedal control of one of 14 parameters |
-| S5 | Loopers-Delight spec page, `https://loopers-delight.com/tools/vortex/vortexspecs.html` | 32 effects in 16 A/B pairs, parameter list, I/O |
-| S6 | Tape Op review, `https://tapeop.com/reviews/gear/24/vortex-effects-processor` | Qualitative only; used for nothing load-bearing |
+- **S1** (*Lexicon Vortex User Guide*, Lexicon part 070-10646, © 1995 - full text at
+  `https://manuzoid.com/manuals/YGr4r-Lexicon%20VORTEX%20Owner's%20manual`, partial at
+  `https://manualzilla.com/doc/6910189/vortex-user-guide`) - Preset/register structure, 16
+  parameters and their documented behaviour, echo-division rules, morph rates, maximum delay,
+  per-preset effect descriptions.
+- **S2** (*Vortex Basic Op* quick guide,
+  `https://lexiconpro.com/en-US/product_documents/vortex_basic_oppdf`) - Preset/register
+  structure, 1-64 ranges, morph duration 10 s to .01 s.
+- **S3** (Sound On Sound review, `https://www.soundonsound.com/reviews/lexicon-vortex`) - Two
+  banks of 16 presets, A/B pairing, morph up to 10 s, tap tempo.
+- **S4** (Music Technology, July 1994, "Pan Handler",
+  `https://www.muzines.co.uk/articles/pan-handler/8081`) - Two banks of 16 presets and two of
+  16 registers, morph speed independent, pedal control of one of 14 parameters.
+- **S5** (Loopers-Delight spec page,
+  `https://loopers-delight.com/tools/vortex/vortexspecs.html`) - 32 effects in 16 A/B pairs,
+  parameter list, I/O.
+- **S6** (Tape Op review, `https://tapeop.com/reviews/gear/24/vortex-effects-processor`) -
+  Qualitative only; used for nothing load-bearing.
 
 No source prints the **stored parameter values** of the 32 presets. The manual describes
 each effect's structure and how its controls are wired, and occasionally quotes a value
@@ -37,17 +49,25 @@ each effect's structure and how its controls are wired, and occasionally quotes 
 
 ## Structure and pairings
 
-| Fact | Status | Evidence |
-|------|--------|----------|
-| 32 presets, in two banks, numbered 1A-16A and 1B-16B | Verified | S1 p.10 - "32 permanent presets, arranged in two banks, and numbered 1A-16A and 1B-16B" |
-| 16 A/B pairs; A and B versions are matched into fixed pairs in the presets | Verified | S1 p.10, S3, S4 |
-| 32 user registers, shipped holding a duplicate set of the presets; registers may be paired freely | Verified | S1 p.10 - "you can set up your own pairing system in the registers" |
-| All 32 effects share the same 16 parameters | Verified | S1 p.1, p.11, S2 |
-| The A/B button morphs between the two effects rather than switching banks | Verified | S1 p.16, S2 |
-| Morph rate is stored per effect; A and B rates are independent and combine to set the total duration | Verified | S1 p.16-17 - "The combined morph rates set for A and B determine the total length of time a morph will take" |
-| Total morph duration spans 10 s (rate 1) to 0.01 s (rate 64) | Verified | S1 p.12, p.17; S2; S3 |
-| Maximum delay: 923 ms on one echo, 1846 ms when the two delay lines run in series | Verified | S1 p.15 |
-| The unit has no MIDI port (rear panel lists inputs, outputs, footpedal, footswitches, A/B relay, power) | Verified as an absence in S1 p.4 and S5 - **Needs person / hardware** to confirm on a unit | Absence claims are the weakest kind of verification |
+- **32 presets, in two banks, numbered 1A-16A and 1B-16B** (Verified) - S1 p.10 - "32
+  permanent presets, arranged in two banks, and numbered 1A-16A and 1B-16B".
+- **16 A/B pairs; A and B versions are matched into fixed pairs in the presets** (Verified) -
+  S1 p.10, S3, S4.
+- **32 user registers, shipped holding a duplicate set of the presets; registers may be paired
+  freely** (Verified) - S1 p.10 - "you can set up your own pairing system in the registers".
+- **All 32 effects share the same 16 parameters** (Verified) - S1 p.1, p.11, S2.
+- **The A/B button morphs between the two effects rather than switching banks** (Verified) -
+  S1 p.16, S2.
+- **Morph rate is stored per effect; A and B rates are independent and combine to set the
+  total duration** (Verified) - S1 p.16-17 - "The combined morph rates set for A and B
+  determine the total length of time a morph will take".
+- **Total morph duration spans 10 s (rate 1) to 0.01 s (rate 64)** (Verified) - S1 p.12, p.17;
+  S2; S3.
+- **Maximum delay: 923 ms on one echo, 1846 ms when the two delay lines run in series**
+  (Verified) - S1 p.15.
+- The unit has no MIDI port (rear panel lists inputs, outputs, footpedal, footswitches, A/B
+  relay, power) (Verified as an absence in S1 p.4 and S5 - **Needs person / hardware** to
+  confirm on a unit) - Absence claims are the weakest kind of verification.
 
 The absence of a digital dump path matters: preset values cannot be extracted by sysex,
 so task 4 depends on a person reading values from the front panel or on the owner
