@@ -29,13 +29,20 @@ frames today and starts buffering must tell the host.
 D5 asks for a permissive licence, latency the adapter can report, CPU inside D2, and behaviour
 on drums and speech rather than on tones.
 
-| Candidate | Licence | Why it is or is not taken |
-|-----------|---------|---------------------------|
-| In-house two-head shifter | project's own (AGPLv3) | Chosen. No dependency, latency is a constant of its own design, and it fits D2 with room to spare. Its quality is the one thing a listening comparison has to judge - see §5. |
-| Rubber Band | GPLv2-or-later / commercial | Refused. The only route this project would take for a shipping plugin is the commercial licence, and resting the build on a reading of AGPLv3 §13 is not a licence decision a module should force. |
-| SoundTouch | LGPL v2.1 | Refused. Vendoring it adds the relinking obligations LGPL puts on a distributed binary, and its time-domain approach is the one this record can write itself. |
-| signalsmith-stretch | MIT | Allowed, not chosen. It is the challenger: the only candidate whose licence and reported-latency model both pass, and the one to compare against in the listening test if the in-house shifter disappoints. |
-| zplane élastique, Dirac | proprietary | Refused. No unreviewed dependency or licence (Phase 4's constraints), and a per-module fee for a morphing delay. |
+- **In-house two-head shifter** (project's own (AGPLv3)) - Chosen. No dependency, latency is a
+  constant of its own design, and it fits D2 with room to spare. Its quality is the one thing
+  a listening comparison has to judge - see §5.
+- **Rubber Band** (GPLv2-or-later / commercial) - Refused. The only route this project would
+  take for a shipping plugin is the commercial licence, and resting the build on a reading of
+  AGPLv3 §13 is not a licence decision a module should force.
+- **SoundTouch** (LGPL v2.1) - Refused. Vendoring it adds the relinking obligations LGPL puts
+  on a distributed binary, and its time-domain approach is the one this record can write
+  itself.
+- **signalsmith-stretch** (MIT) - Allowed, not chosen. It is the challenger: the only
+  candidate whose licence and reported-latency model both pass, and the one to compare against
+  in the listening test if the in-house shifter disappoints.
+- **zplane élastique, Dirac** (proprietary) - Refused. No unreviewed dependency or licence
+  (Phase 4's constraints), and a per-module fee for a morphing delay.
 
 **The module.** Two read heads on one delay line, both advancing at the shift ratio
 `r = 2^(semitones/12)`, offset by a window `W`, crossfaded with a raised cosine over their
