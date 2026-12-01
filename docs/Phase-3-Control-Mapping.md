@@ -309,7 +309,8 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Chosen endpoints; implemented through the same law |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3, as row 13 | Assumption; implemented as the same role on Shadow B |
 
-Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15, as `PluginProcessor::presetControlValue`
+Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15, as
+`PluginProcessor::presetControlValue`
 - the adapter's preset fill applies them to a dump reading, so a reading for those controls has
 an engine value to pin through the bank; rows 9 and 10 are implemented beside it as a pair law,
 and rows 13 and 16 as roles (`resonanceCutoffHz()`). Rows 7 and 8 are implemented twice:
@@ -321,15 +322,15 @@ milliseconds. The echo transfer reads the dump only - a seed's echo value is a s
 division. Row 5 is implemented at both ends: `morphTiming()` derives the duration and the curve
 from a pair's two rates, and a program load or a selection of both bank ends writes them;
 `morphRates()` is its inverse for a store, and a slot carries its effect's rate
-(`Phase-3-Engine-Wiring.md`). Rows 11 and 14 are the panel's geometric 0.1-100 Hz, clamped to the
-core's 20 Hz top: panel 1 is 0.1 Hz, 22 is 1 Hz, 43 is 10 Hz and 50-64 all play 20 Hz. The
-clamp is flagged as D9 asks: a slot playing the top of the LFO range says
-`(rate clamped at 20 Hz)` in its summary, because the panel cannot name that value itself. A
-seed passes that law because it is a panel value with no tempo in it, so a slot plays its
-preset's rate; a reading needs only a `TranscribedValue` entry, unlike row 5's morph rate, whose
-read-back is a pair's timing. Rows 12 and 15 share the panel's time-like span, 0.1-2000 ms
-geometrically: 1 is 0.1 ms, 22 is 2.71 ms, 43 is 73.68 and 64 is the parameter's 2 s top. A depth
-is a panel value with no tempo in it, so a seed passes the law and a reading needs only a
+(`Phase-3-Engine-Wiring.md`). Rows 11 and 14 are the panel's geometric 0.1-100 Hz, clamped to
+the core's 20 Hz top: panel 1 is 0.1 Hz, 22 is 1 Hz, 43 is 10 Hz and 50-64 all play 20 Hz. The
+clamp is flagged as D9 asks: a slot playing the top of the LFO range says `(rate clamped at
+20 Hz)` in its summary, because the panel cannot name that value itself. A seed passes that
+law because it is a panel value with no tempo in it, so a slot plays its preset's rate; a
+reading needs only a `TranscribedValue` entry, unlike row 5's morph rate, whose read-back is a
+pair's timing. Rows 12 and 15 share the panel's time-like span, 0.1-2000 ms geometrically:
+1 is 0.1 ms, 22 is 2.71 ms, 43 is 73.68 and 64 is the parameter's 2 s top. A depth is a panel
+value with no tempo in it, so a seed passes the law and a reading needs only a
 `TranscribedValue` entry; both endpoints are chosen, because the source states no depth value.
 Rows 9 and 10 are the other pair law: `feedbackGains()` turns a slot's two cells into
 `FeedbackA`, `FeedbackB` and `CrossFeedback` - FEEDBACK 1 is the loop gain, FEEDBACK 2 the
