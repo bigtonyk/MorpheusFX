@@ -145,12 +145,14 @@ and how to place a patch around them are in `Phase-4-S6-Pitch-Patch-Notes.md`.
 
 ## 4. The settings worth comparing
 
-| Setting | What it puts under stress |
-|---|---|
-| 0 st | Transparency. Both should come back as the dry file; the in-house module is a plain `L` delay at unity, so anything audible is colour the patch did not ask for |
-| +3 / -3 st | The everyday range. Formants and sibilants on speech, detune and chorus character on drums |
-| +7 / -7 st | A fifth - the widest shift a musical patch is likely to use. The sweep's crossfade rate becomes audible on sustained material |
-| +12 / -12 st | The octave, the least forgiving. On drums, transients split into two arrivals; on speech, strong formant shift and robotisation |
+- **0 st**: Transparency. Both should come back as the dry file; the in-house module is a plain
+  `L` delay at unity, so anything audible is colour the patch did not ask for.
+- **+3 / -3 st**: The everyday range. Formants and sibilants on speech, detune and chorus
+  character on drums.
+- **+7 / -7 st**: A fifth - the widest shift a musical patch is likely to use. The sweep's
+  crossfade rate becomes audible on sustained material.
+- **+12 / -12 st**: The octave, the least forgiving. On drums, transients split into two
+  arrivals; on speech, strong formant shift and robotisation.
 
 Work both directions. A shifter can be right upward and wrong downward, because the sweep runs
 the other way and reads the line from the other end.
