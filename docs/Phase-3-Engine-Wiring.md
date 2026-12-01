@@ -404,11 +404,11 @@ clamped to the delay parameter's 0-2000 ms. At the manual's default 65 bpm that 
 division 1, the documented maximum; at 120 bpm the same division is 500 ms.
 
 **Where the tempo comes from.** `processBlock()` reads `AudioPlayHead::getPosition()->getBpm()`
-into an atomic and does nothing else with it. A changed tempo triggers an `AsyncUpdater`, and the
-resolve runs on the message thread, because writing a delay parameter needs
-`setValueNotifyingHost()`, which is not an audio-thread call. The playhead is only valid inside a
-block, which is why the value is captured there and acted on elsewhere. No playhead, or no BPM,
-leaves the manual's 65 bpm in place.
+into an atomic and does nothing else with it. A changed tempo triggers an `AsyncUpdater`, and
+the resolve runs on the message thread, because writing a delay parameter needs
+`setValueNotifyingHost()`, which is not an audio-thread call. The playhead is only valid
+inside a block, which is why the value is captured there and acted on elsewhere. No playhead,
+or no BPM, leaves the manual's 65 bpm in place.
 
 **What a program carries.** `Program` gained four integers. 0 means the line keeps the
 milliseconds the row stores - the free mode D7 leaves open - so a program without a division is
@@ -448,8 +448,9 @@ drives the playhead path for one block with a `FixedPlayHead`:
 ```
 
 The first loads Pair 1 at 120 bpm and reads 62.50 and 125.00 ms on both sides; the second moves
-the tempo to 65 bpm and reads 115.38 and 230.77; the third moves Slapback to 90 bpm and finds its
-120 and 240 ms untouched; the fourth pins division 0 as -1 and a 20 bpm tap (3000 ms) clamped to
+the tempo to 65 bpm and reads 115.38 and 230.77; the third moves Slapback to 90 bpm and finds
+its 120 and 240 ms untouched; the fourth pins division 0 as -1 and a 20 bpm tap (3000 ms)
+clamped to
 2000. The fifth gives the processor a playhead reporting 120 bpm, runs one prepared block and
 pumps the message loop, then reads 62.50 - the whole hop, capture in the block and the parameter
 write outside it, not only the resolver. The sixth pairs slot 1 into A while Pair 1 is current,
@@ -457,14 +458,14 @@ moves the tempo from 120 to 65 and finds A's 0/0 untouched while B re-resolves t
 which is what makes the skip per end rather than per change. The last three set A's first line
 to 300 ms by hand while Pair 1 is current, move the tempo to 120 and find A at 300 and the other
 three lines at 62.50/125.00, move it again to 90 and find A still at 300 with A's second line at
-166.67, then load Pair 1 again and find A back at the row's 83.33. The last saves that project to
-a fresh instance and moves it to 120 bpm: A's first line is still 300 and its second is 125,
-which fails if `resolvedBpm` is not carried (the reload would compare the saved values against
-this instance's 65 bpm default and call them all the user's). The last removes the attribute
-from a state this build wrote and loads it into a fresh instance: with no baseline the next
-tempo change resolves every divided line instead of leaving the project stale, so a state
-written before the attribute existed still follows the host. `registers=ok`, `progbox=ok` and
-every host line are unchanged, and the check count went from 41 to 46.
+166.67, then load Pair 1 again and find A back at the row's 83.33. The last saves that project
+to a fresh instance and moves it to 120 bpm: A's first line is still 300 and its second is
+125, which fails if `resolvedBpm` is not carried (the reload would compare the saved values
+against this instance's 65 bpm default and call them all the user's). The last removes the
+attribute from a state this build wrote and loads it into a fresh instance: with no baseline
+the next tempo change resolves every divided line instead of leaving the project stale, so a
+state written before the attribute existed still follows the host. `registers=ok`,
+`progbox=ok` and every host line are unchanged, and the check count went from 41 to 46.
 
 **What this slice does not do.**
 
