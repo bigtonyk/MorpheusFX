@@ -806,10 +806,10 @@ finished outgoing graph is waiting, it increments `retirementStallReports()` and
 first refusal of a stall writes one line to stderr. The count keeps climbing for as
 long as the stall lasts and is reset when the graph is collected, so it carries the
 duration a repeated line would have to spell out; the line exists for the caller
-that never looks at the counter, and one per episode is enough to be noticed. A refusal while the fade is still running is not counted, which is what
-keeps the number meaningful. All of it is control-thread work: the counter is a
-plain member written only by `beginChange()`, and the audio thread neither writes
-nor reads it - the audio path is unchanged.
+that never looks at the counter, and one per episode is enough to be noticed. A refusal while
+the fade is still running is not counted, which is what keeps the number meaningful. All of it
+is control-thread work: the counter is a plain member written only by `beginChange()`, and the
+audio thread neither writes nor reads it - the audio path is unchanged.
 
 The two are not interchangeable. The flag is exact: it asks for a live outgoing
 pointer and the finished flag together, and the pointer load is what makes the
