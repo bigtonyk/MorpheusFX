@@ -96,8 +96,8 @@ and on load it could only overwrite what had just been read, while pushing it ba
 the parameters told the host that eighteen parameters had been edited.
 The editor shows them: three morph rotaries with the timed A/B buttons, then two panels,
 one per morph end, each opening with its register chooser and store, then a labelled rotary
-per program parameter bound to its `a<id>` / `b<id>` parameter. Editing a rotary is the same path as automation - the parameter changes and
-the next block folds it into the configuration.
+per program parameter bound to its `a<id>` / `b<id>` parameter. Editing a rotary is the same
+path as automation - the parameter changes and the next block folds it into the configuration.
 
 Each rotary's text box is sized from the strings its own range can produce. The
 measurement calls the same `parameterText()`, scans the whole travel rather than the two
