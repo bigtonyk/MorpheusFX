@@ -8,8 +8,8 @@ and what the slice deliberately leaves open.
 ## 1. What ships
 
 A third delay line, separate from paths A and B: its own feedback, two read heads on that one
-line, and one output level. The line is capped at **500 ms** rather than the main paths' 2000 ms,
-which is what fits it under D2 (see §6).
+line, and one output level. The line is capped at **500 ms** rather than the main paths'
+2000 ms, which is what fits it under D2 (see §6).
 
 - **`ModuleType::TapDelay`** (5 of 6). It stands alone: `validateTopology()` accepts a graph of
   it alone, because it needs neither main delay and no cross-feed.
