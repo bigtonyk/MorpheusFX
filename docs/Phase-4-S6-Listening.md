@@ -65,7 +65,8 @@ Turning it on fetches `signalsmith-stretch` 1.4.0 (MIT) at a pinned tag and its
 `signalsmith-linear` dependency; nothing from either reaches the plugin. Then:
 
 ```
-build/adapter/MorphFXShiftCompare_artefacts/Debug/MorphFXShiftCompare.exe <dry.wav> --out <dir> [--blind]
+build/adapter/MorphFXShiftCompare_artefacts/Debug/MorphFXShiftCompare.exe <dry.wav> \
+    --out <dir> [--blind]
 ```
 
 It writes:
