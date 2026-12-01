@@ -108,7 +108,12 @@ arithmetic rather than an approximation.
   `setLatencySamples`; the adapter notices the engine's figure changed, hands it to an
   `AsyncUpdater`, and the message thread calls `setLatencySamples` and
   `updateHostDisplay(...withLatencyChanged(true))`. A block late is the cost of the correct
-  thread.
+  thread. `prepareToPlay` publishes the figure directly, since it is already the host's setup
+  call, and it runs the configurations into the engine before `create()`: a project that opens
+  with pitch engaged is prepared at its own level, so the figure published there is the
+  patch's. The old order prepared the targets the engine happened to hold, which after a state
+  load are still the defaults - the state writes the parameters and the configurations and
+  leaves the engine for the next block.
 - **The cost, stated.** The first time a project engages pitch, the host shifts its track by
   `L`; a project that never engages it keeps the 0 frames it has today. The alternative -
   report `L` permanently as soon as the module exists - is refused because the preflight called
@@ -176,11 +181,12 @@ arithmetic rather than an approximation.
    is the engine's latency. §6 carries both steps' figures.
 3. **Ids, module type, schema - done.** Two parameter ids, `ModuleType::Pitch`, preset version
    7 with the version-6 translation.
-4. **Adapter.** The `AsyncUpdater` latency path, `setLatencySamples` in `prepareToPlay` for the
-   prepared case, the two Modern rotaries per end and the strip's six-per-row layout.
-5. **Checks and numbers.** `DelayTest` cases, `HostCheck`'s parameter/state/latency readout,
-   `PresetCheck`'s version-6 load, `ProgramCheck`'s two controls and the engine's latency, then
-   the measured memory figure into §3.1 and the completion notes.
+4. **Adapter - done.** The `AsyncUpdater` latency path, `setLatencySamples` in `prepareToPlay`
+   for the prepared case, the two Modern rotaries per end and the strip's six-per-row layout -
+   the editor half arrived early, with step 3's ids.
+5. **Checks and numbers - done.** `DelayTest` cases, `HostCheck`'s parameter/state/latency
+   readout, `PresetCheck`'s version-6 load, `ProgramCheck`'s two controls and the engine's
+   latency, and the measured memory figure, which §2.3 carries.
 
 ## 5. Open
 
@@ -196,7 +202,11 @@ arithmetic rather than an approximation.
    read and the delayed dry is silence until the input reaches it. That follows from those two
    facts rather than from a measurement, and it is the thing to listen for under a morph, whose
    ramp leaves 0 while the line is still filling. A dry that faded across the engage would hide
-   it, at the cost of the alignment §2.2 chose.
+   it, at the cost of the alignment §2.2 chose. The host learns of the move a ramp and a block
+   after the level moves - the level's 20 ms and the `AsyncUpdater`'s block - so for those 20 ms
+   the track is compensated for the figure it is leaving or joining rather than the one the
+   audio has. A project loaded with pitch engaged does not go through that: `prepareToPlay`
+   reports the patch's figure before the first block.
 3. **Out of scope for this slice:** formant preservation, per-channel detune or a third head,
    and reversal. Each is a different module rather than another setting.
 4. **No Classic program carries pitch**, per the DSP specification, so the factory table, the
@@ -270,11 +280,31 @@ parameter with an interpolation policy, so a morph between an end with pitch and
 reaches the module on its own, and the version-6 translation is one line of `kModernIdVersion`
 per id, because an absent id falls out at its default and both defaults are the bypass.
 
-Two things step 4 inherits. The strip's six-per-row layout came forward, because two ids a side
-would otherwise have made three rows of five and squeezed the Classic panels out of the window,
-so what remains of step 4's editor work is nothing. And a project that opens with pitch engaged
-reports 0 frames through `prepareToPlay` and `L` one ramp later, because the adapter writes its
-A/B configurations after `prepare()` has snapped the smoothers from the targets it found.
+The strip's six-per-row layout came forward with the ids, because two ids a side would otherwise
+have made three rows of five and squeezed the Classic panels out of the window, so step 4's
+editor half was already done when its adapter half began.
 
 Not measured: whether a Modern label still fits its cell at six per row. Nothing in the suite
-reads text width, so that is a look or a `Font::getStringWidth` check in step 5.
+reads text width, so that is a look, or a `Font::getStringWidth` check if a step wants one.
+
+The adapter's latency path and the end-to-end checks landed last: the `AsyncUpdater` in
+`processBlock`, `setLatencySamples` from `prepareToPlay`, and one new check in each of
+`HostCheck` and `ProgramCheck`. `HostCheck` measured `latency: 0 untouched, 2400 engaged, 0
+released, 2400 prepared` - an untouched patch reports the 0 frames every project has today, an
+engagement in flight reaches the host through the message thread, and a project that opens with
+pitch engaged is told before the first block. `ProgramCheck` measured `A's Pitch at +12 reads
+881.00 Hz and level 0 reads 441.00 Hz` against a 441 Hz input, with a Goertzel search over
+80-1400 Hz that does not know which answer to expect, so a parameter that never reached the
+module would read the input's own frequency. Neither the host figure nor the octave is a
+parameter read-back: both come out of the two paths a player's sound takes.
+
+One claim the record made a step earlier was wrong and is replaced. It said a project opening
+with pitch engaged reports 0 frames through `prepareToPlay` and `L` one ramp later, on the
+reasoning that the adapter writes its configurations after `prepare()` has snapped the
+smoothers. That was true of the order then in the tree, and it is the bug the prepared case
+existed to fix: the configurations now go in before `create()`, so `prepare()` reads the patch.
+Restoring the old order makes `HostCheck` print `0 prepared MISMATCH`, so the check pins the
+order rather than the state path that also has to work.
+
+Still unmeasured: the block by which a running engagement is late. The check reads the settled
+figure, not the gap between the level moving and the host hearing it.
