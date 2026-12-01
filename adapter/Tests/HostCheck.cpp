@@ -281,6 +281,8 @@ int main(int argc, char** argv)
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
                 parameterCountMatches ? "" : " MISMATCH");
+    // Read here, before anything has engaged the shifter: an untouched patch reports nothing.
+    const int idleLatency = plugin->getLatencySamples();
     dumpParameters(*plugin);
 
     // The count is the arithmetic; this is the content. Each new id must exist on both
@@ -1766,11 +1768,73 @@ int main(int argc, char** argv)
         }
     }
 
+    // Latency (Phase 4 S6). The shifter is the only module that buffers, and it reports its L
+    // only while it is engaged - 2400 frames at 48 kHz. An untouched patch is the 0 frames every
+    // project has today; a change while running reaches the host through the message thread,
+    // because processBlock() may not call setLatencySamples(); and a project that opens with
+    // pitch engaged is told from prepareToPlay(), before the host runs a block.
+    const auto setPitchLevel = [](juce::AudioProcessor& instance, float level) {
+        if (auto* parameter = findParameter(instance, "a32", "A: Pitch Level"))
+        {
+            parameter->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::PitchLevel, level));
+        }
+    };
+    const auto pumpMessages = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil(20); };
+
+    juce::AudioBuffer<float> latencyBuffer(2, kBlockSize * 8);
+    latencyBuffer.clear();
+
+    // Running: the level moves between blocks, so the block can only record the figure.
+    setPitchLevel(*plugin, 1.0f);
+    processAll(*plugin, latencyBuffer);
+    pumpMessages();
+    const int engagedLatency = plugin->getLatencySamples();
+
+    setPitchLevel(*plugin, 0.0f);
+    processAll(*plugin, latencyBuffer);
+    pumpMessages();
+    const int releasedLatency = plugin->getLatencySamples();
+
+    // Prepared: a host loads the state first and prepares after, so the figure has to be right
+    // before the first block rather than one ramp later.
+    setPitchLevel(*plugin, 1.0f);
+    juce::MemoryBlock engagedState;
+    plugin->getStateInformation(engagedState);
+    int preparedLatency = -1;
+    juce::String preparedError;
+    if (std::unique_ptr<juce::AudioPluginInstance> opened =
+            instantiate(formats, bundle, preparedError))
+    {
+        opened->enableAllBuses();
+        opened->setStateInformation(engagedState.getData(),
+                                    static_cast<int>(engagedState.getSize()));
+        opened->prepareToPlay(kSampleRate, kBlockSize);
+        preparedLatency = opened->getLatencySamples();
+    }
+    else
+    {
+        std::printf("latency: a fresh instance failed to load: %s\n", preparedError.toRawUTF8());
+    }
+
+    // Back to an untouched patch, so the instance is left as the checks found it.
+    setPitchLevel(*plugin, 0.0f);
+    processAll(*plugin, latencyBuffer);
+    pumpMessages();
+
+    const bool latencyPath = idleLatency == 0 && engagedLatency == 2400 &&
+                             releasedLatency == 0 && preparedLatency == 2400 &&
+                             plugin->getLatencySamples() == 0;
+    std::printf("latency: %d untouched, %d engaged, %d released, %d prepared%s\n",
+                idleLatency, engagedLatency, releasedLatency, preparedLatency,
+                latencyPath ? "" : " MISMATCH");
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s regstate=%s\n",
+                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s regstate=%s"
+                " latency=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -1783,13 +1847,13 @@ int main(int argc, char** argv)
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
-                registerStatePaths ? "ok" : "FAILED");
+                registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
             programEnvelopeWorks && recallsState && programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
-            registerStatePaths)
+            registerStatePaths && latencyPath)
                ? 0
                : 1;
 }

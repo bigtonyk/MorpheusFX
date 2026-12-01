@@ -11,9 +11,11 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -57,6 +59,54 @@ void setSide(PluginProcessor& processor, MorphFX::ParameterId id, char side, flo
     {
         parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
     }
+}
+
+/// Goertzel: the power at one frequency, one multiply-add a sample and no trig in the loop, so a
+/// search over a band costs about what one correlation would.
+double powerAt(const std::vector<float>& buffer, int fromFrame, int toFrame, int sampleRate,
+               double hz)
+{
+    const double omega = 2.0 * juce::MathConstants<double>::pi * hz / sampleRate;
+    const double coefficient = 2.0 * std::cos(omega);
+    double previous = 0.0;
+    double beforeThat = 0.0;
+    for (int frame = fromFrame; frame < toFrame; ++frame)
+    {
+        const double current =
+            buffer[static_cast<std::size_t>(frame)] + coefficient * previous - beforeThat;
+        beforeThat = previous;
+        previous = current;
+    }
+    return previous * previous + beforeThat * beforeThat - coefficient * previous * beforeThat;
+}
+
+/// The strongest frequency in a window: coarse over the whole band, then refined to a hundredth of
+/// a hertz. The search does not know which answer it expects, so a shifter that never engaged
+/// reads the input's own frequency rather than the octave.
+double dominantFrequency(const std::vector<float>& buffer, int fromFrame, int toFrame,
+                         int sampleRate, double lowHz, double highHz)
+{
+    double bestHz = lowHz;
+    double bestPower = -1.0;
+    for (double hz = lowHz; hz <= highHz; hz += 1.0)
+    {
+        const double power = powerAt(buffer, fromFrame, toFrame, sampleRate, hz);
+        if (power > bestPower)
+        {
+            bestPower = power;
+            bestHz = hz;
+        }
+    }
+    for (double hz = bestHz - 1.0; hz <= bestHz + 1.0; hz += 0.02)
+    {
+        const double power = powerAt(buffer, fromFrame, toFrame, sampleRate, hz);
+        if (power > bestPower)
+        {
+            bestPower = power;
+            bestHz = hz;
+        }
+    }
+    return bestHz;
 }
 
 /// A playhead a check can move. The tempo is the only field the adapter reads: it captures it
@@ -517,6 +567,70 @@ int main()
         check(sameValue(engine.getParameter(MorphFX::ParameterId::ReverbLevel), 0.55f) &&
                   sameValue(engine.getParameter(MorphFX::ParameterId::ReverbDecayS), 1.5f),
               "the B end's reverb is what the morph selects at 1");
+    }
+
+    // The shifter at the output of the chain (Phase 4 S6): a host write to A's Pitch and its level
+    // has to reach the delay paths, not only the engine's parameter tree. The patch is the wet
+    // path alone - a 1 ms head, no feedback, no modulation, the tap and the reverb off - so what
+    // leaves the plugin is what those paths were fed. A 441 Hz tone at +12 has to read as the
+    // octave; with the level at 0 the same tone has to come back where it was, an ordinary delay
+    // and nothing else.
+    {
+        PluginProcessor pitch;
+        pitch.prepareToPlay(48000.0, 256);
+        setGlobal(pitch, MorphFX::ParameterId::MorphPosition, 0.0f);  // the A end
+        for (const MorphFX::ParameterId id : {MorphFX::ParameterId::DelayTimeAMs,
+                                              MorphFX::ParameterId::DelayTimeBMs})
+        {
+            setSide(pitch, id, 'a', 1.0f);
+        }
+        for (const MorphFX::ParameterId id :
+             {MorphFX::ParameterId::FeedbackA, MorphFX::ParameterId::FeedbackB,
+              MorphFX::ParameterId::CrossFeedback, MorphFX::ParameterId::LfoDepthMs,
+              MorphFX::ParameterId::Lfo2DepthMs, MorphFX::ParameterId::TapLevel,
+              MorphFX::ParameterId::ReverbLevel})
+        {
+            setSide(pitch, id, 'a', 0.0f);
+        }
+        setSide(pitch, MorphFX::ParameterId::FilterCutoffHz, 'a', 20000.0f);
+
+        const auto renderPitch = [&pitch](float semitones, float level) {
+            setSide(pitch, MorphFX::ParameterId::PitchSemitones, 'a', semitones);
+            setSide(pitch, MorphFX::ParameterId::PitchLevel, 'a', level);
+
+            constexpr int kFrames = 48000;  // 1 s, the first half discarded
+            juce::AudioBuffer<float> buffer(2, kFrames);
+            for (int frame = 0; frame < kFrames; ++frame)
+            {
+                const float value = 0.4f * std::sin(2.0f * juce::MathConstants<float>::pi * 441.0f *
+                                                    static_cast<float>(frame) / 48000.0f);
+                buffer.setSample(0, frame, value);
+                buffer.setSample(1, frame, value);
+            }
+
+            juce::MidiBuffer midi;
+            for (int offset = 0; offset < kFrames; offset += 256)
+            {
+                juce::AudioBuffer<float> block(buffer.getArrayOfWritePointers(), 2, offset,
+                                               std::min(256, kFrames - offset));
+                pitch.processBlock(block, midi);
+            }
+
+            std::vector<float> channel(static_cast<std::size_t>(kFrames), 0.0f);
+            for (int frame = 0; frame < kFrames; ++frame)
+            {
+                channel[static_cast<std::size_t>(frame)] = buffer.getSample(0, frame);
+            }
+            return dominantFrequency(channel, kFrames / 2, kFrames, 48000, 80.0, 1400.0);
+        };
+
+        const double shifted = renderPitch(12.0f, 1.0f);
+        const double plain = renderPitch(0.0f, 0.0f);
+        std::printf("pitch: A's Pitch at +12 reads %.2f Hz and level 0 reads %.2f Hz"
+                    " (a 441 Hz input, expecting 882 and 441)\n",
+                    shifted, plain);
+        check(std::abs(shifted - 882.0) <= 4.4, "A's Pitch at +12 reaches the delay paths");
+        check(std::abs(plain - 441.0) <= 2.2, "level 0 leaves the patch on the dry");
     }
 
     // The program index is part of the state, because ten of the eighteen rows store the

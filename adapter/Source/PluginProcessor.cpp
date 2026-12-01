@@ -909,10 +909,20 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     m_interleaved.assign(static_cast<std::size_t>(juce::jmax(1, samplesPerBlock)) *
                              static_cast<std::size_t>(m_numChannels),
                          0.0f);
+    // The configurations go in before create() so the engine prepares the patch rather than
+    // whatever the targets happened to hold: a project that opens with pitch engaged starts at
+    // its own level instead of ramping up from 0, and the figure published below is the patch's
+    // and not the defaults'.
+    m_morph.apply(m_engine);
     // create() allocates; it is the only place in the adapter that does, and it
     // runs on the host's prepare, never in processBlock().
     m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels);
-    m_morph.apply(m_engine);
+
+    // The prepared case: a host reads the latency before it runs a block, so an engaged patch
+    // has to report its L from here rather than one ramp later.
+    m_appliedLatency = m_engine.getLatencySamples();
+    m_pendingLatency.store(m_appliedLatency, std::memory_order_relaxed);
+    setLatencySamples(m_appliedLatency);
 }
 
 void PluginProcessor::reset()
@@ -1208,6 +1218,17 @@ void PluginProcessor::refreshTempo()
 void PluginProcessor::handleAsyncUpdate()
 {
     refreshTempo();
+
+    // The engine's latency figure, published from the thread the host expects it on: a block
+    // late is the cost of not calling setLatencySamples() from processBlock(). It changes when
+    // the shifter engages and when it lets go, and the block only queues this when it moves.
+    const int latency = m_pendingLatency.load(std::memory_order_relaxed);
+    if (latency != m_appliedLatency)
+    {
+        m_appliedLatency = latency;
+        setLatencySamples(latency);
+        updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withLatencyChanged(true));
+    }
 }
 
 int PluginProcessor::sideIndex(char side)
@@ -1688,6 +1709,16 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     m_engine.process(m_interleaved.data(), m_interleaved.data(), frames);
+
+    // The shifter's latency is 0 while it is bypassed and L while it is engaged, and only the
+    // message thread may tell the host. Coalesced like the tempo: one flag when the figure
+    // changes, which is once per engage and once per disengage rather than once per block.
+    const int latency = m_engine.getLatencySamples();
+    if (latency != m_pendingLatency.load(std::memory_order_relaxed))
+    {
+        m_pendingLatency.store(latency, std::memory_order_relaxed);
+        triggerAsyncUpdate();
+    }
 
     for (int channel = 0; channel < channels; ++channel)
     {

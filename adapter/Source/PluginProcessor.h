@@ -516,4 +516,11 @@ private:
     /// The tempo the current program's delays were last resolved at, so a block that sees the
     /// same tempo does not queue work every time.
     std::atomic<double> m_resolvedBpm{65.0};
+
+    /// The shifter's latency as the block last saw it, and the figure the host has been told.
+    /// processBlock() may not call setLatencySamples(), so it records the figure here and hands
+    /// the message thread the job; the pending one is written by the block, the applied one only
+    /// from the message thread.
+    std::atomic<int> m_pendingLatency{0};
+    int m_appliedLatency{0};
 };
