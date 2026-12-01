@@ -86,9 +86,9 @@ Built as recorded, with four things settled while building:
 
 - **The state is 2583 bytes**, up 78 from 2505 for the two host parameters, and the host list is
   53. `MorphFXHostCheck` prints both and all 20 of its fields stayed ok.
-- **The editor's choosers are a third Modern row.** A's six rotaries, then B's, then one row with
-  A's and B's filter-type choosers side by side; the window grows by one cell's height. A rotary
-  showing 0, 1 or 2 would have been a number where three names belong.
+- **The editor's choosers are a third Modern row.** A's six rotaries, then B's, then one row
+  with A's and B's filter-type choosers side by side; the window grows by one cell's height. A
+  rotary showing 0, 1 or 2 would have been a number where three names belong.
 - **Which version introduced which Modern id moved beside the list**
   (`PluginProcessor::kModernIdVersion`). S2 had two ad-hoc constants (`kDampingVersion`,
   `kDampingIdCount`) that a third family of ids would have turned into a chain of conditions;
