@@ -309,8 +309,8 @@ document decides it; "deviation" means the mapping knowingly differs from the or
 | 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Chosen endpoints; implemented through the same law |
 | 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3, as row 13 | Assumption; implemented as the same role on Shadow B |
 
-Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15, as
-`PluginProcessor::presetControlValue`
+Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15,
+as `PluginProcessor::presetControlValue`
 - the adapter's preset fill applies them to a dump reading, so a reading for those controls has
 an engine value to pin through the bank; rows 9 and 10 are implemented beside it as a pair law,
 and rows 13 and 16 as roles (`resonanceCutoffHz()`). Rows 7 and 8 are implemented twice:
