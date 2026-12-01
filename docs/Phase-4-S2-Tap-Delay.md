@@ -106,15 +106,14 @@ range refusals.
 
 ## 5. Checks run
 
-| Check | Result |
-|-------|--------|
-| `build/all_build.bat` | exit 0 |
-| `DelayTest` | 76 PASS, exit 0 |
-| `MorphFXRegisterCheck` | exit 0, `registers=ok` |
-| `MorphFXProgramCheck` | exit 0, `progbox=ok`, 54 PASS |
-| `MorphFXPresetCheck` | exit 0, `preset=ok`, 37 PASS |
-| `MorphFXHostCheck` | exit 0, `parameters: 51 (expected 51)`, `state: 2505 bytes`, all 20 `RESULT` fields ok, `sound=ok` |
-| `MorphFXBenchmark` (Release) | exit 0; cost recorded in §6 |
+- **`build/all_build.bat`** - exit 0.
+- **`DelayTest`** - 76 PASS, exit 0.
+- **`MorphFXRegisterCheck`** - exit 0, `registers=ok`.
+- **`MorphFXProgramCheck`** - exit 0, `progbox=ok`, 54 PASS.
+- **`MorphFXPresetCheck`** - exit 0, `preset=ok`, 37 PASS.
+- **`MorphFXHostCheck`** - exit 0, `parameters: 51 (expected 51)`, `state: 2505 bytes`, all 20
+  `RESULT` fields ok, `sound=ok`.
+- **`MorphFXBenchmark` (Release)** - exit 0; cost recorded in §6.
 
 The host list grew by eight (four ids, two ends) and the state by 317 bytes. `sound=ok` is the
 host check's recorded output energy, measured before S1 existed: the default render has not
