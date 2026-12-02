@@ -244,7 +244,8 @@ the running set with the set the position names, aligns the shorter graph when t
 latencies differ, reports the larger figure for the fade's length, and takes the swap only
 below `kDualGraphCostRatio`. The host is told the latency and nothing else; the sets are
 document data for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the contract
-and the six checks; S12a is shipped and S12b has no source yet.
+and the six checks; S12a and S12b are both shipped, so a crossing between the ends changes the
+running graph while audio plays.
 
 **D13 - The engine builds a module set (S12a).** `GraphTopology` was validated, stored and asked
 about by `decideMorph()`, and the engine never read it: every module was prepared and processed,
@@ -254,7 +255,8 @@ modules, and `moduleBytesFor()`/`fitsBudget()` answer per set - so 384 kHz stere
 filter-only graph and refuses the full one. The pool records a format and each build creates its
 engine for its own set. Document version 9 carries `modules.a` and `modules.b` as names; a
 version-8 document loads `full()` at both ends. The adapter builds the set the position names
-when it creates the engine, and a move or a load does not rebuild it - the gap S12b closes.
+when it creates the engine, and a move or a load does not rebuild it - the gap S12b closed by
+comparing the two sets at the position and fading between their graphs.
 `Phase-4-S12a-Module-Sets.md` records the decisions and the six checks.
 
 ## 4. Order of work

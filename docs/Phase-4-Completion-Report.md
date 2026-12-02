@@ -230,12 +230,13 @@ What they do not establish:
 1. **D5's listening verdict is missing.** The rig, sources and sheet are in `listening/D5` and
    `Phase-4-S6-Listening.md`; the answer is a person's, and the record says what each answer
    commits to.
-2. **The adapter changes no graph at runtime.** It does not use `GraphCrossfade`, so D9's
-   transition rule is a rule and the topology transitions are exercised only by the core's
-   checks. Since S12a the engine builds the set a document names, so a graph's cost is its own
-   and D11's figures are the full set's, but nothing changes the running set while audio plays.
-   What closing this takes is decided in `Phase-4-S12-Runtime-Topology-Changes.md` (D12); S12a
-   has shipped (`Phase-4-S12a-Module-Sets.md`) and S12b is the remaining slice.
+2. **A topology change needs two sets to be worth it, and now it has them.** Since S12a the
+   engine builds the set a document names, so a graph's cost is its own and D11's figures are
+   the full set's; since S12b the adapter compares the running set with the set the position
+   names and fades between their graphs, aligning the shorter one when the reported latencies differ
+   (`Phase-4-S12-Runtime-Topology-Changes.md`). What is still untested is a person's ear on the
+   transition: the checks pin timing, endpoints, alignment and the host surface, not whether the
+   fade is the right length.
 3. **Randomization has no UI.** `Randomizer` is core-only; a user cannot draw a patch from the
    plugin yet.
 4. **Matrix rows are block-rate.** A cell is applied once per chunk, so an LFO row is block-rate

@@ -136,8 +136,8 @@ A set is decorative until the engine can build one, so the slice splits.
 
 S12a is shipped (`Phase-4-S12a-Module-Sets.md`): the engine builds a set, the document carries
 one per end (version 9), and the adapter builds the position's set when it creates the engine.
-What S12b adds is the call site between two sets, the alignment buffer and the host contract
-above.
+S12b, also shipped, adds the call site between two sets, the alignment buffer and the host
+contract above.
 
 ## 7. Not in this slice
 
@@ -152,7 +152,13 @@ above.
 
 ## 8. Status
 
-Decided, partly built: S12a shipped with its own record and six checks, and S12b remains - the
-call site, the alignment buffer, the host contract and the checks in section 5. The completion
-report's caveat stands until S12b's checks exist, and S12b's first commit cites this record, as
-S9's rule did before its call site existed.
+Shipped: S12a and S12b both landed with their own six checks. The call site is
+`PluginProcessor::adoptGraphFor()`, which compares the running graph's set with the set the
+position names and asks the crossfade for a change only when they differ; `GraphCrossfade`
+carries the alignment ring and reports the pair's figure for the fade's length; the host sees
+`setLatencySamples` and nothing else.
+
+The checks in section 5 live where they are cheapest to read: the pair's timing, alignment and
+serviced retirement in `src/Tests/DelayTests/CrossfadeTest.cpp`, and the call site - equal ends,
+a crossing, a refused set and the unchanged host surface - in `adapter/Tests/PresetCheck.cpp`.
+The completion report's second limitation is retired with them.
