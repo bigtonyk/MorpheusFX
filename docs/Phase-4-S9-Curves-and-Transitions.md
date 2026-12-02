@@ -38,10 +38,12 @@ What the id costs and where it lives:
 | Preset document | nothing - S10 owns the version bump a preset-carried family needs |
 | Editor | the morph row, beside the curve it refines - it shapes a transition, not an end |
 
-A program load writes family 0 (`writeMorphTiming`), so a Classic program can never play
-through a Modern family, however the family was set before the load. That is D11's existing
-rule - a load is authoritative for duration and curve - applied to the family beside them. A
-Modern choice then survives state save and recall, and host automation, until the next load.
+A program row that carries a pair of rates writes family 0 (`writeMorphTiming`), so a Classic
+program with a timing cannot play through a Modern family, however the family was set before
+the load. That is D11's existing rule - a load is authoritative for duration and curve -
+applied to the family beside them. A row without rates sets no timing at all and leaves
+duration, curve and family where they were, the same free case a division of 0 leaves open. A
+Modern choice otherwise survives state save and recall, and host automation.
 
 ## 2. The curve set
 
@@ -145,7 +147,8 @@ The adapter, at the tree this record describes:
 
 - `MorphFXHostCheck`: `parameters: 66 (expected 66)`, `state: 3095 bytes` - 38 more than S8's
   3057, one parameter entry - and 21 `RESULT` fields ok, including
-  `curve family: default "Power", 1 -> "Smooth"`.
+  `curve family: default "Power", 1 -> "Smooth", a rated load -> "Power", an`
+  `unrated one -> "Smooth"`.
 - `MorphFXRegisterCheck` 109 PASS (`registers=ok`), `MorphFXProgramCheck` 73 PASS
   (`progbox=ok`), `MorphFXPresetCheck` 62 PASS (`preset=ok`), unchanged: the family is in
   neither a program row, a register slot nor a preset document.
@@ -169,3 +172,29 @@ The adapter, at the tree this record describes:
 - **The chooser in the Modern strip.** The strip is A/B parameters; the family is global, so it
   sits in the morph row. Moving it is part of the editor question the preflight still lists.
 - **A third family.** Section 2 says what one would have to be able to draw.
+
+## 7. What the review changed
+
+A second pass over the slice found a restated fact, a check that did not report what it
+measured, a rule with no check at all, and three chooser builders that were one function:
+
+- **`kMorphCurveFamilyCount` is gone.** It restated `MorphCurveFamily::Count`, which the adapter
+  and the editor can read directly: one fact, one place, so the two cannot drift apart.
+- **One chooser builder.** The destination, filter-type and curve-family choosers were the same
+  twenty-five lines three times over, differing only in an item count and a name function. There
+  is now `prepareNamedChoice()`, and each call names its count and its names.
+- **The family line prints its measurements.** `HostCheck` wrote the expected texts into the
+  format string and appended ` MISMATCH` on failure, so a broken chooser still read as "Power"
+  and "Smooth". It now prints the three texts it actually read.
+- **A program load's reset is checked, and was narrower than the record said.** The rule had
+  only its reasoning to support it, so the check now sets Smooth, loads the one program row with
+  a pair of rates and reads Power back, then loads an unrated row and reads Smooth back. That
+  second half is the correction: `setCurrentProgram()` writes a timing only when the row carries
+  rates, so "a program load" in section 1 was too broad - it is a *rated* load that resets the
+  family, and an unrated one leaves it alone.
+
+Kept, and why: the two-argument `applyMorphCurve`, because the family-0 path delegates to it and
+that is the compatibility claim (the code that was there is still the code that runs); the family
+as a parameter with `InterpolationPolicy::None`, which is what keeps a morph, the randomizer and
+the preset document off it; and the default of 0, so every patch saved before S9 plays what it
+played. The transition plan is not part of this review: section 3 says why it is gone.
