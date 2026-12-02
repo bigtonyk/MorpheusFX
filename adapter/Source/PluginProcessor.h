@@ -465,16 +465,14 @@ private:
     /// user stored them. The bank's echo readings are divisions, so this follows a tempo change.
     void refillShippedRegisters(double bpm);
 
-    /// @brief The one call site of the transition (S12b): compare the set the running graph was
-    ///        built with against the one the position names, and begin a change when they
+    /// @brief The one call site of the transition (S12b): compare the set the running graph
+    ///        was built with against the one the position names, and begin a change when they
     ///        differ.
     ///
     /// A change starts a fade to 1 in the pair, so the graph already playing stays audible
-    /// while
-    /// the new one is adopted at mix 0. Everything it refuses - a fade already running, a graph
-    /// waiting for the retirement timer, a set the engine cannot build - leaves the output as
-    /// it
-    /// was, and the next block decides again.
+    /// while the new one is adopted at mix 0. Everything it refuses - a fade already running, a
+    /// graph waiting for the retirement timer, a set the engine cannot build - leaves the
+    /// output as it was, and the next block decides again.
     void adoptGraphFor(float position);
 
     /// @brief Collect a freed outgoing graph on the message thread while one is due (S12b).
@@ -492,7 +490,8 @@ private:
     MorphFX::CoreEngine m_engine;
     MorphFX::GraphCrossfade m_graphs;
     MorphFX::MorphController m_morph;
-    /// One log line per refused set, rather than one per block.
+    /// One log line per refusal episode, rather than one per block. A change the engine can
+    /// build clears it, so a later refusal is a new trace.
     bool m_refusedSetLogged{false};
     juce::AudioProcessorValueTreeState m_state;
 

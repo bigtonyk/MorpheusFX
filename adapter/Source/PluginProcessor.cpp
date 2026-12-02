@@ -946,9 +946,9 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // create() and the pair's prepare() allocate, and are the only places in the adapter that
     // do; they run on the host's prepare, never in processBlock(). Both build the set the
     // position names (S12a), read from the parameter so a restored project's position is
-    // honoured
-    // before the first block. A refused format or set leaves the engine as it was, and the host
-    // has already chosen the rate, so the log line is the only place a refusal can be reported.
+    // honoured before the first block. A refused format or set leaves the engine as it was,
+    // and the host has already chosen the rate, so the log line is the only place a refusal
+    // can be reported.
     const float preparedPosition = m_positionValue->load(std::memory_order_relaxed);
     const MorphFX::GraphTopology preparedSet = m_morph.topologyAt(preparedPosition);
     const bool twoSets = m_morph.getTopologyA() != m_morph.getTopologyB();
@@ -1029,8 +1029,9 @@ void PluginProcessor::adoptGraphFor(float position)
     {
         return;
     }
-    // One change at a time: the pair holds two graphs, so a request during a fade or before the
-    // finished one is collected waits, and the next block decides again (S12b).
+    // One change at a time, and each refusal has its own reason: a publish is waiting, a fade
+    // owns the pair, or a finished graph is waiting for the timer - asking in that last case
+    // would be counted as a stall. The next block decides again (S12b).
     if (m_graphs.hasPendingChange() || m_graphs.isTransitioning() ||
         m_graphs.hasRetirableGraph())
     {
@@ -1050,9 +1051,12 @@ void PluginProcessor::adoptGraphFor(float position)
     {
         return;
     }
+    // A set the engine could build ends the episode, so a later refusal is a new trace rather
+    // than silence for the rest of the session.
+    m_refusedSetLogged = false;
     // A timed move fades over the share of its duration the crossing has left; a jump fades
-    // over
-    // 20 ms, the shortest ramp any control uses, so a jump is a short fade rather than a click.
+    // over 20 ms, the shortest ramp any control uses, so a jump is a short fade rather than a
+    // click.
     float fadeMs = 20.0f;
     if (m_morph.isMorphing() && m_durationValue != nullptr)
     {
@@ -1060,16 +1064,17 @@ void PluginProcessor::adoptGraphFor(float position)
         fadeMs = std::max(20.0f, m_durationValue->load(std::memory_order_relaxed) * span);
     }
     m_graphs.startTransition(1.0f, fadeMs);
-    startTimer(50);
+    // Not startTimer(): this runs on the audio thread when processBlock() publishes, and
+    // startTimer() takes a lock and can allocate. The async update already exists for the
+    // latency change, and it starts the timer on the message thread instead.
+    triggerAsyncUpdate();
 }
 
 void PluginProcessor::timerCallback()
 {
     // The graph the fade replaced is freed here, on the message thread, once the audio thread
-    // has
-    // finished with it. While a fade is still running the timer keeps polling; with nothing
-    // left
-    // due it stops itself (S12b).
+    // has finished with it. While a fade is still running the timer keeps polling; with
+    // nothing left due it stops itself (S12b).
     m_graphs.collectRetired();
     if (!m_graphs.hasRetirableGraph() && !m_graphs.isTransitioning() &&
         !m_graphs.hasPendingChange())
@@ -1370,6 +1375,16 @@ void PluginProcessor::handleAsyncUpdate()
         m_appliedLatency = latency;
         setLatencySamples(latency);
         updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withLatencyChanged(true));
+    }
+
+    // The retirement timer, started from the thread that may start it: a block that published
+    // a change raises this flag rather than calling startTimer() itself. The timer polls until
+    // the publish, the fade and the retirement are all done, then stops in its callback (S12b).
+    if ((m_graphs.hasPendingChange() || m_graphs.isTransitioning() ||
+         m_graphs.hasRetirableGraph()) &&
+        !isTimerRunning())
+    {
+        startTimer(50);
     }
 }
 
@@ -1839,17 +1854,19 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // edited program is audible without the position moving.
     syncProgramsFromParameters();
     publishAutomatedParameters();
+    // Taken before adoption on purpose: on the block that adopts a published graph, the
+    // controller still has to read the position it published into the graph it was driving,
+    // not the incoming graph's own configuration value.
     MorphFX::CoreEngine& engine = renderEngine();
     if (m_graphs.isPrepared())
     {
-        // Adopt a published graph before the values are written: the block renders the graph
-        //the
-        // position names, and the call site below compares against what is actually running.
+        // Adopt a published graph before the values are written: the block renders the
+        // graph the position names, and the call site below compares against what is
+        // actually running.
         m_graphs.adoptPending();
         // The set the position names is decided first: a crossing between the ends begins its
         // change before any value is published. A fade owns the output, so the values stay
-        // where
-        // the fade started until it lands (S12b).
+        // where the fade started until it lands (S12b).
         m_morph.advancePosition(engine, frames);
         adoptGraphFor(m_morph.getPosition());
         if (!m_graphs.isTransitioning())
