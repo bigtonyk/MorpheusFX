@@ -43,11 +43,11 @@ own state inside it, 823 to 1424).
 ### 2.2 Modules and the graph model
 
 `GraphTopology` is a fixed-size set: a `uint32_t` mask over `ModuleType`
-(`DelayA`, `DelayB`, `CrossFeedback`, `Lfo`, `Filter`, `Count` = 5). It is a set, not an
-ordered graph, because the engine's processing order is fixed. `validateTopology()`
-returns one of three errors (`NoModules`, `CrossFeedbackNeedsBothDelays`,
-`ModulationNeedsDelay`), and `decideMorph()` chooses `ParameterMorph` or
-`TopologyCrossfade` from two valid sets.
+(`DelayA`, `DelayB`, `CrossFeedback`, `Lfo`, `Filter`, `TapDelay`, `Reverb`, `Pitch`,
+`Count` = 8). It is a set, not an ordered graph, because the engine's processing order is
+fixed. `validateTopology()` returns one of three errors (`NoModules`,
+`CrossFeedbackNeedsBothDelays`, `ModulationNeedsDelay`), and `decideMorph()` chooses
+`ParameterMorph` or `TopologyCrossfade` from two valid sets.
 
 The transition side already exists: `GraphCrossfade` over a two-graph
 `GraphStateHandoff` pool, `TransitionBudget{maxGraphEquivalents = 2.5}`,
@@ -231,9 +231,22 @@ not asserted: this host's spread is tens of percent, so a wall-clock threshold i
 be a flaky assertion rather than a bound. The checks pin the memory ceilings, finiteness, no
 growth once the impulse stops and zero allocations.
 
+**D12 - A topology change is decided where the set that should be playing changes (S12).**
+`decideMorph()` and `GraphCrossfade` exist and are measured, and the adapter asks neither: every
+project's ends share one set and the engine reads no mask (D1), so the decision would always
+answer `ParameterMorph`. The slice therefore splits. **S12a** makes a set consequential - a set
+per end in document version 9, and an engine that builds it, which is what S7's per-topology
+budget note starts. **S12b** adds one call site that compares the running set with the set the
+position names, aligns the shorter graph when the two reported latencies differ, reports the
+larger figure for the fade's length, and takes the swap only below `kDualGraphCostRatio`. The
+host is told the latency and nothing else; the sets are document data for D3's reason.
+`Phase-4-S12-Runtime-Topology-Changes.md` carries the contract and the eight checks, and no
+source changed with it.
+
 ## 4. Order of work
 
-The eleven tasks in one sequence, each with what it needs before it can be measured:
+The eleven tasks in one sequence, each with what it needs before it can be measured, and the
+follow-on slice the completion report left open:
 
 | # | Slice | Task | Gate or dependency |
 |---|-------|------|--------------------|
@@ -248,6 +261,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S9 | Modern curve set and transition policy - **shipped**, `Phase-4-S9-Curves-and-Transitions.md` | 9 | a curve-parameter decision (settled by S9: a family id appended beside the curve) |
 | S10 | Modern presets and schema tests - **shipped**, `Phase-4-S10-Modern-Presets.md` | 10 | the schema's `mode` field and a version bump (settled by S10: no new mode, version 8 carries the family) |
 | S11 | Stress and performance cases at the ceiling - **shipped**, `Phase-4-S11-Stress-and-Performance.md` | 11 | S7's ceiling, S8's generator |
+| S12 | Runtime topology changes - **decided**, `Phase-4-S12-Runtime-Topology-Changes.md` | 9 | a document and an engine that can express a differing set (S12a) |
 
 ## 5. The first slice, specified
 

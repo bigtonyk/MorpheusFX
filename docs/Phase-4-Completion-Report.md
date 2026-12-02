@@ -70,8 +70,9 @@ signed percent per cell, stored per morph end and interpolated like the values b
 parameter per cell would have cost 24 ids and 48 host parameters (S3's decision).
 
 Two engine-level additions are not modules: `prepare()` now plans the module set before
-allocating and refuses a format over the ceiling (S7), and `ModuleType` gained the tap (5) and
-the reverb (6), so its count is 7 and the topology mask's 32 bits have room.
+allocating and refuses a format over the ceiling (S7), and `ModuleType` gained the tap (5), the
+reverb (6) and the pitch shifter (7), so its count is 8 and the topology mask's 32 bits have
+room.
 
 ## 4. Algorithm choices
 
@@ -230,7 +231,9 @@ What they do not establish:
    commits to.
 2. **The adapter changes no graph at runtime.** It does not use `GraphCrossfade`, so D9's
    transition rule is a rule and the topology transitions are exercised only by the core's
-   checks. The engine's structure is fixed, so a topology cannot change the cost (D11).
+   checks. The engine's structure is fixed, so a topology cannot change the cost (D11). What
+   closing this takes is decided in `Phase-4-S12-Runtime-Topology-Changes.md` (D12), with the
+   checks written and no code.
 3. **Randomization has no UI.** `Randomizer` is core-only; a user cannot draw a patch from the
    plugin yet.
 4. **Matrix rows are block-rate.** A cell is applied once per chunk, so an LFO row is block-rate
