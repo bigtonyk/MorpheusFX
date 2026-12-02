@@ -82,8 +82,8 @@ room.
   transparent. No new buffer and no latency.
 - **Tap (S2).** One 500 ms line, two read heads at `tapDelay` and `min(tapOffset, tapDelay)`,
   its own feedback and one output level. The line is capped at 500 ms because a 2000 ms line
-  would be 3,072,032 bytes at 192 kHz - three times the 1,049,344 the ceiling leaves free. It
-  is not cross-coupled, so it needs no joint loop limit.
+  would be 3,072,032 bytes at 192 kHz, three times the 1,049,344 the full set's ceiling leaves
+  free. It is not cross-coupled, so it needs no joint loop limit.
 - **Matrix (S3/S4).** Weights are whole percents in `std::int8_t`, interpolated linearly and
   rounded; a cell is read once per chunk into an offset added to the destination's target, so
   an LFO row is block-rate modulation while the LFO's own depth stays per frame. Cells are
@@ -110,8 +110,8 @@ room.
   values are drawn as whole values, the topology is repaired until `validateTopology()` accepts
   it, and the controller-owned ids are skipped by their `InterpolationPolicy`, not by a list.
 - **Resource plan (S7).** Each module answers for its own buffers without allocating, and the
-  engine sums the five groups of allocations it owns; a plan before allocation and the figure a
-  prepared engine reports are the same number by construction.
+  engine sums the allocations of the set it builds - five groups for the full set; a plan before
+  allocation and the figure a prepared engine reports are the same number by construction.
 
 ## 5. Reported latency
 
@@ -141,15 +141,16 @@ Memory, from S7 and restated by the S11 check:
 | Tap line, 500 ms | 768,032 |
 | Reverb, four lines | 273,536 |
 | Pitch shifter, one 100 ms line | 153,632 |
-| **Module set of one engine** | **7,339,264** of an 8,388,608 ceiling |
+| **Module set of one engine (full set)** | **7,339,264** of an 8,388,608 ceiling |
 | **A dual-graph transition** | **14,678,528** of a 16,777,216 ceiling |
 
-That leaves 1,049,344 bytes in one engine and 2,098,688 in a transition. The work buffers (two
-LFO buffers, the dry copy, the adapter's interleaved buffer) are outside the count; the
-engine's three are 8,192 bytes at 512 frames stereo - two mono LFO buffers of 2,048 each and
-the interleaved dry copy of 4,096. The format is what moves the figure:
-384 kHz mono fits, 384 kHz stereo and 220.5 kHz stereo are refused before anything is allocated,
-and a refused prepare leaves a running engine playing its old format sample for sample.
+That leaves 1,049,344 bytes in one engine and 2,098,688 in a transition, for the full set. The
+work buffers (two LFO buffers, the dry copy, the adapter's interleaved buffer) are outside the
+count; the engine's three are 8,192 bytes at 512 frames stereo - two mono LFO buffers of 2,048
+each and the interleaved dry copy of 4,096. The format moves the figure, and since S12a the set
+does too: 384 kHz mono fits the full set, 384 kHz stereo and 220.5 kHz stereo are refused before
+anything is allocated, and a smaller graph's bytes and headroom are its own. A refused prepare
+leaves a running engine playing its old format sample for sample.
 
 CPU, from S11's benchmark (this host, four hardware threads, medians of nine interleaved passes
 of 100 blocks at 192 kHz stereo). "Ceiling" is one documented patch: every level, depth, rate
@@ -231,9 +232,10 @@ What they do not establish:
    commits to.
 2. **The adapter changes no graph at runtime.** It does not use `GraphCrossfade`, so D9's
    transition rule is a rule and the topology transitions are exercised only by the core's
-   checks. The engine's structure is fixed, so a topology cannot change the cost (D11). What
-   closing this takes is decided in `Phase-4-S12-Runtime-Topology-Changes.md` (D12), with the
-   checks written and no code.
+   checks. Since S12a the engine builds the set a document names, so a graph's cost is its own
+   and D11's figures are the full set's, but nothing changes the running set while audio plays.
+   What closing this takes is decided in `Phase-4-S12-Runtime-Topology-Changes.md` (D12); S12a
+   has shipped (`Phase-4-S12a-Module-Sets.md`) and S12b is the remaining slice.
 3. **Randomization has no UI.** `Randomizer` is core-only; a user cannot draw a patch from the
    plugin yet.
 4. **Matrix rows are block-rate.** A cell is applied once per chunk, so an LFO row is block-rate
@@ -256,8 +258,9 @@ What they do not establish:
 Against the phase plan's list:
 
 - **Modern graphs validate before activation** - Met for every graph the code publishes: the
-  pool's build and publish paths and `validateTopology()` refuse an invalid set. The engine
-  itself runs a fixed structure, so there is no topology to activate.
+  pool's build and publish paths and `validateTopology()` refuse an invalid set. The engine runs
+  the set it is created with (S12a), so the set a document names reaches the graph, but nothing
+  activates a new one while audio plays (S12b).
 - **Invalid graphs fail safely with useful diagnostics** - Met: `validateTopology()` returns a
   `GraphError` naming the rule - nothing present, cross feedback without two delays, modulation
   without a delay - and a refused publish leaves the running graph in place.

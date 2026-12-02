@@ -222,26 +222,29 @@ does not gain a `modern` value: every Modern id is already required per end, so 
 would be a label with nothing for a reader to check; it stays as the gate a future Modern-only
 field would need. The reasoning is in `Phase-4-S10-Modern-Presets.md` section 1.
 
-**D11 - The ceiling is a patch, not a topology (S11).** The engine's structure is fixed (D1), so
-the most expensive supported case is the largest format - 192 kHz stereo - with every control at
-the end that costs the most: levels, depths, rates and gains at their tops, the three cutoffs at
-their bottoms where each filter works rather than bypasses, and all 24 matrix cells at +100.
-S8's generator supplies the second input. Timing is measured by the benchmark tool and recorded,
-not asserted: this host's spread is tens of percent, so a wall-clock threshold in a test would
-be a flaky assertion rather than a bound. The checks pin the memory ceilings, finiteness, no
-growth once the impulse stops and zero allocations.
+**D11 - The ceiling is a patch at the largest format, and the set is the other axis (S11;
+amended by S12a).** S11 measured a fixed structure: every module was prepared and processed
+whether or not a topology named it (D1), so the most expensive supported case was the largest
+format - 192 kHz stereo - with every control at the end that costs the most: levels, depths,
+rates and gains at their tops, the three cutoffs at their bottoms where each filter works
+rather than bypasses, and all 24 matrix cells at +100. S12a made the set consequential, so
+that case is the **full set's**: a graph that omits a module allocates less, and may take a
+format the full set refuses. S8's generator supplies the second input. Timing is measured by
+the benchmark tool and recorded, not asserted: this host's spread is tens of percent, so a
+wall-clock threshold in a test would be a flaky assertion rather than a bound. The checks pin
+the memory ceilings, finiteness, no growth once the impulse stops and zero allocations.
 
 **D12 - A topology change is decided where the set that should be playing changes (S12).**
-`decideMorph()` and `GraphCrossfade` exist and are measured, and the adapter asks neither: every
-project's ends share one set and the engine reads no mask (D1), so the decision would always
-answer `ParameterMorph`. The slice therefore splits. **S12a** makes a set consequential - a set
-per end in the next document version, and an engine that builds it, which is what S7's
-per-topology budget note starts. **S12b** adds one call site that compares the running set with
-the set the position names, aligns the shorter graph when the two reported latencies differ,
-reports the larger figure for the fade's length, and takes the swap only below
-`kDualGraphCostRatio`. The host is told the latency and nothing else; the sets are document data
-for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the contract and the six
-checks, and no source changed with it.
+`decideMorph()` and `GraphCrossfade` exist and are measured, and the adapter asks neither: a
+document can name two sets only from version 9 (S12a) and the adapter does not compare them, so
+the decision would always answer `ParameterMorph`. The slice therefore splits. **S12a** makes a
+set consequential - a set per end in the next document version, and an engine that builds it,
+which is what S7's per-topology budget note starts. **S12b** adds one call site that compares
+the running set with the set the position names, aligns the shorter graph when the two reported
+latencies differ, reports the larger figure for the fade's length, and takes the swap only
+below `kDualGraphCostRatio`. The host is told the latency and nothing else; the sets are
+document data for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the contract
+and the six checks; S12a is shipped and S12b has no source yet.
 
 **D13 - The engine builds a module set (S12a).** `GraphTopology` was validated, stored and asked
 about by `decideMorph()`, and the engine never read it: every module was prepared and processed,

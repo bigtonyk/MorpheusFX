@@ -9,14 +9,17 @@ cover.
 
 ## 1. The decision (D11)
 
-**The ceiling is a patch, not a topology.** The engine's structure is fixed (D1): every module
-is prepared and processed whether or not a topology names it, so no graph shape costs more than
-another - what moves the cost is the format and how far the controls are pushed. The most
-expensive supported case is therefore 192 kHz stereo, the largest format one engine takes (S7),
-with one documented ceiling patch applied: every level, depth, rate and gain at the top of its
-range, the three cutoffs at the bottom where each filter does its work instead of bypassing it,
-and all 24 matrix cells at +100. S8's generator supplies the second input, because a draw finds
-combinations of delay times, feedbacks and modulations that a person writing a test would not.
+**The ceiling is a patch at the largest format; the set is the other axis (S11, amended by
+S12a).** When S11 measured, the engine's structure was fixed (D1): every module was prepared
+and processed whether or not a topology named it, so no graph shape cost more than another and
+what moved the cost was the format and how far the controls were pushed. S12a made the set
+consequential, so the figures below are the **full set's** and a graph that omits a module
+allocates less. The most expensive case is still 192 kHz stereo, the largest format one engine
+takes (S7), with one documented ceiling patch applied: every level, depth, rate and gain at
+the top of its range, the three cutoffs at the bottom where each filter does its work instead
+of bypassing it, and all 24 matrix cells at +100. S8's generator supplies the second input,
+because a draw finds combinations of delay times, feedbacks and modulations that a person
+writing a test would not.
 
 **Timing is measured, not asserted.** This host's per-pass spread is tens of percent - S5b and
 S9 both had to interleave repeats before comparing two cases - so a wall-clock threshold in a
@@ -75,8 +78,9 @@ four are properties the budget claims:
   be finite.
 - **A drawn patch renders finite and allocation-free.** 32 seeds from `Randomizer` each apply
   their end to the prepared ceiling-format engine and render four blocks of noise: a non-silent
-  peak, every sample finite, and the whole loop allocation-free. The topology is not varied
-  because the engine's structure is fixed; what the draw contributes is the values.
+  peak, every sample finite, and the whole loop allocation-free. The set is held at `full()`
+  because these checks are about what a draw of values costs; the set's own effect is pinned in
+  `TopologyTest` (S12a).
 - **A dual-graph transition at the ceiling makes no allocation.** A crossfade holding two
   192 kHz engines at the patch renders 217 blocks of a move: past the tap's first head at
   500 ms, because before it the pair is correctly silent and a silent pair would satisfy the

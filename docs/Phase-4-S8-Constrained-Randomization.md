@@ -107,9 +107,9 @@ schema stays at version 7.
   how many rows to set and at what depth, which is a musical decision rather than a bound.
 - **A topology per end.** Both ends share a set, so a patch never crossfades. Two sets per patch
   is representable and cheap to add once a Modern editor can show what a crossfade means.
-- **A budget in the draw.** Every module is prepared whether or not a topology uses it, so a
-  draw cannot raise the engine's memory or its allocation; cost follows what is audible, which
-  S11 measures.
+- **A budget in the draw.** The draw repairs the set but never varies it, so no draw can raise
+  the engine's memory; cost follows what is audible, which S11 measured at the full set. S12a
+  made a smaller set cost less, so a draw of two sets would need a per-set figure.
 - **Musical weighting.** Levels, mix and decays are uniform in their ranges - in ratio where the
   table says so - not weighted towards usable sounds. Narrowing a range is a later decision and
   belongs beside the range it narrows.

@@ -8,15 +8,18 @@ the module set before it allocates anything and refuses a format the ceiling can
 
 ## 1. The model
 
-Every module is prepared whether or not a topology uses it, so the module set does not vary and
-the only thing that moves the engine's memory is the audio format. Each module answers for its
-own buffers without allocating (`DelayLine::bytesFor`, `ReverbNetwork::bytesFor`,
-`PitchShifter::bytesFor`), and `DelayLine`'s frame count is the one `initialize()` allocates, so
-a planned figure and an allocated one cannot drift apart. `CoreEngine::moduleBytesFor()` sums
-the five groups of allocations the engine owns: the two path lines, the tap's line, the reverb's
-four, and the shifter's one.
+Every module used to be prepared whether or not a topology named it, so the figures here are the
+**full set's** and the format is what moved them when S7 measured. S12a made the set
+consequential - the engine builds and processes only the modules a graph names - so
+`moduleBytesFor()` and `fitsBudget()` now take the set, and a graph that leaves a module out
+costs its own modules' bytes rather than this total. That is also the per-topology budget this
+record listed as open: S12a is where it starts. Each module answers for its own buffers without
+allocating (`DelayLine::bytesFor`, `ReverbNetwork::bytesFor`, `PitchShifter::bytesFor`), and
+`DelayLine`'s frame count is the one `initialize()` allocates, so a planned figure and an
+allocated one cannot drift apart. `CoreEngine::moduleBytesFor()` sums the set's allocations: the
+two path lines, the tap's line, the reverb's four, and the shifter's one.
 
-| Module | Bytes at 192 kHz stereo |
+| Module | Bytes at 192 kHz stereo (full set) |
 |--------|-------------------------|
 | Path lines A and B, 2000 ms each | 3,072,032 each |
 | Tap line, 500 ms | 768,032 |
@@ -24,12 +27,13 @@ four, and the shifter's one.
 | Pitch shifter, one 100 ms line | 153,632 |
 | **Total** | **7,339,264** |
 
-That is S6's figure, and the checks pin the four module numbers against the records rather than
-against a second copy of the formula. The work buffers - the two LFO buffers, the dry buffer and
-the adapter's interleaved buffer - are outside the count, as they were in every figure D2
-quotes: they scale with the host's block size rather than the module set, and the engine's three
-are 8,192 bytes at 512 frames stereo: two mono LFO buffers of 2,048 each and the interleaved
-dry copy of 4,096.
+That is S6's figure for the full set, and the checks pin the four module numbers against the
+records rather than against a second copy of the formula; a set's figure is its own modules'
+sum, which is what `moduleBytesFor(rate, channels, set)` answers. The work buffers - the two
+LFO buffers, the dry buffer and the adapter's interleaved buffer - are outside the count, as
+they were in every figure D2 quotes: they scale with the host's block size rather than the
+module set, and the engine's three are 8,192 bytes at 512 frames stereo: two mono LFO buffers
+of 2,048 each and the interleaved dry copy of 4,096.
 
 ## 2. The ceilings
 
@@ -95,9 +99,6 @@ preset schema stays at version 7.
 
 ## 6. Not in this slice
 
-- **A per-topology budget.** The module set is fixed, so a topology cannot change the
-  allocation. When a module can be left out - the graph model D1 deliberately did not build -
-  the plan has to become topological, and this check is where that starts.
 - **A CPU budget.** The ceilings here are bytes. S11 is the slice that measures the cost at the
   maximum graph complexity, and `kDualGraphCostRatio` is the figure a CPU refusal would use.
 - **A refused allocation.** A format inside the ceiling whose `std::vector` allocation still
