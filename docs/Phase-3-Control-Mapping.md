@@ -286,28 +286,55 @@ division, which is task 6's business.
 
 ## The mapping table
 
-Every row is one of the sixteen controls, with the transfer function and the honest status.
-"Verified" means the original behaviour comes from the manual; "chosen" means this
-document decides it; "deviation" means the mapping knowingly differs from the original.
+Every row is one of the sixteen controls, with the target and the honest verdict. The
+transfer function and the conditions behind each verdict are in the notes under the table,
+one per row. "Verified" means the original behaviour comes from the manual; "chosen"
+means this document decides it; "deviation" means the mapping knowingly differs from the
+original.
 
-| # | Original | Target | Transfer | Status |
-|---|----------|--------|----------|--------|
-| 1 | MIX | `Mix` | 1 -> 0 (dry), 64 -> 1 (wet); linear in between | Chosen; endpoints verified |
-| 2 | OUTPUT | - | host output gain | Deviation, deliberate |
-| 3 | MOD FX LVL | `ModFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
-| 4 | ECHO FX LVL | `EchoFxLevel` | 1 -> 0 (off), 64 -> 1; linear | Chosen; 64 endpoint is an assumption |
-| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | D6 | Chosen; implemented at program load and when both ends are bank slots; a slot carries its effect's rate, including its provisional seed; per-end asymmetry only within tau 0.159-0.841; a rate reading pins through a selected pair's timing |
-| 6 | ENVELOPE | `Envelope` | 1 -> 0 (off), 64 -> 1 (max sensitivity), linear | Chosen; 64 endpoint is an assumption |
-| 7 | ECHO 1 / | `DelayTimeAMs` | D7, `tapMs / d` | Verified arithmetic; tap source chosen; a hand-set line is left alone by a tempo change until the row reloads |
-| 8 | ECHO 2 / | `DelayTimeBMs` | D7 | As above |
-| 9 | FEEDBACK 1 | `FeedbackA`, `FeedbackB` | D5, `g = 0.9*(fb1-1)/63` | Chosen; implemented with row 10 as one pair law; infinite repeat unreachable |
-| 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | D4, `m = (fb2-1)/63` | Chosen; implemented; the split is a blend, verified for Deja Vu |
-| 11 | RATE 1 | `LfoFrequencyHz` | endpoints verified 0.1-100 Hz; core 0.01-20 Hz, geometric | Verified endpoints; implemented, the panel above 49 plays 20 Hz and the slot names the clamp |
-| 12 | DEPTH 1 | `LfoDepthMs` | 0.1-2000 ms, geometric (D10) | Chosen endpoints; implemented |
-| 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | role binding, D3; cutoff 20 Hz-20 kHz geometric | Assumption; implemented as a cutoff role on Cycloid A/B; cross-resonance, tuning and the right-hand cutoff not modelled |
-| 14 | RATE 2 | `Lfo2FrequencyHz` | as RATE 1 | Verified endpoints; implemented through the same law and clamp, with the same flag |
-| 15 | DEPTH 2 | `Lfo2DepthMs` | as DEPTH 1 | Chosen endpoints; implemented through the same law |
-| 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | D3, as row 13 | Assumption; implemented as the same role on Shadow B |
+| # | Original | Target | Status |
+|---|----------|--------|--------|
+| 1 | MIX | `Mix` | Chosen |
+| 2 | OUTPUT | - | Deviation, deliberate |
+| 3 | MOD FX LVL | `ModFxLevel` | Chosen |
+| 4 | ECHO FX LVL | `EchoFxLevel` | Chosen |
+| 5 | MORPH A/B | `MorphDurationMs`, `MorphCurve` | Chosen |
+| 6 | ENVELOPE | `Envelope` | Chosen |
+| 7 | ECHO 1 / | `DelayTimeAMs` | Verified arithmetic |
+| 8 | ECHO 2 / | `DelayTimeBMs` | As above |
+| 9 | FEEDBACK 1 | `FeedbackA`, `FeedbackB` | Chosen |
+| 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` | Chosen |
+| 11 | RATE 1 | `LfoFrequencyHz` | Verified endpoints |
+| 12 | DEPTH 1 | `LfoDepthMs` | Chosen endpoints |
+| 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` | Assumption |
+| 14 | RATE 2 | `Lfo2FrequencyHz` | Verified endpoints |
+| 15 | DEPTH 2 | `Lfo2DepthMs` | Chosen endpoints |
+| 16 | RESONANCE 2 | `FilterCutoffHz` / `FilterResonance` | Assumption |
+
+- **1, MIX** - 1 -> 0 (dry), 64 -> 1 (wet); linear in between. Endpoints verified.
+- **2, OUTPUT** - Host output gain.
+- **3, MOD FX LVL** - 1 -> 0 (off), 64 -> 1; linear. The 64 endpoint is an assumption.
+- **4, ECHO FX LVL** - 1 -> 0 (off), 64 -> 1; linear. The 64 endpoint is an assumption.
+- **5, MORPH A/B** - D6. Implemented at program load and when both ends are bank slots; a slot
+  carries its effect's rate, including its provisional seed; per-end asymmetry only within tau
+  0.159-0.841; a rate reading pins through a selected pair's timing.
+- **6, ENVELOPE** - 1 -> 0 (off), 64 -> 1 (max sensitivity), linear. The 64 endpoint is an
+  assumption.
+- **7, ECHO 1 /** - D7, `tapMs / d`. Tap source chosen; a hand-set line is left alone by a tempo
+  change until the row reloads.
+- **8, ECHO 2 /** - D7.
+- **9, FEEDBACK 1** - D5, `g = 0.9*(fb1-1)/63`. Implemented with row 10 as one pair law;
+  infinite repeat unreachable.
+- **10, FEEDBACK 2** - D4, `m = (fb2-1)/63`. Implemented; the split is a blend, verified for
+  Deja Vu.
+- **11, RATE 1** - Endpoints verified 0.1-100 Hz; core 0.01-20 Hz, geometric. Implemented, the
+  panel above 49 plays 20 Hz and the slot names the clamp.
+- **12, DEPTH 1** - 0.1-2000 ms, geometric (D10). Implemented.
+- **13, RESONANCE 1** - Role binding, D3; cutoff 20 Hz-20 kHz geometric. Implemented as a cutoff
+  role on Cycloid A/B; cross-resonance, tuning and the right-hand cutoff not modelled.
+- **14, RATE 2** - As RATE 1. Implemented through the same law and clamp, with the same flag.
+- **15, DEPTH 2** - As DEPTH 1. Implemented through the same law.
+- **16, RESONANCE 2** - D3, as row 13. Implemented as the same role on Shadow B.
 
 Implemented so far: rows 1, 3, 4, 6, 7, 8, 11, 12, 14 and 15,
 as `PluginProcessor::presetControlValue`
