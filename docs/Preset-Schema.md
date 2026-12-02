@@ -1,14 +1,15 @@
 # MorphFX Preset Schema
 
-**Version 8.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 9.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
 Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 the tap structure's
 four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4); version 5 the
 filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b); version 7 the
-shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10). Older files still
-load - see "Versioning" - and are written no longer.
+shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10); version 9 the module
+set per end (Phase 4 S12a). Older files still load - see "Versioning" - and are written no
+longer.
 
 ---
 
@@ -35,8 +36,15 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 8,
+    "version": 9,
     "mode": "classic",
+    "modules": {
+        "a": [
+            "delayA", "delayB", "crossFeedback", "lfo",
+            "filter", "tapDelay", "reverb", "pitch"
+        ],
+        "b": ["delayA", "delayB", "crossFeedback", "lfo", "filter", "tapDelay"]
+    },
     "morph": {
         "position": 0.35,
         "curve": 0.5,
@@ -130,7 +138,7 @@ the table.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `8` for documents this build writes; `1` to `7` are read and
+- **`version`** (integer) - `9` for documents this build writes; `1` to `8` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
@@ -146,6 +154,12 @@ the table.
   rather than rounded - and the writer stores the family the engine resolves to, so exporting a
   fractional host value still reopens as the shape that was playing.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end.
+- **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
+  `delayA`, `delayB`, `crossFeedback`, `lfo`, `filter`, `tapDelay`, `reverb`, `pitch`.
+  Required from version 9. The set is the graph the engine builds (Phase 4 S12a): an absent
+  module is neither allocated nor processed, so the list is part of the sound rather than a
+  routing hint. A document may name a different set at each end; the transition between them
+  is the S12b slice.
 - **`<side><id>`** (number) - One parameter's engine value. `<side>` is `a` or `b`; `<id>` is
   the numeric `MorphFX::ParameterId`.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
@@ -202,7 +216,7 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `8`, or `1` to `7` (not `8.0`, not a string);
+3. `version` is the integer `9`, or `1` to `8` (not `9.0`, not a string);
 4. `mode` is `classic`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, and - from version 8 - an integer `curveFamily` of 0 or 1;
@@ -213,7 +227,12 @@ A reader accepts a document only if all of this holds:
    document from the shifter's two. Those are filled from their parameter defaults instead - the
    bypass, the silence, low-pass, a reverb at level 0 and no shift, which is what the older
    document described.
-7. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
+7. `modules.a` and `modules.b` - required from version 9 - are arrays of module names, each
+   name one this build knows, no name repeated, and each list a set `validateTopology()` accepts
+   (something present, cross feedback only with both delays, modulation only with a delay). A
+   version-8 document has no block and translates to `full()` at both ends, which is the engine
+   it played.
+8. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
    has an integer `source` in 0-2, an integer `destination` in 1-8 and a finite `depth` in
    -1 to 1, and no source/destination pair may appear twice in one end. A version-3 document
    has no block and translates to no cells.
@@ -241,9 +260,6 @@ one bad value cannot leave a half-imported pair.
   tempo-synced parameter is added later, the field that says so is a schema change (see
   below).
 - **UI state, window size, selected controls** - Not the sound.
-- **A module set or graph description** - The engine's structure is fixed: a pair names which
-  parameters it uses, not which modules exist, so there is nothing a graph field could store.
-  That is also why `mode` has one value - a Modern pair is the same document.
 - **Audio buffers, DSP state** - A preset describes configuration; a delay tail is transient.
 
 ## Import and export in the adapter
@@ -317,8 +333,13 @@ written by a build whose only curve was the power law, so it is read and transla
 family 0, Power, and an import writes that value. The translated document is never written
 back; the next export writes version 8.
 
-The current implementation is one reader that accepts versions 1 to 8, and one writer at
-version 8.
+**Version 8 to 9.** The only difference is the `modules` block. A version-8 document was
+written by a build whose engine built every module, so it is read and translated with `full()`
+at both ends - the graph it played. The translated document is never written back; the next
+export writes version 9.
+
+The current implementation is one reader that accepts versions 1 to 9, and one writer at
+version 9.
 
 ## Verification
 

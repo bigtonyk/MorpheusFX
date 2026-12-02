@@ -243,6 +243,17 @@ reports the larger figure for the fade's length, and takes the swap only below
 for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the contract and the six
 checks, and no source changed with it.
 
+**D13 - The engine builds a module set (S12a).** `GraphTopology` was validated, stored and asked
+about by `decideMorph()`, and the engine never read it: every module was prepared and processed,
+so the 8 MiB ceiling was a property of the format. `create()` and `prepare()` now take a set
+(default `full()`), refuse an invalid one before writing anything, allocate and call only its
+modules, and `moduleBytesFor()`/`fitsBudget()` answer per set - so 384 kHz stereo takes a
+filter-only graph and refuses the full one. The pool records a format and each build creates its
+engine for its own set. Document version 9 carries `modules.a` and `modules.b` as names; a
+version-8 document loads `full()` at both ends. The adapter builds the set the position names
+when it creates the engine, and a move or a load does not rebuild it - the gap S12b closes.
+`Phase-4-S12a-Module-Sets.md` records the decisions and the six checks.
+
 ## 4. Order of work
 
 The eleven tasks in one sequence, each with what it needs before it can be measured, and the
@@ -261,7 +272,8 @@ follow-on slice the completion report left open:
 | S9 | Modern curve set and transition policy - **shipped**, `Phase-4-S9-Curves-and-Transitions.md` | 9 | a curve-parameter decision (settled by S9: a family id appended beside the curve) |
 | S10 | Modern presets and schema tests - **shipped**, `Phase-4-S10-Modern-Presets.md` | 10 | the schema's `mode` field and a version bump (settled by S10: no new mode, version 8 carries the family) |
 | S11 | Stress and performance cases at the ceiling - **shipped**, `Phase-4-S11-Stress-and-Performance.md` | 11 | S7's ceiling, S8's generator |
-| S12 | Runtime topology changes - **decided**, `Phase-4-S12-Runtime-Topology-Changes.md` | 9 | a document and an engine that can express a differing set (S12a) |
+| S12 | Runtime topology changes - **S12a shipped, S12b gated**, `Phase-4-S12-Runtime-Topology-Changes.md` | 9 | a document and an engine that can express a differing set (settled by S12a) |
+| S12a | Module sets: the engine builds them - **shipped**, `Phase-4-S12a-Module-Sets.md` | 9 | D12's gate |
 
 ## 5. The first slice, specified
 

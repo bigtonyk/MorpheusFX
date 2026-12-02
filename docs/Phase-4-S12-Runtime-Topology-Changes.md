@@ -18,10 +18,10 @@ The adapter asks none of it, for two reasons in the code:
 - `PreparedGraph::configure()` stores the topology rather than interpreting it, and `CoreEngine`
   never reads the mask: every module is prepared and processed. Two graphs with different sets
   therefore differ only through their configurations, so a crossfade would be a label changing.
-- Every end in every project is the same set. The preset document (version 8) has no topology,
-  S8's `RandomizedPatch` carries one set for both ends, and the adapter holds one
-  `MorphController` with two configurations. `decideMorph` would answer `ParameterMorph` on
-  every project that exists.
+- Every end in every project is the same set, and until version 9 the preset document carried no
+topology at all. S8's `RandomizedPatch` still draws one set for both ends, and the adapter holds
+one `MorphController` with two configurations, so `decideMorph` would answer `ParameterMorph` on
+any project that has not set two ends apart. S12a is what made that expressible.
 
 The gap is a document and an engine that can express a difference, not wiring.
 
@@ -121,7 +121,7 @@ Six checks, each with the failure it catches; none needs an ear.
    were, and the only host call a transition makes is the latency one. Catches a topology
    smuggled in as a parameter.
 
-## 6. The gate: what S12a has to add
+## 6. The gate: S12a, which has shipped
 
 A set is decorative until the engine can build one, so the slice splits.
 
@@ -134,8 +134,10 @@ A set is decorative until the engine can build one, so the slice splits.
 - **S12b is the transition.** The call site, the alignment buffer, the host contract and the six
   checks above.
 
-Until S12a exists the adapter keeps one graph, and this record is the contract rather than the
-code.
+S12a is shipped (`Phase-4-S12a-Module-Sets.md`): the engine builds a set, the document carries
+one per end (version 9), and the adapter builds the position's set when it creates the engine.
+What S12b adds is the call site between two sets, the alignment buffer and the host contract
+above.
 
 ## 7. Not in this slice
 
@@ -150,6 +152,7 @@ code.
 
 ## 8. Status
 
-Decided, unstarted: S12a and S12b are named and gated, no source changed, and the completion
-report's caveat stands until S12b's checks exist. The first commit of either cites this record,
-as S9's rule did before its call site existed.
+Decided, partly built: S12a shipped with its own record and six checks, and S12b remains - the
+call site, the alignment buffer, the host contract and the checks in section 5. The completion
+report's caveat stands until S12b's checks exist, and S12b's first commit cites this record, as
+S9's rule did before its call site existed.
