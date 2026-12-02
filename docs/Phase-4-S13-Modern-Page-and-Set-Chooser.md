@@ -17,8 +17,8 @@ changes the engine, the host surface or the document.
   end's figure and the refusal for a set the format cannot take.
 - No parameter, no program, no schema field and no engine change.
 
-Shipped: the selector, the page and the chooser's toggles and figures. The end the position
-plays and the change in flight are still to come.
+Shipped: the selector, the page, the chooser's toggles and figures, the end the position plays
+and a set change in flight.
 
 ## 2. The page selector
 
@@ -84,8 +84,7 @@ the click. The page marks the end the position is playing (`topologyAt(position)
 the change in flight until the fade lands, and a change the engine refuses keeps the log line
 the adapter already writes rather than a second message of its own.
 
-Shipped: the toggles, the figures and the refusals. Not yet: the live end and the change in
-flight.
+Shipped: the toggles, the figures, the refusals, and the live end with its change in flight.
 
 ## 5. What it does not change
 
@@ -99,8 +98,8 @@ flight.
 ## 6. The checks
 
 Seven, in `ProgramCheck` (the editor page) and `PresetCheck` (the processor and the document),
-each with the failure it catches. Checks 1 to 5 run now, beside the label-width check; check 6
-waits for the position marking and check 7 is the host suite's.
+each with the failure it catches. Checks 1 to 6 run now, beside the label-width check; check 7
+is the host suite's.
 
 1. **A page is swapped, and only one shows.** Pressing Modern shows the Modern page and hides
    the Classic panels and the matrix page; pressing Classic and Matrix swap back. Catches a page
@@ -140,6 +139,9 @@ presses the page's control and reads the processor, so neither check needs a scr
   a page that draws the document once at construction and then trusts its own toggles.
 - **A refusal that only removes the click.** Check 5 compares the running set rather than the
   toggle's paint.
+- **A mark that reads the position and not the pair.** A label naming `topologyAt(position)`
+  alone says "Playing A" through a change the audio thread has not adopted; check 6 reads the
+  pair's pending and transitioning states and the running graph's set beside it.
 
 ## 8. What stays open
 
@@ -162,5 +164,6 @@ eight module toggles per end in `ModuleType` order, each end's `moduleBytesFor()
 refused press shown in the figure's place with the set left where it was.
 `PluginProcessor::setModuleSet()` is what writes it, so a set edit tells the host that state
 outside its parameters changed. Checks 1 and 2 were pinned with the page, 3 to 5 with the
-chooser; still to come is the end the position plays and the change in flight (check 6), which
-is what section 4's last sentence describes.
+chooser, and 6 with the mark and the pair: the line above the toggles names the end the position
+plays, reads the running graph's set and the pair's pending and transitioning states, and shows
+a set edit as a change from the click until the fade lands.
