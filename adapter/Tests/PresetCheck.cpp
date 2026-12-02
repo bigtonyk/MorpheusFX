@@ -951,6 +951,76 @@ int main()
         }
     }
 
+    // S12b: the transition call site. A project whose ends name different sets prepares the
+    // pair,
+    // changes the graph when the position crosses between them, and moves no host surface the
+    // document does not already move.
+    {
+        const int parameterCount = static_cast<int>(processor.getParameters().size());
+        const int programCount = processor.getNumPrograms();
+
+        MorphFX::GraphTopology setA;
+        setA.add(MorphFX::ModuleType::DelayA);
+        MorphFX::GraphTopology setB = setA;
+        setB.add(MorphFX::ModuleType::Filter);
+
+        // Equal ends never crossfade: one engine, no pair.
+        PluginProcessor single;
+        single.prepareToPlay(48000.0, 512);
+        check(!single.getCrossfade().isPrepared(), "equal ends never build a pair");
+
+        PluginProcessor two;
+        two.getMorphController().setTopologyA(setA);
+        two.getMorphController().setTopologyB(setB);
+        writeMorph(two, MorphFX::ParameterId::MorphPosition, 0.0f);
+        two.prepareToPlay(48000.0, 512);
+        check(two.getCrossfade().isPrepared(), "two sets prepare the pair");
+        check(two.getCrossfade().incomingGraph()->topology() == setA,
+              "the pair starts on the set the position names");
+
+        juce::AudioBuffer<float> block(2, 512);
+        juce::MidiBuffer midi;
+        block.clear();
+        const auto renderBlock = [&]() {
+            block.clear();
+            two.processBlock(block, midi);
+        };
+
+        // The position crosses to B: the call site begins a change, and the next block
+        // adopts it.
+        writeMorph(two, MorphFX::ParameterId::MorphPosition, 1.0f);
+        renderBlock();
+        check(two.getCrossfade().outgoingGraph() != nullptr &&
+                  two.getCrossfade().isTransitioning(),
+              "a crossing between the sets begins a change");
+        for (int i = 0; i < 30; ++i) {
+            renderBlock();
+        }
+        check(two.getCrossfade().incomingGraph()->topology() == setB,
+              "the pair lands on the set the new position names");
+        check(two.getCrossfade().hasRetirableGraph(),
+              "the replaced graph waits to be collected");
+        check(two.getCrossfade().collectRetired(), "collecting frees it");
+        check(two.retirementStallReports() == 0, "serviced retirement reports no stall");
+
+        // A set the engine cannot build is refused, and the running graph stays.
+        MorphFX::GraphTopology broken;
+        broken.add(MorphFX::ModuleType::CrossFeedback);
+        two.getMorphController().setTopologyB(broken);
+        renderBlock();
+        check(!two.getCrossfade().hasPendingChange(), "an impossible set is refused");
+        check(two.getCrossfade().incomingGraph()->topology() == setB,
+              "and the running graph stays");
+
+        // The host surface does not move: no parameter, no program.
+        check(static_cast<int>(two.getParameters().size()) == parameterCount &&
+                  two.getNumPrograms() == programCount,
+              "the parameter and program lists are what they were");
+
+        std::cout << "[PASS] transition: two sets prepare the pair, a crossing changes "
+                     "the graph and the host surface stays put\n";
+    }
+
     // The schema document's example is a preset like any other, so it is read from the source
     // tree and imported: "the example is valid" is then a measurement, not an inspection. This
     // is the last check because it applies the example's values.

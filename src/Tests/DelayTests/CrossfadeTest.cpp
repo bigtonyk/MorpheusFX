@@ -794,3 +794,92 @@ void test_crossfade_topology_change_uses_the_pool() {
     std::cout << "[PASS] crossfade: a topology change is built, adopted and retired "
                  "through the pool and the pair still renders\n";
 }
+
+void test_crossfade_aligns_a_latency_difference() {
+    using MorphFX::ParameterId;
+
+    // The outgoing graph is bypassed and the incoming one engages the shifter, which reports
+    // 50 ms - 2205 frames at 44.1 kHz. The pair delays the outgoing side by that difference so
+    // its equal-power sum does not comb, and reports the later figure while both sound (S12b).
+    MorphFX::MorphConfiguration bypassed = pathAConfiguration(100.0f);
+    bypassed.set(ParameterId::PitchLevel, 0.0f);
+    MorphFX::MorphConfiguration engaged = bypassed;
+    engaged.set(ParameterId::PitchLevel, 1.0f);
+
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1, fullTopology(), bypassed));
+    fade.adoptPending();
+    CHECK(fade.getLatencySamples() == 0);
+    CHECK(fade.getAlignmentFrames() == 0);
+
+    // An echo 100 ms out, and 8192 frames of ring history behind it.
+    const std::vector<float> before = renderImpulse(fade, 8192);
+    float peak = 0.0f;
+    CHECK(peakIndex(before, peak) == 4410);
+
+    CHECK(fade.beginChange(fullTopology(), engaged));
+    fade.adoptPending();
+    CHECK(fade.getAlignmentFrames() == 2205);
+    CHECK(fade.getLatencySamples() == 2205);
+
+    // The mix stays at 0, so only the outgoing graph sounds - delayed by the difference. The
+    // echo that would sit at 4410 unaligned is at 4410 + 2205 instead.
+    const std::vector<float> aligned = renderImpulse(fade, 8192);
+    float alignedPeak = 0.0f;
+    CHECK(peakIndex(aligned, alignedPeak) == 4410 + 2205);
+    CHECK(peakMagnitude(aligned, 4410 - 40, 4410 + 40) < 1e-4f);
+
+    // The other direction: fading out of the engaged graph into the bypassed one. The incoming
+    // side has no history yet, so the fade waits for its own alignment length before moving,
+    // and the figure drops to the incoming graph's own once the fade lands.
+    MorphFX::GraphCrossfade back;
+    CHECK(back.prepare(kSampleRate, kBlockSize, 1, fullTopology(), engaged));
+    back.adoptPending();
+    CHECK(back.getLatencySamples() == 2205);
+    CHECK(back.beginChange(fullTopology(), bypassed));
+    back.adoptPending();
+    CHECK(back.getAlignmentFrames() == 2205);
+    CHECK(back.getLatencySamples() == 2205);
+
+    back.startTransition(1.0f, 100.0f);
+    std::vector<float> silence(2205, 0.0f);
+    std::vector<float> unused(2205, 0.0f);
+    back.process(silence.data(), unused.data(), 2205);
+    CHECK(back.getMix() == 0.0f); // held while the ring fills
+    back.process(silence.data(), unused.data(), 2205);
+    CHECK(back.getMix() > 0.0f);
+
+    back.setMix(1.0f);
+    back.process(silence.data(), unused.data(), 64);
+    CHECK(back.getLatencySamples() == 0);
+
+    std::cout << "[PASS] crossfade: a latency difference is aligned by delaying the "
+                 "shorter graph, and the reported figure follows the pair\n";
+}
+
+void test_crossfade_serviced_retirement() {
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1, fullTopology(), pathAConfiguration(10.0f)));
+    fade.adoptPending();
+
+    MorphFX::GraphTopology pathBOnly;
+    CHECK(pathBOnly.add(MorphFX::ModuleType::DelayB));
+
+    std::vector<float> input(512, 0.0f);
+    std::vector<float> output(512, 0.0f);
+    for (int change = 0; change < 6; ++change) {
+        const bool toB = (change % 2) == 0;
+        CHECK(fade.beginChange(toB ? pathBOnly : fullTopology(),
+                               toB ? pathBConfiguration(20.0f) : pathAConfiguration(10.0f)));
+        fade.startTransition(1.0f, 20.0f);
+        // Well past the fade, so the outgoing graph is due before it is collected.
+        for (int block = 0; block < 40; ++block) {
+            fade.process(input.data(), output.data(), 512);
+        }
+        CHECK(fade.hasRetirableGraph());
+        CHECK(fade.collectRetired());
+        CHECK(fade.retirementStallReports() == 0);
+    }
+
+    std::cout << "[PASS] crossfade: six changes each retire their graph, with no stall\n";
+}
