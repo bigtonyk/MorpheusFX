@@ -449,20 +449,52 @@ int main()
         }
     }
 
-    // Phase 4 S1: Modern parameters are a surface of their own. The Classic panel is drawn
-    // from kProgramParameters and the Modern strip from kModernParameters, so a Modern id
-    // gets a rotary in its own labelled row while both panel headings stay clear of it.
+    // Phase 4 S1/S13: Modern parameters are a surface of their own. The Classic panel is drawn
+    // from kProgramParameters and the Modern page from kModernParameters, so a Modern id gets a
+    // rotary on its own page while both panel headings stay clear of it.
     {
         PluginEditor editor(processor);
-        auto* const heading = dynamic_cast<juce::Label*>(editor.findChildWithID("modernHeading"));
+        // The page is a direct child of the editor and findChildWithID reads direct children
+        // only, so its heading and controls are looked up inside it.
+        auto* const modernPage = editor.findChildWithID("modernPageArea");
+        const auto onPage = [modernPage](const juce::String& id) -> juce::Component* {
+            return modernPage != nullptr ? modernPage->findChildWithID(id) : nullptr;
+        };
+        auto* const heading = dynamic_cast<juce::Label*>(onPage("modernHeading"));
         auto* const panelA = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingA"));
         auto* const panelB = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingB"));
         check(heading != nullptr && panelA != nullptr && panelB != nullptr,
               "the editor has a Modern heading and both panel headings");
-        check(heading != nullptr && panelA != nullptr && panelB != nullptr &&
-                  !heading->getBounds().intersects(panelA->getBounds()) &&
-                  !heading->getBounds().intersects(panelB->getBounds()),
-              "the Modern row sits apart from the Classic panels");
+
+        // The Modern controls are a page of their own now, so "apart from the panels" is
+        // "never up at the same time as them": the page starts behind the panels and the
+        // selector swaps the two. Bounds are no longer comparable across the two parents.
+        auto* const modernButton =
+            dynamic_cast<juce::TextButton*>(editor.findChildWithID("modernPage"));
+        auto* const classicButton =
+            dynamic_cast<juce::TextButton*>(editor.findChildWithID("classicPage"));
+        check(modernPage != nullptr && modernButton != nullptr && classicButton != nullptr &&
+                  !modernPage->isVisible() && panelA->isVisible() && panelB->isVisible(),
+              "the Modern page starts behind the Classic panels");
+
+        if (modernButton != nullptr)
+        {
+            modernButton->setToggleState(true, juce::sendNotification);
+        }
+        check(modernPage != nullptr && modernPage->isVisible() && !panelA->isVisible() &&
+                  !panelB->isVisible(),
+              "the Modern button puts its page in the panels' place");
+        check(modernButton != nullptr && modernButton->getToggleState() &&
+                  classicButton != nullptr && !classicButton->getToggleState(),
+              "the selector shows which page is up");
+
+        if (classicButton != nullptr)
+        {
+            classicButton->setToggleState(true, juce::sendNotification);
+        }
+        check(panelA->isVisible() && panelB->isVisible() && modernPage != nullptr &&
+                  !modernPage->isVisible(),
+              "the Classic button brings the panels back");
 
         bool modernControls = true;
         for (const char side : {'a', 'b'})
@@ -470,8 +502,7 @@ int main()
             for (const MorphFX::ParameterId id : PluginProcessor::kModernParameters)
             {
                 modernControls = modernControls &&
-                                 editor.findChildWithID(
-                                     PluginProcessor::programParameterId(id, side)) != nullptr;
+                                 onPage(PluginProcessor::programParameterId(id, side)) != nullptr;
             }
         }
         check(modernControls, "every Modern id has a control on both ends");
@@ -493,8 +524,8 @@ int main()
                 {
                     continue;  // a chooser, whose label spans a row of its own
                 }
-                auto* const label = dynamic_cast<juce::Label*>(editor.findChildWithID(
-                    PluginProcessor::programParameterId(id, side) + "Label"));
+                auto* const label = dynamic_cast<juce::Label*>(
+                    onPage(PluginProcessor::programParameterId(id, side) + "Label"));
                 if (label == nullptr)
                 {
                     labelsFit = false;  // the strip stopped drawing a label the suite can measure
@@ -522,8 +553,8 @@ int main()
 
         // The filter type is the one Modern id that is not a dial: a rot named Filter Type
         // would show 0, 1 or 2, so it is a chooser of the three names instead (S5a).
-        auto* const typeChooser = dynamic_cast<juce::ComboBox*>(editor.findChildWithID(
-            PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, 'a')));
+        auto* const typeChooser = dynamic_cast<juce::ComboBox*>(
+            onPage(PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, 'a')));
         check(typeChooser != nullptr && typeChooser->getNumItems() == 3 &&
                   typeChooser->getItemText(0) == "Low-pass" &&
                   typeChooser->getItemText(2) == "Band-pass",
