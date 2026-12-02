@@ -76,26 +76,72 @@ accepting a listening-based approximation.
 ## Control matrix: the 16 original parameters
 
 "Ours" is the parameter in `src/Core/Parameter.h` that would carry the control, with its
-documented range. A blank means this project has no counterpart.
+documented range; a dash means this project has no counterpart. What the manual says
+the control does, and the verdict on the mapping, are in the notes under the table, one
+per row.
 
-| # | Original control | Documented behaviour (S1 p.11-12) | Ours | Status |
-|---|------------------|-------------------------------------|------|--------|
-| 1 | MIX | Balance between the effect (ECHO FX LVL + MOD FX LVL) and dry. 1 = 100% dry, 64 = 100% wet; stored per effect | - | Verified behaviour; **no counterpart** |
-| 2 | OUTPUT | Output level of the mix signal | - | Verified behaviour; no counterpart (host output gain covers it) |
-| 3 | MOD FX LVL | Level of the modulation portion; 1 = off | - | Verified behaviour; **no counterpart** |
-| 4 | ECHO FX LVL | Level of the echo portion; 1 = off | - | Verified behaviour; **no counterpart** |
-| 5 | MORPH A/B | Morph rate, 1 = 10 s, 64 = 0.01 s; independent per effect and stored | `MorphDurationMs` (1-30000 ms) + `MorphCurve` | Verified behaviour; duration mapping is an **Assumption**; a slot carries its effect's rate and a pair's two rates are applied |
-| 6 | ENVELOPE | Dynamic sensitivity, 1 = off, 64 = max, derived from the left input when both are used | - | Verified behaviour; **no counterpart** (no envelope follower in the core) |
-| 7 | ECHO 1 / | Rhythmic division of the tapped interval: with a whole-note tap, 4 = quarters, 8 = eighths, ... 64 = sixty-fourths; default tap is a quarter note at 65 bpm; tap up to 28 s | `DelayTimeAMs` (0-2000 ms) | Verified source behaviour; **Assumption**: free-running ms, no tempo sync |
-| 8 | ECHO 2 / | Same, for the second delay line | `DelayTimeBMs` (0-2000 ms) | As above |
-| 9 | FEEDBACK 1 | Feedback to ECHO 1; per effect it is a gain, a total feedback level, or an input/feedback mix (1 = no feedback, 64 = only feedback, i.e. infinite repeat) | `FeedbackA` (-0.9 to 0.9) | Verified semantics; **Assumption**: one numeric mapping across effects whose meanings differ; implemented as the loop gain, with row 10 as the blend |
-| 10 | FEEDBACK 2 | Feedback to ECHO 2; in several effects a feedback/cross-feed *mix* (1 = all ECHO 1 feedback, 64 = all ECHO 2 feedback) or a cross-feed gain | `FeedbackB`, `CrossFeedback` | Verified semantics; **Assumption**: splitting one control into two; implemented as a blend between self and cross feedback |
-| 11 | RATE 1 | Speed of modulation 1: 1 = 0.1 Hz, 64 = 100 Hz; high rates produce ring modulation | `LfoFrequencyHz` (0.01-20 Hz) | Verified endpoints; **range mismatch** (core stops at 20 Hz); implemented with the panel above 49 clamped to 20 Hz, and a slot playing the clamp saying so |
-| 12 | DEPTH 1 | Amount of modulation; effect-specific (chorus depth, pan width, detune depth, vibrato predelay) | `LfoDepthMs` (0-2000 ms) | Verified as effect-specific; **Assumption**: ms depth; implemented as a geometric 0.1-2000 ms span, whose endpoints are chosen |
-| 13 | RESONANCE 1 | Effect-specific: resonance gain, cross-resonance mix, tuning, or a filter cutoff (Shadow B, Cycloid) | `FilterCutoffHz` / `FilterResonance` where the effect has a filter | Verified as effect-specific; **Assumption**: mapped to filter cutoff/Q; implemented as a cutoff role on Cycloid A/B, with cross-resonance, tuning and the right-hand cutoff unmodelled |
-| 14 | RATE 2 | Speed of modulation 2 | `Lfo2FrequencyHz` (0.01-20 Hz) | Verified endpoints; implemented through the same law and clamp as RATE 1, with the same flag |
-| 15 | DEPTH 2 | Amount of modulation 2 | `Lfo2DepthMs` (0-2000 ms) | Verified as effect-specific; **Assumption**: ms depth; implemented through the same law as DEPTH 1 |
-| 16 | RESONANCE 2 | Effect-specific, second modulator | `FilterCutoffHz` where the effect has a filter | Verified as effect-specific; **Assumption**: mapped to filter cutoff; implemented as the same role on Shadow B, unplayed elsewhere |
+| # | Original control | Ours |
+|---|------------------|------|
+| 1 | MIX | - |
+| 2 | OUTPUT | - |
+| 3 | MOD FX LVL | - |
+| 4 | ECHO FX LVL | - |
+| 5 | MORPH A/B | `MorphDurationMs` (1-30000 ms) + `MorphCurve` |
+| 6 | ENVELOPE | - |
+| 7 | ECHO 1 / | `DelayTimeAMs` (0-2000 ms) |
+| 8 | ECHO 2 / | `DelayTimeBMs` (0-2000 ms) |
+| 9 | FEEDBACK 1 | `FeedbackA` (-0.9 to 0.9) |
+| 10 | FEEDBACK 2 | `FeedbackB`, `CrossFeedback` |
+| 11 | RATE 1 | `LfoFrequencyHz` (0.01-20 Hz) |
+| 12 | DEPTH 1 | `LfoDepthMs` (0-2000 ms) |
+| 13 | RESONANCE 1 | `FilterCutoffHz` / `FilterResonance` |
+| 14 | RATE 2 | `Lfo2FrequencyHz` (0.01-20 Hz) |
+| 15 | DEPTH 2 | `Lfo2DepthMs` (0-2000 ms) |
+| 16 | RESONANCE 2 | `FilterCutoffHz` |
+
+- **1, MIX** - Balance between the effect (ECHO FX LVL + MOD FX LVL) and dry. 1 = 100% dry,
+  64 = 100% wet; stored per effect. Verified behaviour; **no counterpart**.
+- **2, OUTPUT** - Output level of the mix signal. Verified behaviour; no counterpart (host
+  output gain covers it).
+- **3, MOD FX LVL** - Level of the modulation portion; 1 = off. Verified behaviour;
+  **no counterpart**.
+- **4, ECHO FX LVL** - Level of the echo portion; 1 = off. Verified behaviour;
+  **no counterpart**.
+- **5, MORPH A/B** - Morph rate, 1 = 10 s, 64 = 0.01 s; independent per effect and
+  stored. Verified behaviour; duration mapping is an **Assumption**; a slot carries its
+  effect's rate and a pair's two rates are applied.
+- **6, ENVELOPE** - Dynamic sensitivity, 1 = off, 64 = max, derived from the left input
+  when both are used. Verified behaviour; **no counterpart** (no envelope follower in the
+  core).
+- **7, ECHO 1 /** - Rhythmic division of the tapped interval: with a whole-note tap, 4 =
+  quarters, 8 = eighths, ... 64 = sixty-fourths; default tap is a quarter note at 65 bpm;
+  tap up to 28 s. Verified source behaviour; **Assumption**: free-running ms, no tempo sync.
+- **8, ECHO 2 /** - Same, for the second delay line. As above.
+- **9, FEEDBACK 1** - Feedback to ECHO 1; per effect it is a gain, a total feedback level,
+  or an input/feedback mix (1 = no feedback, 64 = only feedback, i.e. infinite repeat).
+  Verified semantics; **Assumption**: one numeric mapping across effects whose meanings
+  differ; implemented as the loop gain, with row 10 as the blend.
+- **10, FEEDBACK 2** - Feedback to ECHO 2; in several effects a feedback/cross-feed *mix*
+  (1 = all ECHO 1 feedback, 64 = all ECHO 2 feedback) or a cross-feed gain. Verified
+  semantics; **Assumption**: splitting one control into two; implemented as a blend between
+  self and cross feedback.
+- **11, RATE 1** - Speed of modulation 1: 1 = 0.1 Hz, 64 = 100 Hz; high rates produce
+  ring modulation. Verified endpoints; **range mismatch** (core stops at 20 Hz); implemented
+  with the panel above 49 clamped to 20 Hz, and a slot playing the clamp saying so.
+- **12, DEPTH 1** - Amount of modulation; effect-specific (chorus depth, pan width, detune
+  depth, vibrato predelay). Verified as effect-specific; **Assumption**: ms depth;
+  implemented as a geometric 0.1-2000 ms span, whose endpoints are chosen.
+- **13, RESONANCE 1** - Effect-specific: resonance gain, cross-resonance mix, tuning, or a
+  filter cutoff (Shadow B, Cycloid). Verified as effect-specific; **Assumption**: mapped to
+  filter cutoff/Q where the effect has a filter; implemented as a cutoff role on Cycloid
+  A/B, with cross-resonance, tuning and the right-hand cutoff unmodelled.
+- **14, RATE 2** - Speed of modulation 2. Verified endpoints; implemented through the same
+  law and clamp as RATE 1, with the same flag.
+- **15, DEPTH 2** - Amount of modulation 2. Verified as effect-specific; **Assumption**: ms
+  depth; implemented through the same law as DEPTH 1.
+- **16, RESONANCE 2** - Effect-specific, second modulator. Verified as effect-specific;
+  **Assumption**: mapped to filter cutoff where the effect has a filter; implemented as the
+  same role on Shadow B, unplayed elsewhere.
 
 ### Ranges at a glance
 
@@ -147,26 +193,65 @@ not documented, so the curve column is where assumptions would begin.
 
 A/B content is quoted from the manual's effect descriptions where it was readable. "A/B
 content" is about *structure*, not stored values - the description says how the controls
-are wired, not what the preset sets them to.
+are wired, not what the preset sets them to. The content and the verdict for each pair
+are in the notes under the table.
 
-| # | Name | A/B content | Status |
-|---|------|-------------|--------|
-| 1 | Reflexion | A: stereo envelope detune into dual echoes, each feeding an independent auto-panner; A is a moderate doubling on loud attacks with alternating eighth/eighth-triplet echoes | Name **Inferred** (manual ordering, see below) - **Needs person / hardware**; A verified, B not read |
-| 2 | Atmosphere | B: two modulators, each with a gliding tap and a stationary tap; RESONANCE 1 mixes the taps, RESONANCE 2 tunes the stationary taps | Name verified (in-text "2 ATMOSPHERE B"); B verified, A not read |
-| 3 | Orbits | A has faster orbits, B slow orbital paths - same effect, different settings | Name verified ("Preset 3 ORBITS"); both sides verified |
-| 4 | Centrifuge | Two rotary effects, one per input, into stereo echoes; A and B differ in settings (B cross-feeds and FM-modulates RATE 1) | Name verified; both sides verified |
-| 5 | Aerosol | A: two interacting modulators into a cascade looper; B: same modulators into a bounce echo | Name verified; both sides verified |
-| 6 | Mosaic | B: four modules in series, modulation and echo accumulating | Name verified; B verified, A not read |
-| 7 | Maze | A: a panner sprays the mono mix into a stereo modulator and a stereo echo pair | Name **Inferred** - **Needs person / hardware**; A verified, B not read |
-| 8 | Duo | B is a dual-echo configuration (used as the manual's tap example) | Name verified; B partly verified, A not read |
-| 9 | Deja Vu | A: cascade looper with envelope-controlled output into a panner and stereo glide (panner/glide off in the preset); B: envelope controls the input/feedback mix instead - an overdub looper | Name verified; both sides verified |
-| 10 | Choir | A: Haas effect + multi-chorus + cascaded echoes; B re-orders them, MIX = 17 (nearly dry) | Name verified; both sides verified, one value quoted |
-| 11 | Shimmer | B: amplitude modulation combined with echo auto-panning, resonator tuning on RESONANCE 2 | Name verified; B verified, A not read |
-| 12 | Sweep | A: stereo glide into cross-feed echoes, envelope decreasing glide depth | Name verified; A verified, B not read |
-| 13 | Shadow | A: cross-resonance modulator in parallel with cross-mix echoes with high-cut filters in the feedback paths; B: a dynamic lo-pass filter as master tone control | Name verified; both sides verified |
-| 14 | Cycloid | A: dynamic stereo lo-pass filter across the outputs; B: the cross-mix echoes feed the filter instead | Name verified; both sides verified |
-| 15 | Bleen | A: envelope detune; B: ring-modulated echo feedback - completely different structures | Name verified ("Preset 15 BLEEN"); both sides verified |
-| 16 | Fractal | Not read; the description page (p.56-57) was not in the extracted text | Name **Inferred** - **Needs person / hardware**; content unverified |
+| # | Name |
+|---|------|
+| 1 | Reflexion |
+| 2 | Atmosphere |
+| 3 | Orbits |
+| 4 | Centrifuge |
+| 5 | Aerosol |
+| 6 | Mosaic |
+| 7 | Maze |
+| 8 | Duo |
+| 9 | Deja Vu |
+| 10 | Choir |
+| 11 | Shimmer |
+| 12 | Sweep |
+| 13 | Shadow |
+| 14 | Cycloid |
+| 15 | Bleen |
+| 16 | Fractal |
+
+- **1, Reflexion** - A: stereo envelope detune into dual echoes, each feeding an
+  independent auto-panner; A is a moderate doubling on loud attacks with alternating
+  eighth/eighth-triplet echoes. Name **Inferred** (manual ordering, see below) -
+  **Needs person / hardware**; A verified, B not read.
+- **2, Atmosphere** - B: two modulators, each with a gliding tap and a stationary tap;
+  RESONANCE 1 mixes the taps, RESONANCE 2 tunes the stationary taps. Name verified (in-text
+  "2 ATMOSPHERE B"); B verified, A not read.
+- **3, Orbits** - A has faster orbits, B slow orbital paths - same effect, different
+  settings. Name verified ("Preset 3 ORBITS"); both sides verified.
+- **4, Centrifuge** - Two rotary effects, one per input, into stereo echoes; A and B differ
+  in settings (B cross-feeds and FM-modulates RATE 1). Name verified; both sides verified.
+- **5, Aerosol** - A: two interacting modulators into a cascade looper; B: same modulators
+  into a bounce echo. Name verified; both sides verified.
+- **6, Mosaic** - B: four modules in series, modulation and echo accumulating. Name
+  verified; B verified, A not read.
+- **7, Maze** - A: a panner sprays the mono mix into a stereo modulator and a stereo echo
+  pair. Name **Inferred** - **Needs person / hardware**; A verified, B not read.
+- **8, Duo** - B is a dual-echo configuration (used as the manual's tap example). Name
+  verified; B partly verified, A not read.
+- **9, Deja Vu** - A: cascade looper with envelope-controlled output into a panner and
+  stereo glide (panner/glide off in the preset); B: envelope controls the input/feedback mix
+  instead - an overdub looper. Name verified; both sides verified.
+- **10, Choir** - A: Haas effect + multi-chorus + cascaded echoes; B re-orders them, MIX =
+  17 (nearly dry). Name verified; both sides verified, one value quoted.
+- **11, Shimmer** - B: amplitude modulation combined with echo auto-panning, resonator
+  tuning on RESONANCE 2. Name verified; B verified, A not read.
+- **12, Sweep** - A: stereo glide into cross-feed echoes, envelope decreasing glide depth.
+  Name verified; A verified, B not read.
+- **13, Shadow** - A: cross-resonance modulator in parallel with cross-mix echoes with
+  high-cut filters in the feedback paths; B: a dynamic lo-pass filter as master tone
+  control. Name verified; both sides verified.
+- **14, Cycloid** - A: dynamic stereo lo-pass filter across the outputs; B: the cross-mix
+  echoes feed the filter instead. Name verified; both sides verified.
+- **15, Bleen** - A: envelope detune; B: ring-modulated echo feedback - completely
+  different structures. Name verified ("Preset 15 BLEEN"); both sides verified.
+- **16, Fractal** - Not read; the description page (p.56-57) was not in the extracted
+  text. Name **Inferred** - **Needs person / hardware**; content unverified.
 
 Name numbering: the manual's descriptions run in the order Reflexion, Atmosphere, Orbits,
 Centrifuge, Aerosol, Mosaic, Maze, Duo, Deja Vu, Choir, Shimmer, Sweep, Shadow, Cycloid,
