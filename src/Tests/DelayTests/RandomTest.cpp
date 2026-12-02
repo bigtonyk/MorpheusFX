@@ -18,13 +18,14 @@ using namespace MorphFX;
 
 namespace {
 
-/// The ids the morph controller owns, as D7 names them. The generator skips them through the
-/// table's policy; this list exists so the checks can name the requirement and confirm the two
-/// agree.
+/// The ids the morph controller owns: the three D7 names, plus the curve family S9 appended.
+/// The generator skips them through the table's policy; this list exists so the checks can name
+/// the requirement and confirm the two agree.
 constexpr ParameterId kControllerOwned[] = {
     ParameterId::MorphPosition,
     ParameterId::MorphCurve,
     ParameterId::MorphDurationMs,
+    ParameterId::MorphCurveType,
 };
 
 bool isControllerOwned(ParameterId id) {
@@ -99,7 +100,7 @@ void test_randomizer_draws_inside_the_parameter_table() {
 
 void test_randomizer_skips_the_controller_ids_by_policy() {
     // The mechanism is the table's own marker: skipping InterpolationPolicy::None is skipping
-    // exactly the three ids D7 names, so the policy and the requirement cannot part company.
+    // exactly the ids named above, so the policy and the requirement cannot part company.
     std::uint32_t markedCount = 0;
     bool sameSet = true;
     for (std::uint32_t index = 0; index < kParameterCount; ++index) {

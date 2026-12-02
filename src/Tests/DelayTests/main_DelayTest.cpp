@@ -19,6 +19,8 @@ void test_no_nan_output();
 void test_morph_configuration();
 void test_parameter_interpolation_policies();
 void test_morph_curve_shaping();
+void test_morph_curve_families();
+void test_morph_family_comes_from_the_parameter();
 void test_manual_morph();
 void test_timed_morph_a_to_b_and_back();
 void test_morph_reversal_and_retrigger();
@@ -30,6 +32,11 @@ void test_morph_endpoints_reach_the_audio_path();
 // Defined in TopologyTest.cpp.
 void test_graph_topology_validation();
 void test_graph_repair_finds_a_valid_set();
+
+// Defined in TransitionTest.cpp.
+void test_transition_plan_keeps_a_shared_structure_on_one_graph();
+void test_transition_plan_prices_a_crossfade_from_the_budget();
+void test_transition_plan_refuses_an_invalid_set();
 void test_graph_compatibility_decision();
 void test_equal_power_crossfade_gains();
 void test_crossfade_selects_graph_by_mix();
@@ -652,6 +659,8 @@ int main() {
     test_morph_configuration();
     test_parameter_interpolation_policies();
     test_morph_curve_shaping();
+    test_morph_curve_families();
+    test_morph_family_comes_from_the_parameter();
     test_manual_morph();
     test_timed_morph_a_to_b_and_back();
     test_morph_reversal_and_retrigger();
@@ -662,6 +671,10 @@ int main() {
 
     test_graph_topology_validation();
     test_graph_repair_finds_a_valid_set();
+
+    test_transition_plan_keeps_a_shared_structure_on_one_graph();
+    test_transition_plan_prices_a_crossfade_from_the_budget();
+    test_transition_plan_refuses_an_invalid_set();
     test_graph_compatibility_decision();
     test_equal_power_crossfade_gains();
     test_crossfade_selects_graph_by_mix();
