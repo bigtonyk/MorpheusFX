@@ -899,6 +899,73 @@ void test_crossfade_aligns_a_latency_difference() {
                  "shorter graph, and the reported figure follows the pair\n";
 }
 
+void test_crossfade_double_change_inside_an_alignment_length_is_unaligned() {
+    using MorphFX::ParameterId;
+
+    // Two changes inside one alignment length. The first has no latency difference, so it
+    // lands on a graph that owns the ring from its first frame alone; the second wants that
+    // graph delayed, and 512 frames of history are not the 2205 the difference needs. The
+    // pair leaves the fade unaligned rather than reading slots no hold wrote (S12b).
+    MorphFX::MorphConfiguration bypassed = pathAConfiguration(100.0f);
+    bypassed.set(ParameterId::PitchLevel, 0.0f);
+    MorphFX::MorphConfiguration engaged = bypassed;
+    engaged.set(ParameterId::PitchLevel, 1.0f);
+
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 1, fullTopology(), bypassed));
+    fade.adoptPending();
+    renderImpulse(fade, 8192); // more of the playing graph's history than a difference
+
+    // The first change keeps the latency, so it fills nothing: once the fade lands, the new
+    // graph is the ring's owner with 512 frames behind it.
+    CHECK(fade.beginChange(fullTopology(), bypassed));
+    fade.adoptPending();
+    CHECK(fade.getAlignmentFrames() == 0);
+    fade.setMix(1.0f);
+    std::vector<float> silence(512, 0.0f);
+    fade.process(silence.data(), silence.data(), 512);
+    CHECK(fade.collectRetired());
+
+    // The second change asks for the 2205-frame difference, and there is nothing to delay
+    // the outgoing side with.
+    CHECK(fade.beginChange(fullTopology(), engaged));
+    fade.adoptPending();
+    CHECK(fade.getAlignmentFrames() == 0); // the fallback, not an alignment over stale slots
+    CHECK(fade.getLatencySamples() == 2205);
+
+    // Unaligned means the outgoing side sounds where it arrives: with the mix at zero the
+    // echo stays at 4410 rather than moving to 4410 + 2205 or being replaced by ring data.
+    std::vector<float> input(8192, 0.0f);
+    std::vector<float> output(8192, 0.0f);
+    input[0] = 1.0f;
+    const auto finiteAndBounded = [](const std::vector<float>& samples) {
+        return std::all_of(samples.begin(), samples.end(), [](float sample) {
+            return std::isfinite(sample) && std::fabs(sample) <= 1.0f;
+        });
+    };
+    fade.setMix(0.0f);
+    for (int offset = 0; offset < 8192; offset += kBlockSize) {
+        fade.process(input.data() + offset, output.data() + offset, kBlockSize);
+    }
+    CHECK(peakMagnitude(output, 4410 - 40, 4410 + 40) > 0.25f);
+    CHECK(peakMagnitude(output, 6615 - 100, 6615 + 100) < 1e-3f);
+    CHECK(finiteAndBounded(output));
+
+    // The incoming side still arrives at its own figure once the mix is there, so the fade
+    // has two endpoints and no hole where the ring would have been read.
+    fade.setMix(1.0f);
+    std::fill(output.begin(), output.end(), 0.0f);
+    for (int offset = 0; offset < 8192; offset += kBlockSize) {
+        fade.process(input.data() + offset, output.data() + offset, kBlockSize);
+    }
+    CHECK(peakMagnitude(output, 6615 - 100, 6615 + 100) > 0.25f);
+    CHECK(peakMagnitude(output, 4410 - 40, 4410 + 40) < 1e-3f);
+    CHECK(finiteAndBounded(output));
+
+    std::cout << "[PASS] crossfade: a second change inside an alignment length is left "
+                 "unaligned, not read from stale slots\n";
+}
+
 void test_crossfade_aligned_change_makes_no_allocations() {
     using MorphFX::ParameterId;
 
