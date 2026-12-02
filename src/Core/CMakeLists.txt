@@ -25,6 +25,8 @@ add_library(MorphFXCore
     Parameter.cpp
     PitchShifter.h
     PitchShifter.cpp
+    Randomizer.h
+    Randomizer.cpp
     ReverbNetwork.h
     ReverbNetwork.cpp
     SmoothedValue.h
