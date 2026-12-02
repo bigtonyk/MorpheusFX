@@ -1,13 +1,17 @@
 #include "PresetSchema.h"
 
+#include "MorphController.h"
 #include "Parameter.h"
 
 #include <cmath>
 
 namespace MorphFX::PresetSchema
 {
-static_assert(PluginProcessor::kModernIdVersion.back() == kVersion,
-              "the newest Modern id arrived in the version this build writes");
+// Version 8 added a morph field rather than a Modern id, so the newest id's version is a floor
+// of this build's document version rather than equal to it. The id list itself is pinned in
+// PluginProcessor, beside the ids.
+static_assert(PluginProcessor::kModernIdVersion.back() <= kVersion,
+              "no Modern id arrives in a version this build does not write");
 
 namespace {
 
@@ -75,6 +79,8 @@ juce::String toJson(const Preset& preset)
     morph->setProperty("position", static_cast<double>(preset.position));
     morph->setProperty("curve", static_cast<double>(preset.curve));
     morph->setProperty("durationMs", static_cast<double>(preset.durationMs));
+    // A whole family value, because a family is a choice and not a fraction of one.
+    morph->setProperty("curveFamily", preset.curveFamily);
     root->setProperty("morph", juce::var(morph));
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
@@ -217,6 +223,30 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                     preset.durationMs, error))
     {
         return std::nullopt;
+    }
+
+    // The curve family is a choice, not a fraction: a document stores the family its sound
+    // plays through, so only a whole family value is read, and one outside the enum is refused
+    // rather than clamped. A document older than the control is Power, the law every render
+    // before S9 used.
+    if (version >= kCurveFamilyVersion)
+    {
+        const juce::var family = morph.getProperty("curveFamily", {});
+        if (!family.isInt() && !family.isInt64())
+        {
+            error = "morph.curveFamily is missing or not an integer";
+            return std::nullopt;
+        }
+        preset.curveFamily = family.isInt()
+                                 ? static_cast<int>(family)
+                                 : static_cast<int>(static_cast<juce::int64>(family));
+        if (preset.curveFamily < 0 ||
+            preset.curveFamily >= static_cast<int>(MorphCurveFamily::Count))
+        {
+            error = "morph.curveFamily " + juce::String(preset.curveFamily) +
+                    " is not a curve family";
+            return std::nullopt;
+        }
     }
 
     const juce::var parameters = document.getProperty("parameters", {});

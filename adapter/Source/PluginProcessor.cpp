@@ -1785,6 +1785,11 @@ juce::String PluginProcessor::presetAsJson() const
     preset.position = m_positionValue->load(std::memory_order_relaxed);
     preset.curve = m_curveValue->load(std::memory_order_relaxed);
     preset.durationMs = m_durationValue->load(std::memory_order_relaxed);
+    // The curve family is a morph control like the curve, and the shape it names is part of the
+    // sound a preset describes (schema version 8). The document gets the family the engine
+    // plays - the choice, not a fractional automation value - so a file reopens as it exported.
+    preset.curveFamily = static_cast<int>(MorphFX::morphCurveFamilyFromValue(
+        m_curveTypeValue->load(std::memory_order_relaxed)));
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
         // The atomics point into the state tree, so this reads the values the host and the
@@ -1846,10 +1851,14 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         }
     }
 
-    const std::array<MorphFX::ParameterId, 3> morphIds{MorphFX::ParameterId::MorphPosition,
-                                                      MorphFX::ParameterId::MorphCurve,
-                                                      MorphFX::ParameterId::MorphDurationMs};
-    const std::array<float, 3> morphValues{preset->position, preset->curve, preset->durationMs};
+    // The family is written with the curve it refines, including for a document that predates
+    // it: such a document is Power, which is what its build played.
+    const std::array<MorphFX::ParameterId, 4> morphIds{
+        MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
+        MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs};
+    const std::array<float, 4> morphValues{preset->position, preset->curve,
+                                           static_cast<float>(preset->curveFamily),
+                                           preset->durationMs};
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {
         if (auto* parameter = m_state.getParameter(parameterId(morphIds[i])))

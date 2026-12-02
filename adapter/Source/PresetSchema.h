@@ -7,29 +7,34 @@
 
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 7.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 8.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
-/// and the three morph controls, in engine units. It is not host state and not the user bank:
+/// and the four morph controls, in engine units. It is not host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
 ///
 /// Each version adds to the same document: version 2 the two feedback-damping ids, version 3
 /// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
-/// version 6 the reverb's four ids, version 7 the shifter's two. An older document is still
-/// read, and its faithful translation is the ids it predates at their default - the bypass for
-/// the damping, level 0 for the tap, the reverb and the pitch, no cells for the matrix,
-/// low-pass for the type - because that is the sound the document described. The bump is
-/// deliberate: an older reader must refuse a newer file rather than drop a control and play a
-/// different sound under the same name.
+/// version 6 the reverb's four ids, version 7 the shifter's two, version 8 the morph curve
+/// family. An older document is still read, and its faithful translation is the ids and
+/// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
+/// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
+/// - because that is the sound the document described. The bump is deliberate: an older reader
+/// must refuse a newer file rather than drop a control and play a different sound under the
+/// same name.
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 7;
+inline constexpr int kVersion = 8;
 /// The version that added the matrix block. Earlier documents carried no routing, which is an
 /// empty grid.
 inline constexpr int kMatrixVersion = 4;
+/// The version that added the morph curve family. Earlier documents had no family control, so
+/// they were written by a build whose only curve was the power law, and Power is what they
+/// translate to.
+inline constexpr int kCurveFamilyVersion = 8;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.
@@ -44,6 +49,10 @@ struct Preset
     float position{};
     float curve{};
     float durationMs{};
+    /// The family the morph plays through: 0 power, 1 smooth (schema version 8). A choice
+    /// rather than a fraction, and the value the engine's control resolves to, so a document
+    /// reopens as the shape it exported rather than as a rounding of the host's automation.
+    int curveFamily{};
     std::array<float, PluginProcessor::kProgramParameterCount> a{};
     std::array<float, PluginProcessor::kProgramParameterCount> b{};
     /// The Modern ids, in PluginProcessor::kModernParameters order. An older document arrives
@@ -64,7 +73,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 7, translating what a version predates to its default.
+/// Accepts versions 1 to 8, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside
