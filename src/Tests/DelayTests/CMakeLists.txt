@@ -13,6 +13,7 @@ add_executable(DelayTest
     FilterTypeTest.cpp
     ReverbTest.cpp
     PitchShiftTest.cpp
+    ResourceTest.cpp
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h

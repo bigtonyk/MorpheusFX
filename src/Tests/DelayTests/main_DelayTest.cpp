@@ -55,6 +55,13 @@ void test_graph_state_retired_graph_is_inert();
 void test_graph_state_audio_path_makes_no_allocations();
 void test_graph_state_survives_concurrent_publishing();
 
+// Defined in ResourceTest.cpp.
+void test_resource_bytes_match_the_recorded_figures();
+void test_resource_budget_holds_the_recorded_formats();
+void test_prepare_refusal_keeps_a_running_engine();
+void test_fresh_engine_stays_unprepared_after_a_refusal();
+void test_graph_pool_refuses_a_format_no_slot_can_hold();
+
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
 void test_parameter_normalisation();
@@ -669,6 +676,12 @@ int main() {
     test_graph_state_retired_graph_is_inert();
     test_graph_state_audio_path_makes_no_allocations();
     test_graph_state_survives_concurrent_publishing();
+
+    test_resource_bytes_match_the_recorded_figures();
+    test_resource_budget_holds_the_recorded_formats();
+    test_prepare_refusal_keeps_a_running_engine();
+    test_fresh_engine_stays_unprepared_after_a_refusal();
+    test_graph_pool_refuses_a_format_no_slot_can_hold();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;
