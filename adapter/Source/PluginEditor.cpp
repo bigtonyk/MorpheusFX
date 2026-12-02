@@ -154,9 +154,10 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     prepareControl(m_curve,
                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurve),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphCurve));
-    prepareCurveFamilyChoice(m_curveFamily,
-                             PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurveType),
-                             "Curve Type");
+    prepareNamedChoice(m_curveFamily,
+                       PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurveType),
+                       "Curve Type", static_cast<int>(MorphFX::MorphCurveFamily::Count),
+                       &PluginProcessor::morphCurveFamilyName);
     prepareControl(m_duration,
                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphDurationMs),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphDurationMs));
@@ -171,7 +172,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
             const juce::String label = PluginProcessor::parameterLabel(id);
             if (i == kDestinationIndex)
             {
-                prepareChoice(m_destinations[side], parameterId, label);
+                prepareNamedChoice(m_destinations[side], parameterId, label,
+                                   static_cast<int>(MorphFX::kEnvelopeDestinationCount),
+                                   &PluginProcessor::envelopeDestinationName);
                 continue;
             }
             prepareControl(m_programs[side * kProgramCount + i], parameterId, label);
@@ -424,8 +427,9 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
                                    textBoxWidthFor(control.slider), kTextBoxHeight);
 }
 
-void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId,
-                                 const juce::String& text)
+void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parameterId,
+                                      const juce::String& text, int itemCount,
+                                      juce::String (*itemName)(int))
 {
     choice.label.setText(text, juce::dontSendNotification);
     choice.label.setJustificationType(juce::Justification::centred);
@@ -434,58 +438,9 @@ void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId
     choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     addAndMakeVisible(choice.label);
 
-    // One item per destination, in enum order. ComboBoxAttachment maps the selected index
-    // to a normalised value by index / (items - 1), and this parameter's range is linear, so
-    // item i is destination i and nothing has to convert in between.
-    for (int i = 0; i < static_cast<int>(MorphFX::kEnvelopeDestinationCount); ++i)
+    for (int i = 0; i < itemCount; ++i)
     {
-        choice.box.addItem(PluginProcessor::envelopeDestinationName(i), i + 1);
-    }
-    choice.box.setComponentID(parameterId);
-    addAndMakeVisible(choice.box);
-
-    choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        m_processor.getValueTreeState(), parameterId, choice.box);
-}
-
-void PluginEditor::prepareCurveFamilyChoice(Choice& choice, const juce::String& parameterId,
-                                            const juce::String& text)
-{
-    choice.label.setText(text, juce::dontSendNotification);
-    choice.label.setJustificationType(juce::Justification::centred);
-    choice.label.setFont(labelFont());
-    choice.label.setMinimumHorizontalScale(0.75f);
-    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    addAndMakeVisible(choice.label);
-
-    // One item per family, in MorphCurveFamily order: the parameter is linear over 0..1, so
-    // item i is family i and ComboBoxAttachment's index mapping lands on the integer.
-    for (int i = 0; i < static_cast<int>(MorphFX::kMorphCurveFamilyCount); ++i)
-    {
-        choice.box.addItem(PluginProcessor::morphCurveFamilyName(i), i + 1);
-    }
-    choice.box.setComponentID(parameterId);
-    addAndMakeVisible(choice.box);
-
-    choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        m_processor.getValueTreeState(), parameterId, choice.box);
-}
-
-void PluginEditor::prepareFilterTypeChoice(Choice& choice, const juce::String& parameterId,
-                                           const juce::String& text)
-{
-    choice.label.setText(text, juce::dontSendNotification);
-    choice.label.setJustificationType(juce::Justification::centred);
-    choice.label.setFont(labelFont());
-    choice.label.setMinimumHorizontalScale(0.75f);
-    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    addAndMakeVisible(choice.label);
-
-    // One item per type, in ParameterId::FilterType order: the parameter is linear over 0..2,
-    // so item i is value i and ComboBoxAttachment's index mapping lands on the integer.
-    for (int i = 0; i < 3; ++i)
-    {
-        choice.box.addItem(PluginProcessor::filterTypeName(i), i + 1);
+        choice.box.addItem(itemName(i), i + 1);
     }
     choice.box.setComponentID(parameterId);
     addAndMakeVisible(choice.box);
@@ -521,10 +476,11 @@ void PluginEditor::buildModernSection()
                                PluginProcessor::parameterLabel(id));
             ++rotary;
         }
-        prepareFilterTypeChoice(
+        prepareNamedChoice(
             m_filterTypes[side],
             PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, letter),
-            juce::String(side == 0 ? "A: " : "B: ") + "Filter Type");
+            juce::String(side == 0 ? "A: " : "B: ") + "Filter Type", 3,
+            &PluginProcessor::filterTypeName);
     }
 }
 

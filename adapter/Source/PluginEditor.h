@@ -97,10 +97,14 @@ private:
     void prepareControl(Control& control, const juce::String& parameterId,
                         const juce::String& text);
 
-    /// @brief Build the destination chooser: one item per EnvelopeDestination, in enum
-    ///        order, bound to the numeric parameter through the state tree.
-    void prepareChoice(Choice& choice, const juce::String& parameterId,
-                       const juce::String& text);
+    /// @brief Build a chooser over a stepped parameter: one item per value, in enum order,
+    ///        named by `itemName` and bound to the numeric parameter through the state tree.
+    ///
+    /// Every parameter behind a chooser is linear over its integer values, so the attachment's
+    /// index mapping lands on the value and nothing has to convert in between.
+    void prepareNamedChoice(Choice& choice, const juce::String& parameterId,
+                            const juce::String& text, int itemCount,
+                            juce::String (*itemName)(int));
 
     /// @brief Build one end's register chooser and store button: 32 items numbered like the
     ///        unit, the store disabled until a slot is chosen.
@@ -114,16 +118,6 @@ private:
 
     /// Label, chooser and store button across one row.
     static void placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row);
-
-    /// @brief Build one end's filter-type chooser: three names, in FilterType order, bound to
-    ///        the numeric parameter through the state tree, like the destination chooser.
-    void prepareFilterTypeChoice(Choice& choice, const juce::String& parameterId,
-                                 const juce::String& text);
-
-    /// @brief Build the curve family chooser: two names, in MorphCurveFamily order, bound to
-    ///        the global control beside the curve it refines.
-    void prepareCurveFamilyChoice(Choice& choice, const juce::String& parameterId,
-                                  const juce::String& text);
 
     /// @brief Build the Modern section: its own list of engine ids, not kProgramParameters,
     ///        so these controls never appear among the Classic ones. A's rotaries then B's, in
