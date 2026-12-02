@@ -108,8 +108,12 @@ int PitchShifter::getLatencySamples() const {
     if (!isEngaged()) {
         return 0;
     }
+    return latencyFor(m_sampleRate);
+}
+
+int PitchShifter::latencyFor(int sampleRate) {
     return static_cast<int>(
-        std::lround(static_cast<double>(kLatencyMs) * m_sampleRate / 1000.0));
+        std::lround(static_cast<double>(kLatencyMs) * std::max(1, sampleRate) / 1000.0));
 }
 
 bool PitchShifter::isEngaged() const {

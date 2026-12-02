@@ -72,6 +72,12 @@ public:
     /// @brief Frames of latency to report: `L` while engaged, 0 while bypassed.
     int getLatencySamples() const;
 
+    /// @brief The frames an engaged shifter reports at a rate, without a module to ask.
+    ///
+    /// The worst case a graph can report, which is the alignment buffer a transition between
+    /// two graphs has to size for (S12b).
+    static int latencyFor(int sampleRate);
+
     /// @brief Whether a level above 0 has the module running.
     bool isEngaged() const;
 

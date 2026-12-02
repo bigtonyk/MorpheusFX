@@ -3,6 +3,7 @@
 #include "GraphStateHandoff.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -149,6 +150,9 @@ public:
     ///        enterAudioBlock() returned true.
     void leaveAudioBlock();
 
+    /// True once prepare() has built the first graph (until release()).
+    bool isPrepared() const { return m_prepared; }
+
     bool hasPendingChange() const { return m_pool.hasPending(); }
 
     /// @brief True when the outgoing graph has finished and is waiting to be
@@ -191,8 +195,29 @@ public:
         return m_retirableBlocks.load(std::memory_order_relaxed);
     }
 
-    /// The graph rendered as the "in" side, or nullptr before the first adoption.
-    PreparedGraph* incomingGraph() { return m_pool.active(); }
+    /// @brief Frames of latency the transition reports (S12b): the figure for whatever the
+    ///        output is made of right now.
+    ///
+    /// While the two graphs sound together it is the larger of their figures, because the pair
+    /// is aligned to the later one; at the end of a fade it is the incoming graph's own. The
+    /// swap mode has no overlap, so the figure moves at its silence. Reading this is two atomic
+    /// loads in the steady state, so the adapter can poll it per block.
+    int getLatencySamples() const;
+
+    /// @brief Frames the pair delays the shorter graph by, latched when a graph is adopted
+    ///        (0 when the two report the same). Diagnostics and the alignment check (S12b).
+    int getAlignmentFrames() const { return m_alignFrames; }
+
+    /// The graph rendered as the "in" side: the running one, or the one prepare() published
+    /// before the first block adopts it. nullptr only before prepare().
+    PreparedGraph* incomingGraph() {
+        PreparedGraph* const running = m_pool.active();
+        return running != nullptr ? running : m_pool.pending();
+    }
+    const PreparedGraph* incomingGraph() const {
+        const PreparedGraph* const running = m_pool.active();
+        return running != nullptr ? running : m_pool.pending();
+    }
     /// The graph still rendered as the "out" side, or nullptr when there is none.
     PreparedGraph* outgoingGraph() { return m_out.load(std::memory_order_acquire); }
 
@@ -249,6 +274,10 @@ private:
     /// @return the mix after `frames` more samples, without moving it
     float mixAfter(int frames) const;
 
+    /// Audio thread: write one frame of a graph's output into the alignment ring.
+    void feedRing(const std::vector<float>& samples, std::size_t frameOffset,
+                  const PreparedGraph* owner);
+
     /// Package a move as one word, so target and step are published together and
     /// can never be seen half-applied.
     static std::uint64_t packMove(float target, float stepPerSample);
@@ -290,6 +319,21 @@ private:
     int m_blockSize{0};
     int m_numChannels{0};
     bool m_prepared{false};
+
+    // Alignment (S12b): a latency difference delays the shorter graph's output by the
+    // difference, so an equal-power sum of the two does not comb. The ring holds every frame
+    // the graph it delays has produced, so a graph that has been playing alone is primed when
+    // it becomes the outgoing side; a graph that starts when a fade does waits out its own
+    // alignment length before the fade may move (m_warmupFrames). Sized for the shifter at the
+    // prepared rate: at most 9600 frames, 76,800 bytes stereo at 192 kHz.
+    std::vector<float> m_align;
+    std::size_t m_alignCapacity{0};   // frames the ring holds
+    std::size_t m_alignWrite{0};      // frame index of the next write
+    int m_alignFrames{0};             // frames of delay latched at adoption
+    bool m_alignOutgoing{false};      // the outgoing graph is the shorter side
+    int m_warmupFrames{0};            // frames before the fade may move, while the ring fills
+    const PreparedGraph* m_ringOwner{nullptr}; // whose output the ring holds (identity only)
+    std::size_t m_ringFrames{0};      // frames fed since m_ringOwner was set
 
     // Owned by the audio thread; getMix() reads it. setMix() and
     // startTransition() never write it, they publish a request instead, so there

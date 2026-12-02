@@ -36,6 +36,9 @@ bool PreparedGraph::configure(const GraphTopology& topology,
     // (processChunk snaps when no frames have been processed), so a published
     // graph has its timing from the first sample.
     m_configuration.applyTo(m_engine);
+    // The configuration was written after the engine read its targets, so the figure the host
+    // reads before the first block has to follow it here (S12b).
+    m_engine.refreshPreparedLatency();
     m_configured = true;
     return true;
 }
@@ -195,6 +198,20 @@ PreparedGraph* GraphStateHandoff::reclaim() {
 }
 
 PreparedGraph* GraphStateHandoff::active() {
+    return const_cast<PreparedGraph*>(static_cast<const GraphStateHandoff*>(this)->active());
+}
+
+PreparedGraph* GraphStateHandoff::pending() {
+    return const_cast<PreparedGraph*>(static_cast<const GraphStateHandoff*>(this)->pending());
+}
+
+const PreparedGraph* GraphStateHandoff::pending() const {
+    const std::uint32_t pending =
+        fieldOf(m_state.load(std::memory_order_relaxed), kPendingShift);
+    return (pending == kNoSlot) ? nullptr : &m_slots[pending];
+}
+
+const PreparedGraph* GraphStateHandoff::active() const {
     const std::uint32_t running =
         fieldOf(m_state.load(std::memory_order_relaxed), kRunningShift);
     return (running == kNoSlot) ? nullptr : &m_slots[running];

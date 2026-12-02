@@ -149,6 +149,12 @@ public:
 
     /// Graph currently run by the audio thread (nullptr before the first adoption).
     PreparedGraph* active();
+    const PreparedGraph* active() const;
+
+    /// Graph published and waiting for the audio thread (nullptr when none is). This is the
+    /// graph a caller means before the first adoption, when nothing is running yet.
+    PreparedGraph* pending();
+    const PreparedGraph* pending() const;
 
     /// True when a published graph is waiting for the audio thread.
     bool hasPending() const;

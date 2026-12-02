@@ -1,6 +1,7 @@
 #include "GraphCrossfade.h"
 
 #include "MathConstants.h"
+#include "PitchShifter.h"
 
 #include <algorithm>
 #include <bit>
@@ -48,6 +49,18 @@ bool GraphCrossfade::prepare(int sampleRate, int blockSize, int numChannels,
     m_scratchA.assign(static_cast<std::size_t>(blockSize) * channels, 0.0f);
     m_scratchB.assign(static_cast<std::size_t>(blockSize) * channels, 0.0f);
 
+    // The alignment buffer is sized for the largest figure any graph can report at this rate -
+    // the engaged shifter - and allocated with the rest, so a fade never allocates (S12b).
+    m_alignCapacity =
+        static_cast<std::size_t>(std::max(1, PitchShifter::latencyFor(sampleRate)));
+    m_align.assign(m_alignCapacity * static_cast<std::size_t>(channels), 0.0f);
+    m_alignWrite = 0;
+    m_alignFrames = 0;
+    m_alignOutgoing = false;
+    m_warmupFrames = 0;
+    m_ringOwner = nullptr;
+    m_ringFrames = 0;
+
     PreparedGraph* const first = m_pool.beginBuild();
     if (first == nullptr || !first->configure(topology, configuration) ||
         !m_pool.publish(first)) {
@@ -75,6 +88,14 @@ void GraphCrossfade::release() {
     m_stallLogged = false;
     m_scratchA.clear();
     m_scratchB.clear();
+    m_align.clear();
+    m_alignCapacity = 0;
+    m_alignWrite = 0;
+    m_alignFrames = 0;
+    m_alignOutgoing = false;
+    m_warmupFrames = 0;
+    m_ringOwner = nullptr;
+    m_ringFrames = 0;
     m_blockSize = 0;
     m_numChannels = 0;
     m_prepared = false;
@@ -112,6 +133,45 @@ void GraphCrossfade::adoptPending() {
     m_transitioning.store(false, std::memory_order_relaxed);
     // A move requested for the new pair is claimed on this same block, after the
     // adoption: applyPendingRequest() runs next.
+
+    // Alignment is latched here, where both graphs' figures are known before either
+    // renders (S12b). The shorter side is delayed by the difference, and the ring is
+    // primed if it has been fed by that side; a graph that has just started waits out
+    // its own alignment length before the fade may move.
+    if (previous == nullptr) {
+        m_alignFrames = 0;
+        m_warmupFrames = 0;
+        return;
+    }
+    const int incomingLatency = adopted->engine().getLatencySamples();
+    const int outgoingLatency = previous->engine().getLatencySamples();
+    m_alignFrames = std::abs(incomingLatency - outgoingLatency);
+    m_alignOutgoing = outgoingLatency < incomingLatency;
+    m_warmupFrames = 0;
+    if (m_alignFrames == 0) {
+        return;
+    }
+    const PreparedGraph* const delayed = m_alignOutgoing ? previous : adopted;
+    const bool primed =
+        m_ringOwner == delayed && m_ringFrames >= static_cast<std::size_t>(m_alignFrames);
+    if (primed) {
+        return;
+    }
+    if (m_alignOutgoing) {
+        // The outgoing side has no stored history to delay, and delaying its first
+        // frames would be a hole in the sound: leave this fade unaligned rather than
+        // mute it. Reachable only when the pair changes twice inside one alignment
+        // length.
+        m_alignFrames = 0;
+        return;
+    }
+    // The incoming side starts with this fade: feed the ring its own output for the
+    // difference, with the mix held at 0 so the outgoing graph keeps playing alone.
+    std::fill(m_align.begin(), m_align.end(), 0.0f);
+    m_alignWrite = 0;
+    m_ringOwner = delayed;
+    m_ringFrames = 0;
+    m_warmupFrames = m_alignFrames;
 }
 
 void GraphCrossfade::reportRetirementStall() {
@@ -230,6 +290,10 @@ bool GraphCrossfade::collectRetired() {
     // reader that polls while this runs must not be told a graph is retirable after
     // it has been freed - the pointer being gone first makes that pair read as no.
     m_out.store(nullptr, std::memory_order_release);
+    // The ring may have been holding the graph just freed; the identity is cleared rather
+    // than left to name a slot that is now empty.
+    m_ringOwner = nullptr;
+    m_ringFrames = 0;
     m_outRetirable.store(false, std::memory_order_relaxed);
     m_retirableBlocks.store(0, std::memory_order_relaxed);
     // Same as release(): a later stall is a new episode and is announced again.
@@ -273,7 +337,10 @@ void GraphCrossfade::startTransition(float target, float durationMs) {
     m_requestedTarget = clamped;
 
     float step = 0.0f; // zero means "jump": already there, or no duration
-    if (durationMs > 0.0f && clamped != m_mix.load(std::memory_order_relaxed)) {
+    // The duration is carried even when the mix reads the target now: a graph change adopted
+    // before the request is claimed resets the mix, and that fade is the one being asked for.
+    // applyPendingRequest still jumps when the target equals the mix at claim time.
+    if (durationMs > 0.0f) {
         PreparedGraph* const incoming = m_pool.active();
         const int sampleRate =
             (incoming != nullptr) ? incoming->engine().getSampleRate() : 44100;
@@ -336,7 +403,58 @@ float GraphCrossfade::mixAfter(int frames) const {
     return mix + ((remaining > 0.0f) ? travel : -travel);
 }
 
+int GraphCrossfade::getLatencySamples() const {
+    if (!m_prepared) {
+        return 0;
+    }
+    const PreparedGraph* const incoming = incomingGraph();
+    if (incoming == nullptr) {
+        return 0;
+    }
+    const int incomingLatency = incoming->engine().getLatencySamples();
+    const PreparedGraph* const outgoing = m_out.load(std::memory_order_acquire);
+    if (outgoing == nullptr) {
+        return incomingLatency;
+    }
+    const float mix = m_mix.load(std::memory_order_relaxed);
+    // The pair is aligned to the later figure, so the host has to compensate the larger one
+    // for as long as both graphs sound. The swap has no overlap: its figure moves at the
+    // silence in the middle, where the audible graph changes (S12b).
+    if (m_mode.load(std::memory_order_relaxed) == TransitionMode::DualGraphCrossfade) {
+        return (mix < 1.0f) ? std::max(incomingLatency, outgoing->engine().getLatencySamples())
+                            : incomingLatency;
+    }
+    return (mix < 0.5f) ? outgoing->engine().getLatencySamples() : incomingLatency;
+}
+
+void GraphCrossfade::feedRing(const std::vector<float>& samples, std::size_t frameOffset,
+                              const PreparedGraph* owner) {
+    if (m_align.empty()) {
+        return;
+    }
+    if (m_ringOwner != owner) {
+        m_ringOwner = owner;
+        m_ringFrames = 0;
+    }
+    for (int channel = 0; channel < m_numChannels; ++channel) {
+        m_align[m_alignWrite * static_cast<std::size_t>(m_numChannels) +
+                static_cast<std::size_t>(channel)] =
+            samples[frameOffset + static_cast<std::size_t>(channel)];
+    }
+    m_alignWrite = (m_alignWrite + 1) % m_alignCapacity;
+    if (m_ringFrames < m_alignCapacity) {
+        ++m_ringFrames;
+    }
+}
+
 void GraphCrossfade::advanceMix() {
+    // A fade whose alignment ring is still filling holds at 0: the outgoing graph is
+    // what is audible, and the incoming one must have a full difference of its own
+    // history before its gain can rise (S12b).
+    if (m_warmupFrames > 0) {
+        --m_warmupFrames;
+        return;
+    }
     if (!m_moving) {
         return;
     }
@@ -402,6 +520,7 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                 // One step per sample, so a move is smooth inside the block too.
                 advanceMix();
 
+                const float mixNow = m_mix.load(std::memory_order_relaxed);
                 const std::size_t frameOffset =
                     static_cast<std::size_t>(frame) * m_numChannels;
 
@@ -411,16 +530,52 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                             frameOffset + static_cast<std::size_t>(channel);
                         output[blockOffset + index] = m_scratchB[index];
                     }
+                    feedRing(m_scratchB, frameOffset, incoming);
                     continue;
                 }
 
-                const CrossfadeGains gains =
-                    equalPowerGains(m_mix.load(std::memory_order_relaxed));
+                // The shorter side comes out of the ring, one difference back, so the
+                // equal-power sum does not comb (S12b). While the ring is still filling
+                // the mix is held at 0 and only the ring is fed.
+                const bool aligning = m_alignFrames > 0 && mixNow < 1.0f;
+                float aligned[CoreEngine::kMaxChannels] = {0.0f, 0.0f};
+                if (aligning) {
+                    const std::vector<float>& side =
+                        m_alignOutgoing ? m_scratchA : m_scratchB;
+                    const std::size_t readIndex =
+                        (m_alignWrite + m_alignCapacity -
+                         static_cast<std::size_t>(m_alignFrames)) %
+                        m_alignCapacity;
+                    for (int channel = 0; channel < m_numChannels; ++channel) {
+                        const std::size_t at = frameOffset + static_cast<std::size_t>(channel);
+                        const std::size_t slot =
+                            m_alignWrite * static_cast<std::size_t>(m_numChannels) +
+                            static_cast<std::size_t>(channel);
+                        // Read before writing: with a ring exactly the difference long the
+                        // slot being written holds the frame from `difference` ago.
+                        aligned[channel] =
+                            m_align[readIndex * static_cast<std::size_t>(m_numChannels) +
+                                    static_cast<std::size_t>(channel)];
+                        m_align[slot] = side[at];
+                    }
+                    m_alignWrite = (m_alignWrite + 1) % m_alignCapacity;
+                    if (m_ringFrames < m_alignCapacity) {
+                        ++m_ringFrames;
+                    }
+                } else {
+                    // Nothing to align yet: the graph playing alone feeds the ring, so it
+                    // is primed when it becomes the outgoing side of the next fade.
+                    feedRing(m_scratchB, frameOffset, incoming);
+                }
+
+                const CrossfadeGains gains = equalPowerGains(mixNow);
                 for (int channel = 0; channel < m_numChannels; ++channel) {
-                    const std::size_t index =
-                        frameOffset + static_cast<std::size_t>(channel);
-                    output[blockOffset + index] =
-                        m_scratchA[index] * gains.a + m_scratchB[index] * gains.b;
+                    const std::size_t at = frameOffset + static_cast<std::size_t>(channel);
+                    const float a = (aligning && m_alignOutgoing) ? aligned[channel]
+                                                                  : m_scratchA[at];
+                    const float b = (aligning && !m_alignOutgoing) ? aligned[channel]
+                                                                   : m_scratchB[at];
+                    output[blockOffset + at] = a * gains.a + b * gains.b;
                 }
             }
         } else {
@@ -453,6 +608,7 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                             frameOffset + static_cast<std::size_t>(channel);
                         output[blockOffset + index] = m_scratchB[index];
                     }
+                    feedRing(m_scratchB, frameOffset, incoming);
                     continue;
                 }
 

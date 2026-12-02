@@ -78,6 +78,12 @@ public:
         return position < 0.5f ? m_topologyA : m_topologyB;
     }
 
+    /// @brief The configuration the position names, by the same nearer-end rule: what a graph
+    ///        built for that position carries (S12b).
+    const MorphConfiguration& configurationAt(float position) const {
+        return position < 0.5f ? m_configA : m_configB;
+    }
+
     /// Current position in 0..1 (0 = A, 1 = B).
     float getPosition() const { return m_position; }
     /// Position the controller is heading for; equals getPosition() when idle.
@@ -116,6 +122,13 @@ public:
     /// published came from a host, automation or UI, and is adopted as the
     /// manual position: it stops any timed move and the morph follows it.
     void advance(CoreEngine& engine, int frames);
+
+    /// @brief Advance the morph by `frames` without publishing into the engine.
+    ///
+    /// The transition path calls this while a fade owns the output: the engine's morph
+    /// parameters still drive the move, but the values a fade is between belong to the fade
+    /// until it lands (S12b).
+    void advancePosition(CoreEngine& engine, int frames);
 
 private:
     void publish(CoreEngine& engine);

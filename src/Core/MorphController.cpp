@@ -146,6 +146,11 @@ void MorphController::reverse(CoreEngine& engine) {
 }
 
 void MorphController::advance(CoreEngine& engine, int frames) {
+    advancePosition(engine, frames);
+    publish(engine);
+}
+
+void MorphController::advancePosition(CoreEngine& engine, int frames) {
     // A target that no longer matches what we published was written by someone
     // else. Adopt it as the manual position instead of overwriting it, and stop
     // any timed move: the external control is now driving.
@@ -172,8 +177,6 @@ void MorphController::advance(CoreEngine& engine, int frames) {
         }
         m_position = std::clamp(m_position, 0.0f, 1.0f);
     }
-
-    publish(engine);
 }
 
 } // namespace MorphFX

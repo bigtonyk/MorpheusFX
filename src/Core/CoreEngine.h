@@ -164,6 +164,13 @@ public:
     ///        create()/prepare()).
     std::size_t getPitchBufferBytes() const;
 
+    /// @brief Republish the prepared latency from the prepared modules and the current targets.
+    ///
+    /// configure() writes a graph's configuration after prepare() has read its targets, so the
+    /// figure the host reads at prepareToPlay has to follow it without waiting for a block
+    /// (S12b). A set without the shifter, or one whose level is 0, reports none.
+    void refreshPreparedLatency();
+
     /// @brief Frames of latency the plugin has to report: the shifter's `L` while it is
     ///        engaged, and 0 while it is bypassed - the 0 an untouched patch reports.
     ///

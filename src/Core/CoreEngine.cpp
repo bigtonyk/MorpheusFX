@@ -840,6 +840,16 @@ std::size_t CoreEngine::getPitchBufferBytes() const {
     return hasModule(ModuleType::Pitch) ? m_pitch->getBufferBytes() : 0;
 }
 
+void CoreEngine::refreshPreparedLatency() {
+    const bool hasPitch = hasModule(ModuleType::Pitch);
+    if (hasPitch) {
+        // The module's own figure follows its level, which the configuration just wrote.
+        m_pitch->setLevel(getParameter(ParameterId::PitchLevel));
+    }
+    m_latencySamples.store(hasPitch ? m_pitch->getLatencySamples() : 0,
+                           std::memory_order_release);
+}
+
 int CoreEngine::getLatencySamples() const {
     return m_latencySamples.load(std::memory_order_acquire);
 }
