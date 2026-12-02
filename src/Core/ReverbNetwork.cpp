@@ -114,6 +114,14 @@ void ReverbNetwork::processFrame(const float* input, float* wet) {
     }
 }
 
+std::size_t ReverbNetwork::bytesFor(int sampleRate, int numChannels) {
+    std::size_t bytes = 0;
+    for (const float ms : kLineMs) {
+        bytes += DelayLine::bytesFor(sampleRate, ms, numChannels);
+    }
+    return bytes;
+}
+
 std::size_t ReverbNetwork::getBufferBytes() const {
     std::size_t bytes = 0;
     for (const auto& line : m_lines) {

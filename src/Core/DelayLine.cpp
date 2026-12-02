@@ -17,10 +17,7 @@ void DelayLine::initialize(int sampleRate, float maxDelayMs, int numChannels) {
     m_maxDelayMs = std::max(1.0f, maxDelayMs);
     m_channels = std::clamp(numChannels, 1, kMaxChannels);
 
-    const double frames = static_cast<double>(m_sampleRate) *
-                          static_cast<double>(m_maxDelayMs) / 1000.0;
-    m_bufferFrames = std::max(static_cast<int>(std::ceil(frames)) + kInterpolationMargin,
-                              kMinimumBufferFrames);
+    m_bufferFrames = bufferFramesFor(m_sampleRate, m_maxDelayMs);
 
     m_buffer.assign(static_cast<std::size_t>(m_bufferFrames) *
                         static_cast<std::size_t>(m_channels),
@@ -104,6 +101,24 @@ void DelayLine::process(const float* input, float* output, int numFrames) {
         }
         pushFrame(frame);
     }
+}
+
+int DelayLine::bufferFramesFor(int sampleRate, float maxDelayMs) {
+    const double frames = static_cast<double>(std::max(1, sampleRate)) *
+                          static_cast<double>(std::max(1.0f, maxDelayMs)) / 1000.0;
+    return std::max(static_cast<int>(std::ceil(frames)) + kInterpolationMargin,
+                    kMinimumBufferFrames);
+}
+
+std::size_t DelayLine::bytesFor(int sampleRate, float maxDelayMs, int numChannels) {
+    const int channels = std::clamp(numChannels, 1, kMaxChannels);
+    return static_cast<std::size_t>(bufferFramesFor(sampleRate, maxDelayMs)) *
+           static_cast<std::size_t>(channels) * sizeof(float);
+}
+
+std::size_t DelayLine::getBufferBytes() const {
+    return static_cast<std::size_t>(m_bufferFrames) *
+           static_cast<std::size_t>(m_channels) * sizeof(float);
 }
 
 void DelayLine::setDelayTime(float ms) {

@@ -116,6 +116,10 @@ bool PitchShifter::isEngaged() const {
     return m_level > 0.0f;
 }
 
+std::size_t PitchShifter::bytesFor(int sampleRate, int numChannels) {
+    return DelayLine::bytesFor(sampleRate, kMaxDelayMs, numChannels);
+}
+
 std::size_t PitchShifter::getBufferBytes() const {
     return static_cast<std::size_t>(m_line.getBufferFrames()) *
            static_cast<std::size_t>(m_line.getChannels()) * sizeof(float);

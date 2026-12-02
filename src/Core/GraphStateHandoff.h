@@ -24,7 +24,8 @@ public:
 
     /// @brief Allocate the engine. Starts from an empty state: a reused slot
     ///        must not inherit DSP state from the graph it replaces.
-    /// @return true when the engine is ready to process
+    /// @return true when the engine is ready to process; false for a format over
+    ///         the engine's memory budget as well as for an allocation failure
     bool prepare(int sampleRate, int blockSize, int numChannels);
 
     /// @brief Validate a topology and write a configuration into the engine.
@@ -92,7 +93,7 @@ public:
 
     /// @brief Record the audio format and empty both slots. Allocates: call from
     ///        prepare, never from process.
-    /// @return false for an unsupported format
+    /// @return false for an unsupported format, or one over the engine's memory budget
     bool prepare(int sampleRate, int blockSize, int numChannels);
 
     /// @brief Free both slots. Call with the audio thread stopped.

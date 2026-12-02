@@ -91,14 +91,42 @@ CoreEngine::~CoreEngine() {
 }
 
 bool CoreEngine::create(int sampleRate, int blockSize, int numChannels) {
-    prepare(sampleRate, blockSize, numChannels);
-    return m_isPrepared;
+    return prepare(sampleRate, blockSize, numChannels);
 }
 
-void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
-    m_sampleRate = std::max(1, sampleRate);
+std::size_t CoreEngine::moduleBytesFor(int sampleRate, int numChannels) {
+    const int rate = std::max(1, sampleRate);
+    const int channels = std::clamp(numChannels, 1, kMaxChannels);
+    return 2 * DelayLine::bytesFor(rate, kMaxDelayMs, channels) +
+           DelayLine::bytesFor(rate, kMaxTapDelayMs, channels) +
+           ReverbNetwork::bytesFor(rate, channels) + PitchShifter::bytesFor(rate, channels);
+}
+
+bool CoreEngine::fitsBudget(int sampleRate, int numChannels) {
+    return moduleBytesFor(sampleRate, numChannels) <= kEngineBudgetBytes;
+}
+
+std::size_t CoreEngine::getModuleBytes() const {
+    if (!m_isPrepared) {
+        return 0;
+    }
+    return m_delayA->getBufferBytes() + m_delayB->getBufferBytes() +
+           m_tapDelay->getBufferBytes() + m_reverb->getBufferBytes() +
+           m_pitch->getBufferBytes();
+}
+
+bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
+    const int rate = std::max(1, sampleRate);
+    const int channels = std::clamp(numChannels, 1, kMaxChannels);
+    // The refusal comes before the member writes and every allocation: an engine that was
+    // already playing keeps its buffers, its rate and its sound rather than being released
+    // into silence by a format it never accepted.
+    if (!fitsBudget(rate, channels)) {
+        return false;
+    }
+    m_sampleRate = rate;
     m_blockSize = std::max(1, blockSize);
-    m_numChannels = std::clamp(numChannels, 1, kMaxChannels);
+    m_numChannels = channels;
 
     // Parameters are the source of truth: delay times are stored in
     // milliseconds, so they survive a prepare() unchanged.
@@ -168,6 +196,7 @@ void CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
 
     m_processedFrames = 0;
     m_isPrepared = true;
+    return true;
 }
 
 void CoreEngine::allocateBuffers(int blockSize) {

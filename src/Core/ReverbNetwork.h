@@ -52,6 +52,10 @@ public:
     /// @brief Bytes of delay-line storage the network owns: the memory it really costs.
     std::size_t getBufferBytes() const;
 
+    /// @brief Bytes the four lines would hold at a rate and channel count, without
+    ///        allocating: the figure the engine's prepare-time budget plans from.
+    static std::size_t bytesFor(int sampleRate, int numChannels);
+
 private:
     /// The line lengths in milliseconds, in matrix order. Their ratios are not whole numbers,
     /// so the four echo trains do not line up into a pitch the way 40/44/48/52 would.

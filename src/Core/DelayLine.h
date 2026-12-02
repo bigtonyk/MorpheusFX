@@ -54,11 +54,23 @@ public:
     /// @brief Buffer length in frames
     int getBufferFrames() const;
 
+    /// @brief Bytes the line's buffer holds now (0 before initialize()).
+    std::size_t getBufferBytes() const;
+
+    /// @brief Bytes the line would hold at a sample rate, maximum delay and channel count,
+    ///        without allocating: the figure a prepare-time budget is planned from.
+    ///
+    /// initialize() and this share one frame count, so a planned figure and an allocated one
+    /// cannot drift apart.
+    static std::size_t bytesFor(int sampleRate, float maxDelayMs, int numChannels);
+
     /// @brief Clear buffered audio and the write position; keeps parameters.
     void reset();
 
 private:
     int wrapIndex(int index) const;
+    /// @brief Frames the line allocates for a rate and maximum delay, guards included.
+    static int bufferFramesFor(int sampleRate, float maxDelayMs);
 
     int m_sampleRate{44100};
     float m_maxDelayMs{2000.0f};

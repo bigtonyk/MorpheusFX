@@ -45,6 +45,14 @@ public:
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
 
+    /// The engine's ceiling for module buffers, from Phase 4's preflight (D2). Every module
+    /// Phase 4 adds is 7,339,264 bytes at 192 kHz stereo, leaving 1,049,344 of this unspent; a
+    /// format that would cross it is refused rather than allocated (S7).
+    static constexpr std::size_t kEngineBudgetBytes = 8u * 1024u * 1024u;
+    /// The pair ceiling for a dual-graph transition: two engines, which is what a crossfade
+    /// holds. The two figures are one decision, so changing either moves both.
+    static constexpr std::size_t kTransitionBudgetBytes = 2u * kEngineBudgetBytes;
+
     CoreEngine();
     ~CoreEngine();
 
@@ -54,7 +62,12 @@ public:
 
     /// @brief (Re)allocate for a new sample rate, block size or channel count.
     /// Parameter values are preserved and take effect without an initial ramp.
-    void prepare(int sampleRate, int blockSize, int numChannels);
+    ///
+    /// A format whose module buffers would cross kEngineBudgetBytes is refused before anything
+    /// is written: no allocation is made and the engine keeps the format it already had, so a
+    /// running engine survives a refused prepare instead of being left half-prepared.
+    /// @return false when the format is over the memory budget
+    bool prepare(int sampleRate, int blockSize, int numChannels);
 
     /// @brief Process interleaved float32 audio, in place or out of place.
     /// @param input Interleaved input (numSamples frames * channel count)
@@ -110,6 +123,20 @@ public:
     /// output alone, so this is the engine's own answer to "may I be used?" - as
     /// distinct from a wrapper's bookkeeping about the engine.
     bool isPrepared() const { return m_isPrepared; }
+
+    /// @brief Bytes the fixed module set allocates at a rate and channel count, without
+    ///        allocating.
+    ///
+    /// The module set is fixed - every module is prepared whether or not a topology uses it -
+    /// so the format is the only variable in the engine's memory, and this is what a host's
+    /// format is measured against before it is accepted.
+    static std::size_t moduleBytesFor(int sampleRate, int numChannels);
+
+    /// @brief Whether a format fits kEngineBudgetBytes.
+    static bool fitsBudget(int sampleRate, int numChannels);
+
+    /// @brief Bytes the prepared modules hold now (0 before create()/prepare()).
+    std::size_t getModuleBytes() const;
 
     /// @brief Bytes the reverb network's four lines hold at the prepared rate and channel
     ///        count (0 before create()/prepare()).

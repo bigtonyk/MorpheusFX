@@ -50,6 +50,13 @@ bool GraphStateHandoff::prepare(int sampleRate, int blockSize, int numChannels) 
         return false;
     }
 
+    // Each slot is a whole engine and a transition holds two (S7). A format one engine refuses
+    // would leave a pool that can never hold a graph, because every slot's prepare() would
+    // fail later, so the format is refused here where the refusal is an answer.
+    if (!CoreEngine::fitsBudget(sampleRate, numChannels)) {
+        return false;
+    }
+
     release();
     m_sampleRate = sampleRate;
     m_blockSize = blockSize;

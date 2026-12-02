@@ -78,6 +78,10 @@ public:
     /// @brief Bytes of delay-line storage the module owns: the memory it really costs.
     std::size_t getBufferBytes() const;
 
+    /// @brief Bytes the line would hold at a rate and channel count, without allocating:
+    ///        the figure the engine's prepare-time budget plans from.
+    static std::size_t bytesFor(int sampleRate, int numChannels);
+
 private:
     /// @brief The delay one head reads at, for a phase in 0..1.
     ///
