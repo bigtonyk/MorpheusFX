@@ -202,12 +202,15 @@ straight line, so the choice changes the shape on its own; `writeMorphTiming()` 
 a program load, so a Classic program can never play through a Modern family. The arithmetic and the
 rejected alternatives are in `Phase-4-S9-Curves-and-Transitions.md` sections 1-2.
 
-**D9 - A transition is one plan, decided by structure before cost (S9).** `planTransition()`
-composes `decideMorph()` and `chooseTransitionMode()`: a shared structure is a one-graph
-parameter morph on any budget, a differing one is a crossfade in the mode the budget allows,
-and an invalid set is refused. A partial hybrid - morphing shared modules and fading only the
-difference - needs a union graph and a per-module bypass, and not every module is level-gated,
-so it is recorded as the next step rather than promised here. Same record, section 3.
+**D9 - A transition is decided by structure before cost (a rule, not code yet).** A shared
+structure is a one-graph parameter morph on any budget, a differing one is a crossfade in the
+mode the budget allows, and an invalid set is refused. Nothing plans a topology change in
+production yet - the adapter does not use `GraphCrossfade` at all - so S9 first shipped this as
+`planTransition()` and then removed it: the rule stays in the record, and the first slice that
+changes a graph while audio runs writes it at the call that makes the change. A partial hybrid -
+morphing shared modules and fading only the difference - needs a union graph and a per-module
+bypass, and not every module is level-gated, so it stays recorded as the next step rather than
+promised here. Same record, section 3.
 
 ## 4. Order of work
 

@@ -75,19 +75,25 @@ neither of these can make.
 Two decisions exist today and nothing composes them: `decideMorph()` says parameter morph iff
 both sets are valid and equal, and `chooseTransitionMode()` says dual-graph crossfade iff the
 budget affords `kDualGraphCostRatio`. `GraphCrossfade` defaults to the dual graph whatever the
-topology says, and nothing in production calls `decideMorph()` at all.
+topology says, and nothing in production calls `decideMorph()` at all: the crossfade is a
+prototype whose callers are the checks and the benchmark.
 
-`planTransition(from, to, budget)` is that composition, in that order:
+The policy, in that order:
 
-1. Either set invalid: `valid = false`. Nothing runs; the strategy and mode are the safe
-   fallback, not a choice.
-2. Both valid and equal: `ParameterMorph` - one graph - **whatever the budget**. The mode is
+1. Either set invalid: nothing runs; the strategy and mode are the safe fallback, not a choice.
+2. Both valid and equal: `ParameterMorph` - one graph - **whatever the budget**, in
    `SingleGraphSwap`, because one graph is what runs; nothing mixes.
 3. Both valid and different: `TopologyCrossfade` in the mode the budget allows.
 
 The order is the policy: structure is decided before cost, so a starved budget cannot turn a
 transition that needs one graph into a crossfade, and a generous budget cannot make a
 shared-structure change pay for two.
+
+S9 first shipped that as `TransitionPlan` and `planTransition()`, composing the two functions.
+Nothing called it - the adapter does not use `GraphCrossfade` at all - so it was removed rather
+than kept as machinery waiting for a caller. The first slice that changes a graph while audio
+runs writes the decision at the call that makes the change, where it can be measured; until
+then this section is the rule and there is no code to drift from it.
 
 This is "hybrid" in the DSP specification's sense (section 5): parameter morphing for shared
 structure, a crossfade only for incompatible structure. It is **not** a partial hybrid that
@@ -105,8 +111,6 @@ something to guess at here.
   overload `applyMorphCurve(t, curve, family)` sits beside the two-argument one, which stays
   and is family 0, so no existing call site changed. `publish()` reads the family from the
   engine beside the curve.
-- **`TransitionPlan.h` / `.cpp`**: `TransitionPlan` and `planTransition()`, built from
-  `decideMorph()` and `chooseTransitionMode()` rather than re-deriving either rule.
 - **Adapter**: the id in the global parameter list, its name and its two texts ("Power",
   "Smooth"), the morph-row chooser, and `writeMorphTiming()` writing family 0 beside duration
   and curve.
@@ -115,7 +119,7 @@ something to guess at here.
 
 ## 5. Verification
 
-`DelayTest` reports 133 `[PASS]` lines and `ALL TESTS PASSED`; five are new. The randomizer's
+`DelayTest` reports 130 `[PASS]` lines and `ALL TESTS PASSED`; two are new. The randomizer's
 policy check now prints four controller-owned ids and still thirty drawn ones - the same table,
 read through the new marker.
 
@@ -137,15 +141,6 @@ read through the new marker.
   316.406 ms in Power and 987.805 ms in Smooth, and the family parameter is still where the
   host put it afterwards.
 
-`TransitionTest` adds three:
-
-- **A shared structure stays on one graph** on the default budget, on a budget below
-  `kDualGraphCostRatio` and on a NaN budget, and the plan reports SingleGraphSwap every time.
-- **A differing structure** is a dual-graph crossfade on the default budget and a single-graph
-  swap on a tight one, and that answer is `chooseTransitionMode()`'s for the same budget.
-- **An invalid set is refused** from either side, and two identical invalid sets are refused
-  too: equality is not validity.
-
 The adapter, at the tree this record describes:
 
 - `MorphFXHostCheck`: `parameters: 66 (expected 66)`, `state: 3095 bytes` - 38 more than S8's
@@ -159,12 +154,12 @@ The adapter, at the tree this record describes:
 
 ## 6. Not in this slice
 
+- **The transition policy as code.** Section 3 is the rule; nothing plans a topology change in
+  production, so the composition S9 first shipped was removed rather than left waiting for a
+  caller. The slice that changes a graph while audio runs writes it at that call.
 - **A partial hybrid transition.** Morphing the shared modules while fading only the ones that
   differ needs a union graph and a per-module bypass, and feedback, the LFO and the filter have
   no level to fade. D9 records it as the next step.
-- **A caller in production.** Nothing changes topology yet, so `planTransition()` has the checks
-  as its only consumer - the position `decideMorph()` was in. Wiring it into `GraphCrossfade`
-  belongs to the first slice that changes a graph while audio runs.
 - **The family in a preset.** A preset is a Classic document on schema version 7; carrying the
   family needs the version bump S10 owns. A preset load leaves the family alone, a program load
   writes Power.
