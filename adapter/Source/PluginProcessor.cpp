@@ -856,7 +856,7 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
     }
     if (id == MorphFX::ParameterId::MorphCurveType)
     {
-        for (int i = 0; i < static_cast<int>(MorphFX::kMorphCurveFamilyCount); ++i)
+        for (int i = 0; i < static_cast<int>(MorphFX::MorphCurveFamily::Count); ++i)
         {
             if (text.trim().equalsIgnoreCase(morphCurveFamilyName(i)))
             {

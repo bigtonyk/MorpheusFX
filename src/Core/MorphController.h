@@ -19,9 +19,6 @@ enum class MorphCurveFamily : std::uint8_t {
     Count = 2
 };
 
-/// Number of families, including Power.
-inline constexpr std::uint32_t kMorphCurveFamilyCount = 2;
-
 /// @brief Round a MorphCurveType value to a family.
 ///
 /// A family is a choice, not a fraction, so the value is rounded and clamped into the enum; a
