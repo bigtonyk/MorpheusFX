@@ -89,8 +89,8 @@ line.push(dry + tapFeedback * main)
   `std::min` guard fails both assertions - the energy stays at one head's and the offset gains
   an arrival.
 - **The shared filter shapes the tap.** The same render at 20 kHz and at 200 Hz: the tap
-  head's energy falls from 0.244701 to 0.0025869 (about 1%), so an add placed after the filter
-  - which would render both cutoffs identically - fails.
+  head's energy falls from 0.244701 to 0.0025869 (about 1%), so an add placed after the
+  filter - which would render both cutoffs identically - fails.
 - **The tap is not scaled by a path's level or the morph.** Muting path A at morph 0, and
   path B at morph 1, leaves the tap head at exactly the same energy as the normal render
   (0.244701 in all three), which fails for a tap added to each path before the crossfade.
