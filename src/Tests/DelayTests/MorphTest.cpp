@@ -297,7 +297,7 @@ void test_morph_family_comes_from_the_parameter() {
     // curve value names.
     const auto delayAtThreeQuarters = [](float family, float curve) {
         MorphFX::CoreEngine engine;
-        engine.create(kSampleRate, kBlockSize, 1);
+        CHECK(engine.create(kSampleRate, kBlockSize, 1));
         engine.setParameter(ParameterId::MorphDurationMs, 1000.0f);
         engine.setParameter(ParameterId::MorphCurve, curve);
         engine.setParameter(ParameterId::MorphCurveType, family);

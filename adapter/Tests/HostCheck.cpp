@@ -1831,17 +1831,39 @@ int main(int argc, char** argv)
                 latencyPath ? "" : " MISMATCH");
 
     // The curve family (S9) is a global control, not an A/B pair: one parameter, its default
-    // the power law every patch before it used, and its text the family's name.
+    // the power law every patch before it used, its text the family's name, and a program load
+    // writing Power beside the timing it derives (D11).
     bool curveFamilyWorks = false;
+    juce::String defaultFamilyText("(no parameter)");
+    juce::String smoothFamilyText("(no parameter)");
+    juce::String ratedFamilyText("(no parameter)");
+    juce::String unratedFamilyText("(no parameter)");
     if (auto* const family = findParameter(*plugin, "33", "Morph Curve Type"))
     {
-        const juce::String defaultText = family->getText(family->getDefaultValue(), 32);
+        defaultFamilyText = family->getText(family->getDefaultValue(), 32);
         family->setValueNotifyingHost(1.0f);
-        const juce::String smoothText = family->getText(1.0f, 32);
-        curveFamilyWorks = defaultText == "Power" && smoothText == "Smooth";
+        smoothFamilyText = family->getText(family->getValue(), 32);
+
+        // Program 2 is the row with a pair of rates: its load is a Classic timing, and the
+        // power family is the shape those two rates name, so the load writes Power with the
+        // duration and curve it derives (D11).
+        plugin->setCurrentProgram(2);
+        ratedFamilyText = family->getText(family->getValue(), 32);
+
+        // Program 0 has no rates, so it sets no timing and leaves the free one - family
+        // included - where the host put it.
+        family->setValueNotifyingHost(1.0f);
+        plugin->setCurrentProgram(0);
+        unratedFamilyText = family->getText(family->getValue(), 32);
+
+        curveFamilyWorks = defaultFamilyText == "Power" && smoothFamilyText == "Smooth" &&
+                           ratedFamilyText == "Power" && unratedFamilyText == "Smooth";
         family->setValueNotifyingHost(family->getDefaultValue());
     }
-    std::printf("curve family: default \"Power\", 1 -> \"Smooth\"%s\n",
+    std::printf("curve family: default \"%s\", 1 -> \"%s\", a rated load -> \"%s\", "
+                "an unrated one -> \"%s\"%s\n",
+                defaultFamilyText.toRawUTF8(), smoothFamilyText.toRawUTF8(),
+                ratedFamilyText.toRawUTF8(), unratedFamilyText.toRawUTF8(),
                 curveFamilyWorks ? "" : " MISMATCH");
 
     plugin->releaseResources();
