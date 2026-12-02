@@ -187,7 +187,11 @@ draw from `ParameterInfo` for ranges and defaults, from the engine's existing li
 `validateTopology()` for structure; it will be deterministic from a seed and will never
 write the three controller-owned ids (`MorphPosition`, `MorphCurve`, `MorphDurationMs`).
 A randomizer with a second copy of the ranges is the failure mode to avoid: it drifts
-from the parameter table the first time a range changes.
+from the parameter table the first time a range changes. **S8 shipped it**
+(`Phase-4-S8-Constrained-Randomization.md`): `Randomizer` draws a valid module set and two
+ends inside every `ParameterInfo` range, skips the controller's ids through their
+`InterpolationPolicy::None` marker rather than through a list, and is deterministic from its
+seed.
 
 ## 4. Order of work
 
@@ -202,7 +206,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S5 | Expanded filter types (LP/HP/BP) and a reverb - **shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency - **record written**, `Phase-4-S6-Pitch-and-Latency.md` | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation - **shipped**, `Phase-4-S7-Resource-Validation.md` | 7 | Modules from S1-S6 to validate |
-| S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
+| S8 | Constrained randomization - **shipped**, `Phase-4-S8-Constrained-Randomization.md` | 8 | D7, `GraphTopology` as it stands then |
 | S9 | Modern curve set and transition policy | 9 | a curve-parameter decision (the current curve is one continuous power law) |
 | S10 | Modern presets and schema tests | 10 | the schema's `mode` field and a version bump |
 | S11 | Stress and performance cases at the ceiling | 11 | S7's ceiling, S8's generator |
