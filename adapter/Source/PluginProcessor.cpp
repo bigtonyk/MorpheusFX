@@ -943,25 +943,46 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // whatever the targets happened to hold: a project that opens with pitch engaged starts at
     // its own level instead of ramping up from 0, and the figure published below is the patch's
     // and not the defaults'.
-    m_morph.apply(m_engine);
-    // create() allocates and is the only place in the adapter that does; it runs on the host's
-    // prepare, never in processBlock(). It builds the set the position names (S12a), read from
-    // the parameter so a restored project's position is honoured before the first block - the
-    // one point where a set takes effect until S12b's crossfade exists. A refused format or set
-    // leaves the engine as it was, and the host has already chosen the rate, so the log line is
-    // the only place a refusal can be reported.
-    if (!m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels,
-                         m_morph.topologyAt(
-                             m_positionValue->load(std::memory_order_relaxed)))) {
-        juce::Logger::writeToLog("MorphFX: refused " +
-                                 juce::String(static_cast<int>(sampleRate)) + " Hz, " +
-                                 juce::String(m_numChannels) +
-                                 " channels: over the module budget for its set");
+    // create() and the pair's prepare() allocate, and are the only places in the adapter that
+    // do; they run on the host's prepare, never in processBlock(). Both build the set the
+    // position names (S12a), read from the parameter so a restored project's position is
+    // honoured
+    // before the first block. A refused format or set leaves the engine as it was, and the host
+    // has already chosen the rate, so the log line is the only place a refusal can be reported.
+    const float preparedPosition = m_positionValue->load(std::memory_order_relaxed);
+    const MorphFX::GraphTopology preparedSet = m_morph.topologyAt(preparedPosition);
+    const bool twoSets = m_morph.getTopologyA() != m_morph.getTopologyB();
+    m_refusedSetLogged = false;
+    if (twoSets)
+    {
+        // Two sets: the pair renders, and a crossing between the ends changes the graph in
+        // place (S12b). The single engine is released so a project never pays for both.
+        m_engine.release();
+        if (!m_graphs.prepare(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels,
+                              preparedSet, m_morph.configurationAt(preparedPosition)))
+        {
+            reportRefusedPrepare(sampleRate);
+        }
+    }
+    else
+    {
+        m_graphs.release();
+        // The configurations go in before create() so the engine prepares the patch rather than
+        // whatever the targets happened to hold: a project that opens with pitch engaged starts
+        // at its own level instead of ramping up from 0.
+        m_morph.apply(m_engine);
+        if (!m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels,
+                             preparedSet))
+        {
+            reportRefusedPrepare(sampleRate);
+        }
     }
 
     // The prepared case: a host reads the latency before it runs a block, so an engaged patch
-    // has to report its L from here rather than one ramp later.
-    m_appliedLatency = m_engine.getLatencySamples();
+    // has to report its L from here rather than one ramp later. While both graphs sound the
+    // pair reports the larger figure (S12b).
+    m_appliedLatency = m_graphs.isPrepared() ? m_graphs.getLatencySamples()
+                                             : m_engine.getLatencySamples();
     m_pendingLatency.store(m_appliedLatency, std::memory_order_relaxed);
     setLatencySamples(m_appliedLatency);
 }
@@ -973,13 +994,88 @@ void PluginProcessor::reset()
     // the old state. Parameter values live in the tree above it and are untouched: reset
     // is about what the DSP has heard, not what the patch says.
     m_engine.reset();
+    m_graphs.reset();
 }
 
 void PluginProcessor::releaseResources()
 {
+    stopTimer();
     m_engine.release();
+    m_graphs.release();
     m_interleaved.clear();
     m_numChannels = 0;
+}
+
+void PluginProcessor::reportRefusedPrepare(double sampleRate)
+{
+    juce::Logger::writeToLog("MorphFX: refused " + juce::String(static_cast<int>(sampleRate)) +
+                             " Hz, " + juce::String(m_numChannels) +
+                             " channels: over the module budget for its set");
+}
+
+void PluginProcessor::adoptGraphFor(float position)
+{
+    if (!m_graphs.isPrepared())
+    {
+        return;
+    }
+    MorphFX::PreparedGraph* const running = m_graphs.incomingGraph();
+    if (running == nullptr)
+    {
+        return;
+    }
+    const MorphFX::GraphTopology wanted = m_morph.topologyAt(position);
+    if (running->topology() == wanted)
+    {
+        return;
+    }
+    // One change at a time: the pair holds two graphs, so a request during a fade or before the
+    // finished one is collected waits, and the next block decides again (S12b).
+    if (m_graphs.hasPendingChange() || m_graphs.isTransitioning() ||
+        m_graphs.hasRetirableGraph())
+    {
+        return;
+    }
+    if (MorphFX::validateTopology(wanted) != MorphFX::GraphError::None)
+    {
+        if (!m_refusedSetLogged)
+        {
+            m_refusedSetLogged = true;
+            juce::Logger::writeToLog(
+                "MorphFX: refused a graph change, its set is not one the engine can build");
+        }
+        return;
+    }
+    if (!m_graphs.beginChange(wanted, m_morph.configurationAt(position)))
+    {
+        return;
+    }
+    // A timed move fades over the share of its duration the crossing has left; a jump fades
+    // over
+    // 20 ms, the shortest ramp any control uses, so a jump is a short fade rather than a click.
+    float fadeMs = 20.0f;
+    if (m_morph.isMorphing() && m_durationValue != nullptr)
+    {
+        const float span = std::fabs(m_morph.getTarget() - m_morph.getPosition());
+        fadeMs = std::max(20.0f, m_durationValue->load(std::memory_order_relaxed) * span);
+    }
+    m_graphs.startTransition(1.0f, fadeMs);
+    startTimer(50);
+}
+
+void PluginProcessor::timerCallback()
+{
+    // The graph the fade replaced is freed here, on the message thread, once the audio thread
+    // has
+    // finished with it. While a fade is still running the timer keeps polling; with nothing
+    // left
+    // due it stops itself (S12b).
+    m_graphs.collectRetired();
+    if (!m_graphs.hasRetirableGraph() && !m_graphs.isTransitioning() &&
+        !m_graphs.hasPendingChange())
+    {
+        stopTimer();
+    }
 }
 
 bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -1695,10 +1791,11 @@ void PluginProcessor::pushMatrixIntoConfigurations()
 
 void PluginProcessor::publishAutomatedParameters()
 {
-    m_engine.setParameter(MorphFX::ParameterId::MorphPosition, m_positionValue->load());
-    m_engine.setParameter(MorphFX::ParameterId::MorphCurve, m_curveValue->load());
-    m_engine.setParameter(MorphFX::ParameterId::MorphCurveType, m_curveTypeValue->load());
-    m_engine.setParameter(MorphFX::ParameterId::MorphDurationMs, m_durationValue->load());
+    MorphFX::CoreEngine& engine = renderEngine();
+    engine.setParameter(MorphFX::ParameterId::MorphPosition, m_positionValue->load());
+    engine.setParameter(MorphFX::ParameterId::MorphCurve, m_curveValue->load());
+    engine.setParameter(MorphFX::ParameterId::MorphCurveType, m_curveTypeValue->load());
+    engine.setParameter(MorphFX::ParameterId::MorphDurationMs, m_durationValue->load());
 }
 
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -1725,7 +1822,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 
     const int channels = buffer.getNumChannels();
     const int frames = buffer.getNumSamples();
-    if (channels < 1 || frames < 1 || !m_engine.isPrepared())
+    if (channels < 1 || frames < 1 || (!m_engine.isPrepared() && !m_graphs.isPrepared()))
     {
         return;
     }
@@ -1742,9 +1839,30 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // edited program is audible without the position moving.
     syncProgramsFromParameters();
     publishAutomatedParameters();
-    // The controller adopts a host-written MorphPosition as a manual position and
-    // otherwise advances any timed morph, then publishes the program parameters.
-    m_morph.advance(m_engine, frames);
+    MorphFX::CoreEngine& engine = renderEngine();
+    if (m_graphs.isPrepared())
+    {
+        // Adopt a published graph before the values are written: the block renders the graph
+        //the
+        // position names, and the call site below compares against what is actually running.
+        m_graphs.adoptPending();
+        // The set the position names is decided first: a crossing between the ends begins its
+        // change before any value is published. A fade owns the output, so the values stay
+        // where
+        // the fade started until it lands (S12b).
+        m_morph.advancePosition(engine, frames);
+        adoptGraphFor(m_morph.getPosition());
+        if (!m_graphs.isTransitioning())
+        {
+            m_morph.apply(renderEngine());
+        }
+    }
+    else
+    {
+        // The controller adopts a host-written MorphPosition as a manual position and
+        // otherwise advances any timed morph, then publishes the program parameters.
+        m_morph.advance(engine, frames);
+    }
 
     for (int channel = 0; channel < channels; ++channel)
     {
@@ -1755,12 +1873,20 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         }
     }
 
-    m_engine.process(m_interleaved.data(), m_interleaved.data(), frames);
+    if (m_graphs.isPrepared())
+    {
+        m_graphs.process(m_interleaved.data(), m_interleaved.data(), frames);
+    }
+    else
+    {
+        m_engine.process(m_interleaved.data(), m_interleaved.data(), frames);
+    }
 
     // The shifter's latency is 0 while it is bypassed and L while it is engaged, and only the
     // message thread may tell the host. Coalesced like the tempo: one flag when the figure
     // changes, which is once per engage and once per disengage rather than once per block.
-    const int latency = m_engine.getLatencySamples();
+    const int latency = m_graphs.isPrepared() ? m_graphs.getLatencySamples()
+                                              : m_engine.getLatencySamples();
     if (latency != m_pendingLatency.load(std::memory_order_relaxed))
     {
         m_pendingLatency.store(latency, std::memory_order_relaxed);
@@ -2211,9 +2337,9 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // line, which is what that build did on every change anyway.
     m_resolvedBpm.store(xml->getDoubleAttribute("resolvedBpm", 0.0), std::memory_order_relaxed);
 
-    if (m_engine.isPrepared())
+    if (m_engine.isPrepared() || m_graphs.isPrepared())
     {
-        m_morph.apply(m_engine);
+        m_morph.apply(renderEngine());
     }
 }
 

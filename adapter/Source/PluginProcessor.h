@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "CoreEngine.h"
+#include "GraphCrossfade.h"
 #include "MorphController.h"
 
 /// @brief Thin JUCE adapter around MorphFX::CoreEngine.
@@ -39,7 +40,9 @@
 /// slots the user has stored are written: every other slot is the preset it ships with, and
 /// that preset is rebuilt from the build's own table on load, so a later reading or a changed
 /// seed still reaches a slot the project never touched.
-class PluginProcessor final : public juce::AudioProcessor, private juce::AsyncUpdater
+class PluginProcessor final : public juce::AudioProcessor,
+                              private juce::AsyncUpdater,
+                              private juce::Timer
 {
 public:
     PluginProcessor();
@@ -145,8 +148,22 @@ public:
     static juce::String parameterText(float value);
 
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return m_state; }
-    MorphFX::CoreEngine& getEngine() noexcept { return m_engine; }
+    /// @brief The engine the position names: the one engine when both ends share a set, the
+    ///        incoming graph's when a project names two (S12b).
+    MorphFX::CoreEngine& renderEngine() noexcept
+    {
+        return m_graphs.isPrepared() ? m_graphs.incomingGraph()->engine() : m_engine;
+    }
+    MorphFX::CoreEngine& getEngine() noexcept { return renderEngine(); }
     MorphFX::MorphController& getMorphController() noexcept { return m_morph; }
+
+    /// @brief The transition pair: empty unless the prepared project names two sets (S12b).
+    ///        The checks read its alignment, latency and retirement counters from here.
+    MorphFX::GraphCrossfade& getCrossfade() noexcept { return m_graphs; }
+
+    /// @brief Changes refused because a finished outgoing graph was waiting for the timer.
+    ///        Zero when retirement is serviced, which is what the adapter's timer is for.
+    std::uint64_t retirementStallReports() const { return m_graphs.retirementStallReports(); }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     /// @brief Clear the DSP state. A host calls this on transport locate or an offline
@@ -448,11 +465,35 @@ private:
     /// user stored them. The bank's echo readings are divisions, so this follows a tempo change.
     void refillShippedRegisters(double bpm);
 
+    /// @brief The one call site of the transition (S12b): compare the set the running graph was
+    ///        built with against the one the position names, and begin a change when they
+    ///        differ.
+    ///
+    /// A change starts a fade to 1 in the pair, so the graph already playing stays audible
+    /// while
+    /// the new one is adopted at mix 0. Everything it refuses - a fade already running, a graph
+    /// waiting for the retirement timer, a set the engine cannot build - leaves the output as
+    /// it
+    /// was, and the next block decides again.
+    void adoptGraphFor(float position);
+
+    /// @brief Collect a freed outgoing graph on the message thread while one is due (S12b).
+    void timerCallback() override;
+
+    /// @brief One log line for a refused prepare: the host chose the rate, so a trace is all
+    ///        the adapter can offer.
+    void reportRefusedPrepare(double sampleRate);
+
     /// Both ends back to "not from the bank": a factory program, or a state being loaded.
     void clearRegisterPairing();
 
+    /// The single engine, used while both ends share a set. A project that names two sets
+    /// prepares the pair instead, and this one stays unprepared (S12b).
     MorphFX::CoreEngine m_engine;
+    MorphFX::GraphCrossfade m_graphs;
     MorphFX::MorphController m_morph;
+    /// One log line per refused set, rather than one per block.
+    bool m_refusedSetLogged{false};
     juce::AudioProcessorValueTreeState m_state;
 
     std::atomic<float>* m_positionValue{nullptr};
