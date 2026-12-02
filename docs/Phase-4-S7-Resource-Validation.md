@@ -13,8 +13,8 @@ the only thing that moves the engine's memory is the audio format. Each module a
 own buffers without allocating (`DelayLine::bytesFor`, `ReverbNetwork::bytesFor`,
 `PitchShifter::bytesFor`), and `DelayLine`'s frame count is the one `initialize()` allocates, so
 a planned figure and an allocated one cannot drift apart. `CoreEngine::moduleBytesFor()` sums
-the five allocations the engine owns: the two path lines, the tap's line, the reverb's four, and
-the shifter's one.
+the five groups of allocations the engine owns: the two path lines, the tap's line, the reverb's
+four, and the shifter's one.
 
 | Module | Bytes at 192 kHz stereo |
 |--------|-------------------------|
@@ -34,10 +34,11 @@ the engine at 512 frames and two channels.
 
 `CoreEngine::kEngineBudgetBytes` is the preflight's 8 MiB and `kTransitionBudgetBytes` is `2 *
 kEngineBudgetBytes`, because the pair a crossfade holds is exactly two engines. The two figures
-are one decision, so the check makes the doubling explicit rather than writing 16 MiB twice.
+are one decision, so the second is derived rather than written - and two engines that each fit
+cannot cross the pair, so the doubling needs no check of its own.
 
-- **One engine at 192 kHz stereo** is 7,339,264 of 8,388,608, leaving **1,049,344** unspent.
-- **A transition at the same format** is 14,678,528 of 16,777,216, leaving **2,098,688**.
+- **One engine at 192 kHz stereo** leaves **1,049,344** of its 8,388,608 unspent.
+- **A transition at the same format** leaves **2,098,688** of 16,777,216.
 
 Mono at twice the rate is the case that shows the format is what moves: 384 kHz mono is
 7,339,136 bytes and fits, while 384 kHz stereo is **14,678,272** and is refused. The stereo
@@ -55,9 +56,9 @@ rather than reporting success over an engine that plays silence.
 
 The adapter says it once, where the refusal happens. `prepareToPlay()` has nothing downstream
 that could report an over-budget format - the host has already decided the rate - so a refusal
-writes one line with `juce::Logger::writeToLog` and the block does nothing, which is the same
-silence with a trace rather than without one. No parameter, warning dialog or editor state was
-added.
+writes one line with `juce::Logger::writeToLog` and leaves the engine as it was: a plugin that
+had already prepared keeps that format and its latency, a fresh one stays silent. No parameter,
+warning dialog or editor state was added.
 
 ## 4. The graph pool
 
@@ -71,11 +72,12 @@ the answer through, so the refusal is visible at the call that asked for the for
 
 `src/Tests/DelayTests/ResourceTest.cpp`, five checks:
 
-- **The figures.** The four module byte counts and the 7,339,264 total equal the values S5b and
-  S6 recorded at 192 kHz stereo, and a prepared engine reports the same total from its live
-  modules as the plan reports before allocation.
-- **The budget.** 44.1, 48 and 192 kHz stereo fit; the 192 kHz headroom is 1,049,344 and a
-  transition's is 2,098,688; 384 kHz mono fits, 384 kHz stereo and 220.5 kHz stereo do not.
+- **The figures.** The four module byte counts and their total equal the table in section 1 -
+  the values S5b and S6 recorded at 192 kHz stereo - and a prepared engine reports the same
+  total from its live modules as the plan reports before allocation.
+- **The budget.** 44.1, 48 and 192 kHz stereo fit; 384 kHz mono fits; 384 kHz stereo and 220.5
+  kHz stereo are refused. The check pins the two ceilings and their doubling, and prints the
+  headroom section 2 states rather than carrying it as a second constant.
 - **A refused prepare keeps the engine.** At 48 kHz the engine renders an impulse, is reset, is
   refused 384 kHz stereo, and renders the same impulse sample for sample, still reporting 48000
   Hz and its own module total. That is the check a "release and rebuild" refusal would fail.
