@@ -30,8 +30,6 @@ add_library(MorphFXCore
     ReverbNetwork.h
     ReverbNetwork.cpp
     SmoothedValue.h
-    TransitionPlan.h
-    TransitionPlan.cpp
 )
 
 set_target_properties(MorphFXCore PROPERTIES
