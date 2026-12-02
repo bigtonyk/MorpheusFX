@@ -218,14 +218,26 @@ void test_morph_curve_families() {
         }
     }
 
-    // 0.5 is the straight line in both: switching family never moves a linear morph.
-    CHECK_NEAR(applyMorphCurve(0.25f, 0.5f, MorphCurveFamily::Smooth), 0.25f, 1e-6f);
+    // Choosing Smooth at the default curve is a real S: p = 2, so a quarter of the travel is a
+    // tenth of the way and three quarters are nine tenths. Power at the same 0.5 stays exactly
+    // linear, so the chooser changes the shape on its own instead of waiting for the curve to
+    // be moved too.
+    CHECK_NEAR(applyMorphCurve(0.25f, 0.5f, MorphCurveFamily::Smooth), 0.1f, 1e-6f);
+    CHECK_NEAR(applyMorphCurve(0.75f, 0.5f, MorphCurveFamily::Smooth), 0.9f, 1e-6f);
+    CHECK_NEAR(applyMorphCurve(0.25f, 0.5f, MorphCurveFamily::Power), 0.25f, 1e-6f);
+
+    // The control still sets the strength, and 0.5 is its mildest setting: at a quarter of the
+    // travel, bending the curve further from the middle moves the shaped position further.
+    CHECK(applyMorphCurve(0.25f, 0.0f, MorphCurveFamily::Smooth) <
+          applyMorphCurve(0.25f, 0.25f, MorphCurveFamily::Smooth));
+    CHECK(applyMorphCurve(0.25f, 0.25f, MorphCurveFamily::Smooth) <
+          applyMorphCurve(0.25f, 0.5f, MorphCurveFamily::Smooth));
 
     // The S is symmetric and slow at both ends: f(t) + f(1 - t) = 1 for every strength, which
     // the power law's one-ended skew cannot report, and half way is always half way.
     bool symmetric = true;
     bool slowAtBothEnds = true;
-    for (float curve : {0.0f, 0.25f, 1.0f}) {
+    for (float curve : {0.0f, 0.25f, 0.5f, 1.0f}) {
         for (int i = 0; i <= 50; ++i) {
             const float t = static_cast<float>(i) / 100.0f;
             const float forward = applyMorphCurve(t, curve, MorphCurveFamily::Smooth);
@@ -280,14 +292,14 @@ void test_morph_curve_families() {
 void test_morph_family_comes_from_the_parameter() {
     using MorphFX::ParameterId;
 
-    // 1000 ms, three quarters of the way: at curve 0 the power law has travelled
-    // 0.75^4 = 0.316 of the way while the S at the same strength has travelled 0.988, so the
-    // one parameter decides which shape the same curve value names.
-    const auto delayAtThreeQuarters = [](float family) {
+    // At curve 0 the power law has travelled 0.75^4 = 0.316 of the way while the S at the same
+    // strength has travelled 0.988, so the one family parameter decides which shape the same
+    // curve value names.
+    const auto delayAtThreeQuarters = [](float family, float curve) {
         MorphFX::CoreEngine engine;
         engine.create(kSampleRate, kBlockSize, 1);
         engine.setParameter(ParameterId::MorphDurationMs, 1000.0f);
-        engine.setParameter(ParameterId::MorphCurve, 0.0f);
+        engine.setParameter(ParameterId::MorphCurve, curve);
         engine.setParameter(ParameterId::MorphCurveType, family);
 
         MorphFX::MorphConfiguration a;
@@ -303,11 +315,20 @@ void test_morph_family_comes_from_the_parameter() {
         return engine.getParameter(ParameterId::DelayTimeAMs);
     };
 
-    const float power = delayAtThreeQuarters(0.0f);
-    const float smooth = delayAtThreeQuarters(1.0f);
+    const float power = delayAtThreeQuarters(0.0f, 0.0f);
+    const float smooth = delayAtThreeQuarters(1.0f, 0.0f);
     CHECK_NEAR(power, 316.4f, 1.0f);
     CHECK_NEAR(smooth, 987.8f, 1.0f);
     CHECK(smooth > power + 500.0f);
+
+    // The choice also tells at the curve's default, where the power law is the straight line:
+    // three quarters of the travel is 750 ms of the 1000 ms move, while the default S has
+    // already reached 900 ms.
+    const float powerDefault = delayAtThreeQuarters(0.0f, 0.5f);
+    const float smoothDefault = delayAtThreeQuarters(1.0f, 0.5f);
+    CHECK_NEAR(powerDefault, 750.0f, 0.5f);
+    CHECK_NEAR(smoothDefault, 900.0f, 0.5f);
+    CHECK(smoothDefault > powerDefault + 100.0f);
 
     // The controller reads the family and never writes it, like the curve it refines.
     MorphFX::CoreEngine engine;
@@ -318,7 +339,8 @@ void test_morph_family_comes_from_the_parameter() {
     CHECK_NEAR(engine.getParameter(ParameterId::MorphCurveType), 1.0f, 1e-7f);
 
     std::cout << "[PASS] morph: the curve family parameter selects the shape (" << power
-              << " ms power, " << smooth << " ms smooth at three quarters)\n";
+              << " ms power, " << smooth << " ms smooth at three quarters, " << powerDefault
+              << " ms against " << smoothDefault << " ms at the default curve)\n";
 }
 
 void test_manual_morph() {
