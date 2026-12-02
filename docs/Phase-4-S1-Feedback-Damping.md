@@ -96,8 +96,8 @@ the cross-feedback gain, rather than being a module the topology can include or 
   on B, measured from 100 ms (the first arrival is the impulse itself, tapped before any
   feedback term): the high band of what circulates falls to 0.0146x of open while the low band
   keeps 0.459x. Because the self terms are zero, a damping that filtered each line's own
-  feedback but fed the matrix the raw line output leaves this render identical to the open one
-  - mutating the engine to do exactly that fails this case and nothing else.
+  feedback but fed the matrix the raw line output leaves this render identical to the open
+  one - mutating the engine to do exactly that fails this case and nothing else.
 - **Per-channel state.** A right-channel impulse with the loop damped leaves the left channel
   at exactly zero and a right tail of 0.0217.
 
