@@ -62,6 +62,14 @@ void test_prepare_refusal_keeps_a_running_engine();
 void test_fresh_engine_stays_unprepared_after_a_refusal();
 void test_graph_pool_refuses_a_format_no_slot_can_hold();
 
+// Defined in RandomTest.cpp.
+void test_randomizer_is_deterministic_from_its_seed();
+void test_randomizer_draws_inside_the_parameter_table();
+void test_randomizer_skips_the_controller_ids_by_policy();
+void test_randomizer_topologies_are_valid();
+void test_random_patches_stay_bounded_on_the_engine();
+void test_randomizer_makes_no_allocations();
+
 // Defined in ParameterTest.cpp.
 void test_parameter_metadata();
 void test_parameter_normalisation();
@@ -682,6 +690,13 @@ int main() {
     test_prepare_refusal_keeps_a_running_engine();
     test_fresh_engine_stays_unprepared_after_a_refusal();
     test_graph_pool_refuses_a_format_no_slot_can_hold();
+
+    test_randomizer_is_deterministic_from_its_seed();
+    test_randomizer_draws_inside_the_parameter_table();
+    test_randomizer_skips_the_controller_ids_by_policy();
+    test_randomizer_topologies_are_valid();
+    test_random_patches_stay_bounded_on_the_engine();
+    test_randomizer_makes_no_allocations();
 
     if (g_testFailures == 0) {
         std::cout << "\nALL TESTS PASSED" << std::endl;
