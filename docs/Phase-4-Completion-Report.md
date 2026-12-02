@@ -7,12 +7,12 @@ what is built, what the checks measure and what still needs a person, and it end
 
 ## 1. Summary
 
-Modern mode is implemented end to end in the core and exposed through the adapter: feedback
-damping in both paths, a third delay structure with a tap, a three-source modulation matrix, a
-band-pass filter type, a four-line reverb, a two-head pitch shifter with reported latency, two
-morph curve families, a version-8 preset document, a constrained randomizer and the stress cases
-that measure the ceiling. The host list grew from 51 parameters at S1 to 66; the state from 2505
-bytes to 3095.
+Modern mode is implemented in the core, with its modules and their controls exposed through the
+adapter: feedback damping in both paths, a third delay structure with a tap, a three-source
+modulation matrix, a band-pass filter type, a four-line reverb, a two-head pitch shifter with
+reported latency, two morph curve families, a version-8 preset document, a constrained
+randomizer and the stress cases that measure the ceiling. The host list grew from 39 parameters
+before S1 to 66; the state from 2012 bytes to 3095.
 
 Nothing was vendored. Every module is this project's own code, the only dependency is the JUCE
 the adapter already used, and the MIT pitch challenger is present only as an off-by-default
@@ -76,12 +76,13 @@ the reverb (6), so its count is 7 and the topology mask's 32 bits have room.
 ## 4. Algorithm choices
 
 - **Damping (S1).** A one-pole low-pass at 200 Hz-20 kHz in each path's feedback, one sample of
-  state per channel, bypassed at the top of the range by comparing the cutoff rather than by a
-  flag. No new buffer and no latency.
+  state per channel. At the top of the range the coefficient is never computed and the sample
+  passes through: the bypass is a branch, not a coefficient that happens to be nearly
+  transparent. No new buffer and no latency.
 - **Tap (S2).** One 500 ms line, two read heads at `tapDelay` and `min(tapOffset, tapDelay)`,
-  its own feedback and one output level. The line is capped at 500 ms because a second 2000 ms
-  line is 5.86 MiB at 192 kHz and crosses the ceiling on its own. It is not cross-coupled, so it
-  needs no joint loop limit.
+  its own feedback and one output level. The line is capped at 500 ms because a 2000 ms line
+  would be 3,072,032 bytes at 192 kHz - three times the 1,049,344 the ceiling leaves free. It
+  is not cross-coupled, so it needs no joint loop limit.
 - **Matrix (S3/S4).** Weights are whole percents in `std::int8_t`, interpolated linearly and
   rounded; a cell is read once per chunk into an offset added to the destination's target, so
   an LFO row is block-rate modulation while the LFO's own depth stays per frame. Cells are
@@ -143,10 +144,10 @@ Memory, from S7 and restated by the S11 check:
 | **A dual-graph transition** | **14,678,528** of a 16,777,216 ceiling |
 
 That leaves 1,049,344 bytes in one engine and 2,098,688 in a transition. The work buffers (two
-LFO buffers, the dry copy, the adapter's interleaved buffer) are outside the count at 6,144
-bytes apiece at 512 frames stereo. The format is what moves the figure: 384 kHz mono fits,
-384 kHz stereo and 220.5 kHz stereo are refused before anything is allocated, and a refused
-prepare leaves a running engine playing its old format sample for sample.
+LFO buffers, the dry copy, the adapter's interleaved buffer) are outside the count; they are
+6,144 bytes in the engine at 512 frames and two channels. The format is what moves the figure:
+384 kHz mono fits, 384 kHz stereo and 220.5 kHz stereo are refused before anything is allocated,
+and a refused prepare leaves a running engine playing its old format sample for sample.
 
 CPU, from S11's benchmark (this host, four hardware threads, medians of nine interleaved passes
 of 100 blocks at 192 kHz stereo). "Ceiling" is one documented patch: every level, depth, rate
@@ -199,8 +200,10 @@ What they do not establish:
 - **No hardware comparison was made**, in this phase or the last.
 - **No production graph transition was tested**, because the adapter does not make one: the
   crossfade's checks drive `src/Core` directly.
-- **The editor was not driven** beyond the checks that build it; the matrix page's interactions
-  are unexercised by hand.
+- **The Modern pages were not driven by hand.** The checks build the window, and the matrix
+  page's check drives one cell through the control into the grid, the engine, the state and the
+  dirty flag; its drawing and pixel layout were not inspected, and no record has a person
+  clicking through the pages.
 
 ## 8. Licensing and dependencies
 
@@ -231,8 +234,9 @@ What they do not establish:
    plugin yet.
 4. **Matrix rows are block-rate.** A cell is applied once per chunk, so an LFO row is block-rate
    modulation even though the LFO itself runs per frame.
-5. **The reverb has no diffusion, predelay or modulation**, refused on cost; and its band-pass
-   neighbour has 12 dB/octave skirts that narrow audibly above resonance 10.
+5. **The reverb has no diffusion, predelay or modulation**, refused on cost. Separately, the
+   band-pass filter type is one biquad, so its skirts are 12 dB/octave and a resonance above 10
+   narrows the passband audibly.
 6. **The shifter's latency is engaged, not constant**: 0 or 50 ms, so engaging it changes the
    host's delay compensation, and the wet arrives up to 50 ms either side of the dry.
 7. **The memory budget is the only refusal.** A format inside the ceiling whose allocation still
@@ -283,10 +287,11 @@ Against the phase plan's list:
 
 ## 12. Recommendation
 
-Modern mode is ready to be used and measured: every task is implemented, the budgets hold, the
-state and schema are versioned, and the cost at the ceiling is known. It is not yet ready to be
-described as sonically judged, and two things are named rather than implied - the shifter's
-listening verdict and the production graph transition. Both are decisions, not missing code.
+Modern mode is ready to be used and measured: every task is implemented or decided, the
+budgets hold, the state and schema are versioned, and the cost at the ceiling is known. It is
+not yet ready to be described as sonically judged, and two things are named rather than
+implied - the shifter's listening verdict and the production graph transition. Both are
+decisions, not missing code.
 
 Approval is requested on that basis: **Phase 4 complete for everything a document and a check
 can settle, with the listening verdict and production transition wiring open and listed above.**
