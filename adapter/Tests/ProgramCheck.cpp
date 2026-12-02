@@ -124,6 +124,14 @@ public:
     double bpm = 65.0;
 };
 
+/// A control on the Modern page: findChildWithID reads direct children only, so the page's
+/// controls are looked up inside it.
+juce::Component* findOnModernPage(juce::Component& editor, const juce::String& id)
+{
+    auto* const page = editor.findChildWithID("modernPageArea");
+    return page != nullptr ? page->findChildWithID(id) : nullptr;
+}
+
 } // namespace
 
 int main()
@@ -454,13 +462,9 @@ int main()
     // rotary on its own page while both panel headings stay clear of it.
     {
         PluginEditor editor(processor);
-        // The page is a direct child of the editor and findChildWithID reads direct children
-        // only, so its heading and controls are looked up inside it.
         auto* const modernPage = editor.findChildWithID("modernPageArea");
-        const auto onPage = [modernPage](const juce::String& id) -> juce::Component* {
-            return modernPage != nullptr ? modernPage->findChildWithID(id) : nullptr;
-        };
-        auto* const heading = dynamic_cast<juce::Label*>(onPage("modernHeading"));
+        auto* const heading =
+            dynamic_cast<juce::Label*>(findOnModernPage(editor, "modernHeading"));
         auto* const panelA = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingA"));
         auto* const panelB = dynamic_cast<juce::Label*>(editor.findChildWithID("panelHeadingB"));
         check(heading != nullptr && panelA != nullptr && panelB != nullptr,
@@ -501,8 +505,9 @@ int main()
         {
             for (const MorphFX::ParameterId id : PluginProcessor::kModernParameters)
             {
-                modernControls = modernControls &&
-                                 onPage(PluginProcessor::programParameterId(id, side)) != nullptr;
+                auto* const control =
+                    findOnModernPage(editor, PluginProcessor::programParameterId(id, side));
+                modernControls = modernControls && control != nullptr;
             }
         }
         check(modernControls, "every Modern id has a control on both ends");
@@ -524,8 +529,8 @@ int main()
                 {
                     continue;  // a chooser, whose label spans a row of its own
                 }
-                auto* const label = dynamic_cast<juce::Label*>(
-                    onPage(PluginProcessor::programParameterId(id, side) + "Label"));
+                auto* const label = dynamic_cast<juce::Label*>(findOnModernPage(
+                    editor, PluginProcessor::programParameterId(id, side) + "Label"));
                 if (label == nullptr)
                 {
                     labelsFit = false;  // the strip stopped drawing a label the suite can measure
@@ -553,8 +558,10 @@ int main()
 
         // The filter type is the one Modern id that is not a dial: a rot named Filter Type
         // would show 0, 1 or 2, so it is a chooser of the three names instead (S5a).
-        auto* const typeChooser = dynamic_cast<juce::ComboBox*>(
-            onPage(PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, 'a')));
+        const juce::String typeId =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, 'a');
+        auto* const typeChooser =
+            dynamic_cast<juce::ComboBox*>(findOnModernPage(editor, typeId));
         check(typeChooser != nullptr && typeChooser->getNumItems() == 3 &&
                   typeChooser->getItemText(0) == "Low-pass" &&
                   typeChooser->getItemText(2) == "Band-pass",
@@ -582,9 +589,6 @@ int main()
         PluginProcessor chooser;
         PluginEditor editor(chooser);
         auto* const page = editor.findChildWithID("modernPageArea");
-        const auto onPage = [page](const juce::String& id) -> juce::Component* {
-            return page != nullptr ? page->findChildWithID(id) : nullptr;
-        };
 
         bool everyModule = page != nullptr;
         for (const char* side : {"A", "B"})
@@ -592,16 +596,18 @@ int main()
             for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
             {
                 const auto module = static_cast<MorphFX::ModuleType>(i);
-                everyModule =
-                    everyModule && dynamic_cast<juce::ToggleButton*>(
-                                       onPage(juce::String("module") + side + "_" +
-                                              MorphFX::moduleName(module))) != nullptr;
+                const juce::String id =
+                    juce::String("module") + side + "_" + MorphFX::moduleName(module);
+                const auto* const toggle =
+                    dynamic_cast<juce::ToggleButton*>(findOnModernPage(editor, id));
+                everyModule = everyModule && toggle != nullptr;
             }
         }
         check(everyModule, "every module has a toggle on both ends");
 
         // A press removes the module from that end's set, and only from that end's.
-        auto* const tapB = dynamic_cast<juce::ToggleButton*>(onPage("moduleB_tapDelay"));
+        auto* const tapB =
+            dynamic_cast<juce::ToggleButton*>(findOnModernPage(editor, "moduleB_tapDelay"));
         if (tapB != nullptr)
         {
             tapB->setToggleState(false, juce::sendNotification);
@@ -615,8 +621,10 @@ int main()
         // The figures are the engine's arithmetic at the prepared format, not a second one
         // computed in the editor. Nothing has prepared this processor, so the page names the
         // processor's default: 44.1 kHz stereo.
-        auto* const figureB = dynamic_cast<juce::Label*>(onPage("moduleFigureB"));
-        auto* const pairFigure = dynamic_cast<juce::Label*>(onPage("moduleFigurePair"));
+        auto* const figureB =
+            dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigureB"));
+        auto* const pairFigure =
+            dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigurePair"));
         const std::size_t bytesA = MorphFX::CoreEngine::moduleBytesFor(
             44100, 2, chooser.getMorphController().getTopologyA());
         const std::size_t bytesB = MorphFX::CoreEngine::moduleBytesFor(
@@ -659,7 +667,8 @@ int main()
         // reason too: the set does not move and the toggle goes back.
         const MorphFX::GraphTopology beforeRefusal =
             chooser.getMorphController().getTopologyB();
-        auto* const delayA = dynamic_cast<juce::ToggleButton*>(onPage("moduleB_delayA"));
+        auto* const delayA =
+            dynamic_cast<juce::ToggleButton*>(findOnModernPage(editor, "moduleB_delayA"));
         if (delayA != nullptr)
         {
             delayA->setToggleState(false, juce::sendNotification);
@@ -670,6 +679,77 @@ int main()
               "a refused press leaves the set where it was");
         check(figureB != nullptr && figureB->getText().contains("both delays"),
               "the refusal is shown where the figure was");
+    }
+
+    // Phase 4 S13, check 6: the page marks the end the position plays, and a set edit is shown
+    // as a change in flight until the crossfade lands. B's set differs before the first
+    // prepare, so the processor runs the graph pair and an edit is a real change (S12a/S12b).
+    // The processors and editors are heap objects: main's frame holds the whole suite's locals,
+    // and two more of each on it overflowed the stack.
+    {
+        // B differs from A with one delay and nothing else: a small set, and a valid one.
+        MorphFX::GraphTopology bSet;
+        bSet.add(MorphFX::ModuleType::DelayA);
+
+        auto live = std::make_unique<PluginProcessor>();
+        live->setModuleSet('b', bSet);
+        live->prepareToPlay(44100.0, 256);
+
+        juce::AudioBuffer<float> buffer(2, 256);
+        juce::MidiBuffer midi;
+        buffer.clear();
+        live->processBlock(buffer, midi);  // the controller takes the position
+
+        auto editor = std::make_unique<PluginEditor>(*live);
+        // The page is where a set is edited, so the mark is read with the page up: the
+        // timer that re-reads the pair runs only for the page that is showing.
+        if (auto* const modernButton =
+                dynamic_cast<juce::TextButton*>(editor->findChildWithID("modernPage")))
+        {
+            modernButton->setToggleState(true, juce::sendNotification);
+        }
+        auto* const liveLabel =
+            dynamic_cast<juce::Label*>(findOnModernPage(*editor, "moduleLiveEnd"));
+        check(liveLabel != nullptr && liveLabel->getText() == "Playing A",
+              "the page marks the end the position plays");
+
+        // The press is a change the pair builds on its next block, and the page says so before
+        // that block: the mark is the set the position names against the running graph.
+        auto* const reverb =
+            dynamic_cast<juce::ToggleButton*>(findOnModernPage(*editor, "moduleA_reverb"));
+        if (reverb != nullptr)
+        {
+            reverb->setToggleState(false, juce::sendNotification);
+        }
+        check(liveLabel != nullptr && liveLabel->getText() == "Changing to A",
+              "a set edit in flight is shown as a change");
+
+        // Run the fade out, then let the editor's own timer read the pair again.
+        for (int block = 0; block < 60; ++block)
+        {
+            live->processBlock(buffer, midi);
+        }
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
+        check(liveLabel != nullptr && liveLabel->getText() == "Playing A" &&
+                  !live->getCrossfade().isTransitioning(),
+              "the label settles on the end the position plays once the fade lands");
+
+        // The other end names itself: position 1 from the start, its own set prepared.
+        auto atB = std::make_unique<PluginProcessor>();
+        atB->setModuleSet('b', bSet);
+        if (auto* parameter = atB->getValueTreeState().getParameter(
+                PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
+        {
+            parameter->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, 1.0f));
+        }
+        atB->prepareToPlay(44100.0, 256);
+        atB->processBlock(buffer, midi);
+        auto atBEditor = std::make_unique<PluginEditor>(*atB);
+        auto* const atBLabel =
+            dynamic_cast<juce::Label*>(findOnModernPage(*atBEditor, "moduleLiveEnd"));
+        check(atBLabel != nullptr && atBLabel->getText() == "Playing B",
+              "the mark follows the position to the other end");
     }
 
     // The filter type is a Modern id like any other: it reaches the engine at both morph ends,

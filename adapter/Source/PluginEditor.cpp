@@ -61,24 +61,6 @@ juce::String moduleLabel(MorphFX::ModuleType module)
     return {};
 }
 
-/// The validator's refusal in the page's words. The rule is validateTopology()'s; this only
-/// names it.
-juce::String refusalReason(MorphFX::GraphError error)
-{
-    switch (error)
-    {
-        case MorphFX::GraphError::NoModules:
-            return "no modules: nothing to process";
-        case MorphFX::GraphError::CrossFeedbackNeedsBothDelays:
-            return "cross feedback needs both delays";
-        case MorphFX::GraphError::ModulationNeedsDelay:
-            return "the LFO needs a delay to modulate";
-        case MorphFX::GraphError::None:
-            break;
-    }
-    return {};
-}
-
 /// Where a parameter sits in kProgramParameters, so the layout can name the two controls
 /// it has to treat differently instead of counting cells.
 constexpr std::size_t programIndex(MorphFX::ParameterId id)
@@ -1052,17 +1034,25 @@ void PluginEditor::buildModuleChooser()
     m_pairFigure.setComponentID("moduleFigurePair");
     m_modernPage.addAndMakeVisible(m_pairFigure);
 
+    m_liveEnd.setFont(juce::FontOptions(12.0f));
+    m_liveEnd.setJustificationType(juce::Justification::centredLeft);
+    m_liveEnd.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    m_liveEnd.setComponentID("moduleLiveEnd");
+    m_modernPage.addAndMakeVisible(m_liveEnd);
+
     refreshModuleChooser();
 }
 
-void PluginEditor::placeModuleChooser(juce::Rectangle<int>& page)
+void PluginEditor::placeModuleChooser(juce::Rectangle<int> page)
 {
-    page.removeFromTop(kRowGap);
-
     constexpr std::size_t kModulesPerRow = 4;
     constexpr int kToggleHeight = 22;
-    constexpr int kFigureHeight = 16;
+    constexpr int kLineHeight = 16;
     const std::size_t rows = (MorphFX::kModuleCount + kModulesPerRow - 1) / kModulesPerRow;
+
+    page.removeFromTop(kRowGap);
+    m_liveEnd.setBounds(page.removeFromTop(kLineHeight));
+    page.removeFromTop(kRowGap);
 
     for (std::size_t side = 0; side < 2; ++side)
     {
@@ -1083,11 +1073,11 @@ void PluginEditor::placeModuleChooser(juce::Rectangle<int>& page)
             page.removeFromTop(2);
         }
 
-        m_moduleFigures[side].setBounds(page.removeFromTop(kFigureHeight));
+        m_moduleFigures[side].setBounds(page.removeFromTop(kLineHeight));
         page.removeFromTop(kRowGap);
     }
 
-    m_pairFigure.setBounds(page.removeFromTop(kFigureHeight));
+    m_pairFigure.setBounds(page.removeFromTop(kLineHeight));
 }
 
 void PluginEditor::refreshModuleChooser()
@@ -1122,18 +1112,16 @@ void PluginEditor::refreshModuleChooser()
 
         const std::size_t bytes = MorphFX::CoreEngine::moduleBytesFor(rate, channels, set);
         total += bytes;
-        const bool refused = m_moduleRefusals[side].isNotEmpty();
         const juce::String text =
-            refused ? m_moduleRefusals[side]
-                    : juce::String(static_cast<juce::int64>(bytes)) + " / " + ceiling +
-                          " bytes at " + format;
+            m_moduleRefusals[side].isNotEmpty()
+                ? m_moduleRefusals[side]
+                : juce::String(static_cast<juce::int64>(bytes)) + " / " + ceiling +
+                      " bytes at " + format;
         juce::Label& figure = m_moduleFigures[side];
         if (figure.getText() != text)
         {
             figure.setText(text, juce::dontSendNotification);
         }
-        figure.setColour(juce::Label::textColourId,
-                         refused ? juce::Colours::orange : juce::Colours::lightgrey);
     }
 
     // The pair cannot refuse while each end fits: two 8 MiB ends are the 16 MiB transition
@@ -1145,6 +1133,37 @@ void PluginEditor::refreshModuleChooser()
     if (m_pairFigure.getText() != pair)
     {
         m_pairFigure.setText(pair, juce::dontSendNotification);
+    }
+
+    refreshLiveEnd();
+}
+
+void PluginEditor::refreshLiveEnd()
+{
+    const MorphFX::MorphController& morph = m_processor.getMorphController();
+    const MorphFX::GraphTopology at = morph.topologyAt(morph.getPosition());
+    const bool sameSets = morph.getTopologyA() == morph.getTopologyB();
+
+    // In flight covers the whole episode a set edit is: the set the position names differs
+    // from the one the running graph was built with before the change is even published, the
+    // pending build after that, and the fade (S12b). The pair's own states are what tell a
+    // fade from a jump, and the topology comparison is what makes the edit show at the click
+    // rather than one block later.
+    const MorphFX::GraphCrossfade& graphs = m_processor.getCrossfade();
+    const MorphFX::PreparedGraph* running =
+        graphs.isPrepared() ? graphs.incomingGraph() : nullptr;
+    const bool inFlight =
+        graphs.isPrepared() && (graphs.hasPendingChange() || graphs.isTransitioning() ||
+                                (running != nullptr && running->topology() != at));
+
+    const juce::String end = (at == morph.getTopologyB() && !sameSets) ? "B" : "A";
+    const juce::String text = inFlight ? "Changing to " + end
+                              : sameSets ? juce::String("Playing A and B")
+                                         : "Playing " + end;
+
+    if (m_liveEnd.getText() != text)
+    {
+        m_liveEnd.setText(text, juce::dontSendNotification);
     }
 }
 
@@ -1178,7 +1197,6 @@ void PluginEditor::applyModuleChange(std::size_t side, MorphFX::ModuleType modul
     else
     {
         m_processor.setModuleSet(side == 0 ? 'a' : 'b', candidate);
-        m_moduleSets[side] = candidate;
         m_moduleRefusals[side].clear();
     }
 
@@ -1187,11 +1205,19 @@ void PluginEditor::applyModuleChange(std::size_t side, MorphFX::ModuleType modul
 
 juce::String PluginEditor::moduleRefusal(const MorphFX::GraphTopology& set) const
 {
-    const MorphFX::GraphError error = MorphFX::validateTopology(set);
-    if (error != MorphFX::GraphError::None)
+    // The rules are the validator's and the engine's own arithmetic; the page only names them.
+    switch (MorphFX::validateTopology(set))
     {
-        return refusalReason(error);
+        case MorphFX::GraphError::NoModules:
+            return "no modules: nothing to process";
+        case MorphFX::GraphError::CrossFeedbackNeedsBothDelays:
+            return "cross feedback needs both delays";
+        case MorphFX::GraphError::ModulationNeedsDelay:
+            return "the LFO needs a delay to modulate";
+        case MorphFX::GraphError::None:
+            break;
     }
+
     if (!MorphFX::CoreEngine::fitsBudget(preparedRate(), preparedChannels(), set))
     {
         return "over " + juce::String(static_cast<juce::int64>(

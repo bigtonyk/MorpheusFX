@@ -152,11 +152,15 @@ private:
     /// @brief Lay the chooser out in the rest of the Modern page: two rows of four toggles per
     ///        end (one row of eight gives each toggle too little width for "Cross feedback"),
     ///        the end's figure line, then the pair's under both.
-    void placeModuleChooser(juce::Rectangle<int>& page);
+    void placeModuleChooser(juce::Rectangle<int> page);
 
     /// @brief Draw the chooser from the processor: a set changed by an import or a restored
     ///        project moves the toggles, and every figure is the engine's own arithmetic.
     void refreshModuleChooser();
+
+    /// @brief Say which end the position plays, or which end a change is heading for while the
+    ///        pair still holds two graphs (S13, check 6).
+    void refreshLiveEnd();
 
     /// @brief Add or remove one module from one end, if the engine will take the result.
     ///
@@ -235,6 +239,9 @@ private:
     std::array<std::array<juce::ToggleButton, MorphFX::kModuleCount>, 2> m_moduleToggles;
     std::array<juce::Label, 2> m_moduleFigures;
     juce::Label m_pairFigure;
+    /// The end the position plays, or the end a change is heading for: the mark that a set
+    /// edit is a change the audio thread has not finished with.
+    juce::Label m_liveEnd;
     /// The sets the chooser last drew, and the refusal it is showing: a set that changes
     /// underneath clears the refusal, which was about the set that is gone.
     std::array<MorphFX::GraphTopology, 2> m_moduleSets;
