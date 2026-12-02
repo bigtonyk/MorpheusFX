@@ -884,9 +884,10 @@ int main()
                    "cross feedback without both delays is refused");
     }
 
-    // The adapter's running graph is the set the position names, and it is chosen when the
-    // engine is created (S12a): a move or a load does not rebuild it, which is the gap S12b's
-    // crossfade closes.
+    // The adapter's prepared graph is the set the position names (S12a): the one engine when
+    // both ends share a set, the pair's starting graph when they differ. Nothing rebuilds it
+    // in place - with two sets the change is the pair's (S12b) - and the next prepareToPlay
+    // builds the set the new position names.
     {
         const juce::var doc = documentFrom(processor.presetAsJson());
         auto* modules = new juce::DynamicObject();
@@ -909,7 +910,8 @@ int main()
                                                       processor.getMorphController().getTopologyA()),
               "the prepared engine's bytes are that set's");
 
-        // A move while audio runs changes values, not the graph.
+        // A move does not rebuild the running graph in place: with two sets the change is the
+        // pair's, and it happens on the next block.
         writeMorph(processor, MorphFX::ParameterId::MorphPosition, 1.0f);
         check(engine.getTopology() == processor.getMorphController().getTopologyA(),
               "a move does not rebuild the running set");
@@ -952,9 +954,8 @@ int main()
     }
 
     // S12b: the transition call site. A project whose ends name different sets prepares the
-    // pair,
-    // changes the graph when the position crosses between them, and moves no host surface the
-    // document does not already move.
+    // pair, changes the graph when the position crosses between them, and moves no host
+    // surface the document does not already move.
     {
         const int parameterCount = static_cast<int>(processor.getParameters().size());
         const int programCount = processor.getNumPrograms();
@@ -1003,14 +1004,86 @@ int main()
         check(two.getCrossfade().collectRetired(), "collecting frees it");
         check(two.retirementStallReports() == 0, "serviced retirement reports no stall");
 
-        // A set the engine cannot build is refused, and the running graph stays.
+        // A set the engine cannot build is refused, the running graph stays, and the refusal
+        // leaves the one trace a host can get: a log line, written once for the episode rather
+        // than once per block.
         MorphFX::GraphTopology broken;
         broken.add(MorphFX::ModuleType::CrossFeedback);
         two.getMorphController().setTopologyB(broken);
+
+        struct CaptureLogger final : juce::Logger
+        {
+            juce::String text;
+            void logMessage(const juce::String& message) override { text += message + "\n"; }
+        };
+        CaptureLogger capture;
+        juce::Logger::setCurrentLogger(&capture);
         renderBlock();
+        renderBlock(); // a second block must not log again
+        juce::Logger::setCurrentLogger(nullptr);
+
         check(!two.getCrossfade().hasPendingChange(), "an impossible set is refused");
         check(two.getCrossfade().incomingGraph()->topology() == setB,
               "and the running graph stays");
+        int refusalsLogged = 0;
+        for (int at = capture.text.indexOf("refused a graph change"); at >= 0;
+             at = capture.text.indexOf(at + 1, "refused a graph change"))
+        {
+            ++refusalsLogged;
+        }
+        check(refusalsLogged == 1, "and the refusal is logged once, not once per block");
+
+        // And the refusal leaves the audio path untouched: two identical projects at the A
+        // end, one of them naming a set the engine cannot build, render the same samples.
+        PluginProcessor withAttempt;
+        PluginProcessor withoutAttempt;
+        for (PluginProcessor* processor : {&withAttempt, &withoutAttempt})
+        {
+            processor->getMorphController().setTopologyA(setA);
+            processor->getMorphController().setTopologyB(setB);
+            writeMorph(*processor, MorphFX::ParameterId::MorphPosition, 0.0f);
+            processor->prepareToPlay(48000.0, 512);
+        }
+        // The position names the A end, so the broken set is the one that would be wanted.
+        withAttempt.getMorphController().setTopologyA(broken);
+
+        float level = 0.0f;
+        const auto sameRender = [&](int blockIndex) {
+            juce::AudioBuffer<float> attempted(2, 512);
+            juce::AudioBuffer<float> plain(2, 512);
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                for (int frame = 0; frame < 512; ++frame)
+                {
+                    const float sample = static_cast<float>(
+                        std::sin(0.05 * static_cast<double>(frame + 512 * blockIndex)));
+                    attempted.setSample(channel, frame, sample);
+                    plain.setSample(channel, frame, sample);
+                }
+            }
+            juce::MidiBuffer attemptedMidi;
+            juce::MidiBuffer plainMidi;
+            withAttempt.processBlock(attempted, attemptedMidi);
+            withoutAttempt.processBlock(plain, plainMidi);
+            bool equal = true;
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                for (int frame = 0; frame < 512; ++frame)
+                {
+                    const float produced = attempted.getSample(channel, frame);
+                    level = std::max(level, std::fabs(produced));
+                    equal = equal && produced == plain.getSample(channel, frame);
+                }
+            }
+            return equal;
+        };
+        bool identical = true;
+        for (int i = 0; i < 4; ++i)
+        {
+            identical = sameRender(i) && identical;
+        }
+        check(identical, "a refused change leaves the render bit-identical");
+        check(level > 0.01f, "and the compared render is not silent");
 
         // The host surface does not move: no parameter, no program.
         check(static_cast<int>(two.getParameters().size()) == parameterCount &&

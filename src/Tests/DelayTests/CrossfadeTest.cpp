@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <thread>
@@ -102,6 +103,47 @@ int peakIndex(const std::vector<float>& buffer, float& magnitude) {
         }
     }
     return index;
+}
+
+/// Deterministic noise with a flat-enough spectrum that two copies of it 2205 frames
+/// apart are uncorrelated: what the power measurement needs to see the gains instead of
+/// the signal they are applied to.
+void fillNoise(std::vector<float>& buffer, std::uint32_t seed) {
+    std::uint32_t state = seed;
+    for (float& sample : buffer) {
+        state = state * 1664525u + 1013904223u;
+        // The top 24 bits scale to [-0.5, 0.5).
+        sample = static_cast<float>(state >> 8) / 16777216.0f - 0.5f;
+    }
+}
+
+/// Render `input` through the pair in block-size chunks, with both graphs' DSP state
+/// cleared first so the previous render's echoes cannot leak into this measurement.
+std::vector<float> renderThrough(MorphFX::GraphCrossfade& fade,
+                                 const std::vector<float>& input) {
+    fade.reset();
+    std::vector<float> output(input.size(), 0.0f);
+    const int frames = static_cast<int>(input.size());
+    int offset = 0;
+    while (offset < frames) {
+        const int chunk = std::min(kBlockSize, frames - offset);
+        fade.process(input.data() + offset, output.data() + offset, chunk);
+        offset += chunk;
+    }
+    return output;
+}
+
+float meanSquare(const std::vector<float>& buffer, int from, int to) {
+    from = std::max(from, 0);
+    to = std::min(to, static_cast<int>(buffer.size()));
+    if (to <= from) {
+        return 0.0f;
+    }
+    double sum = 0.0;
+    for (int i = from; i < to; ++i) {
+        sum += static_cast<double>(buffer[i]) * static_cast<double>(buffer[i]);
+    }
+    return static_cast<float>(sum / (to - from));
 }
 
 } // namespace
@@ -855,6 +897,175 @@ void test_crossfade_aligns_a_latency_difference() {
 
     std::cout << "[PASS] crossfade: a latency difference is aligned by delaying the "
                  "shorter graph, and the reported figure follows the pair\n";
+}
+
+void test_crossfade_aligned_change_makes_no_allocations() {
+    using MorphFX::ParameterId;
+
+    // The alignment ring is the one buffer an aligned change needs, and prepare() sizes it
+    // with the pair (S12b). This probe covers the whole audio side of a change that uses it:
+    // the block that adopts the published graph, the ring fill, the hold at mix 0, and the
+    // per-sample mix.
+    MorphFX::MorphConfiguration bypassed = pathAConfiguration(100.0f);
+    bypassed.set(ParameterId::PitchLevel, 0.0f);
+    MorphFX::MorphConfiguration engaged = bypassed;
+    engaged.set(ParameterId::PitchLevel, 1.0f);
+
+    MorphFX::GraphCrossfade fade;
+    CHECK(fade.prepare(kSampleRate, kBlockSize, 2, fullTopology(), engaged));
+    fade.adoptPending();
+    CHECK(fade.getLatencySamples() == 2205);
+
+    std::vector<float> input(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    std::vector<float> output(static_cast<std::size_t>(kBlockSize) * 2, 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>(i % 89) / 89.0f - 0.5f;
+    }
+
+    // Prime the ring with the outgoing graph's own output; the change below then goes to the
+    // shorter side, which is the case that fills the ring while holding the mix at 0.
+    for (int block = 0; block < 16; ++block) {
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+
+    // Built and published off the audio thread, which is where the allocation belongs.
+    CHECK(fade.beginChange(fullTopology(), bypassed));
+    fade.startTransition(1.0f, 100.0f);
+
+    // Self-check: a probe that never fires would make the real check vacuous.
+    test::beginAllocationProbe();
+    float* scratch = new float[64];
+    delete[] scratch;
+    CHECK(test::endAllocationProbe() > 0);
+
+    test::beginAllocationProbe();
+    for (int block = 0; block < 240; ++block) { // 61440 frames: the warm-up and the fade
+        fade.process(input.data(), output.data(), kBlockSize);
+    }
+    const std::size_t allocations = test::endAllocationProbe();
+
+    CHECK(allocations == 0);
+    // The change and the ring really engaged: otherwise the probe re-covered the equal-latency
+    // path that test_crossfade_process_makes_no_allocations already covers.
+    CHECK(fade.getAlignmentFrames() == 2205);
+    CHECK(fade.getMix() == 1.0f);
+
+    std::cout << "[PASS] crossfade: an aligned change made " << allocations
+              << " allocations over 240 blocks (" << fade.getAlignmentFrames()
+              << " frames of alignment)\n";
+}
+
+void test_crossfade_sum_holds_power_through_the_fade() {
+    // Two copies of the same noise, 2205 frames apart, are uncorrelated, so the pair's power
+    // is gainA^2 P + gainB^2 P: a constant sum is exactly what an equal-power law produces,
+    // and a linear pan would fall to half the power at the midpoint. Measured through a real
+    // timed move rather than at a few sampled static mixes.
+    MorphFX::GraphCrossfade fade;
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathAConfiguration(50.0f)));
+
+    constexpr int kFrames = 98304; // 2.2 s: past both echoes and a 2000 ms move
+    std::vector<float> input(static_cast<std::size_t>(kFrames), 0.0f);
+    fillNoise(input, 0x5EED1234u);
+
+    fade.setMix(1.0f);
+    const std::vector<float> soloB = renderThrough(fade, input);
+    fade.setMix(0.0f);
+    const std::vector<float> soloA = renderThrough(fade, input);
+
+    // Past both echoes (50 ms is 2205 frames) and the filter's 20 ms ramp, so nothing
+    // measured is still settling.
+    constexpr int kFrom = 8192;
+    const float powerA = meanSquare(soloA, kFrom, kFrames);
+    const float powerB = meanSquare(soloB, kFrom, kFrames);
+    CHECK(powerA > 1e-4f);
+    // The two graphs differ only in delay, so their solo power is the same figure; without
+    // that, a constant sum below would be the sum of something else.
+    CHECK_NEAR(powerB / powerA, 1.0f, 0.02f);
+
+    // The mix is at 0 now, so this move starts where it should.
+    fade.startTransition(1.0f, 2000.0f);
+    const std::vector<float> fading = renderThrough(fade, input);
+    CHECK(fade.getMix() == 1.0f);
+
+    // Windows are long enough that a window's own sample variance is under 1%: the cross
+    // term of two uncorrelated copies falls as 1/sqrt(length), so the 4% bound below is a
+    // law check rather than a measurement of one noise excerpt.
+    constexpr int kWindow = 16384;
+    float worst = 0.0f;
+    int windows = 0;
+    for (int from = kFrom; from + kWindow <= kFrames; from += kWindow) {
+        const float power = meanSquare(fading, from, from + kWindow);
+        worst = std::max(worst, std::fabs(power / powerA - 1.0f));
+        ++windows;
+    }
+    CHECK(windows >= 5);
+    // The windows span mixes from 0.09 to 0.74, the midpoint among them. A linear law would
+    // show a 50% dip there, an order of magnitude outside this bound.
+    CHECK(worst < 0.04f);
+
+    std::cout << "[PASS] crossfade: the sum held its power through a 2000 ms move (worst"
+                 " window off by " << worst * 100.0f << "%, " << windows << " windows)\n";
+}
+
+void test_crossfade_request_to_the_current_mix_jumps() {
+    // The adapter now always supplies a duration, because a graph adopted after the request
+    // resets the mix and that fade is wanted (S12b). With nothing adopted, the mix already sits
+    // at the target, so the same request must still jump: no move, no blend, and no fade held
+    // open where none was wanted.
+    MorphFX::GraphCrossfade fade;
+    CHECK(buildPair(fade, pathAConfiguration(100.0f), pathBConfiguration(50.0f)));
+
+    std::vector<float> silence(kBlockSize, 0.0f);
+    std::vector<float> output(kBlockSize, 0.0f);
+
+    fade.setMix(1.0f);
+    fade.process(silence.data(), output.data(), kBlockSize);
+    CHECK(fade.getMix() == 1.0f);
+
+    fade.startTransition(1.0f, 500.0f);
+    // The request carries the duration - that is the S12b change, and where the old
+    // "already there" step of zero was dropped.
+    CHECK(fade.isTransitioning());
+    // The claimed request still jumps, because the mix it finds is the target.
+    fade.process(silence.data(), output.data(), kBlockSize);
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 1.0f);
+    // And it stays a jump: no move starts on a later block.
+    for (int block = 0; block < 8; ++block) {
+        fade.process(silence.data(), output.data(), kBlockSize);
+    }
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 1.0f);
+
+    // The pair is B alone, not a blend of the two: A's 100 ms echo is absent.
+    const std::vector<float> after = renderImpulse(fade, 8192);
+    float peak = 0.0f;
+    CHECK(peakIndex(after, peak) == 2205);
+    CHECK(peakMagnitude(after, 4410 - 40, 4410 + 40) < 1e-3f);
+
+    // The same at the other end, and part way, so the rule is about the mix rather than about
+    // 1.0: the position does not move and nothing transitions.
+    fade.setMix(0.0f);
+    fade.process(silence.data(), output.data(), kBlockSize);
+    fade.startTransition(0.0f, 500.0f);
+    fade.process(silence.data(), output.data(), kBlockSize);
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 0.0f);
+
+    fade.setMix(0.35f);
+    fade.process(silence.data(), output.data(), kBlockSize);
+    fade.startTransition(0.35f, 500.0f);
+    fade.process(silence.data(), output.data(), kBlockSize);
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 0.35f);
+    for (int block = 0; block < 8; ++block) {
+        fade.process(silence.data(), output.data(), kBlockSize);
+    }
+    CHECK(!fade.isTransitioning());
+    CHECK(fade.getMix() == 0.35f);
+
+    std::cout << "[PASS] crossfade: a timed request to the mix already current jumps"
+                 " instead of fading\n";
 }
 
 void test_crossfade_serviced_retirement() {

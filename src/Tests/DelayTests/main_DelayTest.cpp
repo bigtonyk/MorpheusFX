@@ -55,6 +55,9 @@ void test_crossfade_reclaim_defers_while_a_block_is_in_flight();
 void test_crossfade_reports_a_stalled_retirement();
 void test_crossfade_topology_change_uses_the_pool();
 void test_crossfade_aligns_a_latency_difference();
+void test_crossfade_aligned_change_makes_no_allocations();
+void test_crossfade_sum_holds_power_through_the_fade();
+void test_crossfade_request_to_the_current_mix_jumps();
 void test_crossfade_serviced_retirement();
 
 // Defined in GraphStateTest.cpp.
@@ -703,6 +706,9 @@ int main() {
     test_crossfade_reports_a_stalled_retirement();
     test_crossfade_topology_change_uses_the_pool();
     test_crossfade_aligns_a_latency_difference();
+    test_crossfade_aligned_change_makes_no_allocations();
+    test_crossfade_sum_holds_power_through_the_fade();
+    test_crossfade_request_to_the_current_mix_jumps();
     test_crossfade_serviced_retirement();
 
     test_graph_state_publishes_at_a_block_boundary();
