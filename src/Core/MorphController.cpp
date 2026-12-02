@@ -15,6 +15,11 @@ constexpr float kCurveMax = 1.0f;
 constexpr float kCurveLinear = 0.5f;
 // Exponent spread at the ends of the curve control: 4 at 0 and at 1.
 constexpr float kCurveExponentSpread = 6.0f;
+// The Smooth family's exponent at the middle of the control and at its ends. The middle is a
+// real S rather than a straight line, because choosing the family has to change the shape by
+// itself; the ends keep the strength the power law reaches there.
+constexpr float kSmoothMinExponent = 2.0f;
+constexpr float kSmoothMaxExponent = 1.0f + kCurveLinear * kCurveExponentSpread;
 
 } // namespace
 
@@ -58,13 +63,12 @@ float applyMorphCurve(float t, float curve, MorphCurveFamily family) {
     if (position <= 0.0f || position >= 1.0f) {
         return position;
     }
-    // The same spread the power law uses, so the one control means "how hard the curve
-    // bends" in both families and 0.5 is the straight line in each.
+    // The control still means "how hard the curve bends", but this family never passes through
+    // the straight line: the default 0.5 is already an S, or the chooser would do nothing until
+    // the curve was moved as well. A linear ramp is the power family at 0.5.
     const float strength = std::clamp(curve, kCurveMin, kCurveMax);
-    const float exponent = 1.0f + std::fabs(strength - kCurveLinear) * kCurveExponentSpread;
-    if (exponent == 1.0f) {
-        return position;
-    }
+    const float bend = std::fabs(strength - kCurveLinear) / kCurveLinear; // 0 at 0.5, 1 at the ends
+    const float exponent = kSmoothMinExponent + (kSmoothMaxExponent - kSmoothMinExponent) * bend;
     // A symmetric slow-fast-slow curve: f(t) + f(1 - t) = 1 for every strength, and the slope
     // is zero at both ends rather than at one, which is the shape a power law cannot make.
     const float rising = std::pow(position, exponent);

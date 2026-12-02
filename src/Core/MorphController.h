@@ -14,7 +14,7 @@ enum class MorphCurveFamily : std::uint8_t {
     /// spread by the curve control. The family every patch before S9 used.
     Power = 0,
     /// A symmetric slow-fast-slow curve: `t^p / (t^p + (1 - t)^p)`. The curve control sets its
-    /// strength, 0.5 being the straight line.
+    /// strength, its default 0.5 already bending and either end bending hardest.
     Smooth = 1,
     Count = 2
 };
@@ -40,8 +40,9 @@ float applyMorphCurve(float t, float curve);
 
 /// @brief Shape a linear morph ramp in one family.
 ///
-/// Both families use one control and one exponent spread, so `curve` keeps one meaning - how
-/// hard the curve bends - and 0.5 is the straight line in either. Endpoints are exact in both.
+/// Both families use one control, so `curve` keeps one meaning - how hard the curve bends - but
+/// not one zero point: 0.5 is the straight line in Power and the mildest S in Smooth, so the
+/// family choice changes the shape on its own. Endpoints are exact in both.
 float applyMorphCurve(float t, float curve, MorphCurveFamily family);
 
 /// @brief Owns A/B configurations and the morph position.
