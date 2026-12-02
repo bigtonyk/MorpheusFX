@@ -537,16 +537,15 @@ void test_pitch_memory_matches_the_measurement() {
     }
     CHECK(allMatch);
 
-    // The engine's 8 MiB ceiling with S5b's measured total already in it.
-    constexpr std::size_t kEngineBeforePitch = 7185632;
-    constexpr std::size_t kEngineCeiling = 8u * 1024u * 1024u;
-    const std::size_t headroom = kEngineCeiling - kEngineBeforePitch - at192;
-    CHECK(kEngineBeforePitch + at192 < kEngineCeiling);
+    // The engine's own plan for the format against its one ceiling, rather than a baseline
+    // copied from S5b's record into the test beside it.
+    const std::size_t engineBytes = MorphFX::CoreEngine::moduleBytesFor(192000, 2);
+    CHECK(engineBytes <= MorphFX::CoreEngine::kEngineBudgetBytes);
 
     std::cout << "[PASS] pitch: one line measures " << at192
               << " bytes at 192 kHz stereo (predicted 153600, the guards account for the "
-              << "rest); the engine leaves " << headroom << " of its " << kEngineCeiling
-              << "-byte ceiling\n";
+              << "rest); the engine plans " << engineBytes << " of its "
+              << MorphFX::CoreEngine::kEngineBudgetBytes << "-byte ceiling\n";
 }
 
 void test_pitch_stays_bounded() {

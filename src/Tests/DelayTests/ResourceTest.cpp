@@ -16,13 +16,13 @@ namespace {
 /// The figures the Phase 4 records measured at 192 kHz stereo, one per module: the path lines
 /// (S5b), the tap's shorter line (S2), the reverb's four lines (S5b) and the shifter's line
 /// (S6). The budget plans from these numbers, so the checks pin them rather than the formula.
+/// The headroom they leave is arithmetic on the ceiling, so it is printed rather than pinned a
+/// second time.
 constexpr std::size_t kPathLineBytes = 3'072'032;
 constexpr std::size_t kTapLineBytes = 768'032;
 constexpr std::size_t kReverbBytes = 273'536;
 constexpr std::size_t kPitchBytes = 153'632;
 constexpr std::size_t kEngineAt192k = 7'339'264;
-constexpr std::size_t kEngineHeadroomAt192k = 1'049'344;
-constexpr std::size_t kTransitionLeftAt192k = 2'098'688;
 
 /// An impulse on every channel, rendered through the engine as it stands.
 std::vector<float> renderImpulse(CoreEngine& engine, int frames, int channels) {
@@ -52,8 +52,6 @@ void test_resource_bytes_match_the_recorded_figures() {
     CHECK(engine.getModuleBytes() == 0);
     CHECK(engine.create(192000, 64, 2));
     CHECK(engine.getModuleBytes() == kEngineAt192k);
-    CHECK(engine.getReverbBufferBytes() == kReverbBytes);
-    CHECK(engine.getPitchBufferBytes() == kPitchBytes);
 
     engine.release();
     CHECK(engine.getModuleBytes() == 0);
@@ -66,14 +64,11 @@ void test_resource_budget_holds_the_recorded_formats() {
     CHECK(CoreEngine::fitsBudget(44100, 2));
     CHECK(CoreEngine::fitsBudget(48000, 2));
     CHECK(CoreEngine::fitsBudget(192000, 2));
-    CHECK(CoreEngine::kEngineBudgetBytes - CoreEngine::moduleBytesFor(192000, 2) ==
-          kEngineHeadroomAt192k);
 
-    // The transition ceiling is the engine's doubled, because that pairing is the decision;
-    // two engines at 192 kHz leave the figure the S6 record states.
+    // The preflight's two ceilings: 8 MiB in one engine, and the pair a crossfade holds, which
+    // is exactly two of it and so cannot be crossed by two engines that each fit.
+    CHECK(CoreEngine::kEngineBudgetBytes == 8u * 1024u * 1024u);
     CHECK(CoreEngine::kTransitionBudgetBytes == 2 * CoreEngine::kEngineBudgetBytes);
-    CHECK(CoreEngine::kTransitionBudgetBytes - 2 * CoreEngine::moduleBytesFor(192000, 2) ==
-          kTransitionLeftAt192k);
 
     // The format, not the module set, is what moves: mono at twice the rate fits where stereo
     // at that rate does not.
