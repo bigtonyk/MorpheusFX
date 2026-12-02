@@ -246,7 +246,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S8 | Constrained randomization - **shipped**, `Phase-4-S8-Constrained-Randomization.md` | 8 | D7, `GraphTopology` as it stands then |
 | S9 | Modern curve set and transition policy - **shipped**, `Phase-4-S9-Curves-and-Transitions.md` | 9 | a curve-parameter decision (settled by S9: a family id appended beside the curve) |
 | S10 | Modern presets and schema tests - **shipped**, `Phase-4-S10-Modern-Presets.md` | 10 | the schema's `mode` field and a version bump (settled by S10: no new mode, version 8 carries the family) |
-| S11 | Stress and performance cases at the ceiling | 11 | S7's ceiling, S8's generator |
+| S11 | Stress and performance cases at the ceiling - **shipped**, `Phase-4-S11-Stress-and-Performance.md` | 11 | S7's ceiling, S8's generator |
 
 ## 5. The first slice, specified
 
@@ -338,3 +338,11 @@ schema document's),
 `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 22 `RESULT` fields ok. No
 parameter and no host state moved: version 8 is a document field, and the state already carried
 the family as the parameter S9 added.
+
+At the tree S11 was completed against: `DelayTest` 134 PASS (four of them stress cases - the
+ceiling patch's plan against both budgets, the returns of a noise burst, 32 drawn patches, and a
+dual-graph transition at the ceiling), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73,
+`MorphFXPresetCheck` 72, and `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 22
+`RESULT` fields ok. No engine, parameter or state change: the slice adds tests and a benchmark
+case. At 192 kHz stereo the ceiling patch costs 4.55x the default patch in Release (3.43x real
+time) and 4.05x in Debug (0.71x real time).
