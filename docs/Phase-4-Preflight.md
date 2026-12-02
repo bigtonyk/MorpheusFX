@@ -262,7 +262,9 @@ comparing the two sets at the position and fading between their graphs.
 ## 4. Order of work
 
 The eleven tasks in one sequence, each with what it needs before it can be measured, and the
-follow-on slice the completion report left open:
+three rows added as the phase ran: S12 is the follow-on the completion report left open, S12a
+is the module sets it needed, and S13 is the Modern page the surface decision in section 6
+called for.
 
 | # | Slice | Task | Gate or dependency |
 |---|-------|------|--------------------|
@@ -279,6 +281,7 @@ follow-on slice the completion report left open:
 | S11 | Stress and performance cases at the ceiling - **shipped**, `Phase-4-S11-Stress-and-Performance.md` | 11 | S7's ceiling, S8's generator |
 | S12 | Runtime topology changes - **S12a and S12b shipped**, `Phase-4-S12-Runtime-Topology-Changes.md` | 9 | a document and an engine that can express a differing set (settled by S12a) |
 | S12a | Module sets: the engine builds them - **shipped**, `Phase-4-S12a-Module-Sets.md` | 9 | D12's gate |
+| S13 | The Modern page and the set chooser - **shipped**, `Phase-4-S13-Modern-Page-and-Set-Chooser.md` | 1, 4, 5, 6 | S12a's sets; the surface decision in §6 (settled by S13) |
 
 ## 5. The first slice, specified
 
@@ -305,22 +308,19 @@ per path, no latency, no new buffer, and no change to the memory ceiling.
 ## 6. Open, and who has to settle it
 
 1. **Phase 3 approval** - the user, on `Phase-3-Completion-Report.md`.
-2. **The Modern surface** (S1) - **settled**: `kProgramParameters` holds the Classic ids only,
-   and the Modern ones are drawn from `kModernParameters` in their own section, so a Modern id
-   never joined the Classic panel. Still open: whether that section becomes a page beside the
-   matrix's, and the chooser for a module set, which needs a surface that shows what a set
-   costs before it edits one (S12, section 7).
-   **Recommended: a Modern page.** The section becomes a page swapped in the way the matrix
-   page is - one `showMatrixPage(bool)` swap, the Modern controls off the strip, the Classic
-   panels unchanged - with the module-set chooser on it: two columns, A and B, eight modules
-   each, `CoreEngine::moduleBytesFor()` and `fitsBudget()` giving each end's figure and the
-   refusal for a format its set cannot take. The sets stay document data (D3, D12), so the
-   chooser writes `MorphController::setTopologyA/B` and no parameter or schema field is added;
-   `adoptGraphFor()` compares those sets on the next block, so the page has to show the end the
-   position plays and a change the engine refuses. Left open by it: the page selector itself
-   (the matrix page is a toggle today), the fixed window size once the strip leaves the main
-   view, and whether randomized sets per end, matrix cells pruned by set or a per-module bypass
-   live on this page or in slices of their own. A `mode` field stays refused on D10's grounds.
+2. **The Modern surface** (S1) - **settled, and shipped as S13**: `kProgramParameters` holds
+   the Classic ids only and the Modern ones are drawn from `kModernParameters`, so a Modern id
+   never joined the Classic panel. The section is a page beside the matrix's, chosen by a
+   three-button selector (Classic, Matrix, Modern), with the module-set chooser on it: two rows
+   of four toggles per end, each end's bytes against the engine budget and the pair's against
+   the transition budget, a refused press shown in the figure's place, and the end the position
+   plays named beside a set change in flight (`Phase-4-S13-Modern-Page-and-Set-Chooser.md`).
+   The sets stay document data (D3, D12): the chooser writes `MorphController::setTopologyA/B`,
+   no parameter or schema field is added, and the state carries a set only when it differs from
+   the full one. Left open by it: the selector's exact shape (three buttons is what shipped),
+   the fixed window size once the strip has left the main view, and whether randomized sets per
+   end, matrix cells pruned by set or a per-module bypass live on this page or in slices of
+   their own. A `mode` field stays refused on D10's grounds.
 3. **The matrix representation** (S3) - **settled** as program data with no new parameters;
    per-entry modulation is unautomatable now, and the record says what would have to change
    that. Still open from it: the editor's matrix surface and the fourth source. The envelope's
@@ -390,3 +390,9 @@ returns of a noise burst, 32 drawn patches, and a dual-graph transition at the c
 `RESULT` fields ok. No engine, parameter or state change: the slice adds tests and a benchmark
 case. At 192 kHz stereo the ceiling patch costs 4.55x the default patch in Release (3.43x real
 time) and 4.05x in Debug (0.71x real time).
+
+At the tree S13 was completed against: `DelayTest` 145 PASS, `MorphFXRegisterCheck` 109,
+`MorphFXProgramCheck` 95, `MorphFXPresetCheck` 112, and `MorphFXHostCheck` `parameters: 66`,
+`state: 3095 bytes`, all 22 `RESULT` fields ok. No parameter moved for it: the page selector and
+the chooser are editor controls over program data, and a project with the full set at both ends
+still writes no module element.

@@ -171,8 +171,11 @@ contract above.
 
 - **Per-module bypass inside a running graph.** A set that omits a module is not a bypass of one
   that runs; the two differ in CPU and in tails, which is the label D1 left unread.
-- **A UI for choosing a set.** The Modern surface is still the preflight's open item 2, and a
-  chooser has to show what a set means before it can edit one.
+- **A UI for choosing a set.** Not in this slice: a chooser has to show what a set means before
+  it can edit one. S13 shipped it on the Modern page, the surface the preflight left open
+  (`Phase-4-S13-Modern-Page-and-Set-Chooser.md`): two rows of four toggles per end, each end's
+  bytes against the engine budget and the pair's against the transition budget, and a refused
+  press shown in the figure's place.
 - **Randomized sets per end.** S8 draws one set for both ends on purpose, and drawing two needs
   that UI.
 - **Pruning matrix cells by set.** A cell whose destination belongs to an absent module is

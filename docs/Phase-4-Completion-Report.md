@@ -11,8 +11,10 @@ Modern mode is implemented in the core, with its modules and their controls expo
 adapter: feedback damping in both paths, a third delay structure with a tap, a three-source
 modulation matrix, a band-pass filter type, a four-line reverb, a two-head pitch shifter with
 reported latency, two morph curve families, a version-8 preset document, a constrained
-randomizer and the stress cases that measure the ceiling. The host list grew from 39 parameters
-before S1 to 66; the state from 2012 bytes to 3095.
+randomizer and the stress cases that measure the ceiling, on a Modern page beside the Classic
+panels and the matrix page, with a module-set chooser built from the engine's own budget
+arithmetic (S13). The host list grew from 39 parameters before S1 to 66; the state from 2012
+bytes to 3095.
 
 Nothing was vendored. Every module is this project's own code, the only dependency is the JUCE
 the adapter already used, and the MIT pitch challenger is present only as an off-by-default
@@ -180,6 +182,11 @@ At `447b7ce`, all passing:
 | `MorphFXPresetCheck` | 72 PASS, exit 0; the schema document's own example is imported |
 | `MorphFXHostCheck` (VST3) | `parameters: 66`, `state: 3095 bytes`, all 22 `RESULT` fields ok |
 
+S13 landed after that table and its tree runs `DelayTest` 145 PASS, `MorphFXRegisterCheck` 109,
+`MorphFXProgramCheck` 95, `MorphFXPresetCheck` 112, and `MorphFXHostCheck` `parameters: 66`,
+`state: 3095 bytes`, all 22 `RESULT` fields ok. The page adds no parameter and no state of its
+own: the sets are document data and every figure is the engine's arithmetic read back.
+
 `DelayTest` was 63 PASS when Phase 3 closed and 121 at S7; the 72 added in Phase 4 are the
 modules' own cases, the matrix's, the randomizer's, the schema's and the stress cases. Each
 slice's record names what its commit added; the preflight's verification section carries the
@@ -204,10 +211,11 @@ What they do not establish:
 - **No graph transition was heard.** The crossfade's checks drive `src/Core` directly and the
   preset check drives the adapter's call site, but nothing listens to a fade: whether its
   length is right is a person's judgement.
-- **The Modern pages were not driven by hand.** The checks build the window, and the matrix
-  page's check drives one cell through the control into the grid, the engine, the state and the
-  dirty flag; its drawing and pixel layout were not inspected, and no record has a person
-  clicking through the pages.
+- **The Modern pages were not driven by hand.** The checks build the window and drive its
+  controls by component id: the matrix page's check moves one cell through the control into the
+  grid, the engine, the state and the dirty flag, and S13's drive the page selector, a module
+  toggle, a refusal, a reloaded set and the live end. No drawing or pixel layout was inspected,
+  and no record has a person clicking through the pages.
 
 ## 8. Licensing and dependencies
 

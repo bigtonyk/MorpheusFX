@@ -109,14 +109,18 @@ is the host suite's.
    move that left one control behind or attached it twice.
 3. **A toggle writes the processor, not the page.** Toggling a module for end B changes
    `getMorphController().getTopologyB()` and survives a state save and reload; end A's set does
-   not move. Catches a chooser bound to a private copy of the sets.
+   not move, and a page built over the loaded project draws the set back. Catches a chooser
+   bound to a private copy of the sets, or one that draws the document once and then trusts its
+   own toggles.
 4. **The figure is the engine's arithmetic.** Each end's label equals
    `moduleBytesFor(rate, channels, set)` for the prepared format, and the pair's equals their
    sum; the ceilings shown are `kEngineBudgetBytes` and `kTransitionBudgetBytes`. Catches a
    second arithmetic in the editor that agrees at one format and drifts at another.
 5. **A refusal is shown and the set does not move.** An empty set, cross feedback without both
-   delays and a 192 kHz format the set cannot take each show their reason in the figure's place,
-   and the running set is unchanged. Catches a chooser that reverts silently or keeps the click.
+   delays and a 384 kHz format where even a nearly full set is over the budget each show their
+   reason in the figure's place, and the running set is unchanged. Catches a chooser that reverts
+   silently or keeps the click. A full set still fits 192 kHz stereo at 7,339,264 bytes, so the
+   budget case needs the larger format.
 6. **The live end is named, and a change is in flight when it is.** With the position at A the
    page marks A; a set edit that begins a change shows it until the fade lands, and the label
    settles on the end the position plays. Catches a page that claims an instant switch over a
