@@ -162,6 +162,9 @@ int main()
               !exportedMorph.getProperty("curve", {}).isVoid() &&
               !exportedMorph.getProperty("durationMs", {}).isVoid(),
           "the three morph controls are in the document");
+    check(exportedMorph.getProperty("curveFamily", {}).isInt() &&
+              static_cast<int>(numberProperty(exportedMorph, "curveFamily")) == 0,
+          "the document names the curve family, Power by default");
 
     // A spread of values, then a full round trip: every parameter, not only the ones this
     // test moved, because a writer that dropped one value would still pass a spot check.
@@ -203,6 +206,53 @@ int main()
     check(processor.getRegisterForSide('a') == -1 && processor.getRegisterForSide('b') == -1,
           "an imported pair is not a register pairing");
     check(processor.getCurrentProgram() == 1, "an import leaves the host's program index alone");
+
+    // The curve family (schema version 8). The shape a morph plays through is part of the sound,
+    // so a Smooth pair exports as Smooth; the document holds the family the engine resolves to
+    // rather than the host's raw value, so a fractional control still writes a choice, and a
+    // document that predates the control is Power - the only curve its build had.
+    {
+        writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 1.0f);
+        const juce::String smoothDocument = processor.presetAsJson();
+        check(static_cast<int>(numberProperty(
+                  documentFrom(smoothDocument).getProperty("morph", {}), "curveFamily")) == 1,
+              "a Smooth pair writes a Smooth family");
+
+        writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 0.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(smoothDocument, reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurveType), 1.0f),
+              "the curve family round trips through the document");
+
+        writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 0.5f);
+        check(static_cast<int>(numberProperty(
+                  documentFrom(processor.presetAsJson()).getProperty("morph", {}),
+                  "curveFamily")) == 1,
+              "a fractional family writes the family the engine plays");
+
+        writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 1.0f);
+        juce::var older = documentFrom(smoothDocument);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kCurveFamilyVersion - 1);
+        older.getProperty("morph", {}).getDynamicObject()->removeProperty(
+            juce::Identifier("curveFamily"));
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurveType), 0.0f),
+              "a version-7 document loads: the curve family is Power");
+
+        // A family is a choice, not a number on the control's continuum.
+        juce::var fractional = documentFrom(smoothDocument);
+        fractional.getProperty("morph", {}).getDynamicObject()->setProperty("curveFamily", 0.5);
+        check(!processor.applyPresetJson(textOf(fractional), reason) && reason.isNotEmpty(),
+              "a fractional curve family is refused");
+
+        juce::var third = documentFrom(smoothDocument);
+        third.getProperty("morph", {}).getDynamicObject()->setProperty("curveFamily", 2);
+        check(!processor.applyPresetJson(textOf(third), reason) && reason.isNotEmpty(),
+              "a curve family past Smooth is refused");
+
+        writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 0.0f);
+    }
 
     // The Modern ids (schema version 2): both ends' damping is part of the document. Without
     // this an export would reopen with the loop open and a different tail, which is a sound
@@ -639,6 +689,9 @@ int main()
     }
     rejections.push_back({"malformed JSON", "{"});
 
+    // Hold the family away from the documents' Power while the refusals run, so a reader that
+    // wrote it before it had finished validating would show.
+    writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 1.0f);
     for (const Rejection& rejection : rejections)
     {
         const std::array<float, kValueCount> before = snapshot(processor);
@@ -649,10 +702,12 @@ int main()
         juce::String reason;
         check(!processor.applyPresetJson(rejection.text, reason) && reason.isNotEmpty() &&
                   unchanged(processor, before) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurveType), 1.0f) &&
                   processor.getMorphController().getConfigA().matrix == matrixABefore &&
                   processor.getMorphController().getConfigB().matrix == matrixBBefore,
               juce::String("a refused import changes nothing: ") + rejection.what);
     }
+    writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 0.0f);
 
     {
         juce::var doc = documentFrom(savedText);
