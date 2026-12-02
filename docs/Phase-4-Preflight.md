@@ -193,6 +193,21 @@ ends inside every `ParameterInfo` range, skips the controller's ids through thei
 `InterpolationPolicy::None` marker rather than through a list, and is deterministic from its
 seed.
 
+**D8 - The curve keeps one continuous control; its family is appended beside it (S9).** A
+reinterpreted or re-ranged `MorphCurve` would change every saved automation lane and every
+Classic program's derived timing, so the power law keeps its exact meaning and stays the
+default. S9 appended `MorphCurveType` (33, default 0 = Power) and one more family, Smooth,
+whose strength the same curve control sets; `writeMorphTiming()` writes Power on a program
+load, so a Classic program can never play through a Modern family. The arithmetic and the
+rejected alternatives are in `Phase-4-S9-Curves-and-Transitions.md` sections 1-2.
+
+**D9 - A transition is one plan, decided by structure before cost (S9).** `planTransition()`
+composes `decideMorph()` and `chooseTransitionMode()`: a shared structure is a one-graph
+parameter morph on any budget, a differing one is a crossfade in the mode the budget allows,
+and an invalid set is refused. A partial hybrid - morphing shared modules and fading only the
+difference - needs a union graph and a per-module bypass, and not every module is level-gated,
+so it is recorded as the next step rather than promised here. Same record, section 3.
+
 ## 4. Order of work
 
 The eleven tasks in one sequence, each with what it needs before it can be measured:
@@ -207,7 +222,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S6 | Pitch with reported latency - **record written**, `Phase-4-S6-Pitch-and-Latency.md` | 4 | D5's evaluation; a latency path in the adapter |
 | S7 | Prepare-time resource validation - **shipped**, `Phase-4-S7-Resource-Validation.md` | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization - **shipped**, `Phase-4-S8-Constrained-Randomization.md` | 8 | D7, `GraphTopology` as it stands then |
-| S9 | Modern curve set and transition policy | 9 | a curve-parameter decision (the current curve is one continuous power law) |
+| S9 | Modern curve set and transition policy - **shipped**, `Phase-4-S9-Curves-and-Transitions.md` | 9 | a curve-parameter decision (settled by S9: a family id appended beside the curve) |
 | S10 | Modern presets and schema tests | 10 | the schema's `mode` field and a version bump |
 | S11 | Stress and performance cases at the ceiling | 11 | S7's ceiling, S8's generator |
 
@@ -287,3 +302,10 @@ matrix cases), `MorphFXRegisterCheck` `registers=ok`, `MorphFXProgramCheck` `pro
 (54 PASS), `MorphFXPresetCheck` `preset=ok` (53 PASS), and `MorphFXHostCheck`
 `parameters: 51`, `state: 2505 bytes`, all 20 `RESULT` fields ok - the state unchanged because a
 project that routes nothing writes no matrix element.
+
+At the tree S9 was completed against: `DelayTest` 133 PASS (five of them the curve family's and
+the transition plan's, including a bit-for-bit check that family 0 is the power law every
+earlier patch used), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73,
+`MorphFXPresetCheck` 62, and `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 21
+`RESULT` fields ok. One global parameter - added once rather than per end, so the host count
+moves by one - one family and one plan; the preset schema stays at 7.

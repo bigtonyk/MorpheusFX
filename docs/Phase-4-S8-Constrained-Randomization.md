@@ -28,7 +28,7 @@ engine is stricter than the table, the engine still wins where the value is used
 |---|---|
 | `ParameterId`s | 33 |
 | Drawn | 30 |
-| Skipped, controller-owned | 3 |
+| Skipped, controller-owned | 4 (three at S8; S9's curve family is the fourth) |
 | Stepped | 2 (`EnvelopeDestination`, `FilterType`) |
 
 ## 2. Determinism
@@ -63,8 +63,8 @@ independently, so a morph between them moves every drawn id.
 The controller ids are skipped through `InterpolationPolicy::None`, which is what the table
 already says about them - owned by the morph controller, not an A/B program value - so the
 generator holds no list of the three. A parameter that becomes controller-owned is skipped
-without an edit here, and a check pins that the marker covers exactly `MorphPosition`,
-`MorphCurve` and `MorphDurationMs` today.
+without an edit here, and a check pins that the marker covers exactly the controller's ids:
+`MorphPosition`, `MorphCurve` and `MorphDurationMs`, plus the curve family S9 appended.
 
 A patch carries no matrix cells: they stay empty, which routes nothing.
 
