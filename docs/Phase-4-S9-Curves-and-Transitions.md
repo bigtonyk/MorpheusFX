@@ -52,11 +52,16 @@ Two families, each a continuum, rather than a catalogue of fixed names:
 | 0 | Power | the existing skew: `t^p` leaving A, `1 - (1 - t)^p` arriving |
 | 1 | Smooth | `t^p / (t^p + (1 - t)^p)` |
 
-`p = 1 + 6 * abs(curve - 0.5)` in both: the spread the power law already uses.
+`p = 1 + 6 * abs(curve - 0.5)` in Power - the spread the power law already uses - and
+`p = 2 + 4 * abs(curve - 0.5)` in Smooth.
 
-The same exponent spread in both is deliberate: one control keeps one meaning - how hard the
-curve bends - and 0.5 is the straight line in both families, so switching family never moves a
-linearly shaped morph. Smooth is the shape the power law cannot make: it is symmetric
+One control, then, but not one zero point. Power's 0.5 is the straight line, which is what every
+existing lane, patch and derived Classic timing reads. Smooth's 0.5 is already an S: a quarter of
+the travel is a tenth of the way, and the ends reach `p = 4` - exactly the strength the first
+version of this family gave them. That first version shared Power's zero point, so selecting
+Smooth at the default curve changed nothing until the curve was moved as well; a chooser that
+inert at its own default reads as broken, so the family changes the shape by itself and a linear
+ramp stays available as Power at 0.5. Smooth is the shape the power law cannot make: it is symmetric
 (`f(t) + f(1 - t) = 1`), it has zero slope at *both* ends, and it crosses 0.5 at 0.5 for every
 strength. The power law has zero slope at one end only, and only when that end is the slow one.
 
@@ -117,10 +122,14 @@ read through the new marker.
 - **Family 0 is the old law.** Seven curve values by 101 positions compare the family-0 path
   with the two-argument function bit for bit, so nothing saved before S9 can move through this
   code. The table row is controller-owned and defaults to 0.
-- **The S.** Endpoints exact in both families; 0.5 the straight line in both; `f(t) + f(1 - t)`
-  `= 1` at three strengths; half way always 0.5; and one percent of travel moves the shaped
-  position by less than one percent at *both* ends. The power law at curve 0 fails that last
-  one - 0.99^4 is 0.9606 - and that is the shape the family earns its place on.
+- **The S.** Endpoints exact in both families; `f(t) + f(1 - t) = 1` at four strengths, the
+  default among them; half way always 0.5; and one percent of travel moves the shaped position
+  by less than one percent at *both* ends. The power law at curve 0 fails that last one -
+  0.99^4 is 0.9606 - and that is the shape the family earns its place on.
+- **The default selection is an S.** At curve 0.5, Smooth maps a quarter of the travel to 0.1
+  and three quarters to 0.9, Power maps them to 0.25 and 0.75, and bending the control further
+  from the middle moves the shaped position further. Through the controller, three quarters into
+  a 1000 ms move at the default curve, the delay is 750 ms in Power and 900 ms in Smooth.
 - **Monotonic and inside 0..1** for both families at five strengths.
 - **The choice.** 0.5 rounds to Smooth, 7 clamps to Smooth, -1 clamps to Power, and NaN is
   Power.

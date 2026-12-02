@@ -197,8 +197,9 @@ seed.
 reinterpreted or re-ranged `MorphCurve` would change every saved automation lane and every
 Classic program's derived timing, so the power law keeps its exact meaning and stays the
 default. S9 appended `MorphCurveType` (33, default 0 = Power) and one more family, Smooth,
-whose strength the same curve control sets; `writeMorphTiming()` writes Power on a program
-load, so a Classic program can never play through a Modern family. The arithmetic and the
+whose strength the same curve control sets and whose default 0.5 is already an S rather than a
+straight line, so the choice changes the shape on its own; `writeMorphTiming()` writes Power on
+a program load, so a Classic program can never play through a Modern family. The arithmetic and the
 rejected alternatives are in `Phase-4-S9-Curves-and-Transitions.md` sections 1-2.
 
 **D9 - A transition is one plan, decided by structure before cost (S9).** `planTransition()`
