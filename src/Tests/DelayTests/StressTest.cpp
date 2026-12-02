@@ -127,8 +127,9 @@ void test_stress_ceiling_fits_both_budgets() {
     const MorphConfiguration ceiling = testkit::ceilingConfiguration();
     const std::size_t plan = CoreEngine::moduleBytesFor(kCeilingRate, kCeilingChannels);
 
-    // The patch cannot move the bytes - the module set is fixed - so this is S7's arithmetic at
-    // the format the stress cases actually prepare, with the patch applied.
+    // The patch cannot move the bytes, and these cases use the full set (S12a makes a smaller
+    // graph cost less), so this is S7's full-set arithmetic at the format the stress cases
+    // actually prepare, with the patch applied.
     CHECK(plan < CoreEngine::kEngineBudgetBytes);
     CHECK(2 * plan < CoreEngine::kTransitionBudgetBytes);
 
