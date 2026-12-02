@@ -305,11 +305,11 @@ per path, no latency, no new buffer, and no change to the memory ceiling.
 ## 6. Open, and who has to settle it
 
 1. **Phase 3 approval** - the user, on `Phase-3-Completion-Report.md`.
-2. **The Modern surface.** Every program parameter is drawn by the editor from
-   `kProgramParameters`, so a Modern id appears on the Classic panel the moment it exists.
-   Either Modern gets its own page/section, or its parameters are hidden from the Classic
-   surface until a mode exists. This is a design decision, not a code one, and it changes
-   what S1 looks like in the UI.
+2. **The Modern surface** (S1) - **settled**: `kProgramParameters` holds the Classic ids only,
+   and the Modern ones are drawn from `kModernParameters` in their own section, so a Modern id
+   never joined the Classic panel. Still open: whether that section becomes a page beside the
+   matrix's, and the chooser for a module set, which needs a surface that shows what a set
+   costs before it edits one (S12, section 7).
 3. **The matrix representation** (S3) - **settled** as program data with no new parameters;
    per-entry modulation is unautomatable now, and the record says what would have to change
    that. Still open from it: the editor's matrix surface and the fourth source. The envelope's
