@@ -60,18 +60,19 @@ playing keeps its buffers, its sample rate and its sound, and a fresh engine sta
 rather than reporting success over an engine that plays silence.
 
 The adapter says it once, where the refusal happens. `prepareToPlay()` has nothing downstream
-that could report an over-budget format - the host has already decided the rate - so a refusal
-writes one line with `juce::Logger::writeToLog` and leaves the engine as it was: a plugin that
-had already prepared keeps that format and its latency, a fresh one stays silent. No parameter,
-warning dialog or editor state was added.
+that could report an over-budget format or set - the host has already decided the rate - so a
+refusal writes one line with `juce::Logger::writeToLog` and leaves the engine as it was: a
+plugin that had already prepared keeps that format and its latency, a fresh one stays silent.
+No parameter, warning dialog or editor state was added.
 
 ## 4. The graph pool
 
-`GraphStateHandoff::prepare()` now refuses the format as well. Each slot is a whole engine, and
-without that check the pool would report success and then every `beginBuild()` would hand out a
-slot whose `PreparedGraph::prepare()` had failed - a pool that can never hold a graph,
-discovered only when the first topology change is attempted. `GraphCrossfade::prepare()` passes
-the answer through, so the refusal is visible at the call that asked for the format.
+S7 had the pool refuse the format too, so that `beginBuild()` would not hand out a slot that
+could never hold a graph, with `GraphCrossfade::prepare()` passing the answer through. S12a
+moved that check: the ceiling belongs to a set, so `GraphStateHandoff::prepare()` records the
+format and each slot's `configure()` builds its own set and answers for it. The refusal is
+visible at the call that asked for the format all the same, because `GraphCrossfade::prepare()`
+configures its first graph before it reports success.
 
 ## 5. Verification
 
@@ -89,9 +90,10 @@ the answer through, so the refusal is visible at the call that asked for the for
 - **A refused create stays unprepared.** A fresh engine refused 384 kHz stereo reports
   `isPrepared() == false`, zero module bytes, its 44100 default rate, and `process()` leaves the
   caller's buffer untouched.
-- **The pool refuses the format.** 384 kHz stereo is refused by `GraphStateHandoff::prepare()`,
-  with no active graph and no slot to build; 192 kHz is accepted and its first slot prepares to
-  the engine's figure.
+- **The pool builds each graph's own set (S12a).** 384 kHz stereo is recorded by
+  `GraphStateHandoff::prepare()`, where the full set's `configure()` is refused while a
+  filter-only graph is built and reports no module bytes; 192 kHz accepts the full set and its
+  first slot prepares to the engine's figure.
 
 `DelayTest` reports 121 `[PASS]` lines and `ALL TESTS PASSED`. Nothing else moved: no parameter
 ids were added (the host list stays at 65), no state element changed (3057 bytes), and the
