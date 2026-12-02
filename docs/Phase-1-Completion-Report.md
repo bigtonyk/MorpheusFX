@@ -340,8 +340,8 @@ trade for halving the cost.
   stereo isolation.
 - **Delay impulse timing within stated tolerance** (Pass) - Peak at sample 4410 (44.1 kHz) and
   9600 (96 kHz), exact.
-- **Feedback bounded under worst-case tests** (Pass) - 200 000 frames, max &#124;out&#124;
-  0.845, finite, clamped.
+- **Feedback bounded under worst-case tests** (Pass) - 200 000 frames, max |out| 0.845,
+  finite, clamped.
 - **LFO frequency and phase tests pass** (Pass) - All three shapes sine-aligned and checked at
   the quarter points; rate within 0.01% at 44.1/48/88.2/96/192 kHz (§15).
 - **Parameter smoothing avoids discontinuities** (Pass) - Per-parameter linear ramps; ramp
@@ -383,8 +383,8 @@ morphing); they were closed in the Phase 1.5 pass (§14).
 
 ## 10. Architecture deviations
 
-- **Core modules live in `src/Core/` rather than `src/DSP/<Module>/` (`Architecture.md` §5)**
-  - The Phase 1 tree had the real sources in `src/Core` and duplicate, unbuildable stubs under
+- **Core modules live in `src/Core/` rather than `src/DSP/<Module>/`**
+  (`Architecture.md` §5) - The Phase 1 tree had the real sources in `src/Core` and duplicate,
   `src/Dsp`. One home per module was required, so the stubs were deleted. Splitting into
   `src/DSP` is a mechanical move to do when modules multiply.
 - **No effect graph; the two paths are hard-wired in the engine** - Phase 1 explicitly forbids
@@ -394,17 +394,17 @@ morphing); they were closed in the Phase 1.5 pass (§14).
   keeps the module reusable for multi-tap and modulated use in later phases.
 - **`DelayLine` enforces a one-sample minimum delay** - A frame cannot be read in the same
   sample it is written; this keeps the read causal without a special case at 0 ms.
-- Feedback ceilings hard-coded (0.9 per gain, &#124;self&#124;+&#124;cross&#124; ≤ 0.95,
-  output clamp 4.0) - The Phase 1 spec requires bounded feedback and output protection; making
-  them parameters belongs with the parameter system (task 4).
+- **Feedback ceilings hard-coded (0.9 per gain, |self|+|cross| ≤ 0.95, output clamp
+  4.0)** - The Phase 1 spec requires bounded feedback and output protection; making them
+  parameters belongs with the parameter system (task 4).
 - **Test executable is `DelayTest`, not `DspTestHost`; no `Benchmark --report=csv`** - The
   Phase 0 document's command list described targets that were never created. The names here
   match what exists; `docs/Phase-0-Assessment.md` was corrected against the tree in the Phase
   1.5 pass (§14).
-- New public API: `setFeedbackA/B`, `setCrossFeedback`, `setModulationDepth`,
-  `Filter::setChannels`, channel-count arguments on `initialize()` - Required by the
-  acceptance criteria (bounded feedback, channel handling, LFO routed to something); no API
-  existed for them.
+- **New public API** - `setFeedbackA/B`, `setCrossFeedback`, `setModulationDepth`,
+  `Filter::setChannels`, channel-count arguments on `initialize()`. Required by the acceptance
+  criteria (bounded feedback, channel handling, LFO routed to something); no API existed for
+  them.
 - **`src/Core/MathConstants.h` added** - MSVC does not expose `M_PI` from `<cmath>` without
   `_USE_MATH_DEFINES`; a `constexpr` constant is portable and keeps the formulas unchanged.
 
