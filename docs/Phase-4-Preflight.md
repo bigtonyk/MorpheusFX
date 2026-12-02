@@ -339,9 +339,10 @@ schema document's),
 parameter and no host state moved: version 8 is a document field, and the state already carried
 the family as the parameter S9 added.
 
-At the tree S11 was completed against: `DelayTest` 134 PASS (four of them stress cases - the
-ceiling patch's plan against both budgets, the returns of a noise burst, 32 drawn patches, and a
-dual-graph transition at the ceiling), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73,
+At the tree S11 was completed against: `DelayTest` 135 PASS (five of them stress cases - the
+ceiling patch's own extremes read back through the engine, its plan against both budgets, the
+returns of a noise burst, 32 drawn patches, and a dual-graph transition at the ceiling),
+`MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73,
 `MorphFXPresetCheck` 72, and `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 22
 `RESULT` fields ok. No engine, parameter or state change: the slice adds tests and a benchmark
 case. At 192 kHz stereo the ceiling patch costs 4.55x the default patch in Release (3.43x real

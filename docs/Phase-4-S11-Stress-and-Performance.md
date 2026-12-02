@@ -46,50 +46,70 @@ cannot drift from the table the way a second copy of the values would:
 
 The patch is not the loudest sound the engine can make by accident: every gain is a documented
 range endpoint, and the loop-limit and feedback rules that have applied since Phase 3 are what
-keep it finite.
+keep it finite. One of those rules answers the patch rather than obeying it: with both path
+feedbacks at 0.9 the cross gain has 0.05 of room left in the loop, so the render uses 0.05 where
+the patch asks for 0.9. That is the bounded-feedback rule at the value it exists for, and the
+check that reads the patch back states both numbers rather than pretending they match.
 
 ## 3. What the checks do
 
-A new `src/Tests/DelayTests/StressTest.cpp`, four checks, each one a property the budget claims:
+A new `src/Tests/DelayTests/StressTest.cpp`, five checks. The first pins the fixture; the other
+four are properties the budget claims:
 
+- **The patch is the ceiling.** The patch is applied to an engine and read back through it:
+  all 30 parameters the morph controller does not own sit at the top of their range (the four
+  cutoffs at the bottom), all 24 matrix cells read +100, and the position is 0.5. The count is
+  pinned, so a new parameter fails this until someone decides what its ceiling end is. This is
+  the check
+  that stops the other four from passing over a patch that had quietly become the defaults, and
+  it is the one that surfaced the limiter's 0.05 in section 2.
 - **The ceiling fits both budgets.** At 192 kHz stereo with the patch applied, an engine reports
   its module total under `kEngineBudgetBytes`, and two engines are under
   `kTransitionBudgetBytes`; the graph pool accepts the format and hands out a slot that reports
   the same total. This is S7's arithmetic re-stated at the patch that spends it.
-- **The ceiling does not grow.** The patch is driven with a single impulse for 1.5 s and the
-  peak of the last half-second is compared with the first: a stable loop decays, so a later
-  window that is larger is a runaway. Every sample must be finite.
-- **A drawn patch stays inside the same ceilings.** 32 seeds from `Randomizer` each apply their
-  end to the prepared ceiling-format engine and render four blocks of noise: every sample
-  finite, and the whole loop allocation-free. The topology is not varied because the engine's
-  structure is fixed; what the draw contributes is the values.
+- **The ceiling does not grow.** One second of noise, then four of silence: the patch's delays
+  are two seconds, so its first return fills the third second and its second the fifth. The
+  return has to exist before its size means anything, so it must peak above 0.01; the second
+  return must then be strictly quieter than the first, because the loop has 0.9 of feedback and
+  a 200 Hz damper in it - equal peaks would mean the loop had lost its loss. Every sample must
+  be finite.
+- **A drawn patch renders finite and allocation-free.** 32 seeds from `Randomizer` each apply
+  their end to the prepared ceiling-format engine and render four blocks of noise: a non-silent
+  peak, every sample finite, and the whole loop allocation-free. The topology is not varied
+  because the engine's structure is fixed; what the draw contributes is the values.
 - **A dual-graph transition at the ceiling makes no allocation.** A crossfade holding two
-  192 kHz engines at the patch renders 64 blocks of a move: finite output, zero allocations, and
-  the pair's planned bytes inside the transition ceiling.
+  192 kHz engines at the patch renders 217 blocks of a move: past the tap's first head at
+  500 ms, because before it the pair is correctly silent and a silent pair would satisfy the
+  allocation count and finiteness while proving nothing. Non-silent output, zero allocations,
+  and the pair's planned bytes inside the transition ceiling.
 
-The benchmark tool gains one case, the same patch at 192 kHz stereo beside the same format with
-the default configuration, so the cost of the ceiling is one printed row and its ratio to the
-light case in the same run.
+The benchmark tool measures the patch rather than tabulating it: a paired section at 192 kHz
+stereo renders the patch and the default configuration alternately, nine passes each, and prints
+both medians and their ratio. The single-pass table keeps its three common rates; a single
+192 kHz pass read 0.65x realtime against the paired section's 0.71x, which is this host's spread
+rather than a second figure.
 
 ## 4. Verification
 
-`DelayTest` reports 134 `[PASS]` lines and `ALL TESTS PASSED` (130 before this slice). The four
+`DelayTest` reports 135 `[PASS]` lines and `ALL TESTS PASSED` (130 before this slice). The five
 new lines, as the run printed them:
 
+- `stress: the ceiling patch drives 30 parameters to their hard end through the engine, all 24`
+  `matrix cells at +100`
 - `stress: the ceiling patch at 192 kHz stereo plans 7339264 bytes, 1049344 inside one engine's`
   `ceiling and 2098688 inside the pair's`
 - `stress: the ceiling patch's returns peak at 0.0742004 then 0.0586758 (seconds 3 and 5), all`
   `samples finite`
 - `stress: 32 drawn patches at the ceiling made 0 allocations and stayed finite (peak 0.454245)`
-- `stress: a dual-graph transition at the ceiling made 0 allocations over 64 blocks, with`
-  `2098688 bytes left in the pair's ceiling`
+- `stress: a dual-graph transition at the ceiling made 0 allocations over 217 blocks (peak`
+  `0.00973184), with 2098688 bytes left in the pair's ceiling`
 
-The first check also prepares a graph pool at the format and reads the slot's own module total,
-so the number a slot will hold is the number the plan predicted. The third check requires a
-non-silent peak, which is what stops a finiteness assertion from passing over nothing it never
-rendered. The growth check is one second of noise followed by four of silence: the ceiling
-patch's delay times are two seconds, so the first return fills the third second and the second
-return the fifth, and their peaks fell by 21% across the pass (0.0742 to 0.0587).
+The budget check also prepares a graph pool at the format and reads the slot's own module total,
+so the number a slot will hold is the number the plan predicted. The growth check's returns fell
+by 21% across one pass (0.0742 to 0.0587), and its floor is what stops a silent patch from
+passing it. The transition check's peak is small because the patch's band-pass sits at 20 Hz;
+the floor there is an order of magnitude lower for the same reason, and its job is only to
+separate a quiet pair from a silent one.
 
 Nothing else moved. `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73, `MorphFXPresetCheck`
 72, and `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 22 `RESULT` fields ok: the
@@ -97,10 +117,10 @@ slice adds tests and a benchmark case, and no engine, parameter or state.
 
 ## 5. The measurement
 
-`MorphFXBenchmark`, this host (4 hardware threads), one run of each build. The ceiling patch is
-section 2's; the light case is the benchmark's usual configuration at the same format. Both
-figures are medians of nine interleaved passes of 100 blocks, which is the shape this host can
-resolve a ratio from:
+`MorphFXBenchmark`, this host (4 hardware threads), one run of each build plus two re-runs of
+the Debug pair while this slice was reviewed. The ceiling patch is section 2's; the light case
+is the benchmark's usual configuration at the same format. Both figures are medians of nine
+interleaved passes of 100 blocks, which is the shape this host can resolve a ratio from:
 
 | Build | Light, 192 kHz stereo | Ceiling, 192 kHz stereo | Ceiling / light |
 |-------|-----------------------|-------------------------|-----------------|
@@ -116,17 +136,20 @@ Debug build rather than the engine.
 The memory side needed no new measurement: the patch cannot move the module set, and the check
 prints S7's 7,339,264 bytes and the same two headrooms.
 
-Caveats, in the preflight's own terms: one host, one run per build, and the Release row is a
-Release build of this tree - the core and the benchmark, no adapter and no plugin host - not a
-packaging build. The Debug row is not a shipping cost.
+The re-runs read 3.80x, 3.73x and 3.78x, and across the four runs the ceiling's Debug realtime
+factor moved from 0.71x to 0.96x while the ratio stayed between 3.73x and 4.05x. That is about
+15% of spread on the realtime figure, which is the reason nothing here is asserted. The Release
+row was measured once.
+
+Caveats, in the preflight's own terms: one host, and the Release row is a Release build of this
+tree - the core and the benchmark, no adapter and no plugin host - not a packaging build. The
+Debug row is not a shipping cost.
 
 ## 6. Not in this slice
 
 - **A CPU refusal or a cost model.** Nothing uses a measured cost to refuse a patch; the
   budgets stay memory, and the figures here are the starting point for a model if one is ever
   wanted.
-- **A packaged build's figure.** Section 5's Release row is a Release build of this tree - the
-  core and the benchmark, no adapter and no plugin host - rather than a packaging build.
 - **Another machine.** Every figure is this host at this build, as every earlier phase record's
   numbers are.
 - **A graph-shape cost.** With the structure fixed there is no topology whose cost differs;
