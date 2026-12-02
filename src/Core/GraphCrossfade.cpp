@@ -160,15 +160,14 @@ void GraphCrossfade::adoptPending() {
     if (m_alignOutgoing) {
         // The outgoing side has no stored history to delay, and delaying its first
         // frames would be a hole in the sound: leave this fade unaligned rather than
-        // mute it. Reachable only when the pair changes twice inside one alignment
-        // length.
+        // mute it. Reachable only when the pair changes twice inside one alignment length.
         m_alignFrames = 0;
         return;
     }
     // The incoming side starts with this fade: feed the ring its own output for the
-    // difference, with the mix held at 0 so the outgoing graph keeps playing alone.
-    std::fill(m_align.begin(), m_align.end(), 0.0f);
-    m_alignWrite = 0;
+    // difference, with the mix held at 0 so the outgoing graph keeps playing alone. The ring is
+    // not cleared: the fade moves only after one alignment length of writes, so every slot read
+    // holds a frame from this episode (S12b).
     m_ringOwner = delayed;
     m_ringFrames = 0;
     m_warmupFrames = m_alignFrames;
@@ -336,10 +335,11 @@ void GraphCrossfade::startTransition(float target, float durationMs) {
     const float clamped = std::clamp(target, 0.0f, 1.0f);
     m_requestedTarget = clamped;
 
-    float step = 0.0f; // zero means "jump": already there, or no duration
+    float step = 0.0f; // zero means "jump": no duration
     // The duration is carried even when the mix reads the target now: a graph change adopted
     // before the request is claimed resets the mix, and that fade is the one being asked for.
-    // applyPendingRequest still jumps when the target equals the mix at claim time.
+    // A claim that finds the mix already at the target still jumps, so this cannot start a
+    // zero-travel move.
     if (durationMs > 0.0f) {
         PreparedGraph* const incoming = m_pool.active();
         const int sampleRate =
@@ -441,7 +441,9 @@ void GraphCrossfade::feedRing(const std::vector<float>& samples, std::size_t fra
                 static_cast<std::size_t>(channel)] =
             samples[frameOffset + static_cast<std::size_t>(channel)];
     }
-    m_alignWrite = (m_alignWrite + 1) % m_alignCapacity;
+    if (++m_alignWrite == m_alignCapacity) {
+        m_alignWrite = 0;
+    }
     if (m_ringFrames < m_alignCapacity) {
         ++m_ringFrames;
     }
@@ -504,6 +506,9 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
     }
 
     const TransitionMode mode = m_mode.load(std::memory_order_relaxed);
+    // Latched at adoption, so the per-frame loop reads plain values rather than members (S12b).
+    const bool hasAlignment = m_alignFrames > 0;
+    const bool delayOutgoing = m_alignOutgoing;
 
     int offset = 0;
     while (offset < numSamples) {
@@ -537,28 +542,32 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                 // The shorter side comes out of the ring, one difference back, so the
                 // equal-power sum does not comb (S12b). While the ring is still filling
                 // the mix is held at 0 and only the ring is fed.
-                const bool aligning = m_alignFrames > 0 && mixNow < 1.0f;
+                const bool aligning = hasAlignment && mixNow < 1.0f;
                 float aligned[CoreEngine::kMaxChannels] = {0.0f, 0.0f};
                 if (aligning) {
-                    const std::vector<float>& side =
-                        m_alignOutgoing ? m_scratchA : m_scratchB;
-                    const std::size_t readIndex =
-                        (m_alignWrite + m_alignCapacity -
-                         static_cast<std::size_t>(m_alignFrames)) %
-                        m_alignCapacity;
+                    const std::vector<float>& side = delayOutgoing ? m_scratchA : m_scratchB;
+                    // One conditional subtract rather than a modulo per sample: both terms
+                    // are below the capacity, so a single compare wraps them.
+                    std::size_t readIndex = m_alignWrite + m_alignCapacity -
+                                            static_cast<std::size_t>(m_alignFrames);
+                    if (readIndex >= m_alignCapacity) {
+                        readIndex -= m_alignCapacity;
+                    }
                     for (int channel = 0; channel < m_numChannels; ++channel) {
                         const std::size_t at = frameOffset + static_cast<std::size_t>(channel);
                         const std::size_t slot =
                             m_alignWrite * static_cast<std::size_t>(m_numChannels) +
                             static_cast<std::size_t>(channel);
-                        // Read before writing: with a ring exactly the difference long the
-                        // slot being written holds the frame from `difference` ago.
+                        // Read before writing: with a ring exactly the difference long
+                        // the slot being written holds the frame from `difference` ago.
                         aligned[channel] =
                             m_align[readIndex * static_cast<std::size_t>(m_numChannels) +
                                     static_cast<std::size_t>(channel)];
                         m_align[slot] = side[at];
                     }
-                    m_alignWrite = (m_alignWrite + 1) % m_alignCapacity;
+                    if (++m_alignWrite == m_alignCapacity) {
+                        m_alignWrite = 0;
+                    }
                     if (m_ringFrames < m_alignCapacity) {
                         ++m_ringFrames;
                     }
@@ -571,10 +580,10 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                 const CrossfadeGains gains = equalPowerGains(mixNow);
                 for (int channel = 0; channel < m_numChannels; ++channel) {
                     const std::size_t at = frameOffset + static_cast<std::size_t>(channel);
-                    const float a = (aligning && m_alignOutgoing) ? aligned[channel]
-                                                                  : m_scratchA[at];
-                    const float b = (aligning && !m_alignOutgoing) ? aligned[channel]
-                                                                   : m_scratchB[at];
+                    const float a = (aligning && delayOutgoing) ? aligned[channel]
+                                                               : m_scratchA[at];
+                    const float b = (aligning && !delayOutgoing) ? aligned[channel]
+                                                                : m_scratchB[at];
                     output[blockOffset + at] = a * gains.a + b * gains.b;
                 }
             }
