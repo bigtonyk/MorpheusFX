@@ -9,12 +9,13 @@ in section 5, and S11's stress cases are the next.
 
 ## 1. The bounds are the table's, not a copy
 
-A draw reads `ParameterInfo` and nothing else: `minValue`/`maxValue` are the range, and
-`normalisation` decides how that range is travelled. A linear parameter is uniform across its
-values; a logarithmic one is uniform in ratio, which is the travel the host draws for it, so a
-cutoff lands as often near 200 Hz as near 2 kHz rather than crowding at the top. A `Stepped`
-parameter is drawn as one of its whole values - `FilterType` is 0, 1 or 2 and never 1.7 -
-because there is no filter between two designs.
+A draw reads `ParameterInfo` and nothing else, and maps the unit draw through
+`denormaliseParameter()` - the same travel the host's knob uses. `minValue`/`maxValue` are the
+range, and `normalisation` decides how that range is travelled. A linear parameter is uniform
+across its values; a logarithmic one is uniform in ratio, so a cutoff lands as often near 200 Hz
+as near 2 kHz rather than crowding at the top. A `Stepped` parameter is drawn as one of its
+whole values - `FilterType` is 0, 1 or 2 and never 1.7 - because there is no filter between two
+designs.
 
 The three limits D7 names are already in the table, so there is nothing to restate: feedback
 spans -0.9..0.9, both delay times 0..2000 ms, cutoff 20 Hz..20 kHz. A range change in
@@ -40,15 +41,17 @@ unit draw takes the top 24 bits of a word, which a float represents exactly.
 
 ## 3. The module set
 
-The generator draws each of the eight `ModuleType`s at even odds and then repairs the set
-against `validateTopology()` rather than drawing again: an empty set gets `DelayA`, cross
-feedback gets both delays, and an LFO with no delay gets `DelayA`. Each repair is a rule the
-validator states, and the answer is validated afterwards rather than assumed - a rule the repair
-does not know about falls back to `GraphTopology::full()`, which the checks confirm is accepted.
+The generator draws each of the eight `ModuleType`s at even odds and then repairs the set rather
+than drawing again: `repairTopology()` switches on the refusal `validateTopology()` just
+returned and adds the modules that refusal names - `DelayA` for an empty set or a modulating
+LFO, both delays for cross feedback. The repair sits beside the validator in
+`GraphTopology.cpp` and reads its error codes, so a rule added to validation is a case added to
+the repair and the two cannot drift. There is no second statement of the rules, and no set the
+draw never produced.
 
-That fallback is the one path that can hand back a set the generator did not draw. It exists so
-that a future validation rule cannot make the generator return something invalid while the
-validator is being changed in the same commit.
+The repair is total over its input space rather than plausible for a sample:
+`test_graph_repair_finds_a_valid_set()` sweeps all 256 module subsets, checks every repaired set
+validates, and checks a second repair changes nothing.
 
 ## 4. What a patch is
 
@@ -72,20 +75,26 @@ A patch carries no matrix cells: they stay empty, which routes nothing.
 - **Determinism.** Two generators from seed 20260802 draw sixteen identical patches, and the
   next seed up draws a different one.
 - **The table's bounds.** Over 200 patches every drawn value lies inside its `ParameterInfo`
-  range, every stepped value is whole, and every controller id still holds its default. Thirty
-  ids are drawn in all.
-- **The policy, not a list.** `InterpolationPolicy::None` marks exactly the three ids D7 names,
-  and 64 patches leave all three at their defaults.
-- **The topologies.** 500 draws all pass `validateTopology()` and honour the two structural
-  rules directly - cross feedback implies both delays, an LFO implies a delay - reaching at
-  least 16 distinct sets with a widest of four modules or more.
-- **Safety on the engine.** Eight patches are applied to a prepared stereo engine and given a
-  second of a deterministic input each: every sample is finite, the renders are audible, and the
-  worst |out| stays below the engine's own 4.0 clamp rather than being saved by it - a patch
-  that reached the clamp would be one whose gain limits had not held.
+  range and every stepped value is whole. Thirty ids are drawn in all.
+- **The policy, not a list.** `InterpolationPolicy::None` marks exactly the ids D7 names - the
+  check compares the marked set with the named one, id by id - and 64 patches leave all three at
+  their defaults.
+- **The topologies.** 500 draws all pass `validateTopology()` and reach at least 16 distinct
+  sets; the repair they go through is swept over all 256 subsets in `TopologyTest`, so validity
+  is proven rather than sampled.
+- **Safety on the engine.** Eight patches are applied to a prepared stereo engine, alternating
+  which end is heard so both are rendered, and given a second of a deterministic input each:
+  every sample is finite, the renders are audible, and the worst |out| stays below the engine's
+  own 4.0 clamp rather than being saved by it - a patch that reached the clamp would be one
+  whose gain limits had not held.
 - **No allocation.** 512 patches are drawn inside the allocation probe, which counts zero.
 
-`DelayTest` reports 127 `[PASS]` lines and `ALL TESTS PASSED`. Nothing else moved: no parameter
+Every check here can fail: none asserts something the code guarantees by construction, so each
+one names a way the generator could go wrong - a seed that is ignored, a value outside its
+range, a controller id written, a draw that collapses to one set, a patch that clips, a draw
+that allocates.
+
+`DelayTest` reports 128 `[PASS]` lines and `ALL TESTS PASSED`. Nothing else moved: no parameter
 id was added (the host list stays at 65), no state element changed (3057 bytes), and the preset
 schema stays at version 7.
 
