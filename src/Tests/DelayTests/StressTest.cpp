@@ -142,7 +142,8 @@ void test_stress_ceiling_fits_both_budgets() {
     PreparedGraph* graph = pool.beginBuild();
     CHECK(graph != nullptr);
     if (graph != nullptr) {
-        ceiling.applyTo(graph->engine());
+        // The build's set is the full one, so the plan is the same figure the engine uses.
+        CHECK(graph->configure(GraphTopology::full(), ceiling));
         CHECK(graph->engine().getModuleBytes() == plan);
     }
     pool.release();

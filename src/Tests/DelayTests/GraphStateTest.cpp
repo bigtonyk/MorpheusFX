@@ -200,7 +200,9 @@ void test_graph_state_retires_the_replaced_graph() {
     if (reuse == nullptr) {
         return;
     }
-    CHECK(reuse->isPrepared());
+    // A build slot holds a format and no engine (S12a): configure() creates the engine for the
+    // build's own set, so a reused slot cannot carry the previous graph's modules either.
+    CHECK(!reuse->isPrepared());
     CHECK(!reuse->isConfigured());
 
     std::cout << "[PASS] graph state: the replaced graph is retired off the audio "

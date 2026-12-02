@@ -1,9 +1,12 @@
+#include "CoreEngine.h"
 #include "GraphTopology.h"
 #include "TestSupport.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <vector>
 
 namespace {
 
@@ -134,4 +137,129 @@ void test_graph_compatibility_decision() {
     CHECK(MorphFX::validateTopology(GraphTopology{}) == GraphError::NoModules);
 
     std::cout << "[PASS] topology: compatibility picks parameter morph or crossfade\n";
+}
+
+void test_engine_builds_the_set() {
+    constexpr int rate = 48000;
+
+    GraphTopology set;
+    set.add(ModuleType::DelayA);
+    set.add(ModuleType::TapDelay);
+
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(rate, 64, 2, set));
+    CHECK(engine.getTopology() == set);
+    CHECK(engine.hasModule(ModuleType::DelayA));
+    CHECK(!engine.hasModule(ModuleType::DelayB));
+
+    // The bytes are the set's, not the format's: a graph pays for the modules it names.
+    const std::size_t expected = MorphFX::CoreEngine::moduleBytesFor(rate, 2, set);
+    CHECK(expected > 0);
+    CHECK(engine.getModuleBytes() == expected);
+    CHECK(expected < MorphFX::CoreEngine::moduleBytesFor(rate, 2));
+
+    // A set the validator refuses is refused the way an over-budget format is: nothing is
+    // written and the running engine keeps its graph.
+    const std::size_t before = engine.getModuleBytes();
+    CHECK(!engine.prepare(rate, 64, 2, GraphTopology{}));
+    CHECK(engine.isPrepared());
+    CHECK(engine.getModuleBytes() == before);
+    CHECK(engine.getTopology() == set);
+
+    std::cout << "[PASS] topology: the engine builds the set and refuses an invalid one\n";
+}
+
+void test_engine_set_is_heard() {
+    constexpr int rate = 48000;
+    constexpr int block = 2048;
+
+    GraphTopology bothPaths;
+    bothPaths.add(ModuleType::DelayA);
+    bothPaths.add(ModuleType::DelayB);
+
+    GraphTopology aOnly;
+    aOnly.add(ModuleType::DelayA);
+
+    const auto render = [](const GraphTopology& set, float morph) {
+        MorphFX::CoreEngine engine;
+        std::vector<float> buffer(static_cast<std::size_t>(block) * 2, 0.0f);
+        if (!engine.create(rate, block, 2, set)) {
+            return buffer;
+        }
+        engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 10.0f);
+        engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, 20.0f);
+        engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::ModFxLevel, 1.0f);
+        engine.setParameter(MorphFX::ParameterId::EchoFxLevel, 1.0f);
+        engine.setParameter(MorphFX::ParameterId::Mix, 1.0f);
+        engine.setParameter(MorphFX::ParameterId::MorphPosition, morph);
+        buffer[0] = 1.0f;
+        buffer[1] = 1.0f;
+        engine.process(buffer.data(), buffer.data(), block);
+        return buffer;
+    };
+
+    const std::size_t atA = static_cast<std::size_t>(0.010 * rate) * 2;
+    const std::size_t atB = static_cast<std::size_t>(0.020 * rate) * 2;
+
+    // At either end the full set plays that end's path; the graph without B has no B to play.
+    const std::vector<float> fullAtA = render(bothPaths, 0.0f);
+    const std::vector<float> fullAtB = render(bothPaths, 1.0f);
+    const std::vector<float> aAtA = render(aOnly, 0.0f);
+    const std::vector<float> aAtB = render(aOnly, 1.0f);
+    CHECK(std::abs(fullAtA[atA]) > 0.1f);
+    CHECK(std::abs(fullAtB[atB]) > 0.1f);
+    CHECK(std::abs(aAtA[atA]) > 0.1f);
+    CHECK(aAtB[atB] == 0.0f);
+
+    std::cout << "[PASS] topology: an absent path is not built, so it contributes nothing\n";
+}
+
+void test_engine_set_latency() {
+    GraphTopology withPitch;
+    withPitch.add(ModuleType::DelayA);
+    withPitch.add(ModuleType::Pitch);
+
+    GraphTopology withoutPitch;
+    withoutPitch.add(ModuleType::DelayA);
+
+    std::vector<float> block(64 * 2, 0.0f);
+
+    MorphFX::CoreEngine engaged;
+    CHECK(engaged.create(48000, 64, 2, withPitch));
+    engaged.setParameter(MorphFX::ParameterId::PitchLevel, 1.0f);
+    engaged.process(block.data(), block.data(), 64);
+    CHECK(engaged.getLatencySamples() == 2400);
+
+    MorphFX::CoreEngine absent;
+    CHECK(absent.create(48000, 64, 2, withoutPitch));
+    absent.setParameter(MorphFX::ParameterId::PitchLevel, 1.0f);
+    absent.process(block.data(), block.data(), 64);
+    CHECK(absent.getLatencySamples() == 0);
+
+    std::cout << "[PASS] topology: the reported latency follows the shifter's presence\n";
+}
+
+void test_engine_set_budget() {
+    GraphTopology filterOnly;
+    filterOnly.add(ModuleType::Filter);
+    const GraphTopology full = GraphTopology::full();
+
+    // 384 kHz stereo: the two path lines alone cross the ceiling, and a filter-only set holds
+    // no module buffers at all - so the budget answers for the set it is asked about.
+    CHECK(!MorphFX::CoreEngine::fitsBudget(384000, 2, full));
+    CHECK(MorphFX::CoreEngine::fitsBudget(384000, 2, filterOnly));
+    CHECK(MorphFX::CoreEngine::moduleBytesFor(384000, 2, filterOnly) == 0);
+
+    MorphFX::CoreEngine refused;
+    CHECK(!refused.create(384000, 64, 2, full));
+    CHECK(!refused.isPrepared());
+
+    MorphFX::CoreEngine small;
+    CHECK(small.create(384000, 64, 2, filterOnly));
+    CHECK(small.getModuleBytes() == 0);
+
+    std::cout << "[PASS] topology: the memory ceiling is measured per set\n";
 }

@@ -32,6 +32,10 @@ void test_morph_endpoints_reach_the_audio_path();
 // Defined in TopologyTest.cpp.
 void test_graph_topology_validation();
 void test_graph_repair_finds_a_valid_set();
+void test_engine_builds_the_set();
+void test_engine_set_is_heard();
+void test_engine_set_latency();
+void test_engine_set_budget();
 
 // Defined in CrossfadeTest.cpp.
 void test_graph_compatibility_decision();
@@ -65,7 +69,7 @@ void test_resource_bytes_match_the_recorded_figures();
 void test_resource_budget_holds_the_recorded_formats();
 void test_prepare_refusal_keeps_a_running_engine();
 void test_fresh_engine_stays_unprepared_after_a_refusal();
-void test_graph_pool_refuses_a_format_no_slot_can_hold();
+void test_graph_pool_builds_the_graphs_own_set();
 
 // Defined in RandomTest.cpp.
 void test_randomizer_is_deterministic_from_its_seed();
@@ -675,6 +679,10 @@ int main() {
 
     test_graph_topology_validation();
     test_graph_repair_finds_a_valid_set();
+    test_engine_builds_the_set();
+    test_engine_set_is_heard();
+    test_engine_set_latency();
+    test_engine_set_budget();
 
     test_graph_compatibility_decision();
     test_equal_power_crossfade_gains();
@@ -705,7 +713,7 @@ int main() {
     test_resource_budget_holds_the_recorded_formats();
     test_prepare_refusal_keeps_a_running_engine();
     test_fresh_engine_stays_unprepared_after_a_refusal();
-    test_graph_pool_refuses_a_format_no_slot_can_hold();
+    test_graph_pool_builds_the_graphs_own_set();
 
     test_randomizer_is_deterministic_from_its_seed();
     test_randomizer_draws_inside_the_parameter_table();

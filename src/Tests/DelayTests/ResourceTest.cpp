@@ -125,21 +125,34 @@ void test_fresh_engine_stays_unprepared_after_a_refusal() {
                  "output untouched\n";
 }
 
-void test_graph_pool_refuses_a_format_no_slot_can_hold() {
+void test_graph_pool_builds_the_graphs_own_set() {
     GraphStateHandoff pool;
-    CHECK(!pool.prepare(384000, 64, 2));
-    CHECK(pool.active() == nullptr);
-    CHECK(pool.beginBuild() == nullptr);
+
+    // 384 kHz stereo is over the full set's ceiling, and a small set has room to spare: the
+    // pool records the format and the build answers for its own graph (S12a).
+    CHECK(pool.prepare(384000, 64, 2));
+    PreparedGraph* big = pool.beginBuild();
+    CHECK(big != nullptr);
+    if (big != nullptr) {
+        CHECK(!big->configure(GraphTopology::full(), MorphConfiguration{}));
+
+        GraphTopology filterOnly;
+        filterOnly.add(ModuleType::Filter);
+        CHECK(big->configure(filterOnly, MorphConfiguration{}));
+        CHECK(big->isPrepared());
+        CHECK(big->engine().getModuleBytes() == 0);
+    }
+    pool.release();
 
     CHECK(pool.prepare(192000, 64, 2));
     PreparedGraph* graph = pool.beginBuild();
     CHECK(graph != nullptr);
     if (graph != nullptr) {
-        CHECK(graph->isPrepared());
+        CHECK(graph->configure(GraphTopology::full(), MorphConfiguration{}));
         CHECK(graph->engine().getModuleBytes() == CoreEngine::moduleBytesFor(192000, 2));
     }
     pool.release();
 
-    std::cout << "[PASS] resources: the graph pool refused 384 kHz stereo, where no slot could "
-                 "ever hold a graph, and built one at 192 kHz\n";
+    std::cout << "[PASS] resources: the pool builds each graph's own set - 384 kHz takes a "
+                 "filter-only graph and refuses the full one\n";
 }

@@ -801,6 +801,125 @@ int main()
               "a missing file is refused with a reason");
     }
 
+    // The module set per end (schema version 9, S12a). A document names its modules, one list per
+    // end, in ModuleType order, and the pair it names is the graph the engine builds.
+    {
+        const juce::var setsDoc = documentFrom(processor.presetAsJson());
+        const juce::var sets = setsDoc.getProperty("modules", {});
+        check(sets.isObject(), "the document carries the module sets");
+        const juce::var listA = sets.getProperty("a", {});
+        const juce::var listB = sets.getProperty("b", {});
+        check(listA.isArray() && listB.isArray() &&
+                  listA.getArray()->size() == static_cast<int>(MorphFX::kModuleCount) &&
+                  listB.getArray()->size() == static_cast<int>(MorphFX::kModuleCount),
+              "an untouched pair carries every module at both ends");
+        check(listA.isArray() && listA.getArray()->getReference(0).toString() == "delayA" &&
+                  listA.getArray()->getReference(MorphFX::kModuleCount - 1).toString() ==
+                      "pitch",
+              "the names are written in ModuleType order");
+
+        // Two different sets round-trip as the names they were written with.
+        const juce::var differing = documentFrom(processor.presetAsJson());
+        auto* modules = new juce::DynamicObject();
+        juce::Array<juce::var> namesA{"delayA", "filter"};
+        juce::Array<juce::var> namesB{"delayA", "delayB", "reverb"};
+        modules->setProperty("a", juce::var(namesA));
+        modules->setProperty("b", juce::var(namesB));
+        differing.getDynamicObject()->setProperty("modules", juce::var(modules));
+
+        juce::String setError;
+        check(processor.applyPresetJson(juce::JSON::toString(differing), setError),
+              "a document with two different module sets loads" +
+                  (setError.isEmpty() ? juce::String() : ": " + setError));
+
+        const juce::var reExported = documentFrom(processor.presetAsJson());
+        const juce::var exportedSets = reExported.getProperty("modules", {});
+        check(exportedSets.getProperty("a", {}).isArray() &&
+                  exportedSets.getProperty("a", {}).getArray()->size() == 2 &&
+                  exportedSets.getProperty("a", {})
+                          .getArray()
+                          ->getReference(1)
+                          .toString() == "filter" &&
+                  exportedSets.getProperty("b", {}).getArray()->size() == 3,
+              "the two sets export as the names they were imported with");
+
+        // A version-8 document carried none, and the pair it described had every module.
+        const juce::var legacy = documentFrom(processor.presetAsJson());
+        auto* legacyObject = legacy.getDynamicObject();
+        legacyObject->setProperty("version", 8);
+        legacyObject->removeProperty("modules");
+        juce::String legacyError;
+        check(processor.applyPresetJson(juce::JSON::toString(legacy), legacyError),
+              "a version-8 document loads without module sets" +
+                  (legacyError.isEmpty() ? juce::String() : ": " + legacyError));
+        const juce::var afterLegacy = documentFrom(processor.presetAsJson());
+        check(afterLegacy.getProperty("modules", {})
+                          .getProperty("a", {})
+                          .getArray()
+                          ->size() == static_cast<int>(MorphFX::kModuleCount) &&
+                  afterLegacy.getProperty("modules", {})
+                          .getProperty("b", {})
+                          .getArray()
+                          ->size() == static_cast<int>(MorphFX::kModuleCount),
+              "a version-8 document means the full set at both ends");
+
+        const auto refusedSet = [&processor, &check](juce::Array<juce::var> names,
+                                                     const juce::String& what) {
+            const juce::var doc = documentFrom(processor.presetAsJson());
+            auto* mods = new juce::DynamicObject();
+            mods->setProperty("a", juce::var(names));
+            mods->setProperty("b", juce::var(names));
+            doc.getDynamicObject()->setProperty("modules", juce::var(mods));
+            juce::String reason;
+            check(!processor.applyPresetJson(juce::JSON::toString(doc), reason) &&
+                      reason.contains("modules"),
+                  what);
+        };
+        refusedSet(juce::Array<juce::var>{"delayA", "mixer"},
+                   "a name this build does not know is refused");
+        refusedSet(juce::Array<juce::var>{"delayA", "delayA"},
+                   "a repeated module is refused");
+        refusedSet(juce::Array<juce::var>{}, "an empty set is refused");
+        refusedSet(juce::Array<juce::var>{"crossFeedback"},
+                   "cross feedback without both delays is refused");
+    }
+
+    // The adapter's running graph is the set the position names, and it is chosen when the
+    // engine is created (S12a): a move or a load does not rebuild it, which is the gap S12b's
+    // crossfade closes.
+    {
+        const juce::var doc = documentFrom(processor.presetAsJson());
+        auto* modules = new juce::DynamicObject();
+        juce::Array<juce::var> namesA{"delayA", "filter"};
+        juce::Array<juce::var> namesB{"delayA", "delayB", "reverb"};
+        modules->setProperty("a", juce::var(namesA));
+        modules->setProperty("b", juce::var(namesB));
+        doc.getDynamicObject()->setProperty("modules", juce::var(modules));
+        juce::String reason;
+        check(processor.applyPresetJson(juce::JSON::toString(doc), reason),
+              "the sets load before the engine is created");
+
+        writeMorph(processor, MorphFX::ParameterId::MorphPosition, 0.0f);
+        processor.prepareToPlay(48000.0, 480);
+        const MorphFX::CoreEngine& engine = processor.getEngine();
+        check(engine.getTopology() == processor.getMorphController().getTopologyA(),
+              "the prepared engine builds the end the position names");
+        check(engine.getModuleBytes() ==
+                  MorphFX::CoreEngine::moduleBytesFor(48000, 2,
+                                                      processor.getMorphController().getTopologyA()),
+              "the prepared engine's bytes are that set's");
+
+        // A move while audio runs changes values, not the graph.
+        writeMorph(processor, MorphFX::ParameterId::MorphPosition, 1.0f);
+        check(engine.getTopology() == processor.getMorphController().getTopologyA(),
+              "a move does not rebuild the running set");
+
+        processor.prepareToPlay(48000.0, 480);
+        check(processor.getEngine().getTopology() ==
+                  processor.getMorphController().getTopologyB(),
+              "the next prepare builds the set the new position names");
+    }
+
     // The schema document's example is a preset like any other, so it is read from the source
     // tree and imported: "the example is valid" is then a measurement, not an inspection. This
     // is the last check because it applies the example's values.
