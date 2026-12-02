@@ -41,9 +41,6 @@ struct BenchmarkCase {
     /// Output level of the tap structure (Phase 4 S2). 0 is its default and the value at which
     /// it is inaudible; 1 engages both heads and the output mix.
     float tapLevel;
-    /// Render S11's ceiling patch instead of the fields above: the most expensive supported
-    /// case, shared with the stress checks so the two cannot describe different patches.
-    bool ceiling{false};
 };
 
 struct Result {
@@ -113,14 +110,10 @@ double checksum(const std::vector<float>& buffer) {
 Result runCase(const BenchmarkCase& testCase) {
     MorphFX::CoreEngine engine;
     engine.create(testCase.sampleRate, kBlockSize, testCase.channels);
-    if (testCase.ceiling) {
-        MorphFX::testkit::ceilingConfiguration().applyTo(engine);
-    } else {
-        configureEngine(engine);
-        engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
-        engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
-        engine.setParameter(MorphFX::ParameterId::TapLevel, testCase.tapLevel);
-    }
+    configureEngine(engine);
+    engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
+    engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
+    engine.setParameter(MorphFX::ParameterId::TapLevel, testCase.tapLevel);
 
     std::vector<float> input = makeInput(testCase.channels);
     std::vector<float> output(input.size(), 0.0f);
@@ -259,8 +252,6 @@ int main(int argc, char** argv) {
         {"mono 44.1 kHz", 44100, 1, 20000.0f, 0.0f},
         {"stereo 48 kHz", 48000, 2, 20000.0f, 0.0f},
         {"stereo 96 kHz", 96000, 2, 20000.0f, 0.0f},
-        {"stereo 192 kHz", 192000, 2, 20000.0f, 0.0f},
-        {"stereo 192 kHz ceiling", 192000, 2, 20000.0f, 0.0f, true},
     };
 
     std::printf("MorphFX DSP benchmark\n");

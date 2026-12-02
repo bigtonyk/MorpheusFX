@@ -55,6 +55,74 @@ std::vector<float> noiseBlock() {
 
 } // namespace
 
+void test_stress_patch_is_the_ceiling() {
+    const MorphConfiguration ceiling = testkit::ceilingConfiguration();
+    CoreEngine engine;
+    CHECK(engine.create(48000, kBlock, kCeilingChannels));
+    ceiling.applyTo(engine);
+
+    // Read the patch back through the engine, so this is about what the render will use rather
+    // than about a value the builder just wrote. The four controls whose hard end is the bottom
+    // of the range are the cutoffs: at their top each filter is a bypass.
+    int driven = 0;
+    int wrongEnds = 0;
+    int wrongTargets = 0;
+    for (std::uint32_t id = 0; id < kParameterCount; ++id) {
+        const auto parameterId = static_cast<ParameterId>(id);
+        const ParameterInfo* info = getParameterInfo(parameterId);
+        if (info == nullptr || info->interpolation == InterpolationPolicy::None) {
+            continue;
+        }
+        const bool darkEnd = parameterId == ParameterId::FilterCutoffHz ||
+                             parameterId == ParameterId::FeedbackToneA ||
+                             parameterId == ParameterId::FeedbackToneB ||
+                             parameterId == ParameterId::ReverbDampingHz;
+        ++driven;
+        const float requested = ceiling.get(parameterId);
+        if (requested != (darkEnd ? info->minValue : info->maxValue)) {
+            ++wrongEnds;
+        }
+
+        // The cross gain is the one control the engine owns: setParameter() runs it through
+        // limitCrossGain() on the way in, so the render uses the limiter's answer, not the
+        // patch's request. Both are checked below; every other target is the patch's own value.
+        if (parameterId != ParameterId::CrossFeedback && engine.getParameter(parameterId) !=
+                                                             requested) {
+            ++wrongTargets;
+        }
+    }
+
+    // Every parameter the controller does not own has to be given an end deliberately, so the
+    // count is pinned: a new id makes this fail until someone decides what its ceiling is.
+    CHECK(driven == 30);
+    CHECK(wrongEnds == 0);
+    CHECK(wrongTargets == 0);
+
+    // Both paths at 0.9 leave 0.05 of room in the loop, and 0.05 is what the render uses. That
+    // is the bounded-feedback rule doing its job rather than the patch failing, and pinning the
+    // answer keeps the measured case the same patch it describes. The tolerance is float
+    // subtraction's, not the rule's: 0.95 - 0.9 is not exactly 0.05 in single precision.
+    CHECK(ceiling.get(ParameterId::CrossFeedback) ==
+          getParameterInfo(ParameterId::CrossFeedback)->maxValue);
+    CHECK_NEAR(engine.getParameter(ParameterId::CrossFeedback), 0.05f, 1e-6f);
+
+    int fullCells = 0;
+    for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
+        for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
+             ++destination) {
+            if (engine.getMatrixCell(source, destination) == kMatrixWeightMax) {
+                ++fullCells;
+            }
+        }
+    }
+    CHECK(fullCells == static_cast<int>(kMatrixCellCount));
+    CHECK_NEAR(engine.getParameter(ParameterId::MorphPosition), 0.5f, 1e-6f);
+
+    std::cout << "[PASS] stress: the ceiling patch drives " << driven
+              << " parameters to their hard end through the engine, all "
+              << kMatrixCellCount << " matrix cells at +100\n";
+}
+
 void test_stress_ceiling_fits_both_budgets() {
     const MorphConfiguration ceiling = testkit::ceilingConfiguration();
     const std::size_t plan = CoreEngine::moduleBytesFor(kCeilingRate, kCeilingChannels);
@@ -114,14 +182,19 @@ void test_stress_ceiling_does_not_grow() {
         peaks[second] = std::max(peaks[second], peakOf(output));
     }
 
+    // A patch that produced no return at all would pass a growth check on its own, so the
+    // return has to be there before its size says anything. The second return is then required
+    // to be strictly quieter: the loop has 0.9 of feedback and a 200 Hz damper in it, so equal
+    // peaks would mean the loop had lost its loss.
     CHECK(finite);
-    CHECK(peaks[4] <= peaks[2] * 1.02f + 1e-6f);
+    CHECK(peaks[2] > 0.01f);
+    CHECK(peaks[4] < peaks[2]);
 
     std::cout << "[PASS] stress: the ceiling patch's returns peak at " << peaks[2] << " then "
               << peaks[4] << " (seconds 3 and 5), all samples finite\n";
 }
 
-void test_stress_drawn_patches_stay_inside_the_ceiling() {
+void test_stress_drawn_patches_stay_finite_and_allocation_free() {
     CoreEngine engine;
     CHECK(engine.create(kCeilingRate, kBlock, kCeilingChannels));
 
@@ -165,21 +238,33 @@ void test_stress_ceiling_transition_makes_no_allocations() {
     CHECK(fade.outgoingGraph() != nullptr);
     fade.setMix(0.5f);
 
+    // The patch is wet-only and its delays are two seconds long, so the pair is silent until
+    // the tap's first head at 500 ms. Render past it: 64 blocks earlier, a silent pair would
+    // satisfy finiteness and the allocation count while proving nothing about the mix.
+    const int blocks = kCeilingRate / (2 * kBlock) + 30;
     const std::vector<float> input = noiseBlock();
     std::vector<float> output(input.size(), 0.0f);
+    float peak = 0.0f;
+    bool finite = true;
     test::beginAllocationProbe();
-    for (int block = 0; block < 64; ++block) {
+    for (int block = 0; block < blocks; ++block) {
         fade.process(input.data(), output.data(), kBlock);
+        peak = std::max(peak, peakOf(output));
+        finite = finite && allFinite(output);
     }
     const std::size_t allocations = test::endAllocationProbe();
 
+    // Only an order of magnitude above the floor: the patch's band-pass sits at 20 Hz, so the
+    // tap's first head arrives at about -40 dBFS. The floor separates a quiet pair from a
+    // silent one, which is all it is for.
+    CHECK(peak > 0.001f);
     CHECK(allocations == 0);
-    CHECK(allFinite(output));
+    CHECK(finite);
     CHECK_NEAR(fade.getMix(), 0.5f, 1e-6f);
     fade.release();
 
     std::cout << "[PASS] stress: a dual-graph transition at the ceiling made " << allocations
-              << " allocations over 64 blocks, with "
+              << " allocations over " << blocks << " blocks (peak " << peak << "), with "
               << (CoreEngine::kTransitionBudgetBytes -
                   2 * CoreEngine::moduleBytesFor(kCeilingRate, kCeilingChannels))
               << " bytes left in the pair's ceiling\n";

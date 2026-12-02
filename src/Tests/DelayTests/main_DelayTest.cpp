@@ -76,9 +76,10 @@ void test_random_patches_stay_bounded_on_the_engine();
 void test_randomizer_makes_no_allocations();
 
 // Defined in StressTest.cpp.
+void test_stress_patch_is_the_ceiling();
 void test_stress_ceiling_fits_both_budgets();
 void test_stress_ceiling_does_not_grow();
-void test_stress_drawn_patches_stay_inside_the_ceiling();
+void test_stress_drawn_patches_stay_finite_and_allocation_free();
 void test_stress_ceiling_transition_makes_no_allocations();
 
 // Defined in ParameterTest.cpp.
@@ -713,9 +714,10 @@ int main() {
     test_random_patches_stay_bounded_on_the_engine();
     test_randomizer_makes_no_allocations();
 
+    test_stress_patch_is_the_ceiling();
     test_stress_ceiling_fits_both_budgets();
     test_stress_ceiling_does_not_grow();
-    test_stress_drawn_patches_stay_inside_the_ceiling();
+    test_stress_drawn_patches_stay_finite_and_allocation_free();
     test_stress_ceiling_transition_makes_no_allocations();
 
     if (g_testFailures == 0) {
