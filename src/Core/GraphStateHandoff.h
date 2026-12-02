@@ -13,20 +13,14 @@ namespace MorphFX {
 ///
 /// Holds its engine, the configuration written into it and the topology it was
 /// validated against, so "the state of a graph" is one object that can be built,
-/// published and retired as a unit. prepare(), configure() and retire() all
-/// allocate or free: none of them may run on the audio thread. Once prepared
-/// and configured, the audio thread only calls engine().process().
+/// published and retired as a unit. configure() and retire() allocate or free:
+/// neither may run on the audio thread. Once configured, the audio thread only
+/// calls engine().process().
 class PreparedGraph {
 public:
     PreparedGraph() = default;
     PreparedGraph(const PreparedGraph&) = delete;
     PreparedGraph& operator=(const PreparedGraph&) = delete;
-
-    /// @brief Allocate the engine. Starts from an empty state: a reused slot
-    ///        must not inherit DSP state from the graph it replaces.
-    /// @return true when the engine is ready to process; false for a format over
-    ///         the engine's memory budget as well as for an allocation failure
-    bool prepare(int sampleRate, int blockSize, int numChannels);
 
     /// @brief Record the format to build at, without allocating.
     ///
@@ -103,9 +97,13 @@ public:
     /// Slots in the pool. Each is a 2-bit index in m_state, so 3 is the ceiling.
     static constexpr int kSlotCount = 2;
 
-    /// @brief Record the audio format and empty both slots. Allocates: call from
+    /// @brief Record the audio format and empty both slots. Frees: call from
     ///        prepare, never from process.
-    /// @return false for an unsupported format, or one over the engine's memory budget
+    ///
+    /// The format is recorded rather than judged (S12a): the memory ceiling belongs to a set,
+    /// so a small graph may play a format the full one refuses. Each build answers for its own
+    /// set in configure().
+    /// @return false for an unsupported format
     bool prepare(int sampleRate, int blockSize, int numChannels);
 
     /// @brief Free both slots. Call with the audio thread stopped.

@@ -2,25 +2,6 @@
 
 namespace MorphFX {
 
-bool PreparedGraph::prepare(int sampleRate, int blockSize, int numChannels) {
-    m_topology = GraphTopology{};
-    m_configuration = MorphConfiguration{};
-    m_configured = false;
-    m_sampleRate = sampleRate;
-    m_blockSize = blockSize;
-    m_numChannels = numChannels;
-    // The pool's own format check is the full set's (a slot can be asked for any graph); the
-    // set a build uses re-creates the engine in configure(), where the set is known (S12a).
-    m_prepared = m_engine.create(sampleRate, blockSize, numChannels);
-    if (m_prepared) {
-        // create() initialises the delay lines and filter, but clearing here
-        // makes "a rebuilt slot starts from silence" a property of this class
-        // rather than of the modules' initialise() implementations.
-        m_engine.reset();
-    }
-    return m_prepared;
-}
-
 bool PreparedGraph::setFormat(int sampleRate, int blockSize, int numChannels) {
     if (sampleRate <= 0 || blockSize <= 0 || numChannels <= 0 ||
         numChannels > CoreEngine::kMaxChannels) {
@@ -37,14 +18,11 @@ bool PreparedGraph::configure(const GraphTopology& topology,
     if (m_sampleRate <= 0 || m_blockSize <= 0 || m_numChannels <= 0) {
         return false;
     }
-    if (validateTopology(topology) != GraphError::None) {
-        return false;
-    }
 
     // The set is what the engine builds, not a label it stores (S12a): the engine is created
     // here, on the control thread, before the configuration is written, so the slot allocates
-    // exactly the graph's modules. A set the format cannot hold - or one over the budget -
-    // leaves the slot as it was.
+    // exactly the graph's modules. The engine refuses an invalid set, or one the format cannot
+    // hold, before anything is written, so a refused configuration leaves the slot as it was.
     if (!m_engine.prepare(m_sampleRate, m_blockSize, m_numChannels, topology)) {
         return false;
     }
@@ -76,10 +54,8 @@ bool GraphStateHandoff::prepare(int sampleRate, int blockSize, int numChannels) 
         return false;
     }
 
-    // The format is recorded, not judged (S12a): the ceiling belongs to a set, so a small graph
-    // may play a format the full one refuses. Each build answers for its own set - a slot's
-    // configure() re-creates the engine with it - and a set that does not fit is refused there,
-    // where the pool can still hold the graph it already has.
+    // The format is recorded, not judged (S12a): the ceiling belongs to a set, so each build
+    // answers for its own in configure(). release() frees what a previous format left behind.
     release();
     m_sampleRate = sampleRate;
     m_blockSize = blockSize;

@@ -63,6 +63,15 @@ float sanitize(float value) {
     return std::clamp(value, -kOutputCeiling, kOutputCeiling);
 }
 
+/// @brief Give an absent module's buffers back.
+///
+/// No module has a release(): its buffers live as long as the object, so replacing it with a
+/// fresh one is how a set that leaves the module out frees the memory (S12a).
+template <typename Module>
+void dropModule(std::unique_ptr<Module>& module) {
+    module = std::make_unique<Module>();
+}
+
 } // namespace
 
 CoreEngine::CoreEngine()
@@ -174,15 +183,13 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_delayA->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
         m_delayA->setDelayTime(delayA);
     } else {
-        // No module has a release(): its buffer lives as long as the object, so an absent
-        // module is replaced by a fresh one and the old buffer goes with it.
-        m_delayA = std::make_unique<DelayLine>();
+        dropModule(m_delayA);
     }
     if (m_topology.has(ModuleType::DelayB)) {
         m_delayB->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
         m_delayB->setDelayTime(delayB);
     } else {
-        m_delayB = std::make_unique<DelayLine>();
+        dropModule(m_delayB);
     }
 
     // The tap line is shorter than the two main paths, which is what keeps the third
@@ -190,7 +197,7 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     if (m_topology.has(ModuleType::TapDelay)) {
         m_tapDelay->initialize(m_sampleRate, kMaxTapDelayMs, m_numChannels);
     } else {
-        m_tapDelay = std::make_unique<DelayLine>();
+        dropModule(m_tapDelay);
     }
 
     if (m_topology.has(ModuleType::Lfo)) {
@@ -199,10 +206,9 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_lfo2->initialize(m_sampleRate);
         m_lfo2->setFrequency(getParameter(ParameterId::Lfo2FrequencyHz));
     } else {
-        // An absent oscillator routes nothing: the matrix's LFO rows must not read a stale
-        // last output from a set that had one.
-        m_lfo = std::make_unique<LFO>();
-        m_lfo2 = std::make_unique<LFO>();
+        // An absent oscillator routes nothing: the matrix's LFO rows must not read a stale last
+        // output from a set that had one. Its phase is re-initialised when a later set includes
+        // it, so the object itself holds nothing worth clearing.
         m_lfoValue = 0.0f;
         m_lfo2Value = 0.0f;
     }
@@ -216,8 +222,6 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_appliedFilterType =
             static_cast<int>(std::lround(getParameter(ParameterId::FilterType)));
         m_filter->setType(m_appliedFilterType);
-    } else {
-        m_filter = std::make_unique<Filter>();
     }
 
     // The reverb's lines are allocated here with the rest, at their own lengths. Its controls
@@ -227,7 +231,7 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_reverb->setDecaySeconds(getParameter(ParameterId::ReverbDecayS));
         m_reverb->setDampingCutoff(getParameter(ParameterId::ReverbDampingHz));
     } else {
-        m_reverb = std::make_unique<ReverbNetwork>();
+        dropModule(m_reverb);
     }
     m_reverbWasActive = false;
 
@@ -238,7 +242,7 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_pitch->setSemitones(getParameter(ParameterId::PitchSemitones));
         m_pitch->setLevel(getParameter(ParameterId::PitchLevel));
     } else {
-        m_pitch = std::make_unique<PitchShifter>();
+        dropModule(m_pitch);
     }
     // The prepared figure, so prepareToPlay can report it before the first block runs. An absent
     // shifter reports no latency, which is what PDC has to see.
@@ -490,7 +494,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     for (int start = 0; start < numFrames; start += kControlBlockFrames) {
         const int frames = std::min(kControlBlockFrames, numFrames - start);
 
-            // Cutoff and resonance drive biquad coefficients, so they are resolved
+        // Cutoff and resonance drive biquad coefficients, so they are resolved
         // once per control block and then applied to that sub-block.
         const float cutoff = m_smoothers[slotCutoff].advance(frames);
         const float resonance = m_smoothers[slotResonance].advance(frames);
@@ -754,27 +758,29 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 }
 
 void CoreEngine::reset() {
-    // State lives in the set's modules; an absent one has nothing to clear.
-    if (m_delayA && m_topology.has(ModuleType::DelayA)) {
+    // State lives in the set's modules; an absent one was never called, so it has nothing to
+    // clear. Every member is non-null whatever the set - prepare() keeps one object per module,
+    // replacing only the ones a set leaves out - so no null check is owed here.
+    if (hasModule(ModuleType::DelayA)) {
         m_delayA->reset();
     }
-    if (m_delayB && m_topology.has(ModuleType::DelayB)) {
+    if (hasModule(ModuleType::DelayB)) {
         m_delayB->reset();
     }
-    if (m_tapDelay && m_topology.has(ModuleType::TapDelay)) {
+    if (hasModule(ModuleType::TapDelay)) {
         m_tapDelay->reset();
     }
-    if (m_lfo && m_topology.has(ModuleType::Lfo)) {
+    if (hasModule(ModuleType::Lfo)) {
         m_lfo->reset();
         m_lfo2->reset();
     }
-    if (m_filter && m_topology.has(ModuleType::Filter)) {
+    if (hasModule(ModuleType::Filter)) {
         m_filter->reset();
     }
-    if (m_reverb && m_topology.has(ModuleType::Reverb)) {
+    if (hasModule(ModuleType::Reverb)) {
         m_reverb->reset();
     }
-    if (m_pitch && m_topology.has(ModuleType::Pitch)) {
+    if (hasModule(ModuleType::Pitch)) {
         m_pitch->reset();
     }
     m_reverbWasActive = false;
@@ -827,15 +833,11 @@ float CoreEngine::getParameter(ParameterId id) const {
 }
 
 std::size_t CoreEngine::getReverbBufferBytes() const {
-    return (m_reverb != nullptr && m_topology.has(ModuleType::Reverb))
-               ? m_reverb->getBufferBytes()
-               : 0;
+    return hasModule(ModuleType::Reverb) ? m_reverb->getBufferBytes() : 0;
 }
 
 std::size_t CoreEngine::getPitchBufferBytes() const {
-    return (m_pitch != nullptr && m_topology.has(ModuleType::Pitch))
-               ? m_pitch->getBufferBytes()
-               : 0;
+    return hasModule(ModuleType::Pitch) ? m_pitch->getBufferBytes() : 0;
 }
 
 int CoreEngine::getLatencySamples() const {

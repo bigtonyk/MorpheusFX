@@ -152,18 +152,14 @@ bool GraphCrossfade::beginChange(const GraphTopology& topology,
     if (m_pool.hasPending()) {
         return false;
     }
-    // Checked here so the build slot is never left reserved by a refused
-    // configuration: configure() only fails for an invalid topology or an
-    // unprepared engine, and the engine comes from beginBuild().
-    if (validateTopology(topology) != GraphError::None) {
-        return false;
-    }
 
     PreparedGraph* const graph = m_pool.beginBuild();
     if (graph == nullptr) {
         return false;
     }
 
+    // configure() refuses an invalid set, or one this format cannot hold, before it allocates;
+    // abandoning the slot is all a refused change leaves to clean up.
     if (!graph->configure(topology, configuration) || !m_pool.publish(graph)) {
         m_pool.abandonBuild();
         return false;
