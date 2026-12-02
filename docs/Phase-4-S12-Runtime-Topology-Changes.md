@@ -182,7 +182,8 @@ carries the alignment ring and reports the pair's figure for the fade's length; 
 
 The checks in section 5 live where they are cheapest to read: the pair's timing, alignment,
 allocation, power and serviced retirement in `src/Tests/DelayTests/CrossfadeTest.cpp`, and the
-call site - equal ends, a crossing, a refused set with its single log line and a
-bit-identical render, and the unchanged host surface - in `adapter/Tests/PresetCheck.cpp`.
+call site - equal ends, a crossing, a refused set with its single log line and a bit-identical
+render, the unchanged host surface, and the timer's first tick with the loop pumped - in
+`adapter/Tests/PresetCheck.cpp`.
 The completion report's second limitation is retired with them but for the ear on the
 transition, which that report still records as untested.
