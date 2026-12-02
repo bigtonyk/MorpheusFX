@@ -574,6 +574,104 @@ int main()
         check(separateLists, "no Modern id is also a Classic program parameter");
     }
 
+    // Phase 4 S13: the set chooser on the Modern page. Eight toggles per end bound to the
+    // engine's module set rather than to parameters, each end's bytes against the engine
+    // budget and the pair's against the transition budget, and a refused press that leaves
+    // the set where it was.
+    {
+        PluginProcessor chooser;
+        PluginEditor editor(chooser);
+        auto* const page = editor.findChildWithID("modernPageArea");
+        const auto onPage = [page](const juce::String& id) -> juce::Component* {
+            return page != nullptr ? page->findChildWithID(id) : nullptr;
+        };
+
+        bool everyModule = page != nullptr;
+        for (const char* side : {"A", "B"})
+        {
+            for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+            {
+                const auto module = static_cast<MorphFX::ModuleType>(i);
+                everyModule =
+                    everyModule && dynamic_cast<juce::ToggleButton*>(
+                                       onPage(juce::String("module") + side + "_" +
+                                              MorphFX::moduleName(module))) != nullptr;
+            }
+        }
+        check(everyModule, "every module has a toggle on both ends");
+
+        // A press removes the module from that end's set, and only from that end's.
+        auto* const tapB = dynamic_cast<juce::ToggleButton*>(onPage("moduleB_tapDelay"));
+        if (tapB != nullptr)
+        {
+            tapB->setToggleState(false, juce::sendNotification);
+        }
+        const MorphFX::GraphTopology afterTapB = chooser.getMorphController().getTopologyB();
+        check(tapB != nullptr && !afterTapB.has(MorphFX::ModuleType::TapDelay) &&
+                  chooser.getMorphController().getTopologyA().has(
+                      MorphFX::ModuleType::TapDelay),
+              "a toggle removes its module from that end's set");
+
+        // The figures are the engine's arithmetic at the prepared format, not a second one
+        // computed in the editor. Nothing has prepared this processor, so the page names the
+        // processor's default: 44.1 kHz stereo.
+        auto* const figureB = dynamic_cast<juce::Label*>(onPage("moduleFigureB"));
+        auto* const pairFigure = dynamic_cast<juce::Label*>(onPage("moduleFigurePair"));
+        const std::size_t bytesA = MorphFX::CoreEngine::moduleBytesFor(
+            44100, 2, chooser.getMorphController().getTopologyA());
+        const std::size_t bytesB = MorphFX::CoreEngine::moduleBytesFor(
+            44100, 2, chooser.getMorphController().getTopologyB());
+        const auto bytesText = [](std::size_t bytes) {
+            return juce::String(static_cast<juce::int64>(bytes));
+        };
+        check(figureB != nullptr && figureB->getText().contains(bytesText(bytesB)) &&
+                  figureB->getText().contains(
+                      bytesText(MorphFX::CoreEngine::kEngineBudgetBytes)) &&
+                  figureB->getText().contains("44.1 kHz stereo"),
+              "an end's figure is its bytes against the engine budget");
+        check(pairFigure != nullptr &&
+                  pairFigure->getText().contains(bytesText(bytesA + bytesB)) &&
+                  pairFigure->getText().contains(
+                      bytesText(MorphFX::CoreEngine::kTransitionBudgetBytes)),
+              "the pair's figure is both ends against the transition budget");
+
+        // The figure follows the prepared format, which is why it names it: a second
+        // arithmetic in the editor would agree with 44.1 kHz stereo and drift here. The rate
+        // is a host setting, not a prepareToPlay argument, so the test sets it the way a host
+        // does before asking the processor to prepare.
+        PluginProcessor prepared;
+        prepared.setRateAndBufferSizeDetails(192000.0, 256);
+        prepared.prepareToPlay(192000.0, 256);
+        PluginEditor preparedEditor(prepared);
+        auto* const preparedPage = preparedEditor.findChildWithID("modernPageArea");
+        auto* const preparedFigure =
+            preparedPage != nullptr
+                ? dynamic_cast<juce::Label*>(preparedPage->findChildWithID("moduleFigureA"))
+                : nullptr;
+        const std::size_t bytes192 = MorphFX::CoreEngine::moduleBytesFor(
+            192000, 2, prepared.getMorphController().getTopologyA());
+        check(preparedFigure != nullptr &&
+                  preparedFigure->getText().contains(bytesText(bytes192)) &&
+                  preparedFigure->getText().contains("192 kHz stereo"),
+              "the figure follows the prepared format");
+
+        // Cross feedback without both delays is the validator's rule, and it is the chooser's
+        // reason too: the set does not move and the toggle goes back.
+        const MorphFX::GraphTopology beforeRefusal =
+            chooser.getMorphController().getTopologyB();
+        auto* const delayA = dynamic_cast<juce::ToggleButton*>(onPage("moduleB_delayA"));
+        if (delayA != nullptr)
+        {
+            delayA->setToggleState(false, juce::sendNotification);
+        }
+        check(delayA != nullptr && delayA->getToggleState(),
+              "a refused press puts its toggle back");
+        check(chooser.getMorphController().getTopologyB() == beforeRefusal,
+              "a refused press leaves the set where it was");
+        check(figureB != nullptr && figureB->getText().contains("both delays"),
+              "the refusal is shown where the figure was");
+    }
+
     // The filter type is a Modern id like any other: it reaches the engine at both morph ends,
     // and being stepped, a morph takes the nearer end rather than averaging two filters into
     // one that does not exist.

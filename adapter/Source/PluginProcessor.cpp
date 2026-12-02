@@ -1796,6 +1796,30 @@ int PluginProcessor::getMatrixCell(char side, std::uint32_t source,
     return grid.get(source, destination);
 }
 
+bool PluginProcessor::setModuleSet(char side, const MorphFX::GraphTopology& set)
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return false;
+    }
+
+    if (which == 0)
+    {
+        m_morph.setTopologyA(set);
+    }
+    else
+    {
+        m_morph.setTopologyB(set);
+    }
+
+    // The set is program data, so no parameter change tells the host to save it: this is the
+    // flag that makes a project save carry a set edit made in the editor.
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+    return true;
+}
+
 void PluginProcessor::pushMatrixIntoConfigurations()
 {
     m_configA.matrix = m_matrixA;

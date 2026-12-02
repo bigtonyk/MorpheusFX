@@ -380,6 +380,16 @@ public:
     /// @return one end's cell in percent; 0 for a side or slot outside the grid
     int getMatrixCell(char side, std::uint32_t source, std::uint32_t destination) const;
 
+    /// @brief Choose one end's module set: the modules the engine builds for that end (S13).
+    ///
+    /// A set is program data rather than a parameter, like the matrix, so this is the path an
+    /// edit takes and the call that makes a project save keep it. The caller validates first:
+    /// the editor asks the validator and the budget so it can show the reason, and this writes
+    /// what it is given, so the page and the sound cannot disagree about why a set was refused.
+    /// @param side 'a' or 'b'
+    /// @return false for a side other than 'a'/'b' (nothing changes)
+    bool setModuleSet(char side, const MorphFX::GraphTopology& set);
+
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
     ///        effect, and "provisional" for a slot still playing the handoff's seeds. A slot

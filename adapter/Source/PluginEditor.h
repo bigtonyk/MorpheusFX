@@ -41,8 +41,7 @@ public:
     void refreshPanelHeadings();
 
 private:
-    /// Which surface the panels' area shows. The pages are one-of-three, so the selector's
-    /// buttons are exclusive by state rather than by a radio group (see buildPageSelector).
+    /// Which surface the panels' area shows: one of the three at a time (S13).
     enum class Page { classic, matrix, modern };
 
     /// Keeps the program box in step with a program change made anywhere else, such as
@@ -129,9 +128,12 @@ private:
     ///        kModernParameters order, then each end's filter-type chooser.
     void buildModernPage();
 
-    /// @brief Build the page selector: one button per page (Classic panels, routing, Modern),
-    ///        with the states made exclusive by showPage rather than by a radio group, because
-    ///        a group's turn-off dispatches the other buttons' clicks.
+    /// @brief Build the set chooser on the Modern page: eight module toggles per end in
+    ///        ModuleType order, each end's figure and the pair's. A set is program data
+    ///        (D3, D12), so the toggles write the processor rather than a parameter.
+    void buildModuleChooser();
+
+    /// @brief Build the page selector: one button per page (Classic panels, routing, Modern).
     void buildPageSelector();
 
     /// @brief Build the routing page: three source rows against eight destination columns for
@@ -146,6 +148,34 @@ private:
     ///        and filter-type chooser. Laid out whether or not it is showing, so a check can
     ///        measure a page the panels are currently hiding.
     void placeModernPage(juce::Rectangle<int> area);
+
+    /// @brief Lay the chooser out in the rest of the Modern page: two rows of four toggles per
+    ///        end (one row of eight gives each toggle too little width for "Cross feedback"),
+    ///        the end's figure line, then the pair's under both.
+    void placeModuleChooser(juce::Rectangle<int>& page);
+
+    /// @brief Draw the chooser from the processor: a set changed by an import or a restored
+    ///        project moves the toggles, and every figure is the engine's own arithmetic.
+    void refreshModuleChooser();
+
+    /// @brief Add or remove one module from one end, if the engine will take the result.
+    ///
+    /// The validator and the budget are asked before the write, so a refusal shows its reason
+    /// in the figure's place and leaves the set as it was rather than writing a set the next
+    /// prepare would refuse into the log.
+    void applyModuleChange(std::size_t side, MorphFX::ModuleType module, bool on);
+
+    /// @return why the engine cannot take this set for an end, or empty when it can
+    juce::String moduleRefusal(const MorphFX::GraphTopology& set) const;
+
+    /// @return the set one end plays, read from the processor
+    MorphFX::GraphTopology topologyFor(std::size_t side);
+
+    /// @return the rate and channel count the figures are for: the processor's prepared
+    ///         format, or 44.1 kHz stereo before the first prepareToPlay()
+    int preparedRate() const;
+    int preparedChannels() const;
+    juce::String formatName() const;
 
     /// @brief Draw every cell from the processor, so an import or a project load shows.
     void refreshMatrixPage();
@@ -199,6 +229,16 @@ private:
     /// The filter-type choosers, A then B. No brace initialiser: juce::ComboBox's constructor
     /// is explicit.
     std::array<Choice, 2> m_filterTypes;
+
+    /// The set chooser: eight toggles per end in ModuleType order, each end's figure, and the
+    /// pair's. The toggles are the one control on the page that writes program data.
+    std::array<std::array<juce::ToggleButton, MorphFX::kModuleCount>, 2> m_moduleToggles;
+    std::array<juce::Label, 2> m_moduleFigures;
+    juce::Label m_pairFigure;
+    /// The sets the chooser last drew, and the refusal it is showing: a set that changes
+    /// underneath clears the refusal, which was about the set that is gone.
+    std::array<MorphFX::GraphTopology, 2> m_moduleSets;
+    std::array<juce::String, 2> m_moduleRefusals;
 
     /// The page selector and the two pages that replace the panels. Each page is one child so
     /// showing it is one call, and m_classicControls is what the pages hide: the panels are

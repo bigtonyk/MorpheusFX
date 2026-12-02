@@ -33,6 +33,52 @@ constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
 constexpr int kRegisterStoreHeight = 20;
 
+/// The chooser's name for a module: moduleName() is the document's spelling (`crossFeedback`),
+/// which is an id rather than text a button should show.
+juce::String moduleLabel(MorphFX::ModuleType module)
+{
+    switch (module)
+    {
+        case MorphFX::ModuleType::DelayA:
+            return "Delay A";
+        case MorphFX::ModuleType::DelayB:
+            return "Delay B";
+        case MorphFX::ModuleType::CrossFeedback:
+            return "Cross feedback";
+        case MorphFX::ModuleType::Lfo:
+            return "LFO";
+        case MorphFX::ModuleType::Filter:
+            return "Filter";
+        case MorphFX::ModuleType::TapDelay:
+            return "Tap delay";
+        case MorphFX::ModuleType::Reverb:
+            return "Reverb";
+        case MorphFX::ModuleType::Pitch:
+            return "Pitch";
+        case MorphFX::ModuleType::Count:
+            break;
+    }
+    return {};
+}
+
+/// The validator's refusal in the page's words. The rule is validateTopology()'s; this only
+/// names it.
+juce::String refusalReason(MorphFX::GraphError error)
+{
+    switch (error)
+    {
+        case MorphFX::GraphError::NoModules:
+            return "no modules: nothing to process";
+        case MorphFX::GraphError::CrossFeedbackNeedsBothDelays:
+            return "cross feedback needs both delays";
+        case MorphFX::GraphError::ModulationNeedsDelay:
+            return "the LFO needs a delay to modulate";
+        case MorphFX::GraphError::None:
+            break;
+    }
+    return {};
+}
+
 /// Where a parameter sits in kProgramParameters, so the layout can name the two controls
 /// it has to treat differently instead of counting cells.
 constexpr std::size_t programIndex(MorphFX::ParameterId id)
@@ -380,6 +426,12 @@ void PluginEditor::timerCallback()
     {
         refreshMatrixPage();
     }
+
+    // The sets are program data too, and the Modern page is where they are read.
+    if (m_modernPage.isVisible())
+    {
+        refreshModuleChooser();
+    }
 }
 
 void PluginEditor::refreshPanelHeadings()
@@ -497,6 +549,8 @@ void PluginEditor::buildModernPage()
         adopt(m_filterTypes[side].label);
         adopt(m_filterTypes[side].box);
     }
+
+    buildModuleChooser();
 }
 
 void PluginEditor::prepareRegisterChoice(std::size_t side)
@@ -678,7 +732,8 @@ void PluginEditor::resized()
     // A page takes the two panels' place rather than growing the window: 48 routing cells need
     // a grid, and the Modern controls need more room than a strip had. Both pages are laid out
     // whether or not they are showing, so a page a check has not put up still has bounds (the
-    // Modern labels' width check measures them with the panels up).
+    // Modern labels' width check measures them with the panels up). Nothing here depends on
+    // which page is up, so showPage() changes visibility and does not resize.
     placeMatrixPage(area);
     placeModernPage(area);
 
@@ -724,12 +779,17 @@ void PluginEditor::buildPageSelector()
     static constexpr const char* kNames[] = {"Classic", "Matrix", "Modern"};
     static constexpr const char* kIds[] = {"classicPage", "matrixPage", "modernPage"};
     static constexpr const char* kTitles[] = {"Classic panels", "Matrix page", "Modern page"};
+    static constexpr const char* kTooltips[] = {
+        "The two ends' program controls and registers",
+        "Edit the modulation matrix's routing",
+        "Damping, tap, filter, reverb, pitch and the module sets"};
     for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
     {
         juce::TextButton& button = m_pageButtons[i];
         button.setButtonText(kNames[i]);
         button.setComponentID(kIds[i]);
         button.setTitle(kTitles[i]);
+        button.setTooltip(kTooltips[i]);
         // A press on the page that is already up toggles it off, and off means the panels:
         // there is no state in which no page is up but the panels are hidden.
         button.setClickingTogglesState(true);
@@ -948,8 +1008,228 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
 
         auto typeRow = page.removeFromTop(kCellHeight);
         page.removeFromTop(kRowGap);
-        placeChoice(m_filterTypes[side], typeRow.removeFromLeft(typeRow.getWidth() / 2));
+        // A list keeps the width it had when A's and B's shared a row, centred in this end's
+        // block: placeChoice sizes the box to the cell it is given, so the raw row would draw
+        // a dropdown the width of the page.
+        placeChoice(m_filterTypes[side],
+                    typeRow.withSizeKeepingCentre(typeRow.getWidth() / 2,
+                                                  typeRow.getHeight()));
     }
+
+    placeModuleChooser(page);
+}
+
+void PluginEditor::buildModuleChooser()
+{
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+        {
+            const auto module = static_cast<MorphFX::ModuleType>(i);
+            juce::ToggleButton& toggle = m_moduleToggles[side][i];
+            toggle.setButtonText(moduleLabel(module));
+            // The id is the document's spelling, so a check names a module the way a preset
+            // does while the button says what the module is.
+            toggle.setComponentID(juce::String("module") + (side == 0 ? 'A' : 'B') + "_" +
+                                  MorphFX::moduleName(module));
+            toggle.onClick = [this, side, module, i] {
+                applyModuleChange(side, module, m_moduleToggles[side][i].getToggleState());
+            };
+            m_modernPage.addAndMakeVisible(toggle);
+        }
+
+        juce::Label& figure = m_moduleFigures[side];
+        figure.setFont(juce::FontOptions(11.0f));
+        figure.setJustificationType(juce::Justification::centredLeft);
+        figure.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        figure.setComponentID(side == 0 ? "moduleFigureA" : "moduleFigureB");
+        m_modernPage.addAndMakeVisible(figure);
+    }
+
+    m_pairFigure.setFont(juce::FontOptions(11.0f));
+    m_pairFigure.setJustificationType(juce::Justification::centredLeft);
+    m_pairFigure.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_pairFigure.setComponentID("moduleFigurePair");
+    m_modernPage.addAndMakeVisible(m_pairFigure);
+
+    refreshModuleChooser();
+}
+
+void PluginEditor::placeModuleChooser(juce::Rectangle<int>& page)
+{
+    page.removeFromTop(kRowGap);
+
+    constexpr std::size_t kModulesPerRow = 4;
+    constexpr int kToggleHeight = 22;
+    constexpr int kFigureHeight = 16;
+    const std::size_t rows = (MorphFX::kModuleCount + kModulesPerRow - 1) / kModulesPerRow;
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        std::size_t module = 0;
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            auto toggleRow = page.removeFromTop(kToggleHeight);
+            const std::size_t inRow = std::min(kModulesPerRow, MorphFX::kModuleCount - module);
+            const int width = toggleRow.getWidth() / static_cast<int>(inRow);
+            for (std::size_t i = 0; i < inRow; ++i)
+            {
+                // The last cell takes the remainder, so rounding cannot leave a gap.
+                const juce::Rectangle<int> cell =
+                    (i + 1 == inRow) ? toggleRow : toggleRow.removeFromLeft(width);
+                m_moduleToggles[side][module].setBounds(cell);
+                ++module;
+            }
+            page.removeFromTop(2);
+        }
+
+        m_moduleFigures[side].setBounds(page.removeFromTop(kFigureHeight));
+        page.removeFromTop(kRowGap);
+    }
+
+    m_pairFigure.setBounds(page.removeFromTop(kFigureHeight));
+}
+
+void PluginEditor::refreshModuleChooser()
+{
+    const int rate = preparedRate();
+    const int channels = preparedChannels();
+    const juce::String format = formatName();
+    const juce::String ceiling =
+        juce::String(static_cast<juce::int64>(MorphFX::CoreEngine::kEngineBudgetBytes));
+    std::size_t total = 0;
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        const MorphFX::GraphTopology set = topologyFor(side);
+        // A set that changed underneath - an imported preset, a restored project - clears the
+        // refusal, which was about the set that is gone, and brings the toggles back in step.
+        if (set != m_moduleSets[side])
+        {
+            m_moduleSets[side] = set;
+            m_moduleRefusals[side].clear();
+        }
+
+        for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+        {
+            juce::ToggleButton& toggle = m_moduleToggles[side][i];
+            const bool on = set.has(static_cast<MorphFX::ModuleType>(i));
+            if (toggle.getToggleState() != on)
+            {
+                toggle.setToggleState(on, juce::dontSendNotification);
+            }
+        }
+
+        const std::size_t bytes = MorphFX::CoreEngine::moduleBytesFor(rate, channels, set);
+        total += bytes;
+        const bool refused = m_moduleRefusals[side].isNotEmpty();
+        const juce::String text =
+            refused ? m_moduleRefusals[side]
+                    : juce::String(static_cast<juce::int64>(bytes)) + " / " + ceiling +
+                          " bytes at " + format;
+        juce::Label& figure = m_moduleFigures[side];
+        if (figure.getText() != text)
+        {
+            figure.setText(text, juce::dontSendNotification);
+        }
+        figure.setColour(juce::Label::textColourId,
+                         refused ? juce::Colours::orange : juce::Colours::lightgrey);
+    }
+
+    // The pair cannot refuse while each end fits: two 8 MiB ends are the 16 MiB transition
+    // ceiling exactly, so this figure is a check on the sum rather than a second rule.
+    const juce::String pair =
+        "Pair " + juce::String(static_cast<juce::int64>(total)) + " / " +
+        juce::String(static_cast<juce::int64>(MorphFX::CoreEngine::kTransitionBudgetBytes)) +
+        " bytes at " + format;
+    if (m_pairFigure.getText() != pair)
+    {
+        m_pairFigure.setText(pair, juce::dontSendNotification);
+    }
+}
+
+void PluginEditor::applyModuleChange(std::size_t side, MorphFX::ModuleType module, bool on)
+{
+    const MorphFX::GraphTopology current = topologyFor(side);
+
+    // GraphTopology grows by add() and has no remove(), so the candidate is the current set
+    // without that module, then the module back when the press was to add it.
+    MorphFX::GraphTopology candidate;
+    for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+    {
+        const auto type = static_cast<MorphFX::ModuleType>(i);
+        if (type != module && current.has(type))
+        {
+            candidate.add(type);
+        }
+    }
+    if (on)
+    {
+        candidate.add(module);
+    }
+
+    const juce::String refusal = moduleRefusal(candidate);
+    if (refusal.isNotEmpty())
+    {
+        // The figure takes the reason and the toggle goes back to the set that ships: the
+        // engine's log line is for a set that reached it, and nothing here does.
+        m_moduleRefusals[side] = refusal;
+    }
+    else
+    {
+        m_processor.setModuleSet(side == 0 ? 'a' : 'b', candidate);
+        m_moduleSets[side] = candidate;
+        m_moduleRefusals[side].clear();
+    }
+
+    refreshModuleChooser();
+}
+
+juce::String PluginEditor::moduleRefusal(const MorphFX::GraphTopology& set) const
+{
+    const MorphFX::GraphError error = MorphFX::validateTopology(set);
+    if (error != MorphFX::GraphError::None)
+    {
+        return refusalReason(error);
+    }
+    if (!MorphFX::CoreEngine::fitsBudget(preparedRate(), preparedChannels(), set))
+    {
+        return "over " + juce::String(static_cast<juce::int64>(
+                             MorphFX::CoreEngine::kEngineBudgetBytes)) +
+               " bytes at " + formatName();
+    }
+    return {};
+}
+
+MorphFX::GraphTopology PluginEditor::topologyFor(std::size_t side)
+{
+    return side == 0 ? m_processor.getMorphController().getTopologyA()
+                     : m_processor.getMorphController().getTopologyB();
+}
+
+int PluginEditor::preparedRate() const
+{
+    // Before the first prepareToPlay() the host has named no rate, and the figure says the
+    // processor's default rather than standing unqualified.
+    const double rate = m_processor.getSampleRate();
+    return rate > 0.0 ? static_cast<int>(std::lround(rate)) : 44100;
+}
+
+int PluginEditor::preparedChannels() const
+{
+    return std::max(1, m_processor.getTotalNumOutputChannels());
+}
+
+juce::String PluginEditor::formatName() const
+{
+    const int rate = preparedRate();
+    const int channels = preparedChannels();
+    const juce::String kHz = (rate % 1000 == 0) ? juce::String(rate / 1000)
+                                                : juce::String(rate / 1000.0, 1);
+    const juce::String layout = channels == 1 ? "mono"
+                               : channels == 2 ? "stereo"
+                                               : juce::String(channels) + " ch";
+    return kHz + " kHz " + layout;
 }
 
 void PluginEditor::refreshMatrixPage()
@@ -985,12 +1265,14 @@ void PluginEditor::showPage(Page page)
     }
     m_matrixPage.setVisible(page == Page::matrix);
     m_modernPage.setVisible(page == Page::modern);
+    if (page == Page::modern)
+    {
+        refreshModuleChooser();
+    }
 
     for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
     {
         m_pageButtons[i].setToggleState(static_cast<Page>(i) == page,
                                         juce::dontSendNotification);
     }
-
-    resized();
 }
