@@ -125,7 +125,7 @@ Six checks, each with the failure it catches; none needs an ear.
    were, and the only host call a transition makes is the latency one. Catches a topology
    smuggled in as a parameter.
 
-Four pins close what those six leave open: three in the same test file, and one in the preset
+Five pins close what those six leave open: four in the same test file, and one in the preset
 check, where a message loop can be pumped:
 
 - **An aligned change allocates nothing on the audio thread.** The probe covers the block that
@@ -137,6 +137,12 @@ check, where a message loop can be pumped:
 - **A timed request to the mix already current jumps.** The adapter now always passes a
   duration, so this pins that the claim still jumps when the mix it finds is the target: no
   move, no blend, and no fade held open where none was wanted.
+- **A second change inside an alignment length stays unaligned.** The first change keeps the
+  latency, so the graph it lands on owns the ring with 512 of the 2205 frames the next change
+  would need; the outgoing side then has no history to delay, and the fade is left unaligned.
+  The echo stays where the outgoing side puts it and the incoming one lands at the difference.
+  Catches a delay taken from an unfilled ring - the clear this slice removed is only safe
+  because that path never reads the ring at all.
 - **The timer is started where it may be, and only the loop frees the graph.** A crossing
   between ends that differ in latency leaves the replaced graph retirable and the host on the
   old figure until the message loop is serviced; then the timer frees it and the pair's figure
