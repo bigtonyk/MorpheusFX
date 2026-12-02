@@ -324,7 +324,8 @@ earlier patch used), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73,
 moves by one - one family and one plan; the preset schema stays at 7.
 
 At the tree S10 was completed against: `DelayTest` 130 PASS, `MorphFXRegisterCheck` 109,
-`MorphFXProgramCheck` 73, `MorphFXPresetCheck` 69 (seven of them the curve family's),
+`MorphFXProgramCheck` 73, `MorphFXPresetCheck` 72 (ten of them the curve family's and the
+schema document's),
 `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 22 `RESULT` fields ok. No
 parameter and no host state moved: version 8 is a document field, and the state already carried
 the family as the parameter S9 added.

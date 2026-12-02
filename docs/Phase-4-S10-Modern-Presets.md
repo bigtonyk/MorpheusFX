@@ -67,23 +67,24 @@ where a new id has to be written.
 - **`PluginProcessor.cpp`**: `presetAsJson()` writes the family the engine resolves to;
   `applyPresetJson()` writes it with the three morph controls, so the import is still all or
   nothing and an older document forces Power.
-- **`PresetCheck.cpp`**: seven checks (section 4), and the refusal harness now holds the family
-  away from the documents' Power, so a reader that wrote it before validating would show.
+- **`PresetCheck.cpp`**: the family's checks (section 4), and the refusal harness now holds the
+  family away from the documents' Power, so a reader that wrote it before validating would show.
 
 ## 4. Verification
 
-`MorphFXPresetCheck` reports 69 `[PASS]` lines (was 62) and `preset=ok`. The seven new ones:
+`MorphFXPresetCheck` reports 72 `[PASS]` lines (was 62) and `preset=ok`. The ten new ones:
 
 - the emitted document names `curveFamily` and it is 0 by default;
 - a Smooth pair writes 1;
 - the family round trips through export and import;
 - a fractional control (0.5) writes the family the engine plays (1);
 - a version-7 document, with the key removed, loads as Power;
-- a fractional `curveFamily` is refused;
-- a family past Smooth is refused.
+- a version-8 document without the key is refused by name;
+- a fractional family and a family past Smooth are refused;
+- the schema document's example imports - twice, because the check first proves it found one.
 
 The refusal harness gained the family beside the parameters and the matrix, so each of its
-fourteen rejected documents now also proves it left the family alone.
+sixteen rejected documents now also proves it left the family alone.
 
 The rest of the suite at this tree: `DelayTest` 130 `[PASS]` with `ALL TESTS PASSED`,
 `MorphFXHostCheck` 22 `RESULT` fields ok at `parameters: 66` and `state: 3095 bytes`,
@@ -105,3 +106,20 @@ reader and the checks now agree at one version.
 - **The HaloLoop reader.** Phase 5; this document is the contract it will read.
 - **A preset browser or factory library.** File import and export only, unchanged.
 - **Tempo-synced presets.** Still not expressible; the delays a document stores are absolute.
+
+## 6. What the review changed
+
+- **The example is now measured, not inspected.** The rewritten schema document's example was
+  checked by reading it, which is how the previous one came to be invalid for a year. The check
+  reads the fenced JSON out of `docs/Preset-Schema.md` (the docs directory is compiled in) and
+  imports it, so the example is a document the reader has to accept; it does.
+- **Three copies of the whole-number read became one.** The version, the matrix cells and the
+  family each tested `isInt()/isInt64()` and reported by path; `readWhole()` does it once, so
+  the family inherits the same message shape as the fields it sits beside.
+- **Two refusals moved into the harness.** A fractional and a third family were checked for a
+  message alone; as harness entries they also prove the import left every parameter, both
+  matrices and the family as they were. A missing field at version 8 joined them, since the
+  version gate is not a licence to omit the field.
+- **The mode field's doc sentence was wrong.** It said the field was "the gate" a future
+  Modern-only field would need; the gate is the version. The field is what a document has
+  always used to declare its mode, and that is what section 1 and the schema now say.

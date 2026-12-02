@@ -135,8 +135,8 @@ the table.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
   so a `modern` value would name nothing a reader could check; a document naming any other
-  mode is refused rather than guessed at. The field stays because it is the gate a future
-  Modern-only field would need.
+  mode is refused rather than guessed at. The field stays because a document has always
+  declared its mode, and a future Modern-only field would need a value to declare.
 - **`morph.position`** (number) - The morph position, 0 (all A) to 1 (all B).
 - **`morph.curve`** (number) - The morph curve, 0 to 1, as the engine's curve control stores
   it.
@@ -345,7 +345,10 @@ rather than audio:
   round-tripping through both ends, and a shift past the range being refused;
 - the curve family: Power by default in the emitted document, a Smooth pair writing Smooth and
   round-tripping, a fractional control writing the family the engine resolves to, a version-7
-  document loading as Power, and a fractional or third family being refused;
+  document loading as Power, a version-8 document without the field refused by name, and a
+  fractional or third family being refused;
+- this document's own example importing through the processor, read from `docs/` by the check,
+  so the contract's example is measured rather than inspected;
 - a refused import leaving the curve family where it was, like every other value;
 - a version-4 document's cells round-tripping through the document, reaching the end the
   controller publishes, and surviving a project state save and reload;
