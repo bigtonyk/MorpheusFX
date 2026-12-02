@@ -15,6 +15,9 @@ constexpr int kCellHeight = kLabelHeight + kSliderHeight + kTextBoxHeight + kRow
 constexpr int kPanelHeading = 18;
 constexpr int kColumns = 3;
 constexpr int kButtonWidth = 52;
+// The page selector's buttons: wider than the file pair, because "Classic" and "Modern" are
+// longer words than "Import" and the row has the space.
+constexpr int kPageButtonWidth = 60;
 constexpr int kButtonHeight = 26;
 constexpr int kButtonGap = 8;
 constexpr int kTextPadding = 6;
@@ -244,8 +247,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         prepareRegisterChoice(side);
     }
 
-    buildModernSection();
+    buildModernPage();
     buildMatrixPage();
+    buildPageSelector();
 
     refreshPanelHeadings();
 
@@ -256,14 +260,11 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // Seventeen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
     // getting narrower, so the text-box measurement still holds. The register row costs
-    // one more row of 24 px at the top of each panel, and the Modern strip one labelled
-    // row of rotaries between the morph controls and the panels.
-    // Two Modern rows rather than one: six controls per end do not fit a single row at this
-    // width, and a 50-pixel rotary cannot show its label or its value.
-    // The Modern strip's third row is the filter-type chooser pair (S5a).
-    // Two rows of five per end rather than one row of ten: a 62-pixel rotary cannot show
-    // "Reverb Damping" and its value at this width, so the strip grows downwards like the
-    // Classic panels do. The type chooser keeps its own row.
+    // one more row of 24 px at the top of each panel.
+    // The Modern controls used to be a strip between the morph row and the panels; they are a
+    // page now, so the window keeps this height and the strip's rows become the page's. Six
+    // rotaries a row still, because a narrower cell cannot show "Reverb Damping" and its
+    // value, and each end's filter-type chooser keeps a row to itself.
     setSize(620, 918 + 4 * (kCellHeight + kRowGap));
 }
 
@@ -449,8 +450,11 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
         m_processor.getValueTreeState(), parameterId, choice.box);
 }
 
-void PluginEditor::buildModernSection()
+void PluginEditor::buildModernPage()
 {
+    m_modernPage.setComponentID("modernPageArea");
+    addChildComponent(m_modernPage);
+
     m_modernHeading.setText(
         "Modern - damping, tap, filter type (low-pass at 0), reverb and pitch (level 0 is off)",
         juce::dontSendNotification);
@@ -458,7 +462,14 @@ void PluginEditor::buildModernSection()
     m_modernHeading.setJustificationType(juce::Justification::centredLeft);
     m_modernHeading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     m_modernHeading.setComponentID("modernHeading");
-    addAndMakeVisible(m_modernHeading);
+    m_modernPage.addAndMakeVisible(m_modernHeading);
+
+    // prepareControl and prepareNamedChoice add their pieces to the editor, so each is moved
+    // onto the page here: the page must own them for one visibility call to swap the surface,
+    // and a control left behind would stay up while the panels were hidden.
+    const auto adopt = [this](juce::Component& component) {
+        m_modernPage.addAndMakeVisible(component);
+    };
 
     for (std::size_t side = 0; side < 2; ++side)
     {
@@ -470,10 +481,12 @@ void PluginEditor::buildModernSection()
             {
                 continue;  // a chooser below, not a dial
             }
-            prepareControl(m_modern[side * kModernRotaryCount + rotary],
-                           PluginProcessor::programParameterId(id, letter),
+            Control& control = m_modern[side * kModernRotaryCount + rotary];
+            prepareControl(control, PluginProcessor::programParameterId(id, letter),
                            juce::String(side == 0 ? "A: " : "B: ") +
                                PluginProcessor::parameterLabel(id));
+            adopt(control.label);
+            adopt(control.slider);
             ++rotary;
         }
         prepareNamedChoice(
@@ -481,6 +494,8 @@ void PluginEditor::buildModernSection()
             PluginProcessor::programParameterId(MorphFX::ParameterId::FilterType, letter),
             juce::String(side == 0 ? "A: " : "B: ") + "Filter Type", 3,
             &PluginProcessor::filterTypeName);
+        adopt(m_filterTypes[side].label);
+        adopt(m_filterTypes[side].box);
     }
 }
 
@@ -600,9 +615,9 @@ void PluginEditor::paint(juce::Graphics& g)
     g.drawText("MorphFX - prototype", getLocalBounds().removeFromTop(30),
                juce::Justification::centred);
 
-    // The panel backdrops are the routing page's too: while it is up, two empty rounded
-    // rectangles behind it would read as panels that failed to draw.
-    if (!m_matrixPage.isVisible())
+    // The panel backdrops belong to the Classic page: while either page is up, two empty
+    // rounded rectangles behind it would read as panels that failed to draw.
+    if (!m_matrixPage.isVisible() && !m_modernPage.isVisible())
     {
         g.setColour(juce::Colour(0xff23232e));
         g.fillRoundedRectangle(m_panelA.expanded(2).toFloat(), 4.0f);
@@ -627,8 +642,19 @@ void PluginEditor::resized()
     m_exportPreset.setBounds(programRow.removeFromRight(kButtonWidth)
                                  .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
     programRow.removeFromRight(kRegisterGap);
-    m_matrixButton.setBounds(programRow.removeFromRight(kButtonWidth)
-                                 .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+
+    // The page selector takes the row's right end: three equal buttons, so which surface is up
+    // is one glance and swapping is one press.
+    auto selector = programRow.removeFromRight(
+        static_cast<int>(m_pageButtons.size()) * kPageButtonWidth +
+        static_cast<int>(m_pageButtons.size() - 1) * kRegisterGap);
+    for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
+    {
+        m_pageButtons[i].setBounds(selector.removeFromLeft(kPageButtonWidth)
+                                       .withSizeKeepingCentre(kPageButtonWidth,
+                                                              kRegisterStoreHeight));
+        selector.removeFromLeft(kRegisterGap);
+    }
     area.removeFromTop(kRowGap);
 
     auto morphRow = area.removeFromTop(kCellHeight);
@@ -647,52 +673,14 @@ void PluginEditor::resized()
     placeChoice(m_curveFamily, morphRow.removeFromLeft(morphWidth));
     placeControl(m_duration, morphRow);
 
-    // Modern mode's strip, between the morph controls and the two Classic panels. Two rows of
-    // rotaries per end - A's ids in kModernParameters order (the filter type is a chooser and
-    // is skipped), then B's - and one row with the two filter-type choosers. Six per row keeps
-    // it at two rows as ids are appended, so the window does not grow.
-    area.removeFromTop(kRowGap);
-    m_modernHeading.setBounds(area.removeFromTop(kPanelHeading));
-    constexpr int kModernPerRow = 6;
-    constexpr int kModernRotaries = static_cast<int>(kModernRotaryCount);
-    constexpr int kModernRows = (kModernRotaries + kModernPerRow - 1) / kModernPerRow;
-    for (std::size_t side = 0; side < 2; ++side)
-    {
-        std::size_t rotary = 0;
-        for (int row = 0; row < kModernRows; ++row)
-        {
-            auto modernRow = area.removeFromTop(kCellHeight);
-            area.removeFromTop(kRowGap);
-            const int inRow = std::min(kModernPerRow, kModernRotaries - row * kModernPerRow);
-            const int modernWidth = modernRow.getWidth() / std::max(1, inRow);
-            for (int i = 0; i < inRow; ++i)
-            {
-                // The last cell takes the remainder, so rounding cannot leave a gap.
-                const juce::Rectangle<int> cell = (i + 1 == inRow)
-                                                      ? modernRow
-                                                      : modernRow.removeFromLeft(modernWidth);
-                placeControl(m_modern[side * kModernRotaryCount + rotary], cell);
-                ++rotary;
-            }
-        }
-    }
-
-    auto typeRow = area.removeFromTop(kCellHeight);
-    area.removeFromTop(kRowGap);
-    const int typeWidth = (typeRow.getWidth() - kRowGap) / 2;
-    placeChoice(m_filterTypes[0], typeRow.removeFromLeft(typeWidth));
-    typeRow.removeFromLeft(kRowGap);
-    placeChoice(m_filterTypes[1], typeRow);
-
     area.removeFromTop(kRowGap);
 
-    // The routing page takes the two panels' place rather than growing the window: 48 cells
-    // need a grid, and the panels already own the space a grid wants.
-    if (m_matrixPage.isVisible())
-    {
-        placeMatrixPage(area);
-        return;
-    }
+    // A page takes the two panels' place rather than growing the window: 48 routing cells need
+    // a grid, and the Modern controls need more room than a strip had. Both pages are laid out
+    // whether or not they are showing, so a page a check has not put up still has bounds (the
+    // Modern labels' width check measures them with the panels up).
+    placeMatrixPage(area);
+    placeModernPage(area);
 
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
@@ -728,15 +716,35 @@ void PluginEditor::resized()
     }
 }
 
+void PluginEditor::buildPageSelector()
+{
+    // Not a radio group: turning the other members of a group off dispatches their clicks, and
+    // each of those clicks would swap the page straight back. showPage sets all three states,
+    // so the buttons are exclusive by what was last shown rather than by JUCE's grouping.
+    static constexpr const char* kNames[] = {"Classic", "Matrix", "Modern"};
+    static constexpr const char* kIds[] = {"classicPage", "matrixPage", "modernPage"};
+    static constexpr const char* kTitles[] = {"Classic panels", "Matrix page", "Modern page"};
+    for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
+    {
+        juce::TextButton& button = m_pageButtons[i];
+        button.setButtonText(kNames[i]);
+        button.setComponentID(kIds[i]);
+        button.setTitle(kTitles[i]);
+        // A press on the page that is already up toggles it off, and off means the panels:
+        // there is no state in which no page is up but the panels are hidden.
+        button.setClickingTogglesState(true);
+        button.onClick = [this, i] {
+            const bool on = m_pageButtons[i].getToggleState();
+            showPage(on ? static_cast<Page>(i) : Page::classic);
+        };
+        addAndMakeVisible(button);
+    }
+
+    showPage(Page::classic);
+}
+
 void PluginEditor::buildMatrixPage()
 {
-    m_matrixButton.setComponentID("matrixPage");
-    m_matrixButton.setTitle("Matrix page");
-    m_matrixButton.setTooltip("Edit the modulation matrix's routing");
-    m_matrixButton.setClickingTogglesState(true);
-    m_matrixButton.onClick = [this] { showMatrixPage(m_matrixButton.getToggleState()); };
-    addAndMakeVisible(m_matrixButton);
-
     m_matrixPage.setComponentID("matrixPageArea");
     addChildComponent(m_matrixPage);
 
@@ -902,6 +910,48 @@ void PluginEditor::placeMatrixPage(juce::Rectangle<int> area)
     m_matrixHint.setBounds(page.removeFromTop(18));
 }
 
+void PluginEditor::placeModernPage(juce::Rectangle<int> area)
+{
+    m_modernPage.setBounds(area);
+    auto page = m_modernPage.getLocalBounds().reduced(8);
+
+    // The page's own heading, then one block per end. Six rotaries a row so the cells match the
+    // width the strip had when the labels were measured against it, two rows of them per end
+    // because a row of twelve is too narrow, and the end's filter-type chooser on a row of its
+    // own.
+    m_modernHeading.setBounds(page.removeFromTop(kPanelHeading));
+    page.removeFromTop(kRowGap);
+
+    constexpr int kModernPerRow = 6;
+    constexpr int kModernRotaries = static_cast<int>(kModernRotaryCount);
+    constexpr int kModernRows = (kModernRotaries + kModernPerRow - 1) / kModernPerRow;
+
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        std::size_t rotary = 0;
+        for (int row = 0; row < kModernRows; ++row)
+        {
+            auto modernRow = page.removeFromTop(kCellHeight);
+            page.removeFromTop(kRowGap);
+            const int inRow = std::min(kModernPerRow, kModernRotaries - row * kModernPerRow);
+            const int modernWidth = modernRow.getWidth() / std::max(1, inRow);
+            for (int i = 0; i < inRow; ++i)
+            {
+                // The last cell takes the remainder, so rounding cannot leave a gap.
+                const juce::Rectangle<int> cell = (i + 1 == inRow)
+                                                      ? modernRow
+                                                      : modernRow.removeFromLeft(modernWidth);
+                placeControl(m_modern[side * kModernRotaryCount + rotary], cell);
+                ++rotary;
+            }
+        }
+
+        auto typeRow = page.removeFromTop(kCellHeight);
+        page.removeFromTop(kRowGap);
+        placeChoice(m_filterTypes[side], typeRow.removeFromLeft(typeRow.getWidth() / 2));
+    }
+}
+
 void PluginEditor::refreshMatrixPage()
 {
     for (std::size_t side = 0; side < 2; ++side)
@@ -926,12 +976,21 @@ void PluginEditor::refreshMatrixPage()
     }
 }
 
-void PluginEditor::showMatrixPage(bool show)
+void PluginEditor::showPage(Page page)
 {
-    m_matrixPage.setVisible(show);
+    const bool classic = page == Page::classic;
     for (juce::Component* const control : m_classicControls)
     {
-        control->setVisible(!show);
+        control->setVisible(classic);
     }
+    m_matrixPage.setVisible(page == Page::matrix);
+    m_modernPage.setVisible(page == Page::modern);
+
+    for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
+    {
+        m_pageButtons[i].setToggleState(static_cast<Page>(i) == page,
+                                        juce::dontSendNotification);
+    }
+
     resized();
 }

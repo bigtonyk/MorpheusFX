@@ -10,8 +10,9 @@
 #include "PluginProcessor.h"
 
 /// @brief Minimal editor: a program selector, a register chooser and store for each end,
-///        the three morph controls with timed moves, a Modern section, plus a rotary for
-///        every program parameter of both morph ends.
+///        the three morph controls with timed moves, a page selector (Classic panels, routing,
+///        Modern), plus a rotary for every program parameter and the Modern ones on their own
+///        page.
 ///
 /// The point is reachability, not presentation: everything that is automatable is
 /// also visible and editable here, so a patch can be dialled in without dropping to
@@ -40,6 +41,10 @@ public:
     void refreshPanelHeadings();
 
 private:
+    /// Which surface the panels' area shows. The pages are one-of-three, so the selector's
+    /// buttons are exclusive by state rather than by a radio group (see buildPageSelector).
+    enum class Page { classic, matrix, modern };
+
     /// Keeps the program box in step with a program change made anywhere else, such as
     /// the host's program parameter.
     void timerCallback() override;
@@ -119,10 +124,15 @@ private:
     /// Label, chooser and store button across one row.
     static void placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row);
 
-    /// @brief Build the Modern section: its own list of engine ids, not kProgramParameters,
-    ///        so these controls never appear among the Classic ones. A's rotaries then B's, in
-    ///        kModernParameters order, then one row with the two filter-type choosers.
-    void buildModernSection();
+    /// @brief Build the Modern page: its own list of engine ids, not kProgramParameters, so
+    ///        these controls never appear among the Classic ones. A's rotaries then B's, in
+    ///        kModernParameters order, then each end's filter-type chooser.
+    void buildModernPage();
+
+    /// @brief Build the page selector: one button per page (Classic panels, routing, Modern),
+    ///        with the states made exclusive by showPage rather than by a radio group, because
+    ///        a group's turn-off dispatches the other buttons' clicks.
+    void buildPageSelector();
 
     /// @brief Build the routing page: three source rows against eight destination columns for
     ///        each end, one signed percent per cell. The cells are program data, so a control
@@ -132,11 +142,17 @@ private:
     /// @brief Lay the routing page out in the space the two Classic panels would use.
     void placeMatrixPage(juce::Rectangle<int> area);
 
+    /// @brief Lay the Modern page out in the same space: its heading, then each end's rotaries
+    ///        and filter-type chooser. Laid out whether or not it is showing, so a check can
+    ///        measure a page the panels are currently hiding.
+    void placeModernPage(juce::Rectangle<int> area);
+
     /// @brief Draw every cell from the processor, so an import or a project load shows.
     void refreshMatrixPage();
 
-    /// @brief Show the routing page instead of the Classic panels, or bring the panels back.
-    void showMatrixPage(bool show);
+    /// @brief Show one page in the panels' area, or the Classic panels again, and put the
+    ///        selector's states in step.
+    void showPage(Page page);
 
     PluginProcessor& m_processor;
 
@@ -170,11 +186,11 @@ private:
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
 
-    /// Modern mode's own strip. It is drawn between the morph row and the two Classic
-    /// panels, from kModernParameters rather than kProgramParameters: the Classic panel is
-    /// unchanged by a Modern id existing, and the strip's heading says which surface it is.
+    /// Modern mode's own page, drawn from kModernParameters rather than kProgramParameters:
+    /// the Classic panel is unchanged by a Modern id existing, and the page's heading says
+    /// which surface it is.
     static constexpr std::size_t kModernCount = PluginProcessor::kModernParameterCount;
-    /// The ids the strip draws as rotaries: every Modern id but the filter type, which is a
+    /// The ids the page draws as rotaries: every Modern id but the filter type, which is a
     /// chooser of three names rather than a dial (S5a). It is skipped by id rather than by
     /// position, so appending the reverb's four ids (S5b) left the chooser where it was.
     static constexpr std::size_t kModernRotaryCount = kModernCount - 1;
@@ -184,11 +200,12 @@ private:
     /// is explicit.
     std::array<Choice, 2> m_filterTypes;
 
-    /// The routing page and the button that swaps it with the Classic panels. The page is one
-    /// child so showing it is one call, and m_classicControls is what it hides: the panels are
+    /// The page selector and the two pages that replace the panels. Each page is one child so
+    /// showing it is one call, and m_classicControls is what the pages hide: the panels are
     /// drawn from the editor's own members rather than from a container of their own.
-    juce::TextButton m_matrixButton{"Matrix"};
+    std::array<juce::TextButton, 3> m_pageButtons;
     juce::Component m_matrixPage;
+    juce::Component m_modernPage;
     std::array<juce::Label, 2> m_matrixHeadings;
     /// Per end: the three source names, then the eight destination names.
     std::array<juce::Label,
