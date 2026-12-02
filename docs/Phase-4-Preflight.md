@@ -221,6 +221,15 @@ does not gain a `modern` value: every Modern id is already required per end, so 
 would be a label with nothing for a reader to check; it stays as the gate a future Modern-only
 field would need. The reasoning is in `Phase-4-S10-Modern-Presets.md` section 1.
 
+**D11 - The ceiling is a patch, not a topology (S11).** The engine's structure is fixed (D1), so
+the most expensive supported case is the largest format - 192 kHz stereo - with every control at
+the end that costs the most: levels, depths, rates and gains at their tops, the three cutoffs at
+their bottoms where each filter works rather than bypasses, and all 24 matrix cells at +100.
+S8's generator supplies the second input. Timing is measured by the benchmark tool and recorded,
+not asserted: this host's spread is tens of percent, so a wall-clock threshold in a test would
+be a flaky assertion rather than a bound. The checks pin the memory ceilings, finiteness, no
+growth once the impulse stops and zero allocations.
+
 ## 4. Order of work
 
 The eleven tasks in one sequence, each with what it needs before it can be measured:
