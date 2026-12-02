@@ -2,8 +2,8 @@
 
 S12's record decides the runtime change and gates it on a document and an engine that can
 express a differing set. This is that slice's decision record: what a set means to the engine,
-what the document carries, what the adapter does with a set before a crossfade exists, and what
-the checks pin. The transition itself is S12b, and section 6 is the gate it waits behind.
+what the document carries, what the adapter does with the sets it is given, and what the checks
+pin. The transition itself is S12b, and section 6 is the gate it waited behind.
 
 ## 1. Why the set has to reach the engine
 
@@ -69,19 +69,31 @@ The preset document gains two fields:
   and inert, because pruning it would edit the document silently and the cell is still
   meaningful when the module returns.
 
-## 4. What the adapter does before S12b exists
+## 4. What the adapter does with the sets
 
-The adapter holds one engine, and the S12 record says it keeps one graph until the transition
-slice. So a set reaches the adapter's engine at creation only:
+The adapter holds one engine and prepares the pair only when the two sets differ, so a project
+whose ends share a set still pays for one graph:
 
-- `prepareToPlay` creates the engine with the set of the end `MorphPosition` names - the same
-  "nearer end" rule the transition will use.
+- `prepareToPlay` builds the graph for the set the end `MorphPosition` names - the same "nearer
+  end" rule the transition uses. With one set that graph is the single engine; with two it is
+  the pair's first graph, and the single engine is released so no project pays for both.
 - The sets arrive with the document (section 3) and live with the configurations, in
   `MorphController`, so a preset load sets them and a project save writes them.
-- A load, a program change or a move that would change the set while audio runs does **not**
-  rebuild the engine: values change, the running set does not, and the difference is heard at
-  the next creation. That is the gap S12b closes, and it is pinned as behaviour rather than left
-  to look like a bug (check 6).
+- `adoptGraphFor()` is the one call site: it compares the running graph's set with the set the
+  position names and asks `beginChange()` for a change only when they differ. It runs after the
+  position is advanced in every block, so a host automation write and a UI move take the same
+  path.
+- The wanted graph is built on the message thread; the next block adopts it with the mix at 0,
+  so the graph already playing stays audible, and the fade runs to 1 over the share of
+  `MorphDurationMs` the crossing has left - 20 ms for a jump. A load or a program change writes
+  values and sets, and the next block's comparison decides whether a graph follows; nothing
+  rebuilds a graph in place.
+- A change the engine cannot build is refused and the running graph stays; a set the validator
+  rejects is logged once.
+- The retirement timer lives in the adapter: it is started from the async update, not from a
+  block, and stops itself once nothing is pending, fading or waiting to be freed.
+- The host is told the pair's latency - the larger figure while both graphs sound, the incoming
+  graph's own once the fade lands - through `setLatencySamples`.
 
 ## 5. What the checks pin
 
@@ -100,10 +112,9 @@ Six checks, in the two layers the work touches:
 5. **The document round-trips and translates.** Version 9 writes and reads two differing sets as
    names; a version-8 document loads `full()` at both ends; an unknown name, a repeat and an
    invalid set are refused with the field path.
-6. **The adapter's set is fixed at creation.** A prepared adapter reports the bytes of the
-   position's set; a move to an end with a different set, and a load that carries one, leave the
-   prepared engine's bytes unchanged until the next `prepareToPlay`. Catches a rebuild smuggled
-   into the audio path, which is S12b's work and not this slice's.
+6. **The prepared graph is the position's set.** A prepared adapter reports that set's bytes; a
+   move does not rebuild the running graph in place, and the next `prepareToPlay` builds the set
+   the new position names. Catches a rebuild smuggled into the audio path.
 
 The existing suite is the seventh check by construction: every prior test uses the default set,
 so all 139 `DelayTest` checks, the register, program, preset and host checks have to pass
@@ -113,14 +124,15 @@ unchanged.
 
 S12b may start when checks 1-5 exist and the document reads and writes sets, because those are
 what `beginChange()` needs: a graph built from a set, a budget that answers per set, and a
-document whose ends can differ. Check 6 is the line the transition crosses - it asserts the
-limitation S12b removes - so S12b's first change is to retire that check into the crossfade's
-own.
+document whose ends can differ. Check 6 is the line the transition crosses: it keeps asserting
+that the prepared graph is the position's set, and S12b adds the change itself rather than
+removing the check.
 
 D13 in the preflight records the decision; the S12 record's status line says the same.
 
 ## 7. Status
 
 Shipped. The engine builds any valid set, the document carries one per end, and the adapter
-builds the position's set when it creates the engine; a move or a load does not rebuild it. S12b
-is unstarted and gated on section 6.
+prepares the set the position names when it creates its engine; nothing rebuilds a graph in
+place. S12b is shipped too (`Phase-4-S12-Runtime-Topology-Changes.md`): a project whose ends
+differ prepares the pair and fades between the graphs as the position crosses.

@@ -259,9 +259,9 @@ What they do not establish:
 Against the phase plan's list:
 
 - **Modern graphs validate before activation** - Met for every graph the code publishes: the
-  pool's build and publish paths and `validateTopology()` refuse an invalid set. The engine runs
-  the set it is created with (S12a), so the set a document names reaches the graph, but nothing
-  activates a new one while audio plays (S12b).
+  pool's build and publish paths and `validateTopology()` refuse an invalid set. A document's
+  set reaches the graph at creation (S12a), and since S12b the adapter activates a new graph
+  while audio plays when the position crosses between ends whose sets differ.
 - **Invalid graphs fail safely with useful diagnostics** - Met: `validateTopology()` returns a
   `GraphError` naming the rule - nothing present, cross feedback without two delays, modulation
   without a delay - and a refused publish leaves the running graph in place.
@@ -278,8 +278,9 @@ Against the phase plan's list:
   allocation-free.
 - **The preset schema is versioned and portable** - Met: version 8, whole-document validation,
   migrations from every earlier version as a value or a default.
-- **Audio-thread allocation tests pass** - Met: engine, morph, crossfade, matrix and the stress
-  cases report zero allocations after `prepare()`.
+- **Audio-thread allocation tests pass** - Met: engine, morph, crossfade (an aligned change
+  through its ring included), matrix and the stress cases report zero allocations after
+  `prepare()`.
 
 ## 11. What needs a person
 

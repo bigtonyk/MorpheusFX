@@ -53,6 +53,10 @@ around:
 - A timed morph fades over `MorphDurationMs`; a jump fades over 20 ms, the shortest ramp any
   control uses, so a jump is a short fade rather than a click.
 
+The retirement timer is started from the async update the block already uses for latency, not
+from the block itself: `startTimer()` takes a lock and can allocate, so the audio thread only
+raises a flag and the message thread starts the timer.
+
 **The host is told one thing: latency, and only when it changes** (section 4). A set is document
 data, not a host parameter, for D3's reason: exposing it would cost two host parameters per
 module before either could be named, and a routing choice the host cannot automate or name is
@@ -121,6 +125,18 @@ Six checks, each with the failure it catches; none needs an ear.
    were, and the only host call a transition makes is the latency one. Catches a topology
    smuggled in as a parameter.
 
+Three pins close what those six leave open, all in the same test file:
+
+- **An aligned change allocates nothing on the audio thread.** The probe covers the block that
+  adopts the published graph, the ring fill, the hold at mix 0 and the whole fade, on a stereo
+  pair. Catches a ring or a scratch buffer sized on first use rather than in `prepare()`.
+- **The sum holds its power during the fade.** Noise, two graphs whose copies are uncorrelated,
+  and the pair's power measured window by window through a real timed move. Catches a mix that
+  is equal-power at sampled static positions but not per sample.
+- **A timed request to the mix already current jumps.** The adapter now always passes a
+  duration, so this pins that the claim still jumps when the mix it finds is the target: no
+  move, no blend, and no fade held open where none was wanted.
+
 ## 6. The gate: S12a, which has shipped
 
 A set is decorative until the engine can build one, so the slice splits.
@@ -158,7 +174,9 @@ position names and asks the crossfade for a change only when they differ; `Graph
 carries the alignment ring and reports the pair's figure for the fade's length; the host sees
 `setLatencySamples` and nothing else.
 
-The checks in section 5 live where they are cheapest to read: the pair's timing, alignment and
-serviced retirement in `src/Tests/DelayTests/CrossfadeTest.cpp`, and the call site - equal ends,
-a crossing, a refused set and the unchanged host surface - in `adapter/Tests/PresetCheck.cpp`.
-The completion report's second limitation is retired with them.
+The checks in section 5 live where they are cheapest to read: the pair's timing, alignment,
+allocation, power and serviced retirement in `src/Tests/DelayTests/CrossfadeTest.cpp`, and the
+call site - equal ends, a crossing, a refused set with its single log line and a
+bit-identical render, and the unchanged host surface - in `adapter/Tests/PresetCheck.cpp`.
+The completion report's second limitation is retired with them but for the ear on the
+transition, which that report still records as untested.

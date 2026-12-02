@@ -205,13 +205,13 @@ rejected alternatives are in `Phase-4-S9-Curves-and-Transitions.md` sections 1-2
 
 **D9 - A transition is decided by structure before cost (a rule, not code yet).** A shared
 structure is a one-graph parameter morph on any budget, a differing one is a crossfade in the
-mode the budget allows, and an invalid set is refused. Nothing plans a topology change in
-production yet - the adapter does not use `GraphCrossfade` at all - so S9 first shipped this as
+mode the budget allows, and an invalid set is refused. Nothing planned a topology change in
+production then - the adapter did not use `GraphCrossfade` at all - so S9 first shipped this as
 `planTransition()` and then removed it: the rule stays in the record, and the first slice that
-changes a graph while audio runs writes it at the call that makes the change. A partial hybrid -
-morphing shared modules and fading only the difference - needs a union graph and a per-module
-bypass, and not every module is level-gated, so it stays recorded as the next step rather than
-promised here. Same record, section 3.
+changed a graph while audio ran wrote it at the call that makes the change (S12b). A partial
+hybrid - morphing shared modules and fading only the difference - needs a union graph and a
+per-module bypass, and not every module is level-gated, so it stays recorded as the next step
+rather than promised here. Same record, section 3.
 
 **D10 - A preset carries the curve family; `mode` keeps one value (S10).** The family shapes the
 transition, which is part of the sound a pair makes, so version 8 of the preset document adds
@@ -235,17 +235,17 @@ wall-clock threshold in a test would be a flaky assertion rather than a bound. T
 the memory ceilings, finiteness, no growth once the impulse stops and zero allocations.
 
 **D12 - A topology change is decided where the set that should be playing changes (S12).**
-`decideMorph()` and `GraphCrossfade` exist and are measured, and the adapter asks neither: a
-document can name two sets only from version 9 (S12a) and the adapter does not compare them, so
-the decision would always answer `ParameterMorph`. The slice therefore splits. **S12a** makes a
-set consequential - a set per end in the next document version, and an engine that builds it,
-which is what S7's per-topology budget note starts. **S12b** adds one call site that compares
-the running set with the set the position names, aligns the shorter graph when the two reported
-latencies differ, reports the larger figure for the fade's length, and takes the swap only
-below `kDualGraphCostRatio`. The host is told the latency and nothing else; the sets are
-document data for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the contract
-and the six checks; S12a and S12b are both shipped, so a crossing between the ends changes the
-running graph while audio plays.
+`decideMorph()` and `GraphCrossfade` exist and are measured, and the adapter asked neither: a
+document could name two sets only from version 9 (S12a) and the adapter compared them nowhere,
+so the decision would always have answered `ParameterMorph`. The slice therefore splits.
+**S12a** makes a set consequential - a set per end in the next document version, and an engine
+that builds it, which is what S7's per-topology budget note starts. **S12b** adds one call site
+that compares the running set with the set the position names, aligns the shorter graph when
+the two reported latencies differ, reports the larger figure for the fade's length, and takes
+the swap only below `kDualGraphCostRatio`. The host is told the latency and nothing else; the
+sets are document data for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the
+contract and the six checks; S12a and S12b are both shipped, so a crossing between the ends
+changes the running graph while audio plays.
 
 **D13 - The engine builds a module set (S12a).** `GraphTopology` was validated, stored and asked
 about by `decideMorph()`, and the engine never read it: every module was prepared and processed,
@@ -254,8 +254,8 @@ so the 8 MiB ceiling was a property of the format. `create()` and `prepare()` no
 modules, and `moduleBytesFor()`/`fitsBudget()` answer per set - so 384 kHz stereo takes a
 filter-only graph and refuses the full one. The pool records a format and each build creates its
 engine for its own set. Document version 9 carries `modules.a` and `modules.b` as names; a
-version-8 document loads `full()` at both ends. The adapter builds the set the position names
-when it creates the engine, and a move or a load does not rebuild it - the gap S12b closed by
+version-8 document loads `full()` at both ends. The adapter built the set the position names
+when it created the engine, and a move or a load did not rebuild it - the gap S12b closed by
 comparing the two sets at the position and fading between their graphs.
 `Phase-4-S12a-Module-Sets.md` records the decisions and the six checks.
 
@@ -277,7 +277,7 @@ follow-on slice the completion report left open:
 | S9 | Modern curve set and transition policy - **shipped**, `Phase-4-S9-Curves-and-Transitions.md` | 9 | a curve-parameter decision (settled by S9: a family id appended beside the curve) |
 | S10 | Modern presets and schema tests - **shipped**, `Phase-4-S10-Modern-Presets.md` | 10 | the schema's `mode` field and a version bump (settled by S10: no new mode, version 8 carries the family) |
 | S11 | Stress and performance cases at the ceiling - **shipped**, `Phase-4-S11-Stress-and-Performance.md` | 11 | S7's ceiling, S8's generator |
-| S12 | Runtime topology changes - **S12a shipped, S12b gated**, `Phase-4-S12-Runtime-Topology-Changes.md` | 9 | a document and an engine that can express a differing set (settled by S12a) |
+| S12 | Runtime topology changes - **S12a and S12b shipped**, `Phase-4-S12-Runtime-Topology-Changes.md` | 9 | a document and an engine that can express a differing set (settled by S12a) |
 | S12a | Module sets: the engine builds them - **shipped**, `Phase-4-S12a-Module-Sets.md` | 9 | D12's gate |
 
 ## 5. The first slice, specified
