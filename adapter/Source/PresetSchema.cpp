@@ -46,6 +46,22 @@ bool readNumber(const juce::var& object, const juce::String& name, const juce::S
     return true;
 }
 
+/// A whole number, in the shape the writer emits a choice: JSON `1`, never `1.0` or "1". Used
+/// for the document's version and for every value that names a member of a fixed set.
+bool readWhole(const juce::var& object, const juce::String& name, const juce::String& path,
+               int& out, juce::String& error)
+{
+    const juce::var value = object.getProperty(juce::Identifier(name), {});
+    if (!value.isInt() && !value.isInt64())
+    {
+        error = path + " is missing or not an integer";
+        return false;
+    }
+    out = value.isInt() ? static_cast<int>(value)
+                        : static_cast<int>(static_cast<juce::int64>(value));
+    return true;
+}
+
 /// A number inside the range the engine itself accepts for that parameter. A value outside
 /// it is refused rather than clamped: clamping would import a sound nobody wrote.
 bool readRanged(const juce::var& object, const juce::String& name, const juce::String& path,
@@ -181,15 +197,11 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
         return std::nullopt;
     }
 
-    const juce::var versionValue = document.getProperty("version", {});
-    if (!versionValue.isInt() && !versionValue.isInt64())
+    int version = 0;
+    if (!readWhole(document, "version", "version", version, error))
     {
-        error = "version is missing or not an integer";
         return std::nullopt;
     }
-    const int version = versionValue.isInt()
-                            ? static_cast<int>(versionValue)
-                            : static_cast<int>(static_cast<juce::int64>(versionValue));
     if (version < kLegacyVersion || version > kVersion)
     {
         error = "version " + juce::String(version) + " is not supported; this reader is version " +
@@ -231,15 +243,12 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
     // before S9 used.
     if (version >= kCurveFamilyVersion)
     {
-        const juce::var family = morph.getProperty("curveFamily", {});
-        if (!family.isInt() && !family.isInt64())
+        if (!readWhole(morph, "curveFamily", "morph.curveFamily", preset.curveFamily, error))
         {
-            error = "morph.curveFamily is missing or not an integer";
             return std::nullopt;
         }
-        preset.curveFamily = family.isInt()
-                                 ? static_cast<int>(family)
-                                 : static_cast<int>(static_cast<juce::int64>(family));
+        // A family is a member of the enum, not a number on the control's continuum: half of
+        // one names no shape.
         if (preset.curveFamily < 0 ||
             preset.curveFamily >= static_cast<int>(MorphCurveFamily::Count))
         {
@@ -332,24 +341,15 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                         return std::nullopt;
                     }
 
-                    const auto readWhole = [&cell, &at, &error](const char* name,
-                                                                int& out) {
-                        const juce::var value = cell.getProperty(juce::Identifier(name), {});
-                        if (!value.isInt() && !value.isInt64()) {
-                            error = at + "." + name + " is missing or not an integer";
-                            return false;
-                        }
-                        out = value.isInt() ? static_cast<int>(value)
-                                            : static_cast<int>(static_cast<juce::int64>(value));
-                        return true;
-                    };
-
-                    int source = 0;
+                                        int source = 0;
                     int destination = 0;
-                    if (!readWhole("source", source) ||
-                        !readWhole("destination", destination)) {
+                    if (!readWhole(cell, "source", at + ".source", source, error) ||
+                        !readWhole(cell, "destination", at + ".destination", destination,
+                                   error))
+                    {
                         return std::nullopt;
                     }
+
                     if (source < 0 || source >= static_cast<int>(kMatrixSourceCount)) {
                         error = at + ".source " + juce::String(source) + " is not a source";
                         return std::nullopt;
