@@ -135,6 +135,9 @@ target_compile_definitions(MorphFXPresetCheck PRIVATE
     # The schema document's example is a preset like any other, so the check reads it from the
     # source tree: "the example is valid" is then a measurement rather than an inspection.
     MORPHFX_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../docs"
+    # The timer section pumps the message loop: the retirement timer is started by an async
+    # update, so a change's collection and its latency only happen once the loop is serviced.
+    JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 

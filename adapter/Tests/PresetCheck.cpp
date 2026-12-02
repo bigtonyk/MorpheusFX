@@ -1094,6 +1094,67 @@ int main()
                      "the graph and the host surface stays put\n";
     }
 
+    // S12b: the retirement timer is started from the async update, so its work waits for the
+    // message loop - and every check above reads the pair on the audio thread alone. A
+    // crossing made while audio runs leaves the replaced graph retirable and the host on the
+    // old latency until the loop is serviced; then the timer frees the graph and the pair's
+    // figure reaches the host.
+    {
+        // The ends differ in latency as well as in set, so the crossing moves the figure the
+        // host is told as well as the graph it renders.
+        MorphFX::GraphTopology shortSet;
+        shortSet.add(MorphFX::ModuleType::DelayA);
+        MorphFX::GraphTopology longSet = shortSet;
+        longSet.add(MorphFX::ModuleType::Pitch);
+
+        PluginProcessor pumped;
+        pumped.getMorphController().setTopologyA(shortSet);
+        pumped.getMorphController().setTopologyB(longSet);
+        writeProgram(pumped, MorphFX::ParameterId::PitchLevel, 'b', 1.0f);
+        writeMorph(pumped, MorphFX::ParameterId::MorphPosition, 0.0f);
+        pumped.prepareToPlay(48000.0, 512);
+
+        const int startLatency = pumped.getLatencySamples();
+        juce::AudioBuffer<float> block(2, 512);
+        juce::MidiBuffer midi;
+        const auto render = [&]() {
+            block.clear();
+            pumped.processBlock(block, midi);
+        };
+
+        writeMorph(pumped, MorphFX::ParameterId::MorphPosition, 1.0f);
+        for (int i = 0; i < 31; ++i)
+        {
+            render();
+        }
+
+        const int pairLatency = pumped.getEngine().getLatencySamples();
+        check(pairLatency != startLatency && pumped.getEngine().getTopology() == longSet,
+              "the end the fade lands on reports a different latency");
+        check(pumped.getCrossfade().hasRetirableGraph(),
+              "the replaced graph waits for the timer");
+        check(pumped.getLatencySamples() == startLatency,
+              "the host keeps the old figure until the loop is serviced");
+
+        // Serviced in slices, so the check does not wait out a fixed budget: the async update
+        // starts the timer on the first one, and the timer's first tick frees the graph.
+        const juce::uint32 deadline = juce::Time::getMillisecondCounter() + 1000;
+        while (pumped.getCrossfade().hasRetirableGraph() &&
+               juce::Time::getMillisecondCounter() < deadline)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        }
+
+        check(!pumped.getCrossfade().hasRetirableGraph() &&
+                  pumped.getCrossfade().outgoingGraph() == nullptr,
+              "the timer frees the replaced graph once the loop is serviced");
+        check(pumped.getLatencySamples() == pairLatency,
+              "and the pair's latency reaches the host");
+
+        std::cout << "[PASS] timer: a change's retirement and latency wait for the message "
+                     "loop\n";
+    }
+
     // The schema document's example is a preset like any other, so it is read from the source
     // tree and imported: "the example is valid" is then a measurement, not an inspection. This
     // is the last check because it applies the example's values.
