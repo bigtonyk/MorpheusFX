@@ -2,11 +2,33 @@
 
 #include "MorphConfiguration.h"
 
+#include <cstdint>
+
 namespace MorphFX {
 
 class CoreEngine;
 
-/// @brief Shape a linear morph ramp.
+/// @brief The families a morph curve can belong to (Phase 4 S9).
+enum class MorphCurveFamily : std::uint8_t {
+    /// A power skew: `t^p` leaving A and `1 - (1 - t)^p` arriving at B, with the exponent
+    /// spread by the curve control. The family every patch before S9 used.
+    Power = 0,
+    /// A symmetric slow-fast-slow curve: `t^p / (t^p + (1 - t)^p)`. The curve control sets its
+    /// strength, 0.5 being the straight line.
+    Smooth = 1,
+    Count = 2
+};
+
+/// Number of families, including Power.
+inline constexpr std::uint32_t kMorphCurveFamilyCount = 2;
+
+/// @brief Round a MorphCurveType value to a family.
+///
+/// A family is a choice, not a fraction, so the value is rounded and clamped into the enum; a
+/// non-finite value is Power - the family every patch before the control existed used.
+MorphCurveFamily morphCurveFamilyFromValue(float value);
+
+/// @brief Shape a linear morph ramp with a power skew.
 ///
 /// @param t      linear position in 0..1 (clamped)
 /// @param curve  0 = slow start (ease-in), 0.5 = linear, 1 = slow end (ease-out)
@@ -16,19 +38,25 @@ class CoreEngine;
 /// 0.5 to 4 on the mirrored side, so the control is continuous and monotonic.
 float applyMorphCurve(float t, float curve);
 
+/// @brief Shape a linear morph ramp in one family.
+///
+/// Both families use one control and one exponent spread, so `curve` keeps one meaning - how
+/// hard the curve bends - and 0.5 is the straight line in either. Endpoints are exact in both.
+float applyMorphCurve(float t, float curve, MorphCurveFamily family);
+
 /// @brief Owns A/B configurations and the morph position.
 ///
 /// The controller does not process audio. It publishes parameter targets into a
 /// CoreEngine, which applies its own smoothing, so a jump in position (or a
 /// reversal) is a target change rather than a step in the audio signal.
 ///
-/// Duration and curve are read from the engine's MorphDurationMs and MorphCurve
-/// parameters, so host automation of those controls works without a second copy
-/// of the state.
+/// Duration, curve and curve family are read from the engine's MorphDurationMs, MorphCurve
+/// and MorphCurveType parameters, so host automation of those controls works without a second
+/// copy of the state.
 ///
 /// While the controller drives, the program parameters belong to it: every
 /// advance() rewrites them from A, B and the position, so a direct host write to
-/// one of them is replaced on the next block. Position, curve and duration are
+/// one of them is replaced on the next block. Position, curve, curve family and duration are
 /// the control surface; the program values are derived.
 class MorphController {
 public:

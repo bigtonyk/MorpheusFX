@@ -36,13 +36,51 @@ float applyMorphCurve(float t, float curve) {
     return 1.0f - std::pow(1.0f - position, exponent);
 }
 
+MorphCurveFamily morphCurveFamilyFromValue(float value) {
+    if (!std::isfinite(value)) {
+        return MorphCurveFamily::Power;
+    }
+    // Rounded rather than truncated, so a value halfway to the S reads as the S, then clamped
+    // into the enum: an out-of-range value is the nearest family, not a silent wrap, and the
+    // bound comes from the enum so a third family only has to be added there.
+    const int index = static_cast<int>(std::lround(value));
+    const int last = static_cast<int>(MorphCurveFamily::Count) - 1;
+    return static_cast<MorphCurveFamily>(std::clamp(index, 0, last));
+}
+
+float applyMorphCurve(float t, float curve, MorphCurveFamily family) {
+    if (family != MorphCurveFamily::Smooth) {
+        return applyMorphCurve(t, curve);
+    }
+
+    const float position = std::clamp(t, 0.0f, 1.0f);
+    // Endpoints are exact regardless of curve or rounding, as in the power law.
+    if (position <= 0.0f || position >= 1.0f) {
+        return position;
+    }
+    // The same spread the power law uses, so the one control means "how hard the curve
+    // bends" in both families and 0.5 is the straight line in each.
+    const float strength = std::clamp(curve, kCurveMin, kCurveMax);
+    const float exponent = 1.0f + std::fabs(strength - kCurveLinear) * kCurveExponentSpread;
+    if (exponent == 1.0f) {
+        return position;
+    }
+    // A symmetric slow-fast-slow curve: f(t) + f(1 - t) = 1 for every strength, and the slope
+    // is zero at both ends rather than at one, which is the shape a power law cannot make.
+    const float rising = std::pow(position, exponent);
+    const float falling = std::pow(1.0f - position, exponent);
+    return rising / (rising + falling);
+}
+
 void MorphController::apply(CoreEngine& engine) {
     publish(engine);
 }
 
 void MorphController::publish(CoreEngine& engine) {
     const float curve = engine.getParameter(ParameterId::MorphCurve);
-    const float shaped = applyMorphCurve(m_position, curve);
+    const MorphCurveFamily family = morphCurveFamilyFromValue(
+        engine.getParameter(ParameterId::MorphCurveType));
+    const float shaped = applyMorphCurve(m_position, curve, family);
 
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterId id = static_cast<ParameterId>(i);

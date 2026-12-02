@@ -72,7 +72,13 @@ enum class ParameterId : std::uint32_t {
     // no pitch ramps the level up from 0 rather than switching the module in.
     PitchSemitones = 31,
     PitchLevel = 32,
-    Count = 33
+    // Modern mode (Phase 4 S9): the family the morph curve belongs to. 0 is the power skew the
+    // curve control has always been, and it is the default, so a patch saved before this id
+    // plays exactly as it did; 1 is a symmetric S the power law cannot make. A family is a
+    // choice, not a fraction, and it shapes a transition rather than an end, so it is
+    // controller-owned: a morph must not write it.
+    MorphCurveType = 33,
+    Count = 34
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).
