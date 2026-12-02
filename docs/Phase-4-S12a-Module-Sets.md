@@ -122,8 +122,8 @@ unchanged.
 
 ## 6. The gate for S12b
 
-S12b may start when checks 1-5 exist and the document reads and writes sets, because those are
-what `beginChange()` needs: a graph built from a set, a budget that answers per set, and a
+S12b could start once checks 1-5 existed and the document read and wrote sets, because those
+are what `beginChange()` needs: a graph built from a set, a budget that answers per set, and a
 document whose ends can differ. Check 6 is the line the transition crosses: it keeps asserting
 that the prepared graph is the position's set, and S12b adds the change itself rather than
 removing the check.

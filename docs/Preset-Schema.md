@@ -158,8 +158,8 @@ the table.
   `delayA`, `delayB`, `crossFeedback`, `lfo`, `filter`, `tapDelay`, `reverb`, `pitch`.
   Required from version 9. The set is the graph the engine builds (Phase 4 S12a): an absent
   module is neither allocated nor processed, so the list is part of the sound rather than a
-  routing hint. A document may name a different set at each end; the transition between them
-  is the S12b slice.
+  routing hint. A document may name a different set at each end, and the adapter fades between
+  the two graphs when the position crosses (Phase 4 S12b).
 - **`<side><id>`** (number) - One parameter's engine value. `<side>` is `a` or `b`; `<id>` is
   the numeric `MorphFX::ParameterId`.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
