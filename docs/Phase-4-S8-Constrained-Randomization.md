@@ -76,9 +76,9 @@ A patch carries no matrix cells: they stay empty, which routes nothing.
   next seed up draws a different one.
 - **The table's bounds.** Over 200 patches every drawn value lies inside its `ParameterInfo`
   range and every stepped value is whole. Thirty ids are drawn in all.
-- **The policy, not a list.** `InterpolationPolicy::None` marks exactly the ids D7 names - the
-  check compares the marked set with the named one, id by id - and 64 patches leave all three at
-  their defaults.
+- **The policy, not a list.** `InterpolationPolicy::None` marks exactly the ids the controller
+  owns - the check compares the marked set with the named one, id by id - and 64 patches leave
+  them all at their defaults.
 - **The topologies.** 500 draws all pass `validateTopology()` and reach at least 16 distinct
   sets; the repair they go through is swept over all 256 subsets in `TopologyTest`, so validity
   is proven rather than sampled.
