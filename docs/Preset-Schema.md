@@ -1,22 +1,23 @@
 # MorphFX Preset Schema
 
-**Version 6.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 8.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
 Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 the tap structure's
 four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4); version 5 the
-filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b). Older files still
+filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b); version 7 the
+shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10). Older files still
 load - see "Versioning" - and are written no longer.
 
 ---
 
 ## What a preset is
 
-A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' eleven
-Modern values (feedback damping, the tap structure, the filter type and the reverb), in engine
-units, plus the three morph controls. That is the
-whole sound of a pair, and nothing else:
+A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' thirteen
+Modern values (feedback damping, the tap structure, the filter type, the reverb and the
+shifter), in engine units, plus the four morph controls. That is the whole sound of a pair, and
+nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
   and the provenance flags;
@@ -34,12 +35,13 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 6,
+    "version": 8,
     "mode": "classic",
     "morph": {
         "position": 0.35,
         "curve": 0.5,
-        "durationMs": 1400.0
+        "durationMs": 1400.0,
+        "curveFamily": 0
     },
     "matrix": {
         "a": [
@@ -80,7 +82,9 @@ never a display name, a widget position or a panel reading.
             "a27": 3.5,
             "a28": 8000.0,
             "a29": 0.8,
-            "a30": 0.25
+            "a30": 0.25,
+            "a31": 0.0,
+            "a32": 0.0
         },
         "b": {
             "b0": 375.0,
@@ -110,7 +114,9 @@ never a display name, a widget position or a panel reading.
             "b27": 1.5,
             "b28": 20000.0,
             "b29": 0.5,
-            "b30": 0.0
+            "b30": 0.0,
+            "b31": 0.0,
+            "b32": 0.0
         }
     }
 }
@@ -124,14 +130,21 @@ the table.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `6` for documents this build writes; `1` to `5` are read and
+- **`version`** (integer) - `8` for documents this build writes; `1` to `7` are read and
   translated. See "Versioning" below.
-- **`mode`** (string) - `classic`. The Modern mode is not built; a document naming another
-  mode is refused rather than guessed at.
+- **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
+  Modern surface has the same shape as a Classic one - every Modern id is already required -
+  so a `modern` value would name nothing a reader could check; a document naming any other
+  mode is refused rather than guessed at. The field stays because it is the gate a future
+  Modern-only field would need.
 - **`morph.position`** (number) - The morph position, 0 (all A) to 1 (all B).
 - **`morph.curve`** (number) - The morph curve, 0 to 1, as the engine's curve control stores
   it.
 - **`morph.durationMs`** (number) - A timed move's duration in milliseconds, 1 to 30000.
+- **`morph.curveFamily`** (integer) - `0` power, `1` smooth: the family the curve shapes the
+  morph in. Required from version 8, whole-valued - a family is a choice, so `0.5` is refused
+  rather than rounded - and the writer stores the family the engine resolves to, so exporting a
+  fractional host value still reopens as the shape that was playing.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end.
 - **`<side><id>`** (number) - One parameter's engine value. `<side>` is `a` or `b`; `<id>` is
   the numeric `MorphFX::ParameterId`.
@@ -174,6 +187,9 @@ the table.
   whose 0 is the bypass). They are written and required like every other value for the same
   reason as the tap's: a level of 0 is a level its author chose, and a preset is the whole
   sound.
+- **The shifter's two ids per end are required from version 7**: `PitchSemitones` (31, -12 to
+  12 semitones) and `PitchLevel` (32, 0-1, whose 0 is both the bypass and no reported
+  latency). Written and required like the reverb's, for the same reason.
 - **The matrix is cells, not keys (from version 4).** A cell is program data with no host
   parameter, so it is written as `{source, destination, depth}` in the end's array rather than
   as a `<side><id>` key. Only cells that exist are written, and a depth of 0 is no cell, so an
@@ -186,16 +202,17 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `6`, or `1` to `5` (not `6.0`, not a string);
+3. `version` is the integer `8`, or `1` to `7` (not `8.0`, not a string);
 4. `mode` is `classic`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
-   inside its parameter's range;
+   inside its parameter's range, and - from version 8 - an integer `curveFamily` of 0 or 1;
 6. `parameters.a` and `parameters.b` exist and each carries every `<side><id>` key listed above,
    numeric, finite, inside that parameter's range. A version-1 document is exempt from all
-   eleven Modern keys; a version-2 document from the four tap keys; a version-3 or -4 document
-   from the filter-type key; a version-5 document from the reverb's four keys. Those are filled
-   from their parameter defaults instead - the bypass, the silence, low-pass and a reverb at
-   level 0, which is what the older document described.
+   thirteen Modern keys; a version-2 document from the four tap keys; a version-3 or -4 document
+   from the filter-type key; a version-5 document from the reverb's four keys; a version-6
+   document from the shifter's two. Those are filled from their parameter defaults instead - the
+   bypass, the silence, low-pass, a reverb at level 0 and no shift, which is what the older
+   document described.
 7. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
    has an integer `source` in 0-2, an integer `destination` in 1-8 and a finite `depth` in
    -1 to 1, and no source/destination pair may appear twice in one end. A version-3 document
@@ -224,11 +241,14 @@ one bad value cannot leave a half-imported pair.
   tempo-synced parameter is added later, the field that says so is a schema change (see
   below).
 - **UI state, window size, selected controls** - Not the sound.
+- **A module set or graph description** - The engine's structure is fixed: a pair names which
+  parameters it uses, not which modules exist, so there is nothing a graph field could store.
+  That is also why `mode` has one value - a Modern pair is the same document.
 - **Audio buffers, DSP state** - A preset describes configuration; a delay tail is transient.
 
 ## Import and export in the adapter
 
-- `PluginProcessor::presetAsJson()` captures the pair: the three morph controls and both ends'
+- `PluginProcessor::presetAsJson()` captures the pair: the four morph controls and both ends'
   values read from the live parameter tree (the same atomics the host and the DSP read).
 - `PluginProcessor::applyPresetJson()` validates and writes them, then clears the register
   pairing: the ends now come from the document, not a slot. The program index is untouched,
@@ -259,8 +279,9 @@ one bad value cannot leave a half-imported pair.
   two layouts at once behind one version number.
 
 **Version 1 to 2.** The only difference is the four Modern keys. A version-1 document is read
-and translated: its seventeen Classic values and three morph controls load unchanged, and the
-four Modern ids take their parameter default, 20000 Hz, which is the engine's bypass. That is
+and translated: its seventeen Classic values and the three morph controls it carries load
+unchanged, and the four Modern ids take their parameter default, 20000 Hz, which is the
+engine's bypass. That is
 not a guess about what the author meant - a version-1 document was written by a build that had
 no damping, so the bypass is exactly the sound it described. The translated document is never
 written back; the next export writes version 2.
@@ -286,18 +307,28 @@ document is read and translated with both ends' reverb at level 0, the network's
 decay at the parameter's own 2 s default - which is the sound a build without the network
 played. The translated document is never written back; the next export writes version 6.
 
-The current implementation is one reader that accepts versions 1 to 6, and one writer at
-version 6.
+**Version 6 to 7.** The only difference is the shifter's two keys per end. A version-6
+document is read and translated with both ends' pitch at level 0 and no shift, which is the
+module's bypass and reports no latency - the sound a build without the shifter played. The
+translated document is never written back; the next export writes version 7.
+
+**Version 7 to 8.** The only difference is `morph.curveFamily`. A version-7 document was
+written by a build whose only curve was the power law, so it is read and translated with
+family 0, Power, and an import writes that value. The translated document is never written
+back; the next export writes version 8.
+
+The current implementation is one reader that accepts versions 1 to 8, and one writer at
+version 8.
 
 ## Verification
 
 `adapter/Tests/PresetCheck.cpp` (`MorphFXPresetCheck`) pins, by reading parameters and documents
 rather than audio:
 
-- the emitted shape: schema name, version, mode, both full ends, both Modern ids and the three
+- the emitted shape: schema name, version, mode, both full ends, both Modern ids and the four
   morph controls;
 - the numbers in the document are the values the parameters hold after their own resolution;
-- a full round trip of all 34 Classic values, both ends' eleven Modern values and the three
+- a full round trip of all 34 Classic values, both ends' thirteen Modern values and the four
   morph controls;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
@@ -310,6 +341,12 @@ rather than audio:
   through both ends, and a type past band-pass being refused;
 - a version-5 document loading with both reverbs off at the default decay, the reverb's values
   round-tripping through both ends, and a level past unity being refused;
+- a version-6 document loading with the shifter bypassed at 0 semitones, the two values
+  round-tripping through both ends, and a shift past the range being refused;
+- the curve family: Power by default in the emitted document, a Smooth pair writing Smooth and
+  round-tripping, a fractional control writing the family the engine resolves to, a version-7
+  document loading as Power, and a fractional or third family being refused;
+- a refused import leaving the curve family where it was, like every other value;
 - a version-4 document's cells round-tripping through the document, reaching the end the
   controller publishes, and surviving a project state save and reload;
 - a version-3 document loading, from a file that has no matrix block, with no cells at all;
