@@ -207,10 +207,10 @@ int main()
           "an imported pair is not a register pairing");
     check(processor.getCurrentProgram() == 1, "an import leaves the host's program index alone");
 
-    // The curve family (schema version 8). The shape a morph plays through is part of the sound,
-    // so a Smooth pair exports as Smooth; the document holds the family the engine resolves to
-    // rather than the host's raw value, so a fractional control still writes a choice, and a
-    // document that predates the control is Power - the only curve its build had.
+    // The curve family (schema version 8). The shape a morph plays through is part of the
+    // sound, so a Smooth pair exports as Smooth; the document holds the family the engine
+    // resolves to rather than the host's raw value, so a fractional control still writes a
+    // choice, and a document that predates the control is Power - the only curve its build had.
     {
         writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 1.0f);
         const juce::String smoothDocument = processor.presetAsJson();
@@ -240,16 +240,14 @@ int main()
                   sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurveType), 0.0f),
               "a version-7 document loads: the curve family is Power");
 
-        // A family is a choice, not a number on the control's continuum.
-        juce::var fractional = documentFrom(smoothDocument);
-        fractional.getProperty("morph", {}).getDynamicObject()->setProperty("curveFamily", 0.5);
-        check(!processor.applyPresetJson(textOf(fractional), reason) && reason.isNotEmpty(),
-              "a fractional curve family is refused");
-
-        juce::var third = documentFrom(smoothDocument);
-        third.getProperty("morph", {}).getDynamicObject()->setProperty("curveFamily", 2);
-        check(!processor.applyPresetJson(textOf(third), reason) && reason.isNotEmpty(),
-              "a curve family past Smooth is refused");
+        // From version 8 the field is required, so a current document without it is refused by
+        // name like every other required value - the version gate is not a licence to omit it.
+        juce::var missing = documentFrom(smoothDocument);
+        missing.getProperty("morph", {}).getDynamicObject()->removeProperty(
+            juce::Identifier("curveFamily"));
+        check(!processor.applyPresetJson(textOf(missing), reason) &&
+                  reason.contains("curveFamily"),
+              "a version-8 document without a curve family is refused by name");
 
         writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 0.0f);
     }
@@ -687,11 +685,26 @@ int main()
         doc.getProperty("morph", {}).getDynamicObject()->setProperty("position", 1.5);
         rejections.push_back({"a morph value outside its range", textOf(doc)});
     }
+    // A family is a choice, not a number on the control's continuum: half of one names no
+    // shape, and there are two.
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getProperty("morph", {}).getDynamicObject()->setProperty("curveFamily", 0.5);
+        rejections.push_back({"a curve family that is a fraction", textOf(doc)});
+    }
+    {
+        juce::var doc = documentFrom(savedText);
+        doc.getProperty("morph", {}).getDynamicObject()->setProperty("curveFamily", 2);
+        rejections.push_back({"a curve family past Smooth", textOf(doc)});
+    }
     rejections.push_back({"malformed JSON", "{"});
 
     // Hold the family away from the documents' Power while the refusals run, so a reader that
     // wrote it before it had finished validating would show.
     writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 1.0f);
+    const auto familyIsSmooth = [&processor]() {
+        return sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurveType), 1.0f);
+    };
     for (const Rejection& rejection : rejections)
     {
         const std::array<float, kValueCount> before = snapshot(processor);
@@ -702,7 +715,7 @@ int main()
         juce::String reason;
         check(!processor.applyPresetJson(rejection.text, reason) && reason.isNotEmpty() &&
                   unchanged(processor, before) &&
-                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphCurveType), 1.0f) &&
+                  familyIsSmooth() &&
                   processor.getMorphController().getConfigA().matrix == matrixABefore &&
                   processor.getMorphController().getConfigB().matrix == matrixBBefore,
               juce::String("a refused import changes nothing: ") + rejection.what);
@@ -786,6 +799,27 @@ int main()
         file.deleteFile();
         check(!loaded.loadPresetFromFile(file, reason) && reason.isNotEmpty(),
               "a missing file is refused with a reason");
+    }
+
+    // The schema document's example is a preset like any other, so it is read from the source
+    // tree and imported: "the example is valid" is then a measurement, not an inspection. This
+    // is the last check because it applies the example's values.
+    {
+        const juce::String markdown =
+            juce::File(juce::String(MORPHFX_DOCS_DIR) +
+                       juce::File::getSeparatorString() + "Preset-Schema.md")
+                .loadFileAsString();
+        const int fence = markdown.indexOf("```json");
+        const int start = (fence < 0) ? -1 : markdown.indexOfChar(fence, '{');
+        const int end = (start < 0) ? -1 : markdown.indexOf(start, "```");
+        const juce::String example =
+            (end > start) ? markdown.substring(start, end) : juce::String();
+        check(example.isNotEmpty(), "the schema document carries a JSON example");
+
+        juce::String exampleError;
+        check(example.isNotEmpty() && processor.applyPresetJson(example, exampleError),
+              "the schema's example document loads" +
+                  (exampleError.isEmpty() ? juce::String() : ": " + exampleError));
     }
 
     std::printf("preset=%s\n", failures == 0 ? "ok" : "failed");

@@ -132,6 +132,9 @@ target_sources(MorphFXPresetCheck PRIVATE
     Source/PresetSchema.cpp)
 
 target_compile_definitions(MorphFXPresetCheck PRIVATE
+    # The schema document's example is a preset like any other, so the check reads it from the
+    # source tree: "the example is valid" is then a measurement rather than an inspection.
+    MORPHFX_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../docs"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
