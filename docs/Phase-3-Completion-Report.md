@@ -39,8 +39,8 @@ and no claim of equivalence to the original is made anywhere in this project's d
 - **6. User registers and editable configurations** (Done: 32-slot bank, free pairing, store
   from either end, numbered chooser with a summary, free delay lines) -
   `Phase-3-Classic-Mode.md`.
-- **7. Preset import/export on the common schema** (Done: `morphfx-engine-preset` v1, `.mfxp`)
-  - `docs/Preset-Schema.md`.
+- **7. Preset import/export on the common schema** (Done: `morphfx-engine-preset` v1,
+  `.mfxp`) - `docs/Preset-Schema.md`.
 - **8. Regression tests for all Classic configurations** (**Not complete.** The checks cover
   the laws, the bank, the programs and the state paths they exercise; per-configuration
   regression tests need the real inventory) - this report, section 5.
