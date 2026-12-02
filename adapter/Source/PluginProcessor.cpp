@@ -651,6 +651,8 @@ PluginProcessor::PluginProcessor()
 
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
     m_curveValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurve));
+    m_curveTypeValue =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurveType));
     m_durationValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphDurationMs));
 
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
@@ -714,6 +716,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::FilterResonance: return "Filter Resonance";
     case MorphFX::ParameterId::MorphPosition: return "Morph Position";
     case MorphFX::ParameterId::MorphCurve: return "Morph Curve";
+    case MorphFX::ParameterId::MorphCurveType: return "Morph Curve Type";
     case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
     case MorphFX::ParameterId::Mix: return "Mix";
     case MorphFX::ParameterId::ModFxLevel: return "Mod FX";
@@ -800,6 +803,18 @@ juce::String PluginProcessor::filterTypeName(int type)
     return "Low-pass";
 }
 
+juce::String PluginProcessor::morphCurveFamilyName(int family)
+{
+    switch (static_cast<MorphFX::MorphCurveFamily>(family))
+    {
+    case MorphFX::MorphCurveFamily::Power: return "Power";
+    case MorphFX::MorphCurveFamily::Smooth: return "Smooth";
+    case MorphFX::MorphCurveFamily::Count: break;
+    }
+    // A value outside the two names is the power law, the direction the core clamps in.
+    return "Power";
+}
+
 juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value)
 {
     if (id == MorphFX::ParameterId::EnvelopeDestination)
@@ -809,6 +824,10 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
     if (id == MorphFX::ParameterId::FilterType)
     {
         return filterTypeName(static_cast<int>(std::lround(value)));
+    }
+    if (id == MorphFX::ParameterId::MorphCurveType)
+    {
+        return morphCurveFamilyName(static_cast<int>(std::lround(value)));
     }
     return parameterText(value);
 }
@@ -830,6 +849,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         for (int i = 0; i < 3; ++i)
         {
             if (text.trim().equalsIgnoreCase(filterTypeName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::MorphCurveType)
+    {
+        for (int i = 0; i < static_cast<int>(MorphFX::kMorphCurveFamilyCount); ++i)
+        {
+            if (text.trim().equalsIgnoreCase(morphCurveFamilyName(i)))
             {
                 return static_cast<float>(i);
             }
@@ -878,6 +907,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
 
     for (const MorphFX::ParameterId id : {MorphFX::ParameterId::MorphPosition,
                                           MorphFX::ParameterId::MorphCurve,
+                                          MorphFX::ParameterId::MorphCurveType,
                                           MorphFX::ParameterId::MorphDurationMs})
     {
         add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
@@ -1124,9 +1154,14 @@ PluginProcessor::MorphRates PluginProcessor::morphRates(float durationMs, float 
 void PluginProcessor::writeMorphTiming(int rateA, int rateB)
 {
     const MorphTiming timing = morphTiming(rateA, rateB);
-    const std::array<MorphFX::ParameterId, 2> ids{MorphFX::ParameterId::MorphDurationMs,
-                                                 MorphFX::ParameterId::MorphCurve};
-    const std::array<float, 2> derived{timing.durationMs, timing.curve};
+    // The family is written with the timing: a program's two rates name the power skew, so a
+    // load restores the family that law belongs to. D11's rule - a load is authoritative for
+    // the morph's timing - now covers the family beside the curve it refines.
+    const std::array<MorphFX::ParameterId, 3> ids{MorphFX::ParameterId::MorphDurationMs,
+                                                 MorphFX::ParameterId::MorphCurve,
+                                                 MorphFX::ParameterId::MorphCurveType};
+    const std::array<float, 3> derived{timing.durationMs, timing.curve,
+                                       static_cast<float>(MorphFX::MorphCurveFamily::Power)};
     for (std::size_t i = 0; i < ids.size(); ++i)
     {
         if (auto* parameter = m_state.getParameter(parameterId(ids[i])))
@@ -1659,6 +1694,7 @@ void PluginProcessor::publishAutomatedParameters()
 {
     m_engine.setParameter(MorphFX::ParameterId::MorphPosition, m_positionValue->load());
     m_engine.setParameter(MorphFX::ParameterId::MorphCurve, m_curveValue->load());
+    m_engine.setParameter(MorphFX::ParameterId::MorphCurveType, m_curveTypeValue->load());
     m_engine.setParameter(MorphFX::ParameterId::MorphDurationMs, m_durationValue->load());
 }
 

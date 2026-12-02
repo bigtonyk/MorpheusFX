@@ -271,12 +271,13 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    // 3 morph controls, 17 program parameters twice, the 13 Modern ids twice (Phase 4 S1's
-    // damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids), plus
-    // the wrapper's Bypass and Program: 3 + 34 + 26 + 2 = 65. A Modern id is exposed to the
-    // host like any other A/B parameter; only the editor and the preset document keep it out of
-    // the Classic surface.
-    constexpr int kExpectedParameterCount = 65;
+    // 3 morph controls plus the curve family, 17 program parameters twice, the 13 Modern ids
+    // twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's
+    // two pitch ids), plus the wrapper's Bypass and Program: 4 + 34 + 26 + 2 = 66. A Modern id
+    // is exposed to the host like any other A/B parameter; only the editor and the preset
+    // document keep it out of the Classic surface. The curve family is the one control added
+    // once rather than per end, because it shapes a transition.
+    constexpr int kExpectedParameterCount = 66;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -1829,12 +1830,26 @@ int main(int argc, char** argv)
                 idleLatency, engagedLatency, releasedLatency, preparedLatency,
                 latencyPath ? "" : " MISMATCH");
 
+    // The curve family (S9) is a global control, not an A/B pair: one parameter, its default
+    // the power law every patch before it used, and its text the family's name.
+    bool curveFamilyWorks = false;
+    if (auto* const family = findParameter(*plugin, "33", "Morph Curve Type"))
+    {
+        const juce::String defaultText = family->getText(family->getDefaultValue(), 32);
+        family->setValueNotifyingHost(1.0f);
+        const juce::String smoothText = family->getText(1.0f, 32);
+        curveFamilyWorks = defaultText == "Power" && smoothText == "Smooth";
+        family->setValueNotifyingHost(family->getDefaultValue());
+    }
+    std::printf("curve family: default \"Power\", 1 -> \"Smooth\"%s\n",
+                curveFamilyWorks ? "" : " MISMATCH");
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s regstate=%s"
-                " latency=%s\n",
+                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s curvefamily=%s"
+                " regstate=%s latency=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -1847,13 +1862,14 @@ int main(int argc, char** argv)
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
+                curveFamilyWorks ? "ok" : "FAILED",
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
             programEnvelopeWorks && recallsState && programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
-            registerStatePaths && latencyPath)
+            curveFamilyWorks && registerStatePaths && latencyPath)
                ? 0
                : 1;
 }

@@ -120,6 +120,11 @@ private:
     void prepareFilterTypeChoice(Choice& choice, const juce::String& parameterId,
                                  const juce::String& text);
 
+    /// @brief Build the curve family chooser: two names, in MorphCurveFamily order, bound to
+    ///        the global control beside the curve it refines.
+    void prepareCurveFamilyChoice(Choice& choice, const juce::String& parameterId,
+                                  const juce::String& text);
+
     /// @brief Build the Modern section: its own list of engine ids, not kProgramParameters,
     ///        so these controls never appear among the Classic ones. A's rotaries then B's, in
     ///        kModernParameters order, then one row with the two filter-type choosers.
@@ -155,6 +160,7 @@ private:
 
     Control m_position;
     Control m_curve;
+    Choice m_curveFamily;
     Control m_duration;
 
     juce::TextButton m_morphToA{"A"};

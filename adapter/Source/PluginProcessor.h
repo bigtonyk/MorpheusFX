@@ -127,6 +127,10 @@ public:
     ///        what the engine clamps to.
     static juce::String filterTypeName(int type);
 
+    /// @brief Name of one curve family, in `MorphCurveFamily` order: 0 power, 1 smooth. A
+    ///        value outside the two names is power, which is what the core clamps to.
+    static juce::String morphCurveFamilyName(int family);
+
     /// @brief Text for a value, as a host and the editor display it. Most parameters show
     ///        two decimals; the envelope destination shows the destination's name, because
     ///        "6.00" says nothing about what is being chosen.
@@ -453,6 +457,7 @@ private:
 
     std::atomic<float>* m_positionValue{nullptr};
     std::atomic<float>* m_curveValue{nullptr};
+    std::atomic<float>* m_curveTypeValue{nullptr};
     std::atomic<float>* m_durationValue{nullptr};
 
     // The A/B configurations the controller publishes from, kept here so host

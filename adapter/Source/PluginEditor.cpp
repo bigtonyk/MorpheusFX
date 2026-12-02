@@ -154,6 +154,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     prepareControl(m_curve,
                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurve),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphCurve));
+    prepareCurveFamilyChoice(m_curveFamily,
+                             PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurveType),
+                             "Curve Type");
     prepareControl(m_duration,
                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphDurationMs),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphDurationMs));
@@ -445,6 +448,29 @@ void PluginEditor::prepareChoice(Choice& choice, const juce::String& parameterId
         m_processor.getValueTreeState(), parameterId, choice.box);
 }
 
+void PluginEditor::prepareCurveFamilyChoice(Choice& choice, const juce::String& parameterId,
+                                            const juce::String& text)
+{
+    choice.label.setText(text, juce::dontSendNotification);
+    choice.label.setJustificationType(juce::Justification::centred);
+    choice.label.setFont(labelFont());
+    choice.label.setMinimumHorizontalScale(0.75f);
+    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    addAndMakeVisible(choice.label);
+
+    // One item per family, in MorphCurveFamily order: the parameter is linear over 0..1, so
+    // item i is family i and ComboBoxAttachment's index mapping lands on the integer.
+    for (int i = 0; i < static_cast<int>(MorphFX::kMorphCurveFamilyCount); ++i)
+    {
+        choice.box.addItem(PluginProcessor::morphCurveFamilyName(i), i + 1);
+    }
+    choice.box.setComponentID(parameterId);
+    addAndMakeVisible(choice.box);
+
+    choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        m_processor.getValueTreeState(), parameterId, choice.box);
+}
+
 void PluginEditor::prepareFilterTypeChoice(Choice& choice, const juce::String& parameterId,
                                            const juce::String& text)
 {
@@ -657,11 +683,13 @@ void PluginEditor::resized()
     buttons.removeFromTop(kButtonGap);
     m_morphToB.setBounds(buttons.removeFromTop(kButtonHeight));
 
-    const int morphWidth = morphRow.getWidth() / 3;
-    for (Control* const control : {&m_position, &m_curve, &m_duration})
-    {
-        placeControl(*control, morphRow.removeFromLeft(morphWidth));
-    }
+    // The family chooser sits beside the curve it refines, so the fourth cell is a chooser
+    // rather than a dial and the row keeps its height.
+    const int morphWidth = morphRow.getWidth() / 4;
+    placeControl(m_position, morphRow.removeFromLeft(morphWidth));
+    placeControl(m_curve, morphRow.removeFromLeft(morphWidth));
+    placeChoice(m_curveFamily, morphRow.removeFromLeft(morphWidth));
+    placeControl(m_duration, morphRow);
 
     // Modern mode's strip, between the morph controls and the two Classic panels. Two rows of
     // rotaries per end - A's ids in kModernParameters order (the filter type is a chooser and
