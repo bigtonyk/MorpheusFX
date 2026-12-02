@@ -17,8 +17,8 @@ before S1 to 66; the state from 2012 bytes to 3095.
 Nothing was vendored. Every module is this project's own code, the only dependency is the JUCE
 the adapter already used, and the MIT pitch challenger is present only as an off-by-default
 listening rig. Two items cannot be closed from a documents-only position and are named rather
-than glossed: D5's listening comparison has a prepared session but no verdict, and the
-production adapter still changes no graph at runtime.
+than glossed: D5's listening comparison has a prepared session but no verdict, and nobody has
+heard the graph transition S12b now makes.
 
 ## 2. What the phase set out to do
 
@@ -41,9 +41,9 @@ production adapter still changes no graph at runtime.
 - **8. Constrained randomization** (Done in the core: deterministic from a seed, drawn from
   `ParameterInfo`, no second table) - `Phase-4-S8-Constrained-Randomization.md`.
 - **9. Modern morph curves and hybrid topology transitions** (Curves done: a Smooth family
-  beside the Power law. Transitions: the rule is decided and the mode is measured, but the
-  adapter wires neither, so this half is a rule, not production code) -
-  `Phase-4-S9-Curves-and-Transitions.md`.
+  beside the Power law. Transitions: the rule is decided, the mode is measured, and since S12b
+  the adapter compares the two sets and crossfades between them) -
+  `Phase-4-S9-Curves-and-Transitions.md`, `Phase-4-S12-Runtime-Topology-Changes.md`.
 - **10. Modern preset examples and schema tests** (Done: schema version 8 carries the family and
   the document's own example is imported by the check) - `Phase-4-S10-Modern-Presets.md`,
   `docs/Preset-Schema.md`.
@@ -201,8 +201,9 @@ What they do not establish:
   a byte count. D5's comparison of the shifter against the MIT challenger has a prepared session
   and no verdict.
 - **No hardware comparison was made**, in this phase or the last.
-- **No production graph transition was tested**, because the adapter does not make one: the
-  crossfade's checks drive `src/Core` directly.
+- **No graph transition was heard.** The crossfade's checks drive `src/Core` directly and the
+  preset check drives the adapter's call site, but nothing listens to a fade: whether its
+  length is right is a person's judgement.
 - **The Modern pages were not driven by hand.** The checks build the window, and the matrix
   page's check drives one cell through the control into the grid, the engine, the state and the
   dirty flag; its drawing and pixel layout were not inspected, and no record has a person
@@ -299,11 +300,12 @@ Against the phase plan's list:
 Modern mode is ready to be used and measured: every task is implemented or decided, the
 budgets hold, the state and schema are versioned, and the cost at the ceiling is known. It is
 not yet ready to be described as sonically judged, and two things are named rather than
-implied - the shifter's listening verdict and the production graph transition. Both are
-decisions, not missing code.
+implied - the shifter's listening verdict and the ear on the graph transition. Neither is
+missing code: the transition is wired and checked, and what remains is someone saying whether
+it sounds right.
 
 Approval is requested on that basis: **Phase 4 complete for everything a document and a check
-can settle, with the listening verdict and production transition wiring open and listed above.**
+can settle, with the shifter's verdict and the transition's ear open and listed above.**
 
 ## 13. Reproducing this report
 
