@@ -310,6 +310,17 @@ per path, no latency, no new buffer, and no change to the memory ceiling.
    never joined the Classic panel. Still open: whether that section becomes a page beside the
    matrix's, and the chooser for a module set, which needs a surface that shows what a set
    costs before it edits one (S12, section 7).
+   **Recommended: a Modern page.** The section becomes a page swapped in the way the matrix
+   page is - one `showMatrixPage(bool)` swap, the Modern controls off the strip, the Classic
+   panels unchanged - with the module-set chooser on it: two columns, A and B, eight modules
+   each, `CoreEngine::moduleBytesFor()` and `fitsBudget()` giving each end's figure and the
+   refusal for a format its set cannot take. The sets stay document data (D3, D12), so the
+   chooser writes `MorphController::setTopologyA/B` and no parameter or schema field is added;
+   `adoptGraphFor()` compares those sets on the next block, so the page has to show the end the
+   position plays and a change the engine refuses. Left open by it: the page selector itself
+   (the matrix page is a toggle today), the fixed window size once the strip leaves the main
+   view, and whether randomized sets per end, matrix cells pruned by set or a per-module bypass
+   live on this page or in slices of their own. A `mode` field stays refused on D10's grounds.
 3. **The matrix representation** (S3) - **settled** as program data with no new parameters;
    per-entry modulation is unautomatable now, and the record says what would have to change
    that. Still open from it: the editor's matrix surface and the fourth source. The envelope's
