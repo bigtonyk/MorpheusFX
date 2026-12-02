@@ -944,22 +944,19 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // its own level instead of ramping up from 0, and the figure published below is the patch's
     // and not the defaults'.
     m_morph.apply(m_engine);
-    // create() allocates; it is the only place in the adapter that does, and it runs on the
-    // host's prepare, never in processBlock(). It also refuses a format whose module buffers
-    // would cross the engine's ceiling (S7), leaving the engine as it was: a plugin that had
-    // already prepared keeps that format. The host has already chosen the rate, so the log line
-    // is the only place a refusal can be reported.
-    // The engine builds the set the position names (S12a), read from the parameter so a restored
-    // project's position is honoured before the first block. Until the transition slice exists a
-    // load or a move does not rebuild it, so this is where a set takes effect.
-    const float preparedPosition =
-        m_positionValue != nullptr ? m_positionValue->load(std::memory_order_relaxed) : 0.0f;
+    // create() allocates and is the only place in the adapter that does; it runs on the host's
+    // prepare, never in processBlock(). It builds the set the position names (S12a), read from
+    // the parameter so a restored project's position is honoured before the first block - the
+    // one point where a set takes effect until S12b's crossfade exists. A refused format or set
+    // leaves the engine as it was, and the host has already chosen the rate, so the log line is
+    // the only place a refusal can be reported.
     if (!m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels,
-                         m_morph.topologyAt(preparedPosition))) {
+                         m_morph.topologyAt(
+                             m_positionValue->load(std::memory_order_relaxed)))) {
         juce::Logger::writeToLog("MorphFX: refused " +
                                  juce::String(static_cast<int>(sampleRate)) + " Hz, " +
                                  juce::String(m_numChannels) +
-                                 " channels: over the engine's module memory budget");
+                                 " channels: over the module budget for its set");
     }
 
     // The prepared case: a host reads the latency before it runs a block, so an engaged patch
@@ -2146,17 +2143,25 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         if (modules->getIntAttribute("version", 0) == 1)
         {
-            const auto readSet = [modules](const char* attribute) {
+                        const auto readSet = [modules](const char* attribute) {
                 MorphFX::GraphTopology topology;
+                bool known = true;
                 const juce::String names = modules->getStringAttribute(attribute);
                 for (const auto& name : juce::StringArray::fromTokens(names, ",", ""))
                 {
                     MorphFX::ModuleType module{};
-                    if (MorphFX::moduleTypeFromName(name.trim().toStdString(), module)) {
-                        topology.add(module);
+                    if (!MorphFX::moduleTypeFromName(name.trim().toStdString(), module))
+                    {
+                        // A name this build does not have: the project's set cannot be
+                        // reproduced, so it reads as the full set rather than as a graph with
+                        // the module quietly missing.
+                        known = false;
+                        break;
                     }
+                    topology.add(module);
                 }
-                return MorphFX::validateTopology(topology) == MorphFX::GraphError::None
+                return known &&
+                               MorphFX::validateTopology(topology) == MorphFX::GraphError::None
                            ? topology
                            : MorphFX::GraphTopology::full();
             };
