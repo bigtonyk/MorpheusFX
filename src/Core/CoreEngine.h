@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GraphTopology.h"
 #include "Matrix.h"
 #include "Parameter.h"
 #include "SmoothedValue.h"
@@ -57,17 +58,23 @@ public:
     ~CoreEngine();
 
     /// @brief Initialise the engine. Allocates: call from prepare, not process.
+    ///
+    /// @param topology the modules the engine builds; `full()` (the default) is every module,
+    ///        which is what every caller before module sets had.
     /// @return true when the engine is ready to process
-    bool create(int sampleRate, int blockSize, int numChannels);
+    bool create(int sampleRate, int blockSize, int numChannels,
+                const GraphTopology& topology = GraphTopology::full());
 
-    /// @brief (Re)allocate for a new sample rate, block size or channel count.
+    /// @brief (Re)allocate for a new sample rate, block size, channel count or module set.
     /// Parameter values are preserved and take effect without an initial ramp.
     ///
-    /// A format whose module buffers would cross kEngineBudgetBytes is refused before anything
-    /// is written: no allocation is made and the engine keeps the format it already had, so a
-    /// running engine survives a refused prepare instead of being left half-prepared.
-    /// @return false when the format is over the memory budget
-    bool prepare(int sampleRate, int blockSize, int numChannels);
+    /// A format whose module buffers would cross kEngineBudgetBytes, or a set that fails
+    /// validateTopology(), is refused before anything is written: no allocation is made and the
+    /// engine keeps the format and the set it already had, so a running engine survives a
+    /// refused prepare instead of being left half-prepared.
+    /// @return false when the format is over the memory budget or the set is invalid
+    bool prepare(int sampleRate, int blockSize, int numChannels,
+                 const GraphTopology& topology = GraphTopology::full());
 
     /// @brief Process interleaved float32 audio, in place or out of place.
     /// @param input Interleaved input (numSamples frames * channel count)
@@ -124,19 +131,27 @@ public:
     /// distinct from a wrapper's bookkeeping about the engine.
     bool isPrepared() const { return m_isPrepared; }
 
-    /// @brief Bytes the fixed module set allocates at a rate and channel count, without
-    ///        allocating.
+    /// @brief Bytes a module set allocates at a rate and channel count, without allocating.
     ///
-    /// The module set is fixed - every module is prepared whether or not a topology uses it -
-    /// so the format is the only variable in the engine's memory, and this is what a host's
-    /// format is measured against before it is accepted.
-    static std::size_t moduleBytesFor(int sampleRate, int numChannels);
+    /// The set is the graph the engine builds (S12a): an absent module is not allocated, so the
+    /// module bytes - and the 8 MiB ceiling they are measured against - belong to the set rather
+    /// than to the format alone. The default is `full()`, the set every earlier figure used.
+    static std::size_t moduleBytesFor(int sampleRate, int numChannels,
+                                      const GraphTopology& topology = GraphTopology::full());
 
-    /// @brief Whether a format fits kEngineBudgetBytes.
-    static bool fitsBudget(int sampleRate, int numChannels);
+    /// @brief Whether a format fits kEngineBudgetBytes for a set.
+    static bool fitsBudget(int sampleRate, int numChannels,
+                           const GraphTopology& topology = GraphTopology::full());
 
     /// @brief Bytes the prepared modules hold now (0 before create()/prepare()).
     std::size_t getModuleBytes() const;
+
+    /// @brief The set the engine was prepared with (`full()` before create()/prepare()).
+    const GraphTopology& getTopology() const { return m_topology; }
+
+    /// @brief Whether the prepared set holds a module. A set naming no module at all is still a
+    ///        set: this answers about one module.
+    bool hasModule(ModuleType module) const { return m_topology.has(module); }
 
     /// @brief Bytes the reverb network's four lines hold at the prepared rate and channel
     ///        count (0 before create()/prepare()).
@@ -207,6 +222,8 @@ private:
     int m_blockSize{512};
     int m_numChannels{1};
     bool m_isPrepared{false};
+    /// The modules this engine builds: absent ones are neither allocated nor processed (S12a).
+    GraphTopology m_topology{GraphTopology::full()};
 
     std::unique_ptr<DelayLine> m_delayA;
     std::unique_ptr<DelayLine> m_delayB;

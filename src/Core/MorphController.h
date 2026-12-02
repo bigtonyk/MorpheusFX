@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GraphTopology.h"
 #include "MorphConfiguration.h"
 
 #include <cstdint>
@@ -65,6 +66,18 @@ public:
     void setConfigA(const MorphConfiguration& config) { m_configA = config; }
     void setConfigB(const MorphConfiguration& config) { m_configB = config; }
 
+    // The module set each end builds (S12a). It is a property of the end, like its values, so it
+    // lives here rather than in the engine, which can only hold the set it was built with.
+    const GraphTopology& getTopologyA() const { return m_topologyA; }
+    const GraphTopology& getTopologyB() const { return m_topologyB; }
+    void setTopologyA(const GraphTopology& topology) { m_topologyA = topology; }
+    void setTopologyB(const GraphTopology& topology) { m_topologyB = topology; }
+
+    /// @brief The set the position names: the nearer end's, the rule the transition uses.
+    GraphTopology topologyAt(float position) const {
+        return position < 0.5f ? m_topologyA : m_topologyB;
+    }
+
     /// Current position in 0..1 (0 = A, 1 = B).
     float getPosition() const { return m_position; }
     /// Position the controller is heading for; equals getPosition() when idle.
@@ -109,6 +122,8 @@ private:
 
     MorphConfiguration m_configA;
     MorphConfiguration m_configB;
+    GraphTopology m_topologyA{GraphTopology::full()};
+    GraphTopology m_topologyB{GraphTopology::full()};
     float m_position{0.0f};
     float m_target{0.0f};
     bool m_morphing{false};

@@ -14,7 +14,31 @@ std::uint32_t bitFor(ModuleType module) {
     return 1u << static_cast<std::uint8_t>(module);
 }
 
+/// The schema's spelling of each module, in ModuleType order.
+constexpr const char* kModuleNames[] = {"delayA", "delayB", "crossFeedback", "lfo",
+                                        "filter", "tapDelay", "reverb",    "pitch"};
+
+static_assert(sizeof(kModuleNames) / sizeof(kModuleNames[0]) == kModuleCount,
+              "every module has exactly one name");
+
 } // namespace
+
+const char* moduleName(ModuleType module) {
+    if (!isKnownModule(module)) {
+        return "";
+    }
+    return kModuleNames[static_cast<std::size_t>(module)];
+}
+
+bool moduleTypeFromName(std::string_view name, ModuleType& out) {
+    for (std::size_t i = 0; i < kModuleCount; ++i) {
+        if (name == kModuleNames[i]) {
+            out = static_cast<ModuleType>(i);
+            return true;
+        }
+    }
+    return false;
+}
 
 GraphTopology GraphTopology::full() {
     GraphTopology topology;

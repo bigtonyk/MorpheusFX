@@ -90,86 +90,161 @@ CoreEngine::~CoreEngine() {
     release();
 }
 
-bool CoreEngine::create(int sampleRate, int blockSize, int numChannels) {
-    return prepare(sampleRate, blockSize, numChannels);
+bool CoreEngine::create(int sampleRate, int blockSize, int numChannels,
+                        const GraphTopology& topology) {
+    return prepare(sampleRate, blockSize, numChannels, topology);
 }
 
-std::size_t CoreEngine::moduleBytesFor(int sampleRate, int numChannels) {
+std::size_t CoreEngine::moduleBytesFor(int sampleRate, int numChannels,
+                                       const GraphTopology& topology) {
     const int rate = std::max(1, sampleRate);
     const int channels = std::clamp(numChannels, 1, kMaxChannels);
-    return 2 * DelayLine::bytesFor(rate, kMaxDelayMs, channels) +
-           DelayLine::bytesFor(rate, kMaxTapDelayMs, channels) +
-           ReverbNetwork::bytesFor(rate, channels) + PitchShifter::bytesFor(rate, channels);
+    std::size_t bytes = 0;
+    if (topology.has(ModuleType::DelayA)) {
+        bytes += DelayLine::bytesFor(rate, kMaxDelayMs, channels);
+    }
+    if (topology.has(ModuleType::DelayB)) {
+        bytes += DelayLine::bytesFor(rate, kMaxDelayMs, channels);
+    }
+    if (topology.has(ModuleType::TapDelay)) {
+        bytes += DelayLine::bytesFor(rate, kMaxTapDelayMs, channels);
+    }
+    if (topology.has(ModuleType::Reverb)) {
+        bytes += ReverbNetwork::bytesFor(rate, channels);
+    }
+    if (topology.has(ModuleType::Pitch)) {
+        bytes += PitchShifter::bytesFor(rate, channels);
+    }
+    return bytes;
 }
 
-bool CoreEngine::fitsBudget(int sampleRate, int numChannels) {
-    return moduleBytesFor(sampleRate, numChannels) <= kEngineBudgetBytes;
+bool CoreEngine::fitsBudget(int sampleRate, int numChannels, const GraphTopology& topology) {
+    return moduleBytesFor(sampleRate, numChannels, topology) <= kEngineBudgetBytes;
 }
 
 std::size_t CoreEngine::getModuleBytes() const {
     if (!m_isPrepared) {
         return 0;
     }
-    return m_delayA->getBufferBytes() + m_delayB->getBufferBytes() +
-           m_tapDelay->getBufferBytes() + m_reverb->getBufferBytes() +
-           m_pitch->getBufferBytes();
+    std::size_t bytes = 0;
+    if (m_topology.has(ModuleType::DelayA)) {
+        bytes += m_delayA->getBufferBytes();
+    }
+    if (m_topology.has(ModuleType::DelayB)) {
+        bytes += m_delayB->getBufferBytes();
+    }
+    if (m_topology.has(ModuleType::TapDelay)) {
+        bytes += m_tapDelay->getBufferBytes();
+    }
+    if (m_topology.has(ModuleType::Reverb)) {
+        bytes += m_reverb->getBufferBytes();
+    }
+    if (m_topology.has(ModuleType::Pitch)) {
+        bytes += m_pitch->getBufferBytes();
+    }
+    return bytes;
 }
 
-bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels) {
+bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
+                         const GraphTopology& topology) {
     const int rate = std::max(1, sampleRate);
     const int channels = std::clamp(numChannels, 1, kMaxChannels);
     // The refusal comes before the member writes and every allocation: an engine that was
-    // already playing keeps its buffers, its rate and its sound rather than being released
-    // into silence by a format it never accepted.
-    if (!fitsBudget(rate, channels)) {
+    // already playing keeps its buffers, its rate, its set and its sound rather than being
+    // released into silence by a format or a graph it never accepted.
+    if (validateTopology(topology) != GraphError::None) {
+        return false;
+    }
+    if (!fitsBudget(rate, channels, topology)) {
         return false;
     }
     m_sampleRate = rate;
     m_blockSize = std::max(1, blockSize);
     m_numChannels = channels;
+    m_topology = topology;
 
     // Parameters are the source of truth: delay times are stored in
     // milliseconds, so they survive a prepare() unchanged.
     const float delayA = getParameter(ParameterId::DelayTimeAMs);
     const float delayB = getParameter(ParameterId::DelayTimeBMs);
 
-    m_delayA->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
-    m_delayB->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
-    m_delayA->setDelayTime(delayA);
-    m_delayB->setDelayTime(delayB);
+    // Only the set's modules are allocated (S12a): an absent module owns no buffers and stays
+    // out of processChunk(), so a graph pays for the modules it names and nothing else.
+    if (m_topology.has(ModuleType::DelayA)) {
+        m_delayA->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
+        m_delayA->setDelayTime(delayA);
+    } else {
+        // No module has a release(): its buffer lives as long as the object, so an absent
+        // module is replaced by a fresh one and the old buffer goes with it.
+        m_delayA = std::make_unique<DelayLine>();
+    }
+    if (m_topology.has(ModuleType::DelayB)) {
+        m_delayB->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
+        m_delayB->setDelayTime(delayB);
+    } else {
+        m_delayB = std::make_unique<DelayLine>();
+    }
 
     // The tap line is shorter than the two main paths, which is what keeps the third
     // structure inside the preflight's memory ceiling (see kMaxTapDelayMs).
-    m_tapDelay->initialize(m_sampleRate, kMaxTapDelayMs, m_numChannels);
+    if (m_topology.has(ModuleType::TapDelay)) {
+        m_tapDelay->initialize(m_sampleRate, kMaxTapDelayMs, m_numChannels);
+    } else {
+        m_tapDelay = std::make_unique<DelayLine>();
+    }
 
-    m_lfo->initialize(m_sampleRate);
-    m_lfo->setFrequency(getParameter(ParameterId::LfoFrequencyHz));
-    m_lfo2->initialize(m_sampleRate);
-    m_lfo2->setFrequency(getParameter(ParameterId::Lfo2FrequencyHz));
+    if (m_topology.has(ModuleType::Lfo)) {
+        m_lfo->initialize(m_sampleRate);
+        m_lfo->setFrequency(getParameter(ParameterId::LfoFrequencyHz));
+        m_lfo2->initialize(m_sampleRate);
+        m_lfo2->setFrequency(getParameter(ParameterId::Lfo2FrequencyHz));
+    } else {
+        // An absent oscillator routes nothing: the matrix's LFO rows must not read a stale
+        // last output from a set that had one.
+        m_lfo = std::make_unique<LFO>();
+        m_lfo2 = std::make_unique<LFO>();
+        m_lfoValue = 0.0f;
+        m_lfo2Value = 0.0f;
+    }
 
-    m_filter->initialize(m_sampleRate, m_numChannels);
-    m_filter->setCutoffFrequency(getParameter(ParameterId::FilterCutoffHz));
-    m_filter->setResonance(getParameter(ParameterId::FilterResonance));
-    // The type is a choice, not a ramp: set here and whenever the stepped value changes, so a
-    // patch at the default low-pass takes exactly the path it took before the id existed.
-    m_appliedFilterType =
-        static_cast<int>(std::lround(getParameter(ParameterId::FilterType)));
-    m_filter->setType(m_appliedFilterType);
+    if (m_topology.has(ModuleType::Filter)) {
+        m_filter->initialize(m_sampleRate, m_numChannels);
+        m_filter->setCutoffFrequency(getParameter(ParameterId::FilterCutoffHz));
+        m_filter->setResonance(getParameter(ParameterId::FilterResonance));
+        // The type is a choice, not a ramp: set here and whenever the stepped value changes, so
+        // a patch at the default low-pass takes exactly the path it took before the id existed.
+        m_appliedFilterType =
+            static_cast<int>(std::lround(getParameter(ParameterId::FilterType)));
+        m_filter->setType(m_appliedFilterType);
+    } else {
+        m_filter = std::make_unique<Filter>();
+    }
 
     // The reverb's lines are allocated here with the rest, at their own lengths. Its controls
     // are taken from the current targets so a prepared engine plays the patch it reports.
-    m_reverb->initialize(m_sampleRate, m_numChannels);
-    m_reverb->setDecaySeconds(getParameter(ParameterId::ReverbDecayS));
-    m_reverb->setDampingCutoff(getParameter(ParameterId::ReverbDampingHz));
+    if (m_topology.has(ModuleType::Reverb)) {
+        m_reverb->initialize(m_sampleRate, m_numChannels);
+        m_reverb->setDecaySeconds(getParameter(ParameterId::ReverbDecayS));
+        m_reverb->setDampingCutoff(getParameter(ParameterId::ReverbDampingHz));
+    } else {
+        m_reverb = std::make_unique<ReverbNetwork>();
+    }
     m_reverbWasActive = false;
 
     // The shifter's line is allocated here with the rest, and its controls are taken from the
     // current targets so a prepared engine plays the patch it reports.
-    m_pitch->initialize(m_sampleRate, m_numChannels);
-    m_pitch->setSemitones(getParameter(ParameterId::PitchSemitones));
-    m_pitch->setLevel(getParameter(ParameterId::PitchLevel));
-    // The prepared figure, so prepareToPlay can report it before the first block runs.
-    m_latencySamples.store(m_pitch->getLatencySamples(), std::memory_order_release);
+    if (m_topology.has(ModuleType::Pitch)) {
+        m_pitch->initialize(m_sampleRate, m_numChannels);
+        m_pitch->setSemitones(getParameter(ParameterId::PitchSemitones));
+        m_pitch->setLevel(getParameter(ParameterId::PitchLevel));
+    } else {
+        m_pitch = std::make_unique<PitchShifter>();
+    }
+    // The prepared figure, so prepareToPlay can report it before the first block runs. An absent
+    // shifter reports no latency, which is what PDC has to see.
+    m_latencySamples.store(
+        m_topology.has(ModuleType::Pitch) ? m_pitch->getLatencySamples() : 0,
+        std::memory_order_release);
 
     allocateBuffers(m_blockSize);
 
@@ -344,22 +419,33 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     // value once per chunk; the depth is applied per frame below.
     const float lfoRate =
         m_smoothers[slot(ParameterId::LfoFrequencyHz)].advance(numFrames);
-    m_lfo->setFrequency(lfoRate);
-
-    // The LFO writes only into its own modulation buffer: it must never touch
-    // the audio buffer.
-    m_lfo->process(m_modBuffer.data(), numFrames);
-    m_lfoValue = (numFrames > 0) ? m_modBuffer[static_cast<std::size_t>(numFrames) - 1] : 0.0f;
-
-    // The second LFO has its own rate and its own buffer, and modulates the echo path. Its
-    // depth defaults to 0, which multiplies its output away exactly, so a render that does
-    // not ask for it is the render this engine produced before it existed.
+    // The second LFO has its own rate, which advances whether or not the oscillation is built.
     const float lfo2Rate =
         m_smoothers[slot(ParameterId::Lfo2FrequencyHz)].advance(numFrames);
-    m_lfo2->setFrequency(lfo2Rate);
-    m_lfo2->process(m_modBuffer2.data(), numFrames);
-    m_lfo2Value =
-        (numFrames > 0) ? m_modBuffer2[static_cast<std::size_t>(numFrames) - 1] : 0.0f;
+    if (m_topology.has(ModuleType::Lfo)) {
+        m_lfo->setFrequency(lfoRate);
+
+        // The LFO writes only into its own modulation buffer: it must never touch
+        // the audio buffer.
+        m_lfo->process(m_modBuffer.data(), numFrames);
+        m_lfoValue =
+            (numFrames > 0) ? m_modBuffer[static_cast<std::size_t>(numFrames) - 1] : 0.0f;
+
+        // The second LFO's depth defaults to 0, which multiplies its output away exactly, so a
+        // render that does not ask for it is the render this engine produced before it existed.
+        m_lfo2->setFrequency(lfo2Rate);
+        m_lfo2->process(m_modBuffer2.data(), numFrames);
+        m_lfo2Value =
+            (numFrames > 0) ? m_modBuffer2[static_cast<std::size_t>(numFrames) - 1] : 0.0f;
+    }
+
+    // The set's modules, resolved once per chunk so the inner loops read a bool (S12a).
+    const bool hasDelayA = m_topology.has(ModuleType::DelayA);
+    const bool hasDelayB = m_topology.has(ModuleType::DelayB);
+    const bool hasTap = m_topology.has(ModuleType::TapDelay);
+    const bool hasFilter = m_topology.has(ModuleType::Filter);
+    const bool hasReverb = m_topology.has(ModuleType::Reverb);
+    const bool hasPitch = m_topology.has(ModuleType::Pitch);
 
     float frameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float frameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
@@ -415,10 +501,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 m_parameterTargets[slotFilterType].load(std::memory_order_acquire))),
             0, 2);
         if (filterType != m_appliedFilterType) {
-            m_filter->setType(filterType);
+            if (hasFilter) {
+                m_filter->setType(filterType);
+            }
             m_appliedFilterType = filterType;
         }
-        applyFilterCoefficients(cutoff, resonance);
+        if (hasFilter) {
+            applyFilterCoefficients(cutoff, resonance);
+        }
 
         // Feedback damping needs an exp() per coefficient, so it is resolved once per
         // control block like the biquad, and a cutoff at the top of its range is a bypass
@@ -456,7 +546,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             std::min(m_smoothers[slotTapOffset].advance(frames), tapDelay);
         const float tapFeedback = m_smoothers[slotTapFeedback].advance(frames);
         const float tapLevel = m_smoothers[slotTapLevel].advance(frames);
-        const bool tapActive = tapLevel > 0.0f;
+        const bool tapActive = hasTap && tapLevel > 0.0f;
 
         // The reverb's controls, resolved once per control block like the rest. Level 0 is
         // the bypass: the network is not read, written or added to, so an untouched patch
@@ -466,11 +556,11 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         const float reverbDamping = m_smoothers[slotReverbDamping].advance(frames);
         const float reverbWidth = m_smoothers[slotReverbWidth].advance(frames);
         const float reverbLevel = m_smoothers[slotReverbLevel].advance(frames);
-        const bool reverbActive = reverbLevel > 0.0f;
+        const bool reverbActive = hasReverb && reverbLevel > 0.0f;
         if (reverbActive) {
             m_reverb->setDecaySeconds(reverbDecay);
             m_reverb->setDampingCutoff(reverbDamping);
-        } else if (m_reverbWasActive) {
+        } else if (hasReverb && m_reverbWasActive) {
             m_reverb->reset();
         }
         m_reverbWasActive = reverbActive;
@@ -482,17 +572,21 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         // what tells it to clear its line, once.
         const float pitchLevel = m_smoothers[slotPitchLevel].advance(frames);
         const float pitchSemitones = m_smoothers[slotPitchSemitones].advance(frames);
-        const bool pitchActive = pitchLevel > 0.0f;
+        const bool pitchActive = hasPitch && pitchLevel > 0.0f;
         // The dry's weight in what the delay paths hear: the level crossfades the shifter's
         // delayed dry into its shifted output, whose own gain already carries the level.
         const float pitchDryWeight = 1.0f - pitchLevel;
-        m_pitch->setLevel(pitchLevel);
-        if (pitchActive) {
-            m_pitch->setSemitones(pitchSemitones);
+        if (hasPitch) {
+            m_pitch->setLevel(pitchLevel);
+            if (pitchActive) {
+                m_pitch->setSemitones(pitchSemitones);
+            }
         }
         // Published here rather than read out of the module on demand: the adapter's message
-        // thread compares this figure, and the module's level is the audio thread's state.
-        m_latencySamples.store(m_pitch->getLatencySamples(), std::memory_order_release);
+        // thread compares this figure, and the module's level is the audio thread's state. A
+        // set without the shifter reports none of it, whatever its level control says.
+        m_latencySamples.store(hasPitch ? m_pitch->getLatencySamples() : 0,
+                               std::memory_order_release);
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
@@ -545,8 +639,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 
                 // Read both paths before writing either, so the cross-feedback
                 // always uses the delayed (causal) signals.
-                const float outA = m_delayA->readSample(ch, delayA);
-                const float outB = m_delayB->readSample(ch, delayB);
+                const float outA = hasDelayA ? m_delayA->readSample(ch, delayA) : 0.0f;
+                const float outB = hasDelayB ? m_delayB->readSample(ch, delayB) : 0.0f;
 
                 // Each line's output is damped once, before the matrix reads it, so the
                 // damped signal is what feeds this line and the cross path alike. A bypassed
@@ -590,14 +684,22 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             // carry signal.
             followEnvelope(input[static_cast<std::size_t>(i) * m_numChannels]);
 
-            m_delayA->pushFrame(frameA);
-            m_delayB->pushFrame(frameB);
-            m_tapDelay->pushFrame(tapFrame);
+            if (hasDelayA) {
+                m_delayA->pushFrame(frameA);
+            }
+            if (hasDelayB) {
+                m_delayB->pushFrame(frameB);
+            }
+            if (hasTap) {
+                m_tapDelay->pushFrame(tapFrame);
+            }
         }
 
         const std::size_t sampleOffset =
             static_cast<std::size_t>(start) * m_numChannels;
-        m_filter->process(output + sampleOffset, output + sampleOffset, frames);
+        if (hasFilter) {
+            m_filter->process(output + sampleOffset, output + sampleOffset, frames);
+        }
 
         // The reverb sits after the shared filter and before the dry/wet mix: the filter is
         // the patch's tone, and the network is the room that tone is in. Its input is the wet
@@ -652,28 +754,27 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 }
 
 void CoreEngine::reset() {
-    if (m_delayA) {
+    // State lives in the set's modules; an absent one has nothing to clear.
+    if (m_delayA && m_topology.has(ModuleType::DelayA)) {
         m_delayA->reset();
     }
-    if (m_delayB) {
+    if (m_delayB && m_topology.has(ModuleType::DelayB)) {
         m_delayB->reset();
     }
-    if (m_tapDelay) {
+    if (m_tapDelay && m_topology.has(ModuleType::TapDelay)) {
         m_tapDelay->reset();
     }
-    if (m_lfo) {
+    if (m_lfo && m_topology.has(ModuleType::Lfo)) {
         m_lfo->reset();
-    }
-    if (m_lfo2) {
         m_lfo2->reset();
     }
-    if (m_filter) {
+    if (m_filter && m_topology.has(ModuleType::Filter)) {
         m_filter->reset();
     }
-    if (m_reverb) {
+    if (m_reverb && m_topology.has(ModuleType::Reverb)) {
         m_reverb->reset();
     }
-    if (m_pitch) {
+    if (m_pitch && m_topology.has(ModuleType::Pitch)) {
         m_pitch->reset();
     }
     m_reverbWasActive = false;
@@ -726,11 +827,15 @@ float CoreEngine::getParameter(ParameterId id) const {
 }
 
 std::size_t CoreEngine::getReverbBufferBytes() const {
-    return m_reverb != nullptr ? m_reverb->getBufferBytes() : 0;
+    return (m_reverb != nullptr && m_topology.has(ModuleType::Reverb))
+               ? m_reverb->getBufferBytes()
+               : 0;
 }
 
 std::size_t CoreEngine::getPitchBufferBytes() const {
-    return m_pitch != nullptr ? m_pitch->getBufferBytes() : 0;
+    return (m_pitch != nullptr && m_topology.has(ModuleType::Pitch))
+               ? m_pitch->getBufferBytes()
+               : 0;
 }
 
 int CoreEngine::getLatencySamples() const {

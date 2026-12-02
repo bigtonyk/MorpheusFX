@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace MorphFX {
 
@@ -61,6 +62,19 @@ public:
 private:
     std::uint32_t m_mask{0};
 };
+
+/// @brief The name a document writes for a module (`delayA`, `crossFeedback`, `tapDelay`, ...).
+///
+/// The schema's spelling, in `ModuleType` order: a document names modules, because a person
+/// reading one should see which modules it means and a mask's bit order is an implementation
+/// detail the schema has never exposed (S12a).
+const char* moduleName(ModuleType module);
+
+/// @brief Parse a name moduleName() writes.
+///
+/// Case-sensitive, because a document is data rather than a label the reader may reinterpret.
+/// @return false for a name this build does not know
+bool moduleTypeFromName(std::string_view name, ModuleType& out);
 
 /// @brief Check a graph description before it is used or morphed.
 ///

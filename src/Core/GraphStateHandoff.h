@@ -28,13 +28,20 @@ public:
     ///         the engine's memory budget as well as for an allocation failure
     bool prepare(int sampleRate, int blockSize, int numChannels);
 
-    /// @brief Validate a topology and write a configuration into the engine.
+    /// @brief Record the format to build at, without allocating.
     ///
-    /// The topology is stored rather than interpreted: today the engine's module
-    /// set is fixed, so validation is the whole check. An invalid description is
-    /// refused and nothing is written, so an unpublished graph can never carry a
-    /// topology the engine cannot run.
-    /// @return false for an invalid topology or an unprepared graph
+    /// configure() creates the engine for the build's own set (S12a), so a slot never
+    /// allocates the modules of a graph it is not building.
+    bool setFormat(int sampleRate, int blockSize, int numChannels);
+
+    /// @brief Build the engine for a topology and write a configuration into it.
+    ///
+    /// The set is what the engine builds (S12a): the engine is created here, on the
+    /// control thread, with exactly the modules the set names, so an absent module owns no
+    /// buffers and is never processed. An invalid description, or a set the format cannot
+    /// hold, is refused and nothing is written, so an unpublished graph can never carry a
+    /// set the engine cannot run.
+    /// @return false for an invalid topology, an over-budget set, or a slot with no format
     bool configure(const GraphTopology& topology, const MorphConfiguration& configuration);
 
     /// @brief Free the engine's memory and clear the configuration.
@@ -55,6 +62,11 @@ private:
     CoreEngine m_engine;
     MorphConfiguration m_configuration;
     GraphTopology m_topology;
+    /// The format this slot was prepared for, so configure() can rebuild the engine with the
+    /// build's own set (S12a).
+    int m_sampleRate{0};
+    int m_blockSize{0};
+    int m_numChannels{0};
     bool m_prepared{false};
     bool m_configured{false};
 };

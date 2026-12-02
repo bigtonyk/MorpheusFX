@@ -6,6 +6,11 @@ bool PreparedGraph::prepare(int sampleRate, int blockSize, int numChannels) {
     m_topology = GraphTopology{};
     m_configuration = MorphConfiguration{};
     m_configured = false;
+    m_sampleRate = sampleRate;
+    m_blockSize = blockSize;
+    m_numChannels = numChannels;
+    // The pool's own format check is the full set's (a slot can be asked for any graph); the
+    // set a build uses re-creates the engine in configure(), where the set is known (S12a).
     m_prepared = m_engine.create(sampleRate, blockSize, numChannels);
     if (m_prepared) {
         // create() initialises the delay lines and filter, but clearing here
@@ -16,14 +21,35 @@ bool PreparedGraph::prepare(int sampleRate, int blockSize, int numChannels) {
     return m_prepared;
 }
 
+bool PreparedGraph::setFormat(int sampleRate, int blockSize, int numChannels) {
+    if (sampleRate <= 0 || blockSize <= 0 || numChannels <= 0 ||
+        numChannels > CoreEngine::kMaxChannels) {
+        return false;
+    }
+    m_sampleRate = sampleRate;
+    m_blockSize = blockSize;
+    m_numChannels = numChannels;
+    return true;
+}
+
 bool PreparedGraph::configure(const GraphTopology& topology,
                               const MorphConfiguration& configuration) {
-    if (!m_prepared) {
+    if (m_sampleRate <= 0 || m_blockSize <= 0 || m_numChannels <= 0) {
         return false;
     }
     if (validateTopology(topology) != GraphError::None) {
         return false;
     }
+
+    // The set is what the engine builds, not a label it stores (S12a): the engine is created
+    // here, on the control thread, before the configuration is written, so the slot allocates
+    // exactly the graph's modules. A set the format cannot hold - or one over the budget -
+    // leaves the slot as it was.
+    if (!m_engine.prepare(m_sampleRate, m_blockSize, m_numChannels, topology)) {
+        return false;
+    }
+    m_engine.reset();
+    m_prepared = true;
 
     m_topology = topology;
     m_configuration = configuration;
@@ -50,13 +76,10 @@ bool GraphStateHandoff::prepare(int sampleRate, int blockSize, int numChannels) 
         return false;
     }
 
-    // Each slot is a whole engine and a transition holds two (S7). A format one engine refuses
-    // would leave a pool that can never hold a graph, because every slot's prepare() would
-    // fail later, so the format is refused here where the refusal is an answer.
-    if (!CoreEngine::fitsBudget(sampleRate, numChannels)) {
-        return false;
-    }
-
+    // The format is recorded, not judged (S12a): the ceiling belongs to a set, so a small graph
+    // may play a format the full one refuses. Each build answers for its own set - a slot's
+    // configure() re-creates the engine with it - and a set that does not fit is refused there,
+    // where the pool can still hold the graph it already has.
     release();
     m_sampleRate = sampleRate;
     m_blockSize = blockSize;
@@ -101,7 +124,9 @@ PreparedGraph* GraphStateHandoff::beginBuild() {
         if (slot.isPrepared()) {
             slot.retire();
         }
-        if (!slot.prepare(m_sampleRate, m_blockSize, m_numChannels)) {
+        // The format is recorded here; the engine is created in configure(), for the build's
+        // own set, so a slot allocates only the modules its graph names (S12a).
+        if (!slot.setFormat(m_sampleRate, m_blockSize, m_numChannels)) {
             return nullptr;
         }
 
