@@ -125,7 +125,8 @@ Six checks, each with the failure it catches; none needs an ear.
    were, and the only host call a transition makes is the latency one. Catches a topology
    smuggled in as a parameter.
 
-Three pins close what those six leave open, all in the same test file:
+Four pins close what those six leave open: three in the same test file, and one in the preset
+check, where a message loop can be pumped:
 
 - **An aligned change allocates nothing on the audio thread.** The probe covers the block that
   adopts the published graph, the ring fill, the hold at mix 0 and the whole fade, on a stereo
@@ -136,6 +137,11 @@ Three pins close what those six leave open, all in the same test file:
 - **A timed request to the mix already current jumps.** The adapter now always passes a
   duration, so this pins that the claim still jumps when the mix it finds is the target: no
   move, no blend, and no fade held open where none was wanted.
+- **The timer is started where it may be, and only the loop frees the graph.** A crossing
+  between ends that differ in latency leaves the replaced graph retirable and the host on the
+  old figure until the message loop is serviced; then the timer frees it and the pair's figure
+  (2400 frames at 48 kHz) reaches the host. Catches a start that never happens: the fade
+  lands, the graph stays retirable and the host keeps the old figure.
 
 ## 6. The gate: S12a, which has shipped
 
