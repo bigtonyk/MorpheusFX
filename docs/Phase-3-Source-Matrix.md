@@ -12,19 +12,19 @@ Accessed 2026-11-26. "Original" below means the Lexicon Vortex, not this project
 
 ## How entries are graded
 
-- ****Verified**** - Stated in the primary manual (S1) and, where noted, corroborated by a
+- **Verified** - Stated in the primary manual (S1) and, where noted, corroborated by a
   second source.
-- ****Reported**** - Stated only by a contemporaneous review (S3/S4), not the manual.
-- ****Inferred**** - Follows from verified facts by elimination or ordering, with the
+- **Reported** - Stated only by a contemporaneous review (S3/S4), not the manual.
+- **Inferred** - Follows from verified facts by elimination or ordering, with the
   reasoning given.
-- ****Assumption**** - This project's choice, with no source support. Must be resolved or
+- **Assumption** - This project's choice, with no source support. Must be resolved or
   recorded as a deviation before a preset based on it ships.
-- ****Needs person / hardware**** - Cannot be settled from documents; a person with the unit
+- **Needs person / hardware** - Cannot be settled from documents; a person with the unit
   (or the printed manual page) has to answer.
 
 ## Sources
 
-- **S1** (*Lexicon Vortex User Guide*, Lexicon part 070-10646, © 1995 - full text at
+- **S1** (*Lexicon Vortex User Guide*, Lexicon part 070-10646, © 1995; full text at
   `https://manuzoid.com/manuals/YGr4r-Lexicon%20VORTEX%20Owner's%20manual`, partial at
   `https://manualzilla.com/doc/6910189/vortex-user-guide`) - Preset/register structure, 16
   parameters and their documented behaviour, echo-division rules, morph rates, maximum delay,
@@ -65,8 +65,8 @@ each effect's structure and how its controls are wired, and occasionally quotes 
   S2; S3.
 - **Maximum delay: 923 ms on one echo, 1846 ms when the two delay lines run in series**
   (Verified) - S1 p.15.
-- The unit has no MIDI port (rear panel lists inputs, outputs, footpedal, footswitches, A/B
-  relay, power) (Verified as an absence in S1 p.4 and S5 - **Needs person / hardware** to
+- **The unit has no MIDI port** (rear panel lists inputs, outputs, footpedal, footswitches,
+  A/B relay, power) (Verified as an absence in S1 p.4 and S5; **Needs person / hardware** to
   confirm on a unit) - Absence claims are the weakest kind of verification.
 
 The absence of a digital dump path matters: preset values cannot be extracted by sysex,
