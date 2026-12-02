@@ -235,13 +235,13 @@ growth once the impulse stops and zero allocations.
 `decideMorph()` and `GraphCrossfade` exist and are measured, and the adapter asks neither: every
 project's ends share one set and the engine reads no mask (D1), so the decision would always
 answer `ParameterMorph`. The slice therefore splits. **S12a** makes a set consequential - a set
-per end in document version 9, and an engine that builds it, which is what S7's per-topology
-budget note starts. **S12b** adds one call site that compares the running set with the set the
-position names, aligns the shorter graph when the two reported latencies differ, reports the
-larger figure for the fade's length, and takes the swap only below `kDualGraphCostRatio`. The
-host is told the latency and nothing else; the sets are document data for D3's reason.
-`Phase-4-S12-Runtime-Topology-Changes.md` carries the contract and the eight checks, and no
-source changed with it.
+per end in the next document version, and an engine that builds it, which is what S7's
+per-topology budget note starts. **S12b** adds one call site that compares the running set with
+the set the position names, aligns the shorter graph when the two reported latencies differ,
+reports the larger figure for the fade's length, and takes the swap only below
+`kDualGraphCostRatio`. The host is told the latency and nothing else; the sets are document data
+for D3's reason. `Phase-4-S12-Runtime-Topology-Changes.md` carries the contract and the six
+checks, and no source changed with it.
 
 ## 4. Order of work
 
