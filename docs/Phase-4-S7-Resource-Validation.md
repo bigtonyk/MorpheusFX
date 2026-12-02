@@ -1,0 +1,106 @@
+# Phase 4 S7 - Prepare-time resource validation
+
+The preflight's D2 set two ceilings and asked for something that would hold them: 8 MiB of
+module buffers in one engine at 192 kHz stereo, 16 MiB across the two engines a dual-graph
+transition holds. S2 and S5b recorded the figures each slice added, and S6 added the last one.
+With modules from S1 to S6 in place, task 7's budget half can be written: `prepare()` now plans
+the module set before it allocates anything and refuses a format the ceiling cannot hold.
+
+## 1. The model
+
+Every module is prepared whether or not a topology uses it, so the module set does not vary and
+the only thing that moves the engine's memory is the audio format. Each module answers for its
+own buffers without allocating (`DelayLine::bytesFor`, `ReverbNetwork::bytesFor`,
+`PitchShifter::bytesFor`), and `DelayLine`'s frame count is the one `initialize()` allocates, so
+a planned figure and an allocated one cannot drift apart. `CoreEngine::moduleBytesFor()` sums
+the five allocations the engine owns: the two path lines, the tap's line, the reverb's four, and
+the shifter's one.
+
+| Module | Bytes at 192 kHz stereo |
+|--------|-------------------------|
+| Path lines A and B, 2000 ms each | 3,072,032 each |
+| Tap line, 500 ms | 768,032 |
+| Reverb, four lines | 273,536 |
+| Pitch shifter, one 100 ms line | 153,632 |
+| **Total** | **7,339,264** |
+
+That is S6's figure, and the checks pin the four module numbers against the records rather than
+against a second copy of the formula. The work buffers - the two LFO buffers, the dry buffer and
+the adapter's interleaved buffer - are outside the count, as they were in every figure D2
+quotes: they scale with the host's block size rather than the module set, and are 6,144 bytes in
+the engine at 512 frames and two channels.
+
+## 2. The ceilings
+
+`CoreEngine::kEngineBudgetBytes` is the preflight's 8 MiB and `kTransitionBudgetBytes` is `2 *
+kEngineBudgetBytes`, because the pair a crossfade holds is exactly two engines. The two figures
+are one decision, so the check makes the doubling explicit rather than writing 16 MiB twice.
+
+- **One engine at 192 kHz stereo** is 7,339,264 of 8,388,608, leaving **1,049,344** unspent.
+- **A transition at the same format** is 14,678,528 of 16,777,216, leaving **2,098,688**.
+
+Mono at twice the rate is the case that shows the format is what moves: 384 kHz mono is
+7,339,136 bytes and fits, while 384 kHz stereo is **14,678,272** and is refused. The stereo
+figure is the doubled one less 256 bytes, because the four guard frames a delay line reserves do
+not double with the sample rate. The ceiling is crossed somewhere between 192 kHz and 220.5 kHz
+stereo; at 220,500 Hz the plan is 8,428,664 bytes, 40,056 over.
+
+## 3. What a refusal is
+
+`prepare()` returns `bool` now (it was `void`) and checks the budget before its first member
+write. A refused prepare allocates nothing and changes nothing: an engine that was already
+playing keeps its buffers, its sample rate and its sound, and a fresh engine stays unprepared.
+`create()` returns that answer, so `create()` has been failing for a format it never accepted,
+rather than reporting success over an engine that plays silence.
+
+The adapter says it once, where the refusal happens. `prepareToPlay()` has nothing downstream
+that could report an over-budget format - the host has already decided the rate - so a refusal
+writes one line with `juce::Logger::writeToLog` and the block does nothing, which is the same
+silence with a trace rather than without one. No parameter, warning dialog or editor state was
+added.
+
+## 4. The graph pool
+
+`GraphStateHandoff::prepare()` now refuses the format as well. Each slot is a whole engine, and
+without that check the pool would report success and then every `beginBuild()` would hand out a
+slot whose `PreparedGraph::prepare()` had failed - a pool that can never hold a graph,
+discovered only when the first topology change is attempted. `GraphCrossfade::prepare()` passes
+the answer through, so the refusal is visible at the call that asked for the format.
+
+## 5. Verification
+
+`src/Tests/DelayTests/ResourceTest.cpp`, five checks:
+
+- **The figures.** The four module byte counts and the 7,339,264 total equal the values S5b and
+  S6 recorded at 192 kHz stereo, and a prepared engine reports the same total from its live
+  modules as the plan reports before allocation.
+- **The budget.** 44.1, 48 and 192 kHz stereo fit; the 192 kHz headroom is 1,049,344 and a
+  transition's is 2,098,688; 384 kHz mono fits, 384 kHz stereo and 220.5 kHz stereo do not.
+- **A refused prepare keeps the engine.** At 48 kHz the engine renders an impulse, is reset, is
+  refused 384 kHz stereo, and renders the same impulse sample for sample, still reporting 48000
+  Hz and its own module total. That is the check a "release and rebuild" refusal would fail.
+- **A refused create stays unprepared.** A fresh engine refused 384 kHz stereo reports
+  `isPrepared() == false`, zero module bytes, its 44100 default rate, and `process()` leaves the
+  caller's buffer untouched.
+- **The pool refuses the format.** 384 kHz stereo is refused by `GraphStateHandoff::prepare()`,
+  with no active graph and no slot to build; 192 kHz is accepted and its first slot prepares to
+  the engine's figure.
+
+`DelayTest` reports 121 `[PASS]` lines and `ALL TESTS PASSED`. Nothing else moved: no parameter
+ids were added (the host list stays at 65), no state element changed (3057 bytes), and the
+preset schema stays at version 7.
+
+## 6. Not in this slice
+
+- **A per-topology budget.** The module set is fixed, so a topology cannot change the
+  allocation. When a module can be left out - the graph model D1 deliberately did not build -
+  the plan has to become topological, and this check is where that starts.
+- **A CPU budget.** The ceilings here are bytes. S11 is the slice that measures the cost at the
+  maximum graph complexity, and `kDualGraphCostRatio` is the figure a CPU refusal would use.
+- **A refused allocation.** A format inside the ceiling whose `std::vector` allocation still
+  throws is unchanged: `prepare()` has no failure channel for that today beyond the adapter's
+  `jassert`.
+- **A host-facing warning.** The log line is the only report; there is no editor message, and
+  the plugin does not refuse to load.
+- **Any figure for another machine or another rate family.** All of it is arithmetic on this
+  project's frame counts, not a measurement of another host's memory accounting.

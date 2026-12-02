@@ -136,8 +136,9 @@ dual-graph transition. One engine becomes 6.59 MiB and a transition 13.19 MiB - 
 the ceilings, with ~1.4 MiB of the engine's 2 MiB still unspent. The arithmetic is in
 `Phase-4-S2-Tap-Delay.md` §6. A
 module that would cross either figure must be recorded here with its own number before it
-lands, and `prepare()` should eventually refuse rather than allocate past it - that
-refusal is a later slice, listed in §5. The host-parameter ceiling is softer but real: a
+lands, and `prepare()` refuses rather than allocating past it: S7
+(`Phase-4-S7-Resource-Validation.md`) checks the engine's ceiling and the pool's, and a refusal
+is an answer at the call rather than silence. The host-parameter ceiling is softer but real: a
 module may append up to four ids (eight host parameters) without a new measured state
 figure being recorded here.
 
@@ -200,7 +201,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S4 | Matrix cells for the three sources - **shipped** (S4a the data path, S4b the editor page), `Phase-4-S4-Matrix-Cells.md` | 2, 3 | S3 (settled), D4 |
 | S5 | Expanded filter types (LP/HP/BP) and a reverb - **shipped**, `Phase-4-S5-Filter-Types-and-Reverb.md` | 5 | D6, D2's measured figure |
 | S6 | Pitch with reported latency - **record written**, `Phase-4-S6-Pitch-and-Latency.md` | 4 | D5's evaluation; a latency path in the adapter |
-| S7 | Prepare-time resource validation | 7 | Modules from S1-S6 to validate |
+| S7 | Prepare-time resource validation - **shipped**, `Phase-4-S7-Resource-Validation.md` | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization | 8 | D7, `GraphTopology` as it stands then |
 | S9 | Modern curve set and transition policy | 9 | a curve-parameter decision (the current curve is one continuous power law) |
 | S10 | Modern presets and schema tests | 10 | the schema's `mode` field and a version bump |
