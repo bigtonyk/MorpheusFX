@@ -163,9 +163,10 @@ The adapter, at the tree this record describes:
 - **A partial hybrid transition.** Morphing the shared modules while fading only the ones that
   differ needs a union graph and a per-module bypass, and feedback, the LFO and the filter have
   no level to fade. D9 records it as the next step.
-- **The family in a preset.** A preset is a Classic document on schema version 7; carrying the
-  family needs the version bump S10 owns. A preset load leaves the family alone, a program load
-  writes Power.
+- **The family in a preset.** S9 left it out: a preset was a document on schema version 7, and
+  carrying the family needed the version bump S10 owns. S10 shipped it
+  (`Phase-4-S10-Modern-Presets.md`), so an import now writes the family; a Classic *program*
+  load still writes Power.
 - **A curve per end.** The curve and its family are global. A different departure and arrival
   shape is representable - `morphRates()` already recovers two rates from one curve - but it is
   a second surface, and the S is what the curve set needed.

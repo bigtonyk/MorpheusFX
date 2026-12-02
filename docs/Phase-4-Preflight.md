@@ -212,6 +212,15 @@ morphing shared modules and fading only the difference - needs a union graph and
 bypass, and not every module is level-gated, so it stays recorded as the next step rather than
 promised here. Same record, section 3.
 
+**D10 - A preset carries the curve family; `mode` keeps one value (S10).** The family shapes the
+transition, which is part of the sound a pair makes, so version 8 of the preset document adds
+`morph.curveFamily` - a whole family value, and the one the engine resolves to, so a fractional
+host control still exports a choice. A document older than 8 translates to Power, and an import
+writes it with the other morph controls, the same rule a rated program load follows. `mode`
+does not gain a `modern` value: every Modern id is already required per end, so a second value
+would be a label with nothing for a reader to check; it stays as the gate a future Modern-only
+field would need. The reasoning is in `Phase-4-S10-Modern-Presets.md` section 1.
+
 ## 4. Order of work
 
 The eleven tasks in one sequence, each with what it needs before it can be measured:
@@ -227,7 +236,7 @@ The eleven tasks in one sequence, each with what it needs before it can be measu
 | S7 | Prepare-time resource validation - **shipped**, `Phase-4-S7-Resource-Validation.md` | 7 | Modules from S1-S6 to validate |
 | S8 | Constrained randomization - **shipped**, `Phase-4-S8-Constrained-Randomization.md` | 8 | D7, `GraphTopology` as it stands then |
 | S9 | Modern curve set and transition policy - **shipped**, `Phase-4-S9-Curves-and-Transitions.md` | 9 | a curve-parameter decision (settled by S9: a family id appended beside the curve) |
-| S10 | Modern presets and schema tests | 10 | the schema's `mode` field and a version bump |
+| S10 | Modern presets and schema tests - **shipped**, `Phase-4-S10-Modern-Presets.md` | 10 | the schema's `mode` field and a version bump (settled by S10: no new mode, version 8 carries the family) |
 | S11 | Stress and performance cases at the ceiling | 11 | S7's ceiling, S8's generator |
 
 ## 5. The first slice, specified
@@ -313,3 +322,9 @@ earlier patch used), `MorphFXRegisterCheck` 109, `MorphFXProgramCheck` 73,
 `MorphFXPresetCheck` 62, and `MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 21
 `RESULT` fields ok. One global parameter - added once rather than per end, so the host count
 moves by one - one family and one plan; the preset schema stays at 7.
+
+At the tree S10 was completed against: `DelayTest` 130 PASS, `MorphFXRegisterCheck` 109,
+`MorphFXProgramCheck` 73, `MorphFXPresetCheck` 69 (seven of them the curve family's),
+`MorphFXHostCheck` `parameters: 66`, `state: 3095 bytes`, all 22 `RESULT` fields ok. No
+parameter and no host state moved: version 8 is a document field, and the state already carried
+the family as the parameter S9 added.
