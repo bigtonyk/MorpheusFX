@@ -914,14 +914,16 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // its own level instead of ramping up from 0, and the figure published below is the patch's
     // and not the defaults'.
     m_morph.apply(m_engine);
-    // create() allocates; it is the only place in the adapter that does, and it
-    // runs on the host's prepare, never in processBlock(). It also refuses a format whose
-    // module buffers would cross the preflight's ceiling (S7), and a refusal is silence rather
-    // than a crash: nothing downstream can report it, so it is said once, here.
+    // create() allocates; it is the only place in the adapter that does, and it runs on the
+    // host's prepare, never in processBlock(). It also refuses a format whose module buffers
+    // would cross the engine's ceiling (S7), leaving the engine as it was: a plugin that had
+    // already prepared keeps that format. The host has already chosen the rate, so the log line
+    // is the only place a refusal can be reported.
     if (!m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels)) {
-        juce::Logger::writeToLog(
-            "MorphFX: no engine at " + juce::String(static_cast<int>(sampleRate)) + " Hz, " +
-            juce::String(m_numChannels) + " channels: over the engine's memory budget");
+        juce::Logger::writeToLog("MorphFX: refused " +
+                                 juce::String(static_cast<int>(sampleRate)) + " Hz, " +
+                                 juce::String(m_numChannels) +
+                                 " channels: over the engine's module memory budget");
     }
 
     // The prepared case: a host reads the latency before it runs a block, so an engaged patch
