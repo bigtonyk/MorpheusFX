@@ -27,8 +27,9 @@ four, and the shifter's one.
 That is S6's figure, and the checks pin the four module numbers against the records rather than
 against a second copy of the formula. The work buffers - the two LFO buffers, the dry buffer and
 the adapter's interleaved buffer - are outside the count, as they were in every figure D2
-quotes: they scale with the host's block size rather than the module set, and are 6,144 bytes in
-the engine at 512 frames and two channels.
+quotes: they scale with the host's block size rather than the module set, and the engine's three
+are 8,192 bytes at 512 frames stereo: two mono LFO buffers of 2,048 each and the interleaved
+dry copy of 4,096.
 
 ## 2. The ceilings
 

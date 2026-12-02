@@ -144,8 +144,9 @@ Memory, from S7 and restated by the S11 check:
 | **A dual-graph transition** | **14,678,528** of a 16,777,216 ceiling |
 
 That leaves 1,049,344 bytes in one engine and 2,098,688 in a transition. The work buffers (two
-LFO buffers, the dry copy, the adapter's interleaved buffer) are outside the count; they are
-6,144 bytes in the engine at 512 frames and two channels. The format is what moves the figure:
+LFO buffers, the dry copy, the adapter's interleaved buffer) are outside the count; the
+engine's three are 8,192 bytes at 512 frames stereo - two mono LFO buffers of 2,048 each and
+the interleaved dry copy of 4,096. The format is what moves the figure:
 384 kHz mono fits, 384 kHz stereo and 220.5 kHz stereo are refused before anything is allocated,
 and a refused prepare leaves a running engine playing its old format sample for sample.
 

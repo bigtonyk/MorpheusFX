@@ -72,9 +72,10 @@ delay, not the current one, at every `prepare()`.
 | 96 kHz | 192,004 | 1,536,032 | 3,072,064 (2.93 MiB) | 6,144,128 (5.86 MiB) |
 | 192 kHz | 384,004 | 3,072,032 | 6,144,064 (5.86 MiB) | 12,288,128 (11.72 MiB) |
 
-Per-chunk buffers add `blockSize * channels * 4` bytes each for the two modulation
-buffers and the dry copy - 4 KiB apiece at 512 frames stereo. Nothing else in the engine
-allocates.
+Per-chunk buffers add `blockSize * 4` bytes for each of the two modulation buffers - they hold
+one frame per channel of LFO output, so they are mono - and `blockSize * channels * 4` for the
+interleaved dry copy: 2 KiB + 2 KiB + 4 KiB, 8 KiB in all at 512 frames stereo. Nothing else in
+the engine allocates.
 
 ### 2.4 CPU (measured today, Debug)
 

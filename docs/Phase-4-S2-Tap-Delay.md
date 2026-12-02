@@ -134,8 +134,9 @@ float:
 
 Against D2's ceilings: one engine at 192 kHz stays under 8 MiB (6.59), and a dual-graph
 transition under 16 MiB (13.19). The preflight left ~2 MiB for Phase 4 after the two 2000 ms
-lines; this spends 0.73 of it, leaving ~1.4. A second full-length line would have spent 5.86 MiB
-and crossed the ceiling, which is why the cap is 500 ms.
+lines; this spends 0.73 of it, leaving ~1.4. A full-length line - 2000 ms at 192 kHz stereo is
+3,072,032 bytes, 2.93 MiB - would have crossed the ceiling on its own, which is why the cap is
+500 ms.
 
 ### 6.2 CPU when engaged
 
