@@ -17,8 +17,8 @@ changes the engine, the host surface or the document.
   end's figure and the refusal for a set the format cannot take.
 - No parameter, no program, no schema field and no engine change.
 
-Shipped so far: the first two bullets - the selector and the page. The chooser is the next step,
-and the rest of this record is what it needs.
+Shipped: the selector, the page and the chooser's toggles and figures. The end the position
+plays and the change in flight are still to come.
 
 ## 2. The page selector
 
@@ -84,6 +84,9 @@ the click. The page marks the end the position is playing (`topologyAt(position)
 the change in flight until the fade lands, and a change the engine refuses keeps the log line
 the adapter already writes rather than a second message of its own.
 
+Shipped: the toggles, the figures and the refusals. Not yet: the live end and the change in
+flight.
+
 ## 5. What it does not change
 
 - The host surface: 66 parameters, the program list, and the 3095-byte state are what they were.
@@ -96,8 +99,8 @@ the adapter already writes rather than a second message of its own.
 ## 6. The checks
 
 Seven, in `ProgramCheck` (the editor page) and `PresetCheck` (the processor and the document),
-each with the failure it catches. Checks 1 and 2 run already, beside the label-width check; the
-rest wait for the chooser.
+each with the failure it catches. Checks 1 to 5 run now, beside the label-width check; check 6
+waits for the position marking and check 7 is the host suite's.
 
 1. **A page is swapped, and only one shows.** Pressing Modern shows the Modern page and hides
    the Classic panels and the matrix page; pressing Classic and Matrix swap back. Catches a page
@@ -131,7 +134,8 @@ presses the page's control and reads the processor, so neither check needs a scr
 - **A page that is never shown.** If its controls have bounds and attachments, checks 2 and 3
   pass while nothing is on screen; check 1 is what fails.
 - **A figure computed twice.** A label that recomputes bytes in the editor can agree with the
-  engine at 44.1 kHz stereo and disagree at 192 kHz; check 4 names the format for that reason.
+  engine at 44.1 kHz stereo and disagree at 192 kHz; check 4 reads the figure at both formats
+  for that reason.
 - **A chooser that writes the sets but never reads them back.** Check 3's reload is what catches
   a page that draws the document once at construction and then trusts its own toggles.
 - **A refusal that only removes the click.** Check 5 compares the running set rather than the
@@ -152,9 +156,11 @@ presses the page's control and reads the processor, so neither check needs a scr
 
 ## 9. Status
 
-Partly shipped. The page selector and the Modern page are in `adapter/Source/PluginEditor.cpp`:
-three buttons at the program row's right (`Classic`, `Matrix`, `Modern`), one page in the
-panels' area, the window unchanged at 620 x 1326. The page owns its controls, so the program
-check looks them up inside it, and its "apart from the panels" assertion became "the page and
-the panels are never up together". The set chooser is not started; the rest of this record is
-its spec. The engine and document work the page uses shipped in S12a and S12b.
+The selector, the Modern page and the set chooser are in `adapter/Source/PluginEditor.cpp`:
+eight module toggles per end in `ModuleType` order, each end's `moduleBytesFor()` figure against
+`kEngineBudgetBytes` with the format named, the pair's against `kTransitionBudgetBytes`, and a
+refused press shown in the figure's place with the set left where it was.
+`PluginProcessor::setModuleSet()` is what writes it, so a set edit tells the host that state
+outside its parameters changed. Checks 1 and 2 were pinned with the page, 3 to 5 with the
+chooser; still to come is the end the position plays and the change in flight (check 6), which
+is what section 4's last sentence describes.
