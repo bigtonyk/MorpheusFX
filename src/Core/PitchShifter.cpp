@@ -121,8 +121,7 @@ std::size_t PitchShifter::bytesFor(int sampleRate, int numChannels) {
 }
 
 std::size_t PitchShifter::getBufferBytes() const {
-    return static_cast<std::size_t>(m_line.getBufferFrames()) *
-           static_cast<std::size_t>(m_line.getChannels()) * sizeof(float);
+    return m_line.getBufferBytes();
 }
 
 } // namespace MorphFX

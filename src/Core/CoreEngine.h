@@ -45,9 +45,9 @@ public:
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
 
-    /// The engine's ceiling for module buffers, from Phase 4's preflight (D2). Every module
-    /// Phase 4 adds is 7,339,264 bytes at 192 kHz stereo, leaving 1,049,344 of this unspent; a
-    /// format that would cross it is refused rather than allocated (S7).
+    /// The engine's ceiling for module buffers, from Phase 4's preflight (D2): 8 MiB, which the
+    /// module set comes close to spending at 192 kHz stereo, the largest format one engine
+    /// takes. A format that would cross it is refused rather than allocated (S7).
     static constexpr std::size_t kEngineBudgetBytes = 8u * 1024u * 1024u;
     /// The pair ceiling for a dual-graph transition: two engines, which is what a crossfade
     /// holds. The two figures are one decision, so changing either moves both.
@@ -141,8 +141,8 @@ public:
     /// @brief Bytes the reverb network's four lines hold at the prepared rate and channel
     ///        count (0 before create()/prepare()).
     ///
-    /// The design record predicted 325,632 at 192 kHz stereo for four lines of the longest
-    /// length; this is the measurement the slice records instead of that prediction.
+    /// The measurement S5b records, in place of the design table's prediction for four lines of
+    /// the longest length.
     std::size_t getReverbBufferBytes() const;
 
     /// @brief Bytes the shifter's line holds at the prepared rate and channel count (0 before

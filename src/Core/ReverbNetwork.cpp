@@ -125,8 +125,7 @@ std::size_t ReverbNetwork::bytesFor(int sampleRate, int numChannels) {
 std::size_t ReverbNetwork::getBufferBytes() const {
     std::size_t bytes = 0;
     for (const auto& line : m_lines) {
-        bytes += static_cast<std::size_t>(line.getBufferFrames()) *
-                 static_cast<std::size_t>(line.getChannels()) * sizeof(float);
+        bytes += line.getBufferBytes();
     }
     return bytes;
 }
