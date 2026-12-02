@@ -1,5 +1,6 @@
 #include "CoreEngine.h"
 #include "GraphCrossfade.h"
+#include "../CeilingPatch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -40,6 +41,9 @@ struct BenchmarkCase {
     /// Output level of the tap structure (Phase 4 S2). 0 is its default and the value at which
     /// it is inaudible; 1 engages both heads and the output mix.
     float tapLevel;
+    /// Render S11's ceiling patch instead of the fields above: the most expensive supported
+    /// case, shared with the stress checks so the two cannot describe different patches.
+    bool ceiling{false};
 };
 
 struct Result {
@@ -109,10 +113,14 @@ double checksum(const std::vector<float>& buffer) {
 Result runCase(const BenchmarkCase& testCase) {
     MorphFX::CoreEngine engine;
     engine.create(testCase.sampleRate, kBlockSize, testCase.channels);
-    configureEngine(engine);
-    engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
-    engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
-    engine.setParameter(MorphFX::ParameterId::TapLevel, testCase.tapLevel);
+    if (testCase.ceiling) {
+        MorphFX::testkit::ceilingConfiguration().applyTo(engine);
+    } else {
+        configureEngine(engine);
+        engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
+        engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
+        engine.setParameter(MorphFX::ParameterId::TapLevel, testCase.tapLevel);
+    }
 
     std::vector<float> input = makeInput(testCase.channels);
     std::vector<float> output(input.size(), 0.0f);
@@ -167,18 +175,18 @@ struct Measurement {
     std::vector<double> samples;
 };
 
-/// One timed pass over kBlocks blocks, after warm-up, in nanoseconds per frame.
-double timedPass(const std::function<void()>& run) {
+/// One timed pass over `blocks` blocks, after warm-up, in nanoseconds per frame.
+double timedPass(const std::function<void()>& run, int blocks = kBlocks) {
     for (int i = 0; i < kWarmupBlocks; ++i) {
         run();
     }
     const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < kBlocks; ++i) {
+    for (int i = 0; i < blocks; ++i) {
         run();
     }
     const auto stop = std::chrono::steady_clock::now();
     const double seconds = std::chrono::duration<double>(stop - start).count();
-    return seconds * 1e9 / (static_cast<double>(kBlocks) * kBlockSize);
+    return seconds * 1e9 / (static_cast<double>(blocks) * kBlockSize);
 }
 
 /// Cases are interleaved across repeats and each case reports its median: this
@@ -251,23 +259,65 @@ int main(int argc, char** argv) {
         {"mono 44.1 kHz", 44100, 1, 20000.0f, 0.0f},
         {"stereo 48 kHz", 48000, 2, 20000.0f, 0.0f},
         {"stereo 96 kHz", 96000, 2, 20000.0f, 0.0f},
+        {"stereo 192 kHz", 192000, 2, 20000.0f, 0.0f},
+        {"stereo 192 kHz ceiling", 192000, 2, 20000.0f, 0.0f, true},
     };
 
     std::printf("MorphFX DSP benchmark\n");
     std::printf("hardware threads: %u\n", std::thread::hardware_concurrency());
     std::printf("%d blocks of %d frames per case, after %d warm-up blocks\n\n",
                 kBlocks, kBlockSize, kWarmupBlocks);
-    std::printf("%-20s %12s %12s %11s\n",
+    std::printf("%-26s %12s %12s %11s\n",
                 "case", "frames/s", "ns/frame", "x realtime");
-    std::printf("%-20s %12s %12s %11s\n",
-                "--------------------", "------------", "------------", "-----------");
+    std::printf("%-26s %12s %12s %11s\n",
+                "--------------------------", "------------", "------------", "-----------");
 
     for (const BenchmarkCase& testCase : cases) {
         const Result result = runCase(testCase);
-        std::printf("%-20s %12.0f %12.2f %10.0fx\n",
+        std::printf("%-26s %12.0f %12.2f %10.2fx\n",
                     testCase.name, result.framesPerSecond,
                     result.nanosecondsPerFrame, result.realtimeFactor);
     }
+
+    // The ceiling patch (S11) against the same format with the default configuration, in
+    // interleaved passes with medians: one pass per case above is context, not a ratio this
+    // host can resolve.
+    MorphFX::CoreEngine lightAt192;
+    lightAt192.create(192000, kBlockSize, 2);
+    configureEngine(lightAt192);
+
+    MorphFX::CoreEngine ceilingAt192;
+    ceilingAt192.create(192000, kBlockSize, 2);
+    MorphFX::testkit::ceilingConfiguration().applyTo(ceilingAt192);
+
+    std::vector<float> input192 = makeInput(2);
+    std::vector<float> lightOut(input192.size(), 0.0f);
+    std::vector<float> ceilingOut(input192.size(), 0.0f);
+    // Fewer blocks than the table's 500: the ceiling case is several times slower.
+    constexpr int kCeilingBlocks = 100;
+    std::vector<double> lightSamples;
+    std::vector<double> ceilingSamples;
+    for (int rep = 0; rep < kReps; ++rep) {
+        lightSamples.push_back(timedPass(
+            [&] { lightAt192.process(input192.data(), lightOut.data(), kBlockSize); },
+            kCeilingBlocks));
+        ceilingSamples.push_back(timedPass(
+            [&] { ceilingAt192.process(input192.data(), ceilingOut.data(), kBlockSize); },
+            kCeilingBlocks));
+    }
+    std::sort(lightSamples.begin(), lightSamples.end());
+    std::sort(ceilingSamples.begin(), ceilingSamples.end());
+    const double lightMedian = lightSamples[lightSamples.size() / 2];
+    const double ceilingMedian = ceilingSamples[ceilingSamples.size() / 2];
+    g_sink += checksum(lightOut) + checksum(ceilingOut);
+
+    std::printf("\nceiling patch (S11), stereo 192 kHz, median of %d interleaved passes of %d "
+                "blocks\n",
+                kReps, kCeilingBlocks);
+    std::printf("light %.2f ns/frame (%.2fx realtime), ceiling %.2f ns/frame (%.2fx "
+                "realtime), %.2fx the light case\n",
+                lightMedian, 1e9 / (lightMedian * 192000.0), ceilingMedian,
+                1e9 / (ceilingMedian * 192000.0), ceilingMedian / lightMedian);
 
     // Dual-graph transition cost -------------------------------------------
     std::printf("\nTopology transition cost, stereo 48 kHz, median of %d interleaved "

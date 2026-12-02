@@ -15,6 +15,8 @@ add_executable(DelayTest
     PitchShiftTest.cpp
     RandomTest.cpp
     ResourceTest.cpp
+    StressTest.cpp
+    ../CeilingPatch.h
     AllocationProbe.cpp
     TestSupport.h
     AllocationProbe.h
