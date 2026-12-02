@@ -949,7 +949,13 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // would cross the engine's ceiling (S7), leaving the engine as it was: a plugin that had
     // already prepared keeps that format. The host has already chosen the rate, so the log line
     // is the only place a refusal can be reported.
-    if (!m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels)) {
+    // The engine builds the set the position names (S12a), read from the parameter so a restored
+    // project's position is honoured before the first block. Until the transition slice exists a
+    // load or a move does not rebuild it, so this is where a set takes effect.
+    const float preparedPosition =
+        m_positionValue != nullptr ? m_positionValue->load(std::memory_order_relaxed) : 0.0f;
+    if (!m_engine.create(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels,
+                         m_morph.topologyAt(preparedPosition))) {
         juce::Logger::writeToLog("MorphFX: refused " +
                                  juce::String(static_cast<int>(sampleRate)) + " Hz, " +
                                  juce::String(m_numChannels) +
@@ -1804,9 +1810,12 @@ juce::String PluginProcessor::presetAsJson() const
         preset.modernA[i] = m_modernA[i]->load(std::memory_order_relaxed);
         preset.modernB[i] = m_modernB[i]->load(std::memory_order_relaxed);
     }
-    // The matrix is not derived from a parameter: it is the program data beside them.
+    // The matrix is not derived from a parameter: it is the program data beside them. The module
+    // sets are too (S12a), and each end owns its own.
     preset.matrixA = m_matrixA;
     preset.matrixB = m_matrixB;
+    preset.modulesA = m_morph.getTopologyA();
+    preset.modulesB = m_morph.getTopologyB();
     return MorphFX::PresetSchema::toJson(preset);
 }
 
@@ -1874,6 +1883,12 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     m_matrixA = preset->matrixA;
     m_matrixB = preset->matrixB;
     pushMatrixIntoConfigurations();
+
+    // The sets are program data like the matrix, and they travel with the document. The running
+    // engine keeps the set it was built with; the next prepareToPlay builds the position's one
+    // (S12b's crossfade is what makes a change live).
+    m_morph.setTopologyA(preset->modulesA);
+    m_morph.setTopologyB(preset->modulesB);
 
     // The pair is the document now: it comes from no slot and from no program row. The index
     // the host reads is left alone, because the host still needs one.
@@ -1953,6 +1968,35 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
             };
             writeSide("SIDE_A", m_matrixA);
             writeSide("SIDE_B", m_matrixB);
+        }
+
+        // The module set per end is program data like the matrix (S12a), written as names
+        // because that is how a document writes them. A project with the full set at both ends
+        // writes nothing, so its state keeps the size it had.
+        const MorphFX::GraphTopology& modulesA = m_morph.getTopologyA();
+        const MorphFX::GraphTopology& modulesB = m_morph.getTopologyB();
+        if (modulesA != MorphFX::GraphTopology::full() ||
+            modulesB != MorphFX::GraphTopology::full())
+        {
+            auto* modules = xml->createNewChildElement("MODULES");
+            modules->setAttribute("version", 1);
+            const auto writeSet = [](juce::XmlElement& element, const char* attribute,
+                                     const MorphFX::GraphTopology& topology) {
+                juce::String names;
+                for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i) {
+                    const auto module = static_cast<MorphFX::ModuleType>(i);
+                    if (!topology.has(module)) {
+                        continue;
+                    }
+                    if (names.isNotEmpty()) {
+                        names << ",";
+                    }
+                    names << MorphFX::moduleName(module);
+                }
+                element.setAttribute(attribute, names);
+            };
+            writeSet(*modules, "a", modulesA);
+            writeSet(*modules, "b", modulesB);
         }
 
         // The user bank: the pairing and the slots the user has stored into, under a version
@@ -2092,6 +2136,35 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         xml->removeChildElement(matrix, true);
     }
     pushMatrixIntoConfigurations();
+
+    // The module sets travel beside the parameters (S12a). A state written by a build without
+    // them, or one naming a module this build does not know, reads as the full set - which is
+    // the engine that state played.
+    m_morph.setTopologyA(MorphFX::GraphTopology::full());
+    m_morph.setTopologyB(MorphFX::GraphTopology::full());
+    if (auto* modules = xml->getChildByName("MODULES"))
+    {
+        if (modules->getIntAttribute("version", 0) == 1)
+        {
+            const auto readSet = [modules](const char* attribute) {
+                MorphFX::GraphTopology topology;
+                const juce::String names = modules->getStringAttribute(attribute);
+                for (const auto& name : juce::StringArray::fromTokens(names, ",", ""))
+                {
+                    MorphFX::ModuleType module{};
+                    if (MorphFX::moduleTypeFromName(name.trim().toStdString(), module)) {
+                        topology.add(module);
+                    }
+                }
+                return MorphFX::validateTopology(topology) == MorphFX::GraphError::None
+                           ? topology
+                           : MorphFX::GraphTopology::full();
+            };
+            m_morph.setTopologyA(readSet("a"));
+            m_morph.setTopologyB(readSet("b"));
+        }
+        xml->removeChildElement(modules, true);
+    }
 
     // A state written by the removed saved-pair bank still carries a USERPROGRAMS child.
     // The tree below is the APVTS's own, and a child it does not know would be carried

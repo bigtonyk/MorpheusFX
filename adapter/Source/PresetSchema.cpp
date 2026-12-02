@@ -125,6 +125,24 @@ juce::String toJson(const Preset& preset)
     addSide(*parameters, 'b', preset.b, preset.modernB);
     root->setProperty("parameters", juce::var(parameters));
 
+    // The module set per end (S12a), as names in ModuleType order: a document says which
+    // modules it means, and a version-9 reader requires both lists.
+    auto* const modules = new juce::DynamicObject();
+    const auto addModules = [](juce::DynamicObject& block, char side,
+                               const GraphTopology& topology) {
+        juce::Array<juce::var> names;
+        for (std::size_t i = 0; i < kModuleCount; ++i) {
+            const auto module = static_cast<ModuleType>(i);
+            if (topology.has(module)) {
+                names.add(juce::var(moduleName(module)));
+            }
+        }
+        block.setProperty(side == 'a' ? "a" : "b", juce::var(names));
+    };
+    addModules(*modules, 'a', preset.modulesA);
+    addModules(*modules, 'b', preset.modulesB);
+    root->setProperty("modules", juce::var(modules));
+
     // The matrix is program data, so it is written as cells rather than keys: only the cells
     // that exist, per side. A patch that routes nothing writes two empty arrays.
     auto* const matrix = new juce::DynamicObject();
@@ -306,6 +324,63 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             {
                 return std::nullopt;
             }
+        }
+    }
+
+    // Version 9 adds the module set per end (S12a). A document older than it described a pair
+    // whose engine built every module, so that is what it translates to. A name this build does
+    // not know, a repeat, or a set validateTopology() rejects is refused rather than repaired:
+    // the reader only accepts what it can reproduce exactly.
+    if (version >= kModulesVersion)
+    {
+        const juce::var modules = document.getProperty("modules", {});
+        if (!modules.isObject())
+        {
+            error = "modules is missing";
+            return std::nullopt;
+        }
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            const char letter = side == 0 ? 'a' : 'b';
+            const juce::var list = modules.getProperty(letter == 'a' ? "a" : "b", {});
+            if (!list.isArray())
+            {
+                error = juce::String("modules.") + letter + " is missing";
+                return std::nullopt;
+            }
+            const juce::Array<juce::var>* names = list.getArray();
+            GraphTopology topology;
+            for (int i = 0; i < names->size(); ++i)
+            {
+                const juce::var& item = names->getReference(i);
+                if (!item.isString())
+                {
+                    error = "modules." + juce::String(letter) + "[" + juce::String(i) +
+                            "] is not a name";
+                    return std::nullopt;
+                }
+                ModuleType module{};
+                if (!moduleTypeFromName(item.toString().toStdString(), module))
+                {
+                    error = "modules." + juce::String(letter) + " names \"" +
+                            item.toString() + "\", which is not a module";
+                    return std::nullopt;
+                }
+                if (topology.has(module))
+                {
+                    error = "modules." + juce::String(letter) + " repeats \"" +
+                            item.toString() + "\"";
+                    return std::nullopt;
+                }
+                topology.add(module);
+            }
+            if (validateTopology(topology) != GraphError::None)
+            {
+                error =
+                    "modules." + juce::String(letter) + " is not a graph the engine can build";
+                return std::nullopt;
+            }
+            (side == 0 ? preset.modulesA : preset.modulesB) = topology;
         }
     }
 

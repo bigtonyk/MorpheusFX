@@ -5,9 +5,10 @@
 #include <array>
 #include <optional>
 
+#include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 8.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 9.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
 /// and the four morph controls, in engine units. It is not host state and not the user bank:
@@ -27,7 +28,10 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 8;
+inline constexpr int kVersion = 9;
+/// The version that added the module set per end (S12a). Earlier documents carried no sets, and
+/// an engine with every module is the graph they described.
+inline constexpr int kModulesVersion = 9;
 /// The version that added the matrix block. Earlier documents carried no routing, which is an
 /// empty grid.
 inline constexpr int kMatrixVersion = 4;
@@ -65,6 +69,11 @@ struct Preset
     /// patch that routes nothing carries none, which is what an older document translates to.
     MatrixGrid matrixA{};
     MatrixGrid matrixB{};
+    /// The modules each end builds (schema version 9). A set is the graph, not a label: the
+    /// engine allocates and processes what it names (S12a). A version-8 document carried none,
+    /// so it loads `full()` at both ends - which is what it played.
+    GraphTopology modulesA{GraphTopology::full()};
+    GraphTopology modulesB{GraphTopology::full()};
 };
 
 /// @brief Serialise one pair. The writer emits every field the reader requires - both
@@ -73,7 +82,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 8, translating what a version predates to its default.
+/// Accepts versions 1 to 9, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside
