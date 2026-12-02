@@ -29,9 +29,9 @@ frames today and starts buffering must tell the host.
 D5 asks for a permissive licence, latency the adapter can report, CPU inside D2, and behaviour
 on drums and speech rather than on tones.
 
-- **In-house two-head shifter** (project's own (AGPLv3)) - Chosen. No dependency, latency is a
-  constant of its own design, and it fits D2 with room to spare. Its quality is the one thing
-  a listening comparison has to judge - see §5.
+- **In-house two-head shifter** (the project's own, AGPLv3) - Chosen. No dependency, latency
+  is a constant of its own design, and it fits D2 with room to spare. Its quality is the one
+  thing a listening comparison has to judge - see §5.
 - **Rubber Band** (GPLv2-or-later / commercial) - Refused. The only route this project would
   take for a shipping plugin is the commercial licence, and resting the build on a reading of
   AGPLv3 §13 is not a licence decision a module should force.
