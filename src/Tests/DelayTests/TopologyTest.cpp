@@ -166,7 +166,16 @@ void test_engine_builds_the_set() {
     CHECK(engine.getModuleBytes() == before);
     CHECK(engine.getTopology() == set);
 
-    std::cout << "[PASS] topology: the engine builds the set and refuses an invalid one\n";
+    // A set that leaves a module out gives its buffers back: the engine keeps one object per
+    // module, but only the present ones own a line.
+    GraphTopology narrower;
+    narrower.add(ModuleType::DelayA);
+    CHECK(engine.prepare(rate, 64, 2, narrower));
+    CHECK(engine.getModuleBytes() == MorphFX::CoreEngine::moduleBytesFor(rate, 2, narrower));
+    CHECK(engine.getModuleBytes() < before);
+
+    std::cout << "[PASS] topology: the engine builds the set, refuses an invalid one and gives "
+                 "buffers back\n";
 }
 
 void test_engine_set_is_heard() {

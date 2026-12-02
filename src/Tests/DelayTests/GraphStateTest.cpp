@@ -128,7 +128,7 @@ void test_graph_state_rejects_invalid_publishes() {
 
     // A graph the pool does not own would not be kept alive for the audio thread.
     MorphFX::PreparedGraph foreign;
-    CHECK(foreign.prepare(kSampleRate, kBlockSize, 1));
+    CHECK(foreign.setFormat(kSampleRate, kBlockSize, 1));
     CHECK(foreign.configure(MorphFX::GraphTopology::full(),
                             delayConfiguration(10.0f, 20.0f)));
     CHECK(!handoff.publish(&foreign));

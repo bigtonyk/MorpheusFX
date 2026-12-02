@@ -918,6 +918,37 @@ int main()
         check(processor.getEngine().getTopology() ==
                   processor.getMorphController().getTopologyB(),
               "the next prepare builds the set the new position names");
+
+        // The project state carries the sets too, and a state naming a module this build does
+        // not have reads as the full set rather than as a graph with the module quietly gone.
+        PluginProcessor written;
+        juce::MemoryBlock state;
+        written.getStateInformation(state);
+        const std::unique_ptr<juce::XmlElement> xml =
+            juce::AudioProcessor::getXmlFromBinary(state.getData(),
+                                                  static_cast<int>(state.getSize()));
+        check(xml != nullptr, "the project state carries XML");
+        if (xml != nullptr)
+        {
+            auto* modules = xml->createNewChildElement("MODULES");
+            modules->setAttribute("version", 1);
+            modules->setAttribute("a", "delayA,notAModule");
+            modules->setAttribute("b", "delayA,reverb");
+            juce::MemoryBlock edited;
+            juce::AudioProcessor::copyXmlToBinary(*xml, edited);
+
+            PluginProcessor reloaded;
+            reloaded.setStateInformation(edited.getData(), static_cast<int>(edited.getSize()));
+            const MorphFX::MorphController& restored = reloaded.getMorphController();
+            check(restored.getTopologyA() == MorphFX::GraphTopology::full(),
+                  "a state naming an unknown module reads as the full set");
+
+            MorphFX::GraphTopology expectedB;
+            expectedB.add(MorphFX::ModuleType::DelayA);
+            expectedB.add(MorphFX::ModuleType::Reverb);
+            check(restored.getTopologyB() == expectedB,
+                  "and the other end keeps the set the state names");
+        }
     }
 
     // The schema document's example is a preset like any other, so it is read from the source
