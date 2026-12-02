@@ -1,22 +1,12 @@
 #include "Randomizer.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
 namespace MorphFX {
 
-namespace {
-
-// The odds a module type is drawn, as one in two. Half keeps small and full sets equally
-// likely, and validateTopology()'s refusals are repaired below rather than drawn again.
-constexpr std::uint32_t kModuleDrawBound = 2;
-
-} // namespace
-
 Randomizer::Randomizer(std::uint32_t seed)
-    : m_seed(seed)
-    , m_state(static_cast<std::uint64_t>(seed)) {}
+    : m_state(seed) {}
 
 std::uint64_t Randomizer::nextWord() {
     // SplitMix64: unsigned 64-bit arithmetic only, so one seed draws one sequence on every
@@ -45,59 +35,40 @@ float Randomizer::nextUnit() {
 float Randomizer::drawValue(const ParameterInfo& info) {
     if (info.interpolation == InterpolationPolicy::Stepped) {
         // A choice between whole values: draw one of them, not a fraction of the way between.
+        // A stepped id's range spans whole numbers, so its span is its count of choices.
         const auto steps =
             static_cast<std::uint32_t>(std::lround(info.maxValue - info.minValue)) + 1u;
         return info.minValue + static_cast<float>(nextBelow(steps));
     }
-    if (info.normalisation == NormalisationCurve::Logarithmic) {
-        // Even steps of ratio, the travel the host draws for this parameter.
-        return info.minValue * std::pow(info.maxValue / info.minValue, nextUnit());
-    }
-    return info.minValue + nextUnit() * (info.maxValue - info.minValue);
+    // The value the host's own travel maps this point to: even steps of ratio where the table
+    // draws a logarithmic curve, even steps of value where it does not, and clamped to the
+    // same range the check reads.
+    return denormaliseParameter(info.id, nextUnit());
 }
 
 void Randomizer::fill(MorphConfiguration& configuration) {
     for (std::uint32_t index = 0; index < kParameterCount; ++index) {
-        const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(index));
-        // InterpolationPolicy::None is the morph controller's marker - the table already says a
-        // morph must not write those ids - so the controller's ids are skipped by policy here
-        // rather than by a second list that could drift from the table.
-        if (info == nullptr || info->interpolation == InterpolationPolicy::None) {
-            continue;
+        // Every id below Count has a table row - Parameter.cpp asserts it at compile time - so
+        // the lookup cannot fail. InterpolationPolicy::None is the morph controller's marker,
+        // and the table already says a morph must not write those ids, so they are skipped by
+        // policy rather than by a second list that could drift from the table.
+        const ParameterInfo& info = *getParameterInfo(static_cast<ParameterId>(index));
+        if (info.interpolation != InterpolationPolicy::None) {
+            configuration.set(info.id, drawValue(info));
         }
-        configuration.set(info->id, drawValue(*info));
     }
 }
 
 GraphTopology Randomizer::drawTopology() {
     GraphTopology topology;
     for (std::size_t index = 0; index < kModuleCount; ++index) {
-        if (nextBelow(kModuleDrawBound) == 1) {
+        // Even odds per module, then repaired rather than redrawn: a refused set costs a repair
+        // and the draw stays uniform over the sets it can produce.
+        if (nextBelow(2) == 1) {
             topology.add(static_cast<ModuleType>(index));
         }
     }
-
-    // Repair rather than redraw: each refusal names the module that fixes it, so adding that
-    // module is the smallest change that makes the set valid.
-    if (topology.size() == 0) {
-        topology.add(ModuleType::DelayA);
-    }
-    if (topology.has(ModuleType::CrossFeedback)) {
-        topology.add(ModuleType::DelayA);
-        topology.add(ModuleType::DelayB);
-    }
-    if (topology.has(ModuleType::Lfo) &&
-        !(topology.has(ModuleType::DelayA) || topology.has(ModuleType::DelayB))) {
-        topology.add(ModuleType::DelayA);
-    }
-
-    // The repairs restate validateTopology()'s rules, so the answer is checked rather than
-    // assumed: a rule the repair does not know about falls back to the full set, and the checks
-    // confirm every draw is accepted.
-    if (validateTopology(topology) == GraphError::None) {
-        return topology;
-    }
-    return GraphTopology::full();
+    return repairTopology(topology);
 }
 
 RandomizedPatch Randomizer::nextPatch() {

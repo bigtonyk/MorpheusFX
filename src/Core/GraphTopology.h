@@ -69,6 +69,17 @@ private:
 /// modulation needs a delay time to act on.
 GraphError validateTopology(const GraphTopology& topology);
 
+/// @brief Make a description valid by adding the modules the validator's refusal names.
+///
+/// The repair reads validateTopology() rather than restating its rules, so a rule added there
+/// is a case added here and the two cannot drift. Each refusal is cleared by adding a delay
+/// path, so one pass suffices; a check confirms that over every subset of the modules, and is
+/// what holds the pair together if the validator grows a rule.
+///
+/// @param topology the set to repair; a valid one is returned unchanged
+/// @return a valid set holding every module the input held
+GraphTopology repairTopology(GraphTopology topology);
+
 /// @brief How two configurations should be morphed.
 enum class MorphStrategy : std::uint8_t {
     ParameterMorph = 0,    ///< same modules: interpolate one graph's parameters

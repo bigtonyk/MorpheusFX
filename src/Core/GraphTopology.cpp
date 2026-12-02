@@ -60,6 +60,29 @@ GraphError validateTopology(const GraphTopology& topology) {
     return GraphError::None;
 }
 
+GraphTopology repairTopology(GraphTopology topology) {
+    // One pass, in the order the validator checks, is enough: each refusal names the modules
+    // that clear it, every fix is additive, and cross feedback is decided before modulation, so
+    // the delay pair added for one also gives the LFO its delay. Nothing loops, so a rule this
+    // switch does not name returns the set as it is and the sweep below fails rather than the
+    // control thread spinning.
+    switch (validateTopology(topology)) {
+    case GraphError::None:
+        break;
+    case GraphError::NoModules:
+        topology.add(ModuleType::DelayA);
+        break;
+    case GraphError::CrossFeedbackNeedsBothDelays:
+        topology.add(ModuleType::DelayA);
+        topology.add(ModuleType::DelayB);
+        break;
+    case GraphError::ModulationNeedsDelay:
+        topology.add(ModuleType::DelayA);
+        break;
+    }
+    return topology;
+}
+
 MorphDecision decideMorph(const GraphTopology& a, const GraphTopology& b) {
     MorphDecision decision;
     decision.valid =

@@ -21,11 +21,13 @@ struct RandomizedPatch {
 /// @brief Deterministic, constrained random generation of patches (Phase 4 S8, D7).
 ///
 /// Every bound comes from the data that already states it, so there is no second table to
-/// drift: a value's range and its curve are `ParameterInfo`'s, a stepped parameter is drawn as
-/// one of its whole values, and the module set is whatever `validateTopology()` accepts. The
-/// parameters whose interpolation is `InterpolationPolicy::None` are the morph controller's -
-/// the table already says a morph must not write them - so they are skipped by policy rather
-/// than by a list of ids, and one that becomes controller-owned needs no edit here.
+/// drift: a value is drawn through `denormaliseParameter()`, which is the travel the table's
+/// own curve describes, a stepped parameter is drawn as one of its whole values, and the module
+/// set is whatever the draw yields, repaired by `repairTopology()` until `validateTopology()`
+/// accepts it. The parameters whose interpolation is `InterpolationPolicy::None` are the morph
+/// controller's - the table already says a morph must not write them - so they are skipped by
+/// policy rather than by a list of ids, and one that becomes controller-owned needs no edit
+/// here.
 ///
 /// Deterministic from a seed: the same seed draws the same patches on every platform, because
 /// the generator is SplitMix64 over unsigned 64-bit arithmetic and uses no library
@@ -35,9 +37,6 @@ struct RandomizedPatch {
 class Randomizer {
 public:
     explicit Randomizer(std::uint32_t seed);
-
-    /// @return the seed this generator was built with
-    std::uint32_t seed() const { return m_seed; }
 
     /// @brief Draw one patch: a valid module set and two ends inside every range.
     RandomizedPatch nextPatch();
@@ -56,7 +55,6 @@ private:
     /// @brief One parameter's value inside [minValue, maxValue].
     float drawValue(const ParameterInfo& info);
 
-    std::uint32_t m_seed;
     std::uint64_t m_state;
 };
 
