@@ -40,7 +40,7 @@ public:
     /// Maximum delay of the tap structure's line, in milliseconds. Shorter than the two main
     /// paths on purpose: the preflight's memory ceiling (D2) leaves about 2 MiB at 192 kHz
     /// stereo for everything Phase 4 adds, and a 500 ms line is 0.73 MiB of it, where a
-    /// second 2000 ms line would be 5.86 MiB and cross the ceiling on its own.
+    /// 2000 ms line would be 2.93 MiB and cross the ceiling on its own.
     static constexpr float kMaxTapDelayMs = 500.0f;
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
