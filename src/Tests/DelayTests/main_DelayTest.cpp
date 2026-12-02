@@ -29,6 +29,7 @@ void test_morph_endpoints_reach_the_audio_path();
 
 // Defined in TopologyTest.cpp.
 void test_graph_topology_validation();
+void test_graph_repair_finds_a_valid_set();
 void test_graph_compatibility_decision();
 void test_equal_power_crossfade_gains();
 void test_crossfade_selects_graph_by_mix();
@@ -660,6 +661,7 @@ int main() {
     test_morph_endpoints_reach_the_audio_path();
 
     test_graph_topology_validation();
+    test_graph_repair_finds_a_valid_set();
     test_graph_compatibility_decision();
     test_equal_power_crossfade_gains();
     test_crossfade_selects_graph_by_mix();

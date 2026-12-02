@@ -2,6 +2,7 @@
 #include "TestSupport.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 
 namespace {
@@ -73,6 +74,37 @@ void test_graph_topology_validation() {
 
     std::cout << "[PASS] topology: validation covers the empty, delay and modulation "
                  "rules\n";
+}
+
+void test_graph_repair_finds_a_valid_set() {
+    // Every set the draw can produce: the 2^8 subsets of the eight modules. An exhaustive
+    // sweep, not a sample, is what lets the randomizer hand back a repaired set without a
+    // fallback - the repair is total over its input space, not correct for the sets a check
+    // happened to draw.
+    const std::uint32_t combinations = 1u << MorphFX::kModuleCount;
+    std::uint32_t refused = 0;
+    bool allValid = true;
+    bool idempotent = true;
+
+    for (std::uint32_t mask = 0; mask < combinations; ++mask) {
+        GraphTopology topology;
+        for (std::size_t index = 0; index < MorphFX::kModuleCount; ++index) {
+            if ((mask & (1u << index)) != 0u) {
+                topology.add(static_cast<ModuleType>(index));
+            }
+        }
+        if (MorphFX::validateTopology(topology) != GraphError::None) {
+            ++refused;
+        }
+        const GraphTopology repaired = MorphFX::repairTopology(topology);
+        allValid = allValid && MorphFX::validateTopology(repaired) == GraphError::None;
+        idempotent = idempotent && MorphFX::repairTopology(repaired) == repaired;
+    }
+
+    CHECK(allValid);
+    CHECK(idempotent);
+    std::cout << "[PASS] topology: of " << combinations << " module sets, " << refused
+              << " needed repair, and every repaired set validates and repairs to itself\n";
 }
 
 void test_graph_compatibility_decision() {
