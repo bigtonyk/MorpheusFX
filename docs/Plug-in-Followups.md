@@ -9,10 +9,10 @@ confirmed counts as done.
 
 | # | Item | Value | Effort | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Fill the sixteen pair programs | high | data | blocked on verified dumps |
+| 1 | Fill the sixteen pair programs | high | data | seeded; dumps unverified |
 | 2 | Tracked parameter-driven check | high | small | done |
 | 3 | Parameter identity in a host | high | small | done |
-| 4 | Output meter and clip indicator | medium | small | not started |
+| 4 | Output meter and clip indicator | medium | small | done |
 | 5 | Edit an end without moving Position | medium | medium | not started |
 | 6 | Fit a 1366x768 laptop | medium | small | not started |
 | 7 | Preset browsing | medium | medium | not started |
@@ -22,16 +22,24 @@ confirmed counts as done.
 
 ## 1. Fill the sixteen pair programs
 
-The release notes say the provisional pairs "still carry neutral values, so they sound like
-Init". Seventeen of eighteen programs are therefore near-identical in a host's program list,
+The release notes said the provisional pairs "still carry neutral values, so they sound like
+Init". Seventeen of eighteen programs were therefore near-identical in a host's program list,
 which is the first thing anyone opening the plugin sees. The rows come from
 `docs/vortex-preset-agent-handoff/vortex-factory-presets-provisional.json` through
 `tools/make_preset_candidates.py`, and the sheet they produce is already 1A-16A and 1B-16B.
 
-Blocked, not open: the dumps the values would come from have not been verified, and inventing
-values would put fiction behind a name that claims to be a specific producer's sound. The
-unblocking step is a small listening pass per pair against the reference, recorded in the
-sheet, not a code change.
+Done, in the only way the current data allows: each row is now named for its Vortex preset
+(Reflexion to Fractal) and holds that preset's A and B versions, filled through the same
+`presetEffect()` transfer the register bank uses. The numbers are the sheet's name-derived
+seeds, not readings, bar 1A's verified dry MIX which the row honours; `docs/User-Guide.md`
+says so. A row's echo columns stay at the milliseconds it stores, because a seed does not
+name a division; that is why the sixteen differ in mix, path levels, feedback, modulation and
+filter rather than in echo rhythm.
+
+Still blocked for accuracy: the dumps the values would come from have not been verified, so
+inventing a finer setting would put fiction behind a name that claims to be a specific
+producer's sound. The unblocking step is a small listening pass per pair against the
+reference, recorded in the sheet, not a code change.
 
 ## 2. Tracked parameter-driven check
 

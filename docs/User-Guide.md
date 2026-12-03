@@ -85,9 +85,15 @@ Feedback values near 0.9 sustain longest; a negative value inverts the repeat it
 ## Programs and registers
 
 The program box at the top left holds **18 programs**: Init, the Slapback working program, and
-sixteen rows built one per source pair, which still carry neutral values and sound like Init
-until their dumps are verified. A program is one complete A/B pair, so choosing a program
+one row for each Lexicon Vortex preset - Reflexion, Atmosphere, Orbits, Centrifuge, Aerosol,
+Mosaic, Maze, Duo, Deja Vu, Choir, Shimmer, Sweep, Shadow, Cycloid, Bleen and Fractal - holding
+that preset's A and B versions. A program is one complete A/B pair, so choosing a program
 replaces both ends at once.
+
+The sixteen preset rows are provisional: their values are the sheet's name-derived working
+seeds, plus its one verified reading - Reflexion's fully dry A end, which is why that row is
+heard through Morph Position 1 - rather than a dump from a Vortex. They are a starting point
+to edit rather than a claim about the original, and verified readings will replace them.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the

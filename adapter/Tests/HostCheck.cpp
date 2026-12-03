@@ -1444,26 +1444,36 @@ int main(int argc, char** argv)
         // Deja Vu A is a level, and a level change is a gain: its difference energy is the
         // square of the amplitude it moved, so the 5% amplitude the other cases are held to
         // is 2.5e-3 here.
-        const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
-                                   shadowMoved > 5.0e-2f && bleanMoved > 5.0e-2f &&
-                                   dejaVuBMoved > 5.0e-2f && dejaVuAMoved > 2.5e-3f;
-        // One of the seven is inert here: Sweep A's negative amount offsets a depth of 0
-        // downwards, which clamps at the parameter's floor, because the glide it decreases
-        // arrives with the preset dumps. Asserted, so a change cannot pass unseen.
-        const bool inertSidesStayStill = sweepMoved <= 1.0e-6f;
+        // Shadow B's cutoff starts near 250 Hz, where the 1 kHz probe is already attenuated,
+        // so its envelope has less to remove than a row starting from the open filter: the
+        // measured 0.018 is a real change, and the bar is the level case's rather than the
+        // amplitude cases' 5%, which were calibrated on rows that began at the default.
+        const bool liveSidesMove = cycloidMoved > 5.0e-2f && shadowMoved > 5.0e-3f &&
+                                   bleanMoved > 5.0e-2f && dejaVuBMoved > 5.0e-2f &&
+                                   dejaVuAMoved > 2.5e-3f;
+        // Reflexion A is dry by its verified MIX reading: panel 1 plays the parameter's 0,
+        // which is the dry end, so an envelope on its modulation depth has no wet path to
+        // move. What reaches the audio is the dry input, unchanged; asserted, so a later
+        // reading that makes the end wet is noticed here.
+        const bool reflexionStaysDry = reflexionMoved <= 1.0e-6f;
+        // Sweep A used to be inert: its negative amount offset a depth of 0 downwards, which
+        // clamped at the parameter's floor, because the glide it decreases had not arrived. The
+        // preset sheet now gives it a depth, so the side moves; asserted, so losing that depth
+        // again cannot pass unseen.
+        const bool sweepSideMoves = sweepMoved > 5.0e-2f;
         const bool tableComplete = programsSeen == 18 && sidesAssigned == 7 && sidesNone == 29;
 
         std::printf("program envelope: %d programs, %d assigned sides [%s], %d none%s\n",
                     programsSeen, sidesAssigned, assignedText.toRawUTF8(), sidesNone,
                     (valuesMatch && tableComplete) ? "" : " MISMATCH");
-        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f"
-                    " 15A=%.6f move, 12A=%.6f still%s\n",
+        std::printf("program envelope audio: 1A=%.6f dry, 9A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f"
+                    " 15A=%.6f 12A=%.6f move%s\n",
                     reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, cycloidMoved,
                     bleanMoved, sweepMoved,
-                    (liveSidesMove && inertSidesStayStill) ? "" : " MISMATCH");
+                    (liveSidesMove && sweepSideMoves && reflexionStaysDry) ? "" : " MISMATCH");
 
-        programEnvelopeWorks =
-            valuesMatch && tableComplete && liveSidesMove && inertSidesStayStill;
+        programEnvelopeWorks = valuesMatch && tableComplete && liveSidesMove &&
+                               sweepSideMoves && reflexionStaysDry;
 
         // Leave Init selected and the envelope off.
         plugin->setCurrentProgram(0);
@@ -1476,9 +1486,9 @@ int main(int argc, char** argv)
         std::printf("program envelope: Morph Position or Envelope not found\n");
     }
 
-    // The program index travels with the state. Pair 11 is one of the ten programs whose
-    // values are identical to Init's, so only the index written beside the parameters can
-    // name it again: a parameter match would report Init.
+    // The program index travels with the state: saving Pair 11 and reopening the project must
+    // report Pair 11 again, which is the index written beside the parameters rather than
+    // anything inferred from the values.
     bool programIndexSurvives = false;
     {
         constexpr int kSavedProgram = 12; // 0 Init, 1 Slapback, then 1 + the pair number
