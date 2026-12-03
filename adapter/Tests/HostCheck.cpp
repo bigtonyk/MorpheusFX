@@ -1546,6 +1546,106 @@ int main(int argc, char** argv)
         std::printf("program envelope: Morph Position or Envelope not found\n");
     }
 
+    // The sixteen rows, heard rather than read. The envelope check above proves each side's
+    // assignment reaches the audio, but nothing yet plays a row's two versions against each
+    // other. The probe is one click, so each capture is that row's impulse response on that
+    // end - echo times, loop and filter all sit in it - and `waveformDifference` compares the
+    // A end's response with the B end's. Every capture starts from a host reset, so the two
+    // captures of one end must be the same samples: that repeat has to read 0 and keeps LFO
+    // phase or drift from standing in for a setting. 176 blocks is 1.88 s, past Fractal's
+    // 900 ms first echo, and 100 silent blocks let the adopted position and its fade land.
+    bool programEndsAudible = false;
+    if (mixPosition != nullptr)
+    {
+        constexpr int kImpulseSettleBlocks = 100;
+        constexpr int kImpulseBlocks = 176;
+        // Difference energy relative to the response: 2e-2 is about 14% of the whole
+        // response's amplitude - far past a level a listener could mistake for the same sound.
+        //
+        // This measures the ends a player hears, not the name layer alone. Flattening Shadow's
+        // B row onto its A row left this number at 0.064 instead of 0, so most of that row's
+        // difference is the sheet's per-side values and only the parameter check says which
+        // numbers are in the ends. Isolating the four name settings needs both sides' other
+        // values made equal, which is a state the tree does not build.
+        constexpr float kEndsApartBar = 2.0e-2f;
+        juce::AudioBuffer<float> click(input.getNumChannels(), kBlockSize);
+        click.clear();
+        for (int channel = 0; channel < click.getNumChannels(); ++channel)
+        {
+            click.setSample(channel, 0, 0.5f);
+        }
+
+        const auto response = [&](int program, float position, std::vector<float>& into) {
+            plugin->setCurrentProgram(program);
+            mixPosition->setValueNotifyingHost(position);
+            plugin->reset();
+            for (int block = 0; block < kImpulseSettleBlocks; ++block)
+            {
+                buffer.clear();
+                plugin->processBlock(buffer, midi);
+            }
+            into.assign(static_cast<std::size_t>(kImpulseBlocks) * kBlockSize, 0.0f);
+            for (int block = 0; block < kImpulseBlocks; ++block)
+            {
+                buffer.clear();
+                if (block == 0)
+                {
+                    buffer.makeCopyOf(click);
+                }
+                plugin->processBlock(buffer, midi);
+                const float* const samples = buffer.getReadPointer(0);
+                for (int frame = 0; frame < kBlockSize; ++frame)
+                {
+                    into[static_cast<std::size_t>(block) * kBlockSize +
+                         static_cast<std::size_t>(frame)] = samples[frame];
+                }
+            }
+        };
+
+        int rowsHeard = 0;
+        int quietRows = 0;
+        float quietest = 1.0f;
+        float worstRepeat = 0.0f;
+        juce::String rowText;
+        juce::String quietNames;
+        for (int program = 2; program < plugin->getNumPrograms(); ++program)
+        {
+            std::vector<float> a, aAgain, b, bAgain;
+            response(program, 0.0f, a);
+            response(program, 0.0f, aAgain);
+            response(program, 1.0f, b);
+            response(program, 1.0f, bAgain);
+            const float apart = waveformDifference(a, b);
+            const float repeat =
+                juce::jmax(waveformDifference(a, aAgain), waveformDifference(b, bAgain));
+            worstRepeat = juce::jmax(worstRepeat, repeat);
+            quietest = juce::jmin(quietest, apart);
+            ++rowsHeard;
+            rowText << (rowText.isEmpty() ? "" : " ") << plugin->getProgramName(program)
+                    << "=" << juce::String(static_cast<double>(apart), 3);
+            if (!(apart >= kEndsApartBar))
+            {
+                ++quietRows;
+                quietNames << (quietNames.isEmpty() ? "" : " ")
+                           << plugin->getProgramName(program);
+            }
+        }
+
+        juce::String quietDetail;
+        if (!quietNames.isEmpty())
+        {
+            quietDetail = " under the bar: " + quietNames;
+        }
+        std::printf("program ends audio: %d rows, quietest %.6f, repeat %.6f, %d quiet%s\n",
+                    rowsHeard, static_cast<double>(quietest), static_cast<double>(worstRepeat),
+                    quietRows, quietDetail.toRawUTF8());
+        std::printf("program ends difference: %s\n", rowText.toRawUTF8());
+        programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstRepeat <= 1.0e-6f;
+
+        plugin->setCurrentProgram(0);
+        mixPosition->setValueNotifyingHost(0.0f);
+    }
+
     // The program index travels with the state: saving Pair 11 and reopening the project must
     // report Pair 11 again, which is the index written beside the parameters rather than
     // anything inferred from the values.
@@ -1907,7 +2007,7 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " state=%s progindex=%s cutoff=%s typed=%s desttext=%s curvefamily=%s"
+                " ends=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s curvefamily=%s"
                 " regstate=%s latency=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -1917,7 +2017,8 @@ int main(int argc, char** argv)
                 resetClearsTail ? "ok" : "FAILED",
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED",
-                programEnvelopeWorks ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
+                programEnvelopeWorks ? "ok" : "FAILED",
+                programEndsAudible ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
@@ -1926,7 +2027,8 @@ int main(int argc, char** argv)
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
-            programEnvelopeWorks && recallsState && programIndexSurvives &&
+            programEnvelopeWorks && programEndsAudible && recallsState &&
+            programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && registerStatePaths && latencyPath)
                ? 0
