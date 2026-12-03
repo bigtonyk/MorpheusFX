@@ -110,11 +110,19 @@ repository or the relevant files, plus permission to inspect them.**
   2026-11-25, sharing no ancestor with `master`; `master` was pushed on 2026-12-03 and sits 99
   commits past the previous tip `f442343`. A public view of the repository, and every clone
   that does not name a branch, would therefore open on that empty commit instead of the
-  project. Changing it is not a git operation: it is GitHub's Settings > Branches, `gh repo
-  edit --default-branch master`, or the repository's `default_branch` field over the REST API,
-  and it needs admin on the repository. `main` can be deleted only after the switch, since
-  GitHub refuses to remove a default branch, and its one commit would then be reachable by
-  hash alone.
+  project. Changing it is not a git operation: it is the Default branch control on GitHub's
+  Settings > General page, `gh repo edit --default-branch master`, or a PATCH to
+  `/repos/{owner}/{repo}` carrying `default_branch`, which the REST reference describes as
+  "Updates the default branch for this repository". All three need admin on the repository,
+  and this machine has it: `gh` 2.100.0 is installed and logged in as `bigtonyk`, the commands
+  are available (`gh repo edit --default-branch name` is in its flag list), and the API
+  reports `admin: true` for this repository, with `master` present at `ed3fe15`. The command
+  is therefore the shortest route, from the clone or with `-R bigtonyk/MorpheusFX`. None of
+  this has been executed - the switch is a deliberate change to the repository, not part of
+  this record. `main` can be deleted only afterwards, since GitHub refuses to remove a default
+  branch (the API answers 422 "Cannot delete the default branch"), and its one commit would
+  then be reachable by hash alone. Checked against GitHub's docs and this machine on
+  2026-12-03.
   The logotypes are not in the pinned tree - JUCE 8.0.9 ships no `vst3_doc` and no VST image
   anywhere - so they have to be fetched before any surface uses the name; the next bullet has
   the source, the folder and the sizes.
