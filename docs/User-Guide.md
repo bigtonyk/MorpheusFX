@@ -8,12 +8,16 @@ It installs as a VST3 plug-in and also runs as a standalone application.
 
 ## Installing and opening
 
-- **Plug-in.** The build writes `MorphFX.vst3` to
-  `build/adapter/MorphFX_artefacts/Debug/VST3/`. Copy that folder into your VST3 directory
-  (`C:\Program Files\Common Files\VST3` for an all-users install), then rescan in your host.
-- **Standalone.** Run `build/adapter/MorphFX_artefacts/Debug/Standalone/MorphFX.exe`. It opens
-  the saved audio device, or the system default on first run, and remembers the device and the
-  last patch between launches; the Options button on its title bar opens the device settings.
+Download the Windows package from the releases page at
+<https://github.com/bigtonyk/MorpheusFX/releases> and extract it. It holds the plug-in, the
+standalone, this guide, the licence texts and the source offer.
+
+- **Plug-in.** Copy `MorphFX.vst3` into your VST3 directory (`C:\Program Files\Common
+  Files\VST3` for an all-users install), then rescan in your host. Your own VST3 folder works
+  too, as long as the host scans it.
+- **Standalone.** Run `MorphFX.exe` from the extracted folder. It opens the saved audio device,
+  or the system default on first run, and remembers the device and the last patch between
+  launches; the Options button on its title bar opens the device settings.
 
 The plug-in window is 620 x 918 pixels and not resizable.
 
@@ -93,7 +97,8 @@ into the slot removes the note.
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
 the whole pair, including the Modern controls and the matrix cells, and it carries a version so
-older files still load. The document format is described in `Preset-Schema.md`.
+older files still load. The format is documented in the source download, in
+`docs/Preset-Schema.md`.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.
 
@@ -153,5 +158,6 @@ reverb and the shifter out never pays for them.
 
 ## Licence and credits
 
-MorphFX is released under the AGPLv3 - see `docs/LICENSE-AGPL-3.0.txt`. The notices a binary
-must carry, covering JUCE and the VST 3 SDK, are in `docs/Distribution-Credits.txt`.
+MorphFX is released under the AGPLv3 - see `LICENSE-AGPL-3.0.txt`, which sits beside this
+guide. The notices a binary must carry, covering JUCE and the VST 3 SDK, are in
+`Distribution-Credits.txt`, and `Source-Offer.txt` says where the source of your build is.
