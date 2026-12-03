@@ -115,15 +115,18 @@ repository or the relevant files, plus permission to inspect them.**
   `default_branch` reads `master`; the local `origin/HEAD` was then repointed at `master`. The
   Default branch control on Settings > General and a PATCH carrying `default_branch` to
   `/repos/{owner}/{repo}` remain the other routes, both needing admin.
-  `main` still exists, pending deletion. Nothing was found to depend on it: no pull requests in
-  any state, no releases or tags, no forks, no Pages site, no Actions workflows and no `.github`
-  directory, and no branch protection or rulesets, which the API refuses on a private
-  repository without Pro. Its tree at `5ab17ea` holds `README.md`, reading `# MorpheusFX`, and
-  the standard Visual Studio `.gitignore` that `master` already carries; `master` has no
-  `README.md`, so deleting `main` would leave the landing page without one. A local `main`
-  branch also survives at `5ab17ea`. Deletion is possible only now that `main` is no longer the
-  default, since GitHub refuses to remove a default branch - the API answers 422 "Cannot delete
-  the default branch" - and its commit would then be reachable by hash alone.
+  `main` is now gone, remote and local, and the repository has only `master`. Before deleting
+  it, nothing was found to depend on it: no pull requests in any state, no releases or tags, no
+  forks, no Pages site, no Actions workflows and no `.github` directory, and no branch
+  protection or rulesets, which the API refuses on a private repository without Pro. Its tree
+  at `5ab17ea` held `README.md`, reading `# MorpheusFX`, and the standard Visual Studio
+  `.gitignore` that `master` already carries; `master` had no `README.md`, so a full one was
+  added before the deletion left the landing page without one. The remote branch went with
+  `git push origin --delete main`, the local branch with `git branch -D main`, and the local
+  tracking ref with a pruning fetch; `5ab17ea` is now unreachable by name and fetchable only by
+  its hash until GitHub collects it. Deleting it was possible only after the switch, since
+  GitHub refuses to remove a default branch - the API answers 422 "Cannot delete the default
+  branch".
   The logotypes are not in the pinned tree - JUCE 8.0.9 ships no `vst3_doc` and no VST image
   anywhere - so they have to be fetched before any surface uses the name; the next bullet has
   the source, the folder and the sizes.
