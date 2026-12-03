@@ -95,6 +95,9 @@ repository or the relevant files, plus permission to inspect them.**
   name VST3 at all. If they do, that page, the installer's credits or About box, the manual and
   the packaging each carry the logo and the attribution sentence; if they do not, none needs
   it, and a host still loads the plugin as a VST3 because it reads the bundle, not the page.
+  The credits text now exists as `Distribution-Credits.txt`, beside the AGPLv3 and GPLv3
+  texts it names, `LICENSE-AGPL-3.0.txt` and `LICENSE-GPL-3.0.txt`: it carries the SDK's
+  BSD notice, the trademark sentence and the JUCE notice.
   The logotypes are not in the pinned tree: the guidelines locate them at
   `VST3_SDK/vst3_doc/artwork`, and JUCE 8.0.9 ships no `vst3_doc`, no artwork and no VST image
   anywhere, so they have to come from Steinberg's SDK download or developer portal before any

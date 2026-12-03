@@ -1,0 +1,63 @@
+MorphFX third-party notices
+
+This file ships unchanged with MorphFX, in the installer or beside the plugin
+bundle. It is the credits file: the licence texts it names travel as separate
+files next to it.
+
+--------------------------------------------------------------------------------
+MorphFX
+--------------------------------------------------------------------------------
+
+MorphFX is licensed under the GNU Affero General Public License, version 3. The
+complete corresponding source is offered as described in the source notice that
+ships with this distribution. The licence text travels beside this file as
+LICENSE-AGPL-3.0.txt.
+
+--------------------------------------------------------------------------------
+JUCE Framework 8.0.9
+--------------------------------------------------------------------------------
+
+Copyright (c) Raw Material Software Limited.
+
+The JUCE Framework modules are used under the GNU Affero General Public License,
+version 3, and are fetched unmodified from https://github.com/juce-framework/JUCE
+at tag 8.0.9. The framework's own dependencies carry their own notices, listed in
+its LICENSE.md at that tag.
+
+--------------------------------------------------------------------------------
+Steinberg VST® 3 SDK
+--------------------------------------------------------------------------------
+
+The plugin is built with the VST 3 SDK that JUCE 8.0.9 carries, used under the
+SDK's GPLv3 alternative; its text travels beside this file as LICENSE-GPL-3.0.txt.
+
+The SDK's base/ and public.sdk/ components are compiled into the plugin under the
+3-clause BSD licence. The notice below is reproduced from base/LICENSE.txt and
+public.sdk/LICENSE.txt, whose text is identical:
+
+Copyright (c) 2024, Steinberg Media Technologies GmbH, All Rights Reserved
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+  * Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+  * Neither the name of the Steinberg Media Technologies nor the names of its
+    contributors may be used to endorse or promote products derived from this
+    software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE  OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
