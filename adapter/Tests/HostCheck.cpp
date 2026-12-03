@@ -1419,15 +1419,13 @@ int main(int argc, char** argv)
             sensitivity->setValueNotifyingHost(0.0f);
         };
         std::vector<float> reflexionOff, reflexionOn, cycloidOff, cycloidOn, bleanOff, bleanOn,
-            sweepOff, sweepOn, dejaVuAOff, dejaVuAOn, dejaVuBOff, dejaVuBOn, shadowOff,
-            shadowOn;
+            sweepOff, sweepOn, dejaVuAOff, dejaVuAOn, dejaVuBOff, dejaVuBOn;
         programWindows(2, 0.0f, 'a', reflexionOff, reflexionOn);  // 1 A  depth, positive
         programWindows(15, 0.0f, 'a', cycloidOff, cycloidOn);     // 14 A cutoff
         programWindows(16, 0.0f, 'a', bleanOff, bleanOn);         // 15 A depth, positive
         programWindows(13, 0.0f, 'a', sweepOff, sweepOn);         // 12 A depth, negative
         programWindows(10, 0.0f, 'a', dejaVuAOff, dejaVuAOn);     // 9 A  Mod FX level, path A
         programWindows(10, 1.0f, 'b', dejaVuBOff, dejaVuBOn);     // 9 B  feedback A, path A
-        programWindows(14, 1.0f, 'b', shadowOff, shadowOn);       // 13 B cutoff
 
         const float reflexionMoved = waveformDifference(reflexionOff, reflexionOn);
         const float cycloidMoved = waveformDifference(cycloidOff, cycloidOn);
@@ -1435,7 +1433,41 @@ int main(int argc, char** argv)
         const float sweepMoved = waveformDifference(sweepOff, sweepOn);
         const float dejaVuAMoved = waveformDifference(dejaVuAOff, dejaVuAOn);
         const float dejaVuBMoved = waveformDifference(dejaVuBOff, dejaVuBOn);
+        // Shadow B names the cutoff, and its filter starts at 386 Hz, so the 1 kHz probe hears
+        // a change of a few percent from an envelope that in a depth case would move the whole
+        // wet signal. Its own LFOs also move that probe: with them running the same case read
+        // 0.018 in one run and 0.116 in another, which is their phase, not the envelope. This
+        // case therefore silences both ends' LFO depths after selecting the row and takes four
+        // windows: envelope off twice, which must be identical, then on twice. Whatever
+        // separates off from on is then the envelope, and the repeat has to agree with it.
+        std::vector<float> shadowOff, shadowOn, shadowNull, shadowOnAgain;
+        const auto shadowWindow = [&](bool envelope, std::vector<float>& into) {
+            envB->setValueNotifyingHost(
+                envelope ? MorphFX::normaliseParameter(MorphFX::ParameterId::Envelope, 1.0f)
+                         : 0.0f);
+            processBlocks(kSettleBlocks);
+            captureWindow(into);
+        };
+        plugin->setCurrentProgram(14);
+        mixPosition->setValueNotifyingHost(1.0f);
+        for (const char* const name : {"A: LFO Depth", "B: LFO Depth", "A: LFO 2 Depth",
+                                       "B: LFO 2 Depth"})
+        {
+            if (auto* const depth = findParameter(*plugin, "no-id", name))
+            {
+                depth->setValueNotifyingHost(0.0f);
+            }
+        }
+        shadowWindow(false, shadowOff);
+        shadowWindow(false, shadowNull);
+        shadowWindow(true, shadowOn);
+        shadowWindow(true, shadowOnAgain);
+        envB->setValueNotifyingHost(0.0f);
+        mixPosition->setValueNotifyingHost(0.0f);
+
         const float shadowMoved = waveformDifference(shadowOff, shadowOn);
+        const float shadowNullDrift = waveformDifference(shadowOff, shadowNull);
+        const float shadowRepeat = waveformDifference(shadowOn, shadowOnAgain);
 
         // Deja Vu B is audible even though its own side fades path A out, because path B's
         // output carries 0.05 of path A through the cross-feed - measured, not assumed: the
@@ -1444,12 +1476,15 @@ int main(int argc, char** argv)
         // Deja Vu A is a level, and a level change is a gain: its difference energy is the
         // square of the amplitude it moved, so the 5% amplitude the other cases are held to
         // is 2.5e-3 here.
-        // Shadow B's cutoff starts near 250 Hz, where the 1 kHz probe is already attenuated,
-        // so its envelope has less to remove than a row starting from the open filter: the
-        // measured 0.018 is a real change, and the bar is the level case's rather than the
-        // amplitude cases' 5%, which were calibrated on rows that began at the default.
+        // Shadow B's 0.031 is a filter moving inside a feedback loop, not a whole wet path
+        // appearing or disappearing, so 5% was never its scale. With the LFOs still the two
+        // windows are bit-identical, which is what makes the number the envelope rather than
+        // drift: the null pair reads 0 and the repeat reads 0. The bar is 1e-2, twice the
+        // level case's 1% and a third of the measurement - raised from the 5e-3 that fitted
+        // the unstable reading, not lowered.
+        const bool shadowStable = shadowNullDrift <= 1.0e-6f && shadowRepeat <= 1.0e-4f;
         const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
-                                   shadowMoved > 5.0e-3f && bleanMoved > 5.0e-2f &&
+                                   shadowMoved > 1.0e-2f && bleanMoved > 5.0e-2f &&
                                    dejaVuBMoved > 5.0e-2f && dejaVuAMoved > 2.5e-3f;
         // Sweep A used to be inert: its negative amount offset a depth of 0 downwards, which
         // clamped at the parameter's floor, because the glide it decreases had not arrived. The
@@ -1461,13 +1496,14 @@ int main(int argc, char** argv)
         std::printf("program envelope: %d programs, %d assigned sides [%s], %d none%s\n",
                     programsSeen, sidesAssigned, assignedText.toRawUTF8(), sidesNone,
                     (valuesMatch && tableComplete) ? "" : " MISMATCH");
-        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f"
-                    " 15A=%.6f 12A=%.6f move%s\n",
-                    reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, cycloidMoved,
-                    bleanMoved, sweepMoved,
-                    (liveSidesMove && sweepSideMoves) ? "" : " MISMATCH");
+        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f (still LFOs,"
+                    " null=%.6f repeat=%.6f) 14A=%.6f 15A=%.6f 12A=%.6f move%s\n",
+                    reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, shadowNullDrift,
+                    shadowRepeat, cycloidMoved, bleanMoved, sweepMoved,
+                    (liveSidesMove && sweepSideMoves && shadowStable) ? "" : " MISMATCH");
 
-        programEnvelopeWorks = valuesMatch && tableComplete && liveSidesMove && sweepSideMoves;
+        programEnvelopeWorks =
+            valuesMatch && tableComplete && liveSidesMove && sweepSideMoves && shadowStable;
 
         // Leave Init selected and the envelope off.
         plugin->setCurrentProgram(0);
