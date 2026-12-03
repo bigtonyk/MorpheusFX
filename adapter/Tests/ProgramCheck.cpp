@@ -588,9 +588,9 @@ int main()
     {
         PluginProcessor chooser;
         PluginEditor editor(chooser);
-        auto* const page = editor.findChildWithID("modernPageArea");
 
-        bool everyModule = page != nullptr;
+        // A missing page leaves every toggle lookup null, so the loop below fails either way.
+        bool everyModule = true;
         for (const char* side : {"A", "B"})
         {
             for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
@@ -651,11 +651,8 @@ int main()
         prepared.setRateAndBufferSizeDetails(192000.0, 256);
         prepared.prepareToPlay(192000.0, 256);
         PluginEditor preparedEditor(prepared);
-        auto* const preparedPage = preparedEditor.findChildWithID("modernPageArea");
         auto* const preparedFigure =
-            preparedPage != nullptr
-                ? dynamic_cast<juce::Label*>(preparedPage->findChildWithID("moduleFigureA"))
-                : nullptr;
+            dynamic_cast<juce::Label*>(findOnModernPage(preparedEditor, "moduleFigureA"));
         const std::size_t bytes192 = MorphFX::CoreEngine::moduleBytesFor(
             192000, 2, prepared.getMorphController().getTopologyA());
         check(preparedFigure != nullptr &&
@@ -679,6 +676,86 @@ int main()
               "a refused press leaves the set where it was");
         check(figureB != nullptr && figureB->getText().contains("both delays"),
               "the refusal is shown where the figure was");
+
+        // The empty set is the validator's other refusal. The set is put at one module, since a
+        // run of presses down to one module would pin the order the rules happen to refuse in
+        // rather than the refusal; the editor built after it reads the set the way a load does,
+        // so the press lands on a page already showing the one module.
+        MorphFX::GraphTopology tapOnly;
+        tapOnly.add(MorphFX::ModuleType::TapDelay);
+        chooser.setModuleSet('a', tapOnly);
+        auto smallEditor = std::make_unique<PluginEditor>(chooser);
+        auto* const tapA = dynamic_cast<juce::ToggleButton*>(
+            findOnModernPage(*smallEditor, "moduleA_tapDelay"));
+        if (tapA != nullptr)
+        {
+            tapA->setToggleState(false, juce::sendNotification);
+        }
+        auto* const figureA =
+            dynamic_cast<juce::Label*>(findOnModernPage(*smallEditor, "moduleFigureA"));
+        check(tapA != nullptr && tapA->getToggleState() &&
+                  chooser.getMorphController().getTopologyA() == tapOnly,
+              "the empty set leaves the last module in place");
+        check(figureA != nullptr && figureA->getText().contains("no modules"),
+              "the empty-set refusal is shown where the figure was");
+    }
+
+    // Phase 4 S13, checks 3 and 5, second halves: a set the page wrote is program data, so it
+    // travels in the state document and a project loaded from it draws the set back; and at a
+    // format where even a nearly full set cannot fit, the figure gives the budget's reason
+    // rather than a rule's. Heap-held for the same reason as the live-end block below: main's
+    // frame is already close to its limit.
+    {
+        // The press is the page's own, so what the state carries is a set the chooser wrote.
+        auto writer = std::make_unique<PluginProcessor>();
+        auto writerEditor = std::make_unique<PluginEditor>(*writer);
+        if (auto* const tapB = dynamic_cast<juce::ToggleButton*>(
+                findOnModernPage(*writerEditor, "moduleB_tapDelay")))
+        {
+            tapB->setToggleState(false, juce::sendNotification);
+        }
+        const MorphFX::GraphTopology written = writer->getMorphController().getTopologyB();
+        check(written != writer->getMorphController().getTopologyA(),
+              "the press changed end B's set before the state is saved");
+
+        juce::MemoryBlock state;
+        writer->getStateInformation(state);
+        auto reader = std::make_unique<PluginProcessor>();
+        reader->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        check(reader->getMorphController().getTopologyB() == written,
+              "a set edit survives a state save and reload");
+
+        // The loaded project's page draws the set from the document, not from a toggle it kept.
+        auto readerEditor = std::make_unique<PluginEditor>(*reader);
+        const auto* const reloadedTap = dynamic_cast<juce::ToggleButton*>(
+            findOnModernPage(*readerEditor, "moduleB_tapDelay"));
+        check(reloadedTap != nullptr && !reloadedTap->getToggleState(),
+              "the page draws a reloaded set from the document");
+
+        // 384 kHz stereo: the two delays alone are over kEngineBudgetBytes, so full minus the
+        // tap is a valid set the format cannot take - a budget reason, not a rule's.
+        auto large = std::make_unique<PluginProcessor>();
+        large->setRateAndBufferSizeDetails(384000.0, 256);
+        large->prepareToPlay(384000.0, 256);
+        auto largeEditor = std::make_unique<PluginEditor>(*large);
+        const MorphFX::GraphTopology unchanged = large->getMorphController().getTopologyA();
+        auto* const tapA = dynamic_cast<juce::ToggleButton*>(
+            findOnModernPage(*largeEditor, "moduleA_tapDelay"));
+        if (tapA != nullptr)
+        {
+            tapA->setToggleState(false, juce::sendNotification);
+        }
+        auto* const figureA =
+            dynamic_cast<juce::Label*>(findOnModernPage(*largeEditor, "moduleFigureA"));
+        const juce::String budget =
+            juce::String(static_cast<juce::int64>(MorphFX::CoreEngine::kEngineBudgetBytes));
+        check(tapA != nullptr && tapA->getToggleState() &&
+                  large->getMorphController().getTopologyA() == unchanged,
+              "a set too big for the format leaves the set where it was");
+        check(figureA != nullptr && figureA->getText().contains(budget) &&
+                  figureA->getText().contains("384 kHz stereo") &&
+                  !figureA->getText().contains("delays"),
+              "the budget refuses the press, not the validator");
     }
 
     // Phase 4 S13, check 6: the page marks the end the position plays, and a set edit is shown
