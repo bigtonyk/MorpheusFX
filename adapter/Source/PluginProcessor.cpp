@@ -995,6 +995,12 @@ void PluginProcessor::reset()
     // is about what the DSP has heard, not what the patch says.
     m_engine.reset();
     m_graphs.reset();
+    // A locate is not a level: the meter starts its window empty rather than showing the peak
+    // of the audio that was playing before it.
+    for (auto& peak : m_outputPeak)
+    {
+        peak.store(0.0f, std::memory_order_relaxed);
+    }
 }
 
 void PluginProcessor::releaseResources()
@@ -1937,11 +1943,38 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     for (int channel = 0; channel < channels; ++channel)
     {
         float* const destination = buffer.getWritePointer(channel);
+        // The meter's window is the buffer the host is handed, not the engine's scratch: a
+        // refused prepare or a path that renders nothing has to show as the silence it is.
+        // Every channel past the first two folds into the right bar, so a surround block
+        // still shows that it is passing something.
+        const std::size_t firstBar = (channel == 0) ? 0 : 1;
+        // Mono is a supported layout and has no right channel to read: both bars carry the
+        // one channel's peak rather than one bar that never moves.
+        const std::size_t lastBar = (channels == 1) ? 1 : firstBar;
+        float peak = 0.0f;
         for (int frame = 0; frame < frames; ++frame)
         {
-            destination[frame] = m_interleaved[static_cast<std::size_t>(frame) * channels + channel];
+            const float value =
+                m_interleaved[static_cast<std::size_t>(frame) * channels + channel];
+            destination[frame] = value;
+            peak = juce::jmax(peak, std::abs(value));
+        }
+        // A running maximum, not a plain store: a window between two polls cannot lose an
+        // over that happened on a block the meter did not see.
+        for (std::size_t bar = firstBar; bar <= lastBar; ++bar)
+        {
+            if (peak > m_outputPeak[bar].load(std::memory_order_relaxed))
+            {
+                m_outputPeak[bar].store(peak, std::memory_order_relaxed);
+            }
         }
     }
+}
+
+PluginProcessor::OutputPeak PluginProcessor::takeOutputPeak()
+{
+    return {m_outputPeak[0].exchange(0.0f, std::memory_order_relaxed),
+            m_outputPeak[1].exchange(0.0f, std::memory_order_relaxed)};
 }
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor()

@@ -91,6 +91,14 @@ player whether silence is the plugin or the routing. A peak meter with a clip ho
 in the window and makes gain staging possible without guesswork - which matters here, because
 feedback-heavy delays are where overs build up unseen.
 
+Built. The meter is a strip at the title row's right end, in `adapter/Source/PluginEditor.*`:
+one bar per channel over -60 to 0 dBFS, the louder channel as a dBFS figure, and a CLIP lamp
+that holds for two seconds after a sample reaches full scale (a click clears it). It reads the
+peak `processBlock()` wrote, taken from the buffer the host is handed, so a refused prepare or
+an empty path shows as an empty meter rather than a plausible one. Each bar keeps a running
+maximum until the editor reads it, so a window between polls cannot lose an over, and the
+reading is a display with nothing in the audio path depending on it.
+
 ## 5. Edit an end without moving Position
 
 The morph row is the instrument, and it also makes editing awkward: to shape the A end you

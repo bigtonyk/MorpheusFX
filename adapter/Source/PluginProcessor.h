@@ -165,6 +165,18 @@ public:
     ///        Zero when retirement is serviced, which is what the adapter's timer is for.
     std::uint64_t retirementStallReports() const { return m_graphs.retirementStallReports(); }
 
+    /// @brief The largest output magnitude each channel wrote since the last call, and the
+    ///        read clears it. The editor's meter is the only caller: the figure is a display
+    ///        and nothing in the audio path reads it back.
+    struct OutputPeak
+    {
+        float left{0.0f};
+        float right{0.0f};
+    };
+
+    /// A value of 1 or more is full scale, which is what lights the meter's clip lamp.
+    OutputPeak takeOutputPeak();
+
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     /// @brief Clear the DSP state. A host calls this on transport locate or an offline
     ///        render; without it a delay line plays its old tail into the new position.
@@ -531,6 +543,11 @@ private:
     /// rebuilding an id string and searching the state's table on every write.
     std::array<std::array<juce::RangedAudioParameter*, kProgramParameterCount>, 2>
         m_programParameters{};
+
+    /// The block's largest output magnitude per bar, written by processBlock() and read and
+    /// cleared by the editor's meter. Atomics because the two are different threads; 0 is
+    /// silence, so an empty bar is the plugin passing nothing rather than a failed read.
+    std::array<std::atomic<float>, 2> m_outputPeak{};
 
     /// Interleaved scratch for the core's process() contract. Allocated in
     /// prepareToPlay(); processBlock() never resizes it.

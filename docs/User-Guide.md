@@ -32,6 +32,11 @@ From the top down:
    or the Matrix page, or the Modern page. One of the three is up at a time; the page buttons
    switch between them, and pressing the button for the page already up returns to Classic.
 
+At the title row's right end sits the **output meter**: one bar per channel, the louder
+channel's peak in dBFS, and a CLIP lamp. The lamp lights when a sample reaches full scale,
+holds for two seconds, and clears early on a click. An empty meter while audio plays means the
+plugin is passing nothing - see Troubleshooting.
+
 ## Morphing
 
 | Control | Range | What it does |
@@ -149,8 +154,10 @@ reverb and the shifter out never pays for them.
 
 ## Troubleshooting
 
-- **No sound in the standalone.** Open Options and check the output device and sample rate; the
-  window opens before the device does, so a failed open leaves the editor up and silent.
+- **No sound in the standalone.** Watch the output meter first. Bars that move while nothing
+  is heard put the silence after the plugin, in the device; an empty meter means the plugin is
+  receiving nothing. Then open Options and check the output device and sample rate: the window
+  opens before the device does, so a failed open leaves the editor up and silent.
 - **The plug-in is missing from the host.** Confirm the `MorphFX.vst3` folder is in a directory
   the host scans, and rescan.
 - **A newer preset will not load fully.** Presets carry their version, and a build older than

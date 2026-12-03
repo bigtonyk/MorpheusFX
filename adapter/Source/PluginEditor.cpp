@@ -33,6 +33,30 @@ constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
 constexpr int kRegisterStoreHeight = 20;
 
+constexpr int kMeterWidth = 196;
+constexpr int kMeterHeight = 16;
+constexpr int kMeterGap = 4;
+constexpr int kMeterClipWidth = 24;
+constexpr int kMeterReadoutWidth = 40;
+/// How long the clip lamp holds after an over: long enough to read after looking away from
+/// the window, short enough that one over does not stay lit for the session.
+constexpr double kClipHoldMs = 2000.0;
+/// What one 100 ms poll leaves of a bar with nothing new: about 2 dB, so a repeat falls
+/// visibly and a sustained note does not flicker.
+constexpr float kMeterFall = 0.8f;
+
+/// @brief Where a magnitude sits on the meter: its dBFS between -60 and 0. Below -60 reads as
+///        nothing, so a denormal cannot show as signal.
+float meterFraction(float level)
+{
+    if (level <= 0.0f)
+    {
+        return 0.0f;
+    }
+    const float db = juce::Decibels::gainToDecibels(level, -60.0f);
+    return juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f);
+}
+
 /// The chooser's name for a module: moduleName() is the document's spelling (`crossFeedback`),
 /// which is an id rather than text a button should show.
 juce::String moduleLabel(MorphFX::ModuleType module)
@@ -257,6 +281,11 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_importPreset.onClick = [this] { importPreset(); };
     addAndMakeVisible(m_importPreset);
 
+    // The output meter: the reading is whatever the block wrote, and anything rendered before
+    // this window existed is not its to show.
+    addAndMakeVisible(m_meter);
+    m_processor.takeOutputPeak();
+
     // The source's user bank: each end names the register it is playing, and Store writes
     // the end's current effect back into it. The chooser is the stand-in for the unit's
     // register display, so an end loaded from a factory program says so rather than naming
@@ -403,6 +432,11 @@ void PluginEditor::timerCallback()
     }
 
     refreshPanelHeadings();
+
+    // The block's peak, not a paint's: the meter shows the window since the last poll, and
+    // the clip hold measures from now.
+    const PluginProcessor::OutputPeak output = m_processor.takeOutputPeak();
+    m_meter.update(output.left, output.right, juce::Time::getMillisecondCounterHiRes());
 
     // A cell can change without this editor touching it - an imported preset, a reloaded
     // project - so the page is read back while it is up.
@@ -645,6 +679,111 @@ void PluginEditor::placeChoice(Choice& choice, juce::Rectangle<int> cell)
         cell.withSizeKeepingCentre(cell.getWidth() - kChoiceInset, kChoiceHeight));
 }
 
+PluginEditor::PeakMeter::PeakMeter()
+{
+    setComponentID("outputMeter");
+    setTitle("Output peak meter");
+    setTooltip("Output peak in dBFS; the CLIP lamp holds for two seconds after an over. "
+               "Click to clear it.");
+}
+
+void PluginEditor::PeakMeter::paint(juce::Graphics& g)
+{
+    auto area = getLocalBounds().reduced(1);
+    auto lamp =
+        area.removeFromRight(kMeterClipWidth).withSizeKeepingCentre(kMeterClipWidth, 12);
+    area.removeFromRight(kMeterGap);
+    auto readout = area.removeFromRight(kMeterReadoutWidth);
+    area.removeFromRight(kMeterGap);
+
+    const int barHeight = juce::jmax(3, (area.getHeight() - 2) / 2);
+    juce::Rectangle<int> bars[2]{area.removeFromTop(barHeight), {}};
+    area.removeFromTop(2);
+    bars[1] = area.removeFromTop(barHeight);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        const juce::Rectangle<int>& bar = bars[i];
+        g.setColour(juce::Colour(0xff101014));
+        g.fillRect(bar);
+        g.setColour(juce::Colour(0xff2c2c36));
+        g.drawRect(bar, 1);
+
+        const int filled =
+            juce::roundToInt(meterFraction(m_level[i]) * static_cast<float>(bar.getWidth()));
+        if (filled > 0)
+        {
+            // The gradient spans the whole bar, so the colour at a point means the same
+            // whatever is filled: green at -60, red at full scale.
+            const juce::ColourGradient gradient(
+                juce::Colour(0xff35c759), static_cast<float>(bar.getX()), 0.0f,
+                juce::Colour(0xffe5484d), static_cast<float>(bar.getRight()), 0.0f, false);
+            g.setGradientFill(gradient);
+            g.fillRect(bar.withWidth(filled));
+        }
+    }
+
+    g.setColour(m_clipped ? juce::Colour(0xffe5484d) : juce::Colour(0xff272730));
+    g.fillRoundedRectangle(lamp.toFloat(), 2.0f);
+    g.setColour(m_clipped ? juce::Colours::white : juce::Colour(0xff6a6a74));
+    g.setFont(juce::FontOptions(8.5f));
+    g.drawText("CLIP", lamp, juce::Justification::centred);
+
+    const juce::String figure =
+        m_peak > 0.0f
+            ? juce::String::formatted("%.1f", juce::Decibels::gainToDecibels(m_peak, -60.0f))
+            : juce::String("-inf");
+    g.setColour(m_clipped ? juce::Colour(0xffe5484d) : juce::Colours::lightgrey);
+    g.setFont(juce::FontOptions(10.0f));
+    g.drawText(figure, readout, juce::Justification::centredRight);
+}
+
+void PluginEditor::PeakMeter::mouseDown(const juce::MouseEvent&)
+{
+    m_clipped = false;
+    m_clipHoldUntilMs = 0.0;
+    repaint();
+}
+
+void PluginEditor::PeakMeter::update(float left, float right, double nowMs)
+{
+    const float incoming[2] = {left, right};
+    bool changed = false;
+    for (int i = 0; i < 2; ++i)
+    {
+        const float next = juce::jmax(incoming[i], m_level[i] * kMeterFall);
+        changed = changed || next != m_level[i];
+        m_level[i] = next;
+    }
+
+    const float peak = juce::jmax(m_level[0], m_level[1]);
+    if (peak != m_peak)
+    {
+        m_peak = peak;
+        changed = true;
+    }
+
+    if (incoming[0] >= 1.0f || incoming[1] >= 1.0f)
+    {
+        m_clipHoldUntilMs = nowMs + kClipHoldMs;
+        if (!m_clipped)
+        {
+            m_clipped = true;
+            changed = true;
+        }
+    }
+    else if (m_clipped && nowMs >= m_clipHoldUntilMs)
+    {
+        m_clipped = false;
+        changed = true;
+    }
+
+    if (changed)
+    {
+        repaint();
+    }
+}
+
 void PluginEditor::paint(juce::Graphics& g)
 {
     g.fillAll(juce::Colour(0xff1a1a20));
@@ -670,7 +809,9 @@ void PluginEditor::paint(juce::Graphics& g)
 void PluginEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
-    area.removeFromTop(24); // title, drawn in paint
+    auto titleRow = area.removeFromTop(24); // title, drawn in paint
+    m_meter.setBounds(titleRow.removeFromRight(kMeterWidth)
+                          .withSizeKeepingCentre(kMeterWidth, kMeterHeight));
 
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));

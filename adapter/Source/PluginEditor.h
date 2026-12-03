@@ -188,10 +188,43 @@ private:
     ///        selector's states in step.
     void showPage(Page page);
 
+    /// @brief The output peak meter: a bar per channel, the loudest as a dBFS figure, and a
+    ///        clip lamp that holds after a sample reaches full scale.
+    ///
+    /// It answers the guide's first troubleshooting entry: an empty meter is the plugin
+    /// passing nothing, a moving one puts the silence further down the chain. Fed from the
+    /// processor's block peak by the editor's timer, so the audio thread never touches a
+    /// component, and the reading is a display with nothing depending on it.
+    class PeakMeter final : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        PeakMeter();
+
+        void paint(juce::Graphics& g) override;
+        /// A press clears the hold: the lamp is a record of an over, not a latch a player has
+        /// to reopen the window to clear.
+        void mouseDown(const juce::MouseEvent& event) override;
+
+        /// @brief Show one window of output. `left` and `right` are the largest magnitudes
+        ///        the block wrote since the last call; `nowMs` is the clock the hold is
+        ///        measured on.
+        void update(float left, float right, double nowMs);
+
+    private:
+        float m_level[2]{};
+        /// The loudest of the two bars: the figure the readout names.
+        float m_peak{};
+        bool m_clipped{};
+        double m_clipHoldUntilMs{};
+    };
+
     PluginProcessor& m_processor;
 
     juce::Label m_programLabel;
     juce::ComboBox m_programChoice;
+    /// The meter sits at the title row's right end: the window has no spare row, and a meter
+    /// belongs where it is glanced at rather than scrolled to.
+    PeakMeter m_meter;
 
     /// One chooser at a time: the asynchronous callback owns the dialog, so the editor keeps
     /// it alive until the user has answered it.
