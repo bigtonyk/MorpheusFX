@@ -4,7 +4,7 @@ Task 8 is one line in the Phase 4 plan - "add constrained randomization" - and t
 specification says what it must respect: graph validation, CPU budgets, gain limits and output
 safety. D7 fixed the shape before any of it was written: bounds from `ParameterInfo`, the
 engine's own limits and `validateTopology()`, deterministic from a seed, and never writing the
-three controller-owned ids. `Randomizer` is that generator; its first consumers are the checks
+controller-owned ids. `Randomizer` is that generator; its first consumers are the checks
 in section 5, and S11's stress cases are the next.
 
 ## 1. The bounds are the table's, not a copy
@@ -26,7 +26,7 @@ engine is stricter than the table, the engine still wins where the value is used
 
 | | Count |
 |---|---|
-| `ParameterId`s | 33 |
+| `ParameterId`s | 34 |
 | Drawn | 30 |
 | Skipped, controller-owned | 4 (three at S8; S9's curve family is the fourth) |
 | Stepped | 2 (`EnvelopeDestination`, `FilterType`) |
@@ -62,7 +62,7 @@ independently, so a morph between them moves every drawn id.
 
 The controller ids are skipped through `InterpolationPolicy::None`, which is what the table
 already says about them - owned by the morph controller, not an A/B program value - so the
-generator holds no list of the three. A parameter that becomes controller-owned is skipped
+generator holds no list of them. A parameter that becomes controller-owned is skipped
 without an edit here, and a check pins that the marker covers exactly the controller's ids:
 `MorphPosition`, `MorphCurve` and `MorphDurationMs`, plus the curve family S9 appended.
 

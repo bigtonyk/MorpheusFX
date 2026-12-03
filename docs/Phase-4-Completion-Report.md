@@ -299,8 +299,8 @@ Against the phase plan's list:
 3. **A listening judgement of the reverb** if one is wanted, per D6 - not blocking, since the
    network was chosen in-house.
 4. **A decision on whether randomization belongs in the UI.** A graph transition's does now:
-   S13's chooser edits the sets S12b fades between, so a user can start one; no control draws a
-   randomized patch yet.
+   S13's chooser edits the sets S12b fades between, so editing the end the position plays starts
+   one; no control draws a randomized patch yet.
 5. **Phase 3's open items**, unchanged: the 512 preset values, a unit, and the hardware
    comparisons.
 

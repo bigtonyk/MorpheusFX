@@ -93,8 +93,9 @@ shared-structure change pay for two.
 
 S9 first shipped that as `TransitionPlan` and `planTransition()`, composing the two functions.
 Nothing called it - the adapter did not use `GraphCrossfade` at all - so it was removed rather
-than kept as machinery waiting for a caller. S12b is that caller: the decision now sits at
-`PluginProcessor::adoptGraphFor()`, the call that changes a graph while audio runs
+than kept as machinery waiting for a caller. S12b applies the rule at
+`PluginProcessor::adoptGraphFor()`, which compares the position's set with the running graph's
+and asks the crossfade for a change when they differ
 (`Phase-4-S12-Runtime-Topology-Changes.md`).
 
 This is "hybrid" in the DSP specification's sense (section 5): parameter morphing for shared
@@ -158,8 +159,8 @@ The adapter, at the tree this record describes:
 ## 6. Not in this slice
 
 - **The transition policy as code.** Section 3 is the rule. S9's composition was removed rather
-  than left waiting for a caller; S12b wrote the decision at
-  `PluginProcessor::adoptGraphFor()`, the call that changes a graph while audio runs
+  than left waiting for a caller; S12b applies it at `PluginProcessor::adoptGraphFor()`, which
+  compares the position's set with the running graph's and asks for a change when they differ
   (`Phase-4-S12-Runtime-Topology-Changes.md`).
 - **A partial hybrid transition.** Morphing the shared modules while fading only the ones that
   differ needs a union graph and a per-module bypass, and feedback, the LFO and the filter have

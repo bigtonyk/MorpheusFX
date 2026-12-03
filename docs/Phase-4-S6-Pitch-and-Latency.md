@@ -126,12 +126,12 @@ arithmetic rather than an approximation.
   report `L` permanently as soon as the module exists - is refused because the preflight called
   that a visible change to every existing project, and because it would make the plugin lie
   about a patch that is not using the module.
-- **Morphing is a parameter curve, not a graph change.** Level is a per-end parameter, so a
+- **Morphing the pitch level is a parameter curve.** Level is a per-end parameter, so a
   morph from an end without pitch to one with it ramps the level off 0, and the module becomes
-  engaged on the first block the ramped level is above it. The reported latency changes once,
-  at the start of that morph, not per block. A topology crossfade can now disagree with itself
-  here: since S12a a set gates the chain, so one graph may carry the shifter and the other not.
-  S12b aligns the shorter graph and reports the larger figure for the fade's length
+  engaged on the first block the ramped level is above it. Within one graph the reported latency
+  changes once, at the start of that morph, not per block. A topology crossfade can now disagree
+  with itself here: since S12a a set gates the chain, so one graph may carry the shifter and the
+  other not. S12b aligns the shorter graph and reports the larger figure for the fade's length
   (`Phase-4-S12-Runtime-Topology-Changes.md`), so the pair sounds with one compensation and
   the incoming figure is published at the end.
 

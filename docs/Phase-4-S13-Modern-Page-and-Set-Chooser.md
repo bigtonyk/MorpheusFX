@@ -80,10 +80,11 @@ Beneath each column, three figures read from the engine rather than computed in 
 
 The chooser writes the sets through `MorphController::setTopologyA()` and `setTopologyB()`:
 that is what the document writes and what `adoptGraphFor()` compares on the next block. A set
-edit made while audio runs therefore begins a real change (S12b) rather than taking effect on
-the click. The page marks the end the position is playing (`topologyAt(position)`) and shows
-the change in flight until the fade lands, and a change the engine refuses keeps the log line
-the adapter already writes rather than a second message of its own.
+edit to the end the position plays therefore begins a real change (S12b) rather than taking
+effect on the click. The page marks the end the position is playing
+(`topologyAt(position)`) and shows the change in flight until the fade lands, and a change
+the engine refuses keeps the log line the adapter already writes rather than a second message
+of its own.
 
 Shipped: the toggles, the figures, the refusals, and the live end with its change in flight.
 
@@ -98,9 +99,9 @@ Shipped: the toggles, the figures, the refusals, and the live end with its chang
 
 ## 6. The checks
 
-Seven, in `ProgramCheck` (the editor page) and `PresetCheck` (the processor and the document),
-each with the failure it catches. Checks 1 to 6 run now, beside the label-width check; check 7
-is the host suite's.
+Seven: six in `ProgramCheck` (the editor page), beside the label-width check, and one in the
+host suite, each with the failure it catches. Checks 1 to 6 run now; check 7 is
+`MorphFXHostCheck`'s.
 
 1. **A page is swapped, and only one shows.** Pressing Modern shows the Modern page and hides
    the Classic panels and the matrix page; pressing Classic and Matrix swap back. Catches a page

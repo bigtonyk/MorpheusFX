@@ -28,10 +28,11 @@ Modern module is a later slice.
 - **Host state** - **2012 bytes** (`state: 2012 bytes`, same run).
 
 Since this was written, S1 and S2 appended six Modern ids (three per pair, twelve host
-parameters), S5a a seventh and S5b four more: the host list is now **61** and the host state
-**2903 bytes** (`MorphFXHostCheck` at S5b). S3's matrix adds none of them, and S4 implemented
-it that way: its 24 cells are program data, so the list stayed at 51 until S5a, and the state
-grows only by one element per pair when a cell exists.
+parameters), S5a a seventh and S5b four more: the host list was **61** and the host state
+**2903 bytes** (`MorphFXHostCheck` at S5b). S6's two pitch ids (four host parameters) and
+S9's single global id take it to **66** and **3095 bytes** (the S13 tree). S3's matrix adds
+none of them, and S4 implemented it that way: its 24 cells are program data, so the list stayed
+at 51 until S5a, and the state grows only by one element per pair when a cell exists.
 
 The cost of a parameter is therefore fixed and worth stating before a matrix is designed:
 one appended engine id is **two host parameters** and grows the host state, because every
@@ -56,7 +57,8 @@ The transition side already exists: `GraphCrossfade` over a two-graph
 
 Two hard limits fall out of the code and constrain everything Phase 4 adds:
 
-- **The mask is 32 bits**, so the module set can never exceed 32 types. Five are used.
+- **The mask is 32 bits**, so the module set can never exceed 32 types. Eight are used (S2's
+  tap, S5b's reverb and S6's pitch joined the five here).
 - **The pool holds two graphs**, never three (`beginChange()` is refused until the
   outgoing graph is retired), so the memory ceiling of a transition is twice an engine.
 
@@ -111,10 +113,14 @@ costs about two engines, and the swap fallback about one.
 
 ### 2.5 Latency
 
-`setLatencySamples` appears nowhere in the adapter, so the plugin reports **0 frames**.
-That is correct today - both delay paths are the effect, not lookahead - and it is the
-fact that governs the pitch decision below: any module that buffers will change the
-host's delay compensation, which is a visible change to every existing project.
+`setLatencySamples` appeared nowhere in the adapter at this preflight, so the plugin
+reported **0 frames**. That was correct then - both delay paths are the effect, not
+lookahead - and it is the fact that governed the pitch decision below: a module that
+buffers changes the host's delay compensation, a visible change to every existing
+project. Since S6 the shifter does exactly that: the plugin reports **0 frames while it
+is bypassed and 50 ms while it is engaged** - 2205/2400/4800/9600 frames at
+44.1/48/96/192 kHz - published by `prepareToPlay` and through the `AsyncUpdater` when
+the level crosses 0.
 
 ## 3. Decisions
 
@@ -129,13 +135,17 @@ arbitrary connections, and the graph's own budget is the module count (32) and t
 in D2.
 
 **D2 - Resource ceilings, stated before any module is written.** One engine at 192 kHz
-stereo stays **under 8 MiB** (today 5.86 MiB, leaving ~2 MiB for a reverb and a third
-structure), and a dual-graph transition stays **under 16 MiB** (today 11.72 MiB).
+stereo stays **under 8 MiB** (5.86 MiB at this preflight, leaving ~2 MiB for a reverb and
+a third structure), and a dual-graph transition stays **under 16 MiB** (11.72 MiB here).
 **S2's budget line**, as this decision requires: the tap's own line is capped at 500 ms rather
 than the paths' 2000 ms, so it adds 0.73 MiB per engine at 192 kHz stereo and 1.46 MiB to a
-dual-graph transition. One engine becomes 6.59 MiB and a transition 13.19 MiB - both inside
-the ceilings, with ~1.4 MiB of the engine's 2 MiB still unspent. The arithmetic is in
-`Phase-4-S2-Tap-Delay.md` §6. A
+dual-graph transition. At S2 one engine became 6.59 MiB and a transition 13.19 MiB - both
+inside the ceilings, with ~1.4 MiB of the engine's 2 MiB still unspent. The arithmetic is
+in `Phase-4-S2-Tap-Delay.md` §6. **The modules that followed spent the rest:** S5b's
+reverb and S6's shifter take the full set to **7,339,264 bytes (7.00 MiB)** of the
+8,388,608 ceiling and a transition to **14,678,528 (14.00 MiB)** of 16,777,216, leaving
+1,049,344 and 2,098,688. The measured figures are in S5b's and S6's records and the
+completion report's section 6. A
 module that would cross either figure must be recorded here with its own number before it
 lands, and `prepare()` refuses rather than allocating past it: S7
 (`Phase-4-S7-Resource-Validation.md`) checks the engine's ceiling and the pool's, and a refusal
@@ -154,7 +164,8 @@ per source and the existing stepped destination exposed as parameters. **S3 sett
 program data with no new parameters at all, because every source's depth already exists.
 A cell is a signed fraction of its destination's span held per end (48 bytes a pair),
 additive with each source's existing path, interpolated linearly across a morph, and
-versioned as one state element and a version-4 preset block. The host list stays at 51.
+versioned as one state element and a version-4 preset block. The matrix added no host
+parameters: the list stayed at 51 through S4.
 What the record leaves open: per-entry automation, the Modern editor's matrix surface and a
 fourth source - and it settles that the envelope's stepped pair is a cell of its row (its
 weight is the amount), not a second mechanism, because folding it into stored data is blocked
@@ -186,7 +197,8 @@ that, and the comparison is a person's job.
 draw from `ParameterInfo` for ranges and defaults, from the engine's existing limits
 (`±0.9` feedback with `limitCrossGain()`, delays to 2000 ms, cutoff 20 Hz-20 kHz) and from
 `validateTopology()` for structure; it will be deterministic from a seed and will never
-write the three controller-owned ids (`MorphPosition`, `MorphCurve`, `MorphDurationMs`).
+write the controller-owned ids (`MorphPosition`, `MorphCurve`, `MorphDurationMs` and, since
+S9, `MorphCurveType`).
 A randomizer with a second copy of the ranges is the failure mode to avoid: it drifts
 from the parameter table the first time a range changes. **S8 shipped it**
 (`Phase-4-S8-Constrained-Randomization.md`): `Randomizer` draws a valid module set and two

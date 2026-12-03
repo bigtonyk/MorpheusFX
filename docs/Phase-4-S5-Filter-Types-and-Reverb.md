@@ -106,7 +106,7 @@ state would leave a decaying residue. Bypassing the reset fails that check.
 ## 3. Decision B - the reverb is an in-house feedback delay network
 
 Per D6: no vendored algorithm, so no licence question and no listening comparison to wait
-for. `ModuleType::Reverb` is id 6 (`Count` becomes 7), the mask is 32 bits and five types
+for. `ModuleType::Reverb` is id 6 (`Count` becomes 7), the mask is 32 bits and seven types
 are used, so the set has room.
 
 **Buffers.** Four delay lines in a Householder feedback matrix, 37, 41, 47 and 53 ms, all

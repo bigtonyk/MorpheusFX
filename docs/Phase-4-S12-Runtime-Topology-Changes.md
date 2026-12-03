@@ -5,7 +5,7 @@ adapter never uses it, so no graph change happens while audio runs. This record 
 that slice is - the trigger, what the host is told, what the checks pin - and nothing else. It
 changes no source.
 
-## 1. Why there is no caller
+## 1. Why there was no caller
 
 Everything the transition needs exists. `decideMorph()` returns `ParameterMorph` for two valid
 equal sets and `TopologyCrossfade` for everything else, with `valid` saying whether the answer
@@ -25,17 +25,17 @@ holds one `MorphController` with two configurations, so `decideMorph` would answ
 `ParameterMorph` on any project that has not set two ends apart. S12a is what made that
 expressible.
 
-The gap is a document and an engine that can express a difference, not wiring.
+The gap was a document and an engine that could express a difference, not wiring.
 
 ## 2. The decision (D12)
 
 **A graph change is a change of the set that should be playing, decided at one call site.** The
 adapter gains `adoptGraphFor(position)`: compute the set the position names, compare it with the
-running graph's, and ask `decideMorph(running, wanted)`. On `ParameterMorph` nothing changes -
-today's path writes values into the one graph. On `TopologyCrossfade` the adapter calls
-`beginChange()`, which builds and publishes the wanted graph off the audio thread; the next
-block adopts it with the mix at 0, so the graph already playing stays audible, and the fade is
-the timed move to 1.
+running graph's, and ask the crossfade for a change when they differ. When the sets are equal
+nothing changes - today's path writes values into the one graph. When they differ the adapter
+calls `beginChange()`, which builds and publishes the wanted graph off the audio thread;
+the next block adopts it with the mix at 0, so the graph already playing stays audible; the
+fade is the timed move to 1.
 
 The call site is reached wherever the position is set - `setPosition`, `morphTo`/`morphToA`/
 `morphToB`, and a state or preset load - and, for a host automation write, from the per-block
