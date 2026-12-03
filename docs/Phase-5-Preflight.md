@@ -57,7 +57,9 @@ repository or the relevant files, plus permission to inspect them.**
   and nothing in Phase 5 changes them.
 - **The VST3 SDK's licence, read in the copy that ships.** The pinned tag `8.0.9` (`f72bad64`)
   carries the SDK at `modules/juce_audio_processors/format_types/VST3_SDK`, and it is not the
-  MIT licence `Phase-2-Preflight.md` recorded. `VST3_SDK/LICENSE.txt`, and the identical
+  MIT licence `Phase-2-Preflight.md` recorded. The SDK repository's README now calls the 3.8.x
+  line MIT; that is a newer copy than the one JUCE 8.0.9 pins, which is still the dual 2024
+  licence. `VST3_SDK/LICENSE.txt`, and the identical
   `pluginterfaces/LICENSE.txt`, offer two choices: Steinberg's proprietary VST3 licence, which
   forbids distributing the SDK in any part without a signed agreement, or GPLv3, which defers
   VST and logo use to Steinberg's usage guidelines. `base/LICENSE.txt` and
@@ -103,11 +105,24 @@ repository or the relevant files, plus permission to inspect them.**
   repository is private and its URL would be a dead link in the credits. Distribution has to
   offer the source another way - a source archive with the release, or the repository made
   public first.
-  The logotypes are not in the pinned tree: the guidelines locate them at
-  `VST3_SDK/vst3_doc/artwork`, and JUCE 8.0.9 ships no `vst3_doc`, no artwork and no VST image
-  anywhere, so they have to come from Steinberg's SDK download or developer portal before any
-  surface uses the name, at the two minimum sizes the guidelines give, 20 x 18.7 mm and
-  15 x 10 mm, which apply to print and screen.
+  The logotypes are not in the pinned tree - JUCE 8.0.9 ships no `vst3_doc` and no VST image
+  anywhere - so they have to be fetched before any surface uses the name; the next bullet has
+  the source, the folder and the sizes.
+- **Obtaining the logotypes, and where they go.** The SDK repository's `doc` entry is a
+  submodule pointing at `steinbergmedia/vst3_doc`, and the artwork is that repository's
+  `artwork/` folder: four designs in each of eps, png and svg -
+  `VST_Compatible_Logo_Steinberg`, `..._with_TM` and the `_negative` form of each - plus the
+  `.ico` and `.icns` VST icons. A clone of that repository, or a raw fetch of a named file from
+  `raw.githubusercontent.com/steinbergmedia/vst3_doc/HEAD/artwork/`, obtains them unaltered.
+  They belong in this tree under `docs/artwork/vst-compatible/`, which the installer copies
+  from; nothing in the build references them. The two sizes are not interchangeable: the
+  `_with_TM` logo is the 20 x 18.7 mm one and the plain logo the 15 x 10 mm one, the `_negative`
+  files share their sizes for dark backgrounds, and the pairing is measured rather than read
+  off the page - the guidelines' four sample images are byte-identical to the four artwork
+  pngs (474 x 443 beside "20 x 18,7 mm"; 481 x 309 and 473 x 311 beside "15 x 10 mm"), and the
+  minimums apply to print and screen alike. The twelve files (four designs in three formats)
+  are in place at commit `8bfca19d`, each verified against that commit's blob, and the folder's
+  `README.md` restates the sizes; re-fetch only to take a newer commit.
 - **Toolchain.** The adapter requires CMake 3.22 and C++20; the Debug checks above were built
   and run with the installed MSVC toolchain.
 - **Packaging the licence does not decide.** Installer layout, DLL architecture and
