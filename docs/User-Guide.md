@@ -1,0 +1,138 @@
+# MorphFX user guide
+
+MorphFX is a delay that morphs. Each patch holds two complete settings - end A and end B - and
+a single Morph Position control moves the sound between them: delay times, feedback, filters,
+modulation and the Modern modules all travel together instead of switching in steps.
+
+It installs as a VST3 plug-in and also runs as a standalone application.
+
+## Installing and opening
+
+- **Plug-in.** The build writes `MorphFX.vst3` to
+  `build/adapter/MorphFX_artefacts/Debug/VST3/`. Copy that folder into your VST3 directory
+  (`C:\Program Files\Common Files\VST3` for an all-users install), then rescan in your host.
+- **Standalone.** Run `build/adapter/MorphFX_artefacts/Debug/Standalone/MorphFX.exe`. It opens
+  the saved audio device, or the system default on first run, and remembers the device and the
+  last patch between launches; the Options button on its title bar opens the device settings.
+
+The plug-in window is 620 x 918 pixels and not resizable.
+
+## The window at a glance
+
+From the top down:
+
+1. **Program row** - the program box, Import and Export, and the three page buttons
+   (Classic, Matrix, Modern).
+2. **Morph row** - Position, Curve, Curve Type and Duration, with Morph to A and Morph to B.
+3. **The working area** - either the two Classic panels (A on the left, B on the right), or
+   the Matrix page, or the Modern page. One of the three is up at a time; the page buttons
+   switch between them, and pressing the button for the page already up returns to Classic.
+
+## Morphing
+
+| Control | Range | What it does |
+| --- | --- | --- |
+| Position | 0 to 1 | 0 is end A, 1 is end B, everything between is a blend. |
+| Curve | 0 to 1 | How the blend is distributed from one end to the other. |
+| Curve Type | Power, Smooth | Power skews towards one end; Smooth is slow-fast-slow. |
+| Duration | 1 to 30000 ms | Travel time used by the two morph buttons. |
+
+**Morph to A** and **Morph to B** glide Position to that end over Duration. Position written by
+hand, by the host or by automation is adopted on the next block rather than glided: a move only
+takes Duration when one of the two buttons starts it. Both panels are live, so the usual shape
+is Position at 0 while editing end A, then Position at 1 while editing end B.
+
+## Classic panel controls
+
+Each end has the same seventeen controls. Editing A or B is audible even when Position sits at
+the other end, because the engine republishes both sides as you edit.
+
+| Control | Range | What it does |
+| --- | --- | --- |
+| Delay A | 0 to 2000 ms | Length of the A delay line. |
+| Delay B | 0 to 2000 ms | Length of the B delay line. |
+| Feedback A | -0.9 to 0.9 | How much A's output returns to A. Negative inverts. |
+| Feedback B | -0.9 to 0.9 | The same for B. |
+| Cross Feedback | -0.9 to 0.9 | How much each delay feeds the other. |
+| LFO Rate | 0.01 to 20 Hz | Speed of the first modulator. |
+| LFO Depth | 0 to 2000 ms | How far the first modulator moves the delay time. |
+| LFO 2 Rate | 0.01 to 20 Hz | Speed of the second modulator. |
+| LFO 2 Depth | 0 to 2000 ms | How far the second modulator moves the delay time. |
+| Filter Cutoff | 20 to 20000 Hz | Corner of the filter on the wet signal. |
+| Filter Resonance | 0.5 to 20 | Emphasis at the cutoff. |
+| Mix | 0 to 1 | Dry to wet. |
+| Mod FX | 0 to 1 | Level of path A's output. |
+| Echo FX | 0 to 1 | Level of path B's output. |
+| Envelope | 0 to 1 | How strongly the envelope follower works. |
+| Envelope Destination | one of nine | What the follower moves, listed below. |
+| Envelope Amount | -1 to 1 | How far it moves that destination, and in which direction. |
+
+The nine destinations for the follower are None, LFO Depth, LFO 2 Depth, Feedback A,
+Feedback B, Cross Feedback, Filter Cutoff, Echo FX and Mod FX. None leaves the follower
+running but routed nowhere.
+
+Feedback values near 0.9 sustain longest; a negative value inverts the repeat it feeds back.
+
+## Programs and registers
+
+The program box at the top left holds **18 programs**: Init, the Slapback working program, and
+sixteen rows built one per source pair, which still carry neutral values and sound like Init
+until their dumps are verified. A program is one complete A/B pair, so choosing a program
+replaces both ends at once.
+
+Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
+slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
+current end into the chosen slot; the slots you never stored keep the preset they shipped with.
+
+## Presets
+
+**Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
+the whole pair, including the Modern controls and the matrix cells, and it carries a version so
+older files still load. The document format is described in `Preset-Schema.md`.
+
+Saving the host project stores everything too, so a reopened session comes back as it was.
+
+## Matrix page
+
+The matrix routes the three modulation sources - LFO 1, LFO 2 and the envelope follower - to
+eight destinations per end. Each cell is an amount; edit a cell and the engine routes with it
+immediately. The grid is per end, so A's routing and B's routing can differ and morph with the
+rest of the patch.
+
+## Modern page
+
+Thirteen further controls per end. The modules they belong to can be left out of the engine:
+
+| Control | Range | What it does |
+| --- | --- | --- |
+| Damping A / B | 200 to 20000 Hz | High end lost on each repeat. |
+| Tap Delay | 1 to 500 ms | Interval of the tap head. |
+| Tap Head | 1 to 500 ms | Offset of the tap head from the main delay. |
+| Tap Feedback | -0.9 to 0.9 | Feedback for the tap head. |
+| Tap Level | 0 to 1 | Level of the tap head. |
+| Filter Type | Low-pass, High-pass, Band-pass | Which filter the cutoff and resonance drive. |
+| Reverb Decay | 0.2 to 20 s | Length of the reverb. |
+| Reverb Damping | 200 to 20000 Hz | High end lost in the reverb. |
+| Reverb Width | 0 to 1 | Stereo spread of the reverb. |
+| Reverb Level | 0 to 1 | Amount of reverb. |
+| Pitch | -12 to 12 semitones | Transposition applied to the echoes. |
+| Pitch Level | 0 to 1 | How much of the shifted signal is heard; 0 bypasses it. |
+
+Under the controls, a line names the end the chooser applies to, then the **module chooser**:
+one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
+Pitch) for each end. A module switched off is not allocated at all, so a patch that leaves the
+reverb and the shifter out never pays for them.
+
+## Troubleshooting
+
+- **No sound in the standalone.** Open Options and check the output device and sample rate; the
+  window opens before the device does, so a failed open leaves the editor up and silent.
+- **The plug-in is missing from the host.** Confirm the `MorphFX.vst3` folder is in a directory
+  the host scans, and rescan.
+- **A newer preset will not load fully.** Presets carry their version, and a build older than
+  the file cannot know controls it did not have; open it in the build that wrote it.
+
+## Licence and credits
+
+MorphFX is released under the AGPLv3 - see `docs/LICENSE-AGPL-3.0.txt`. The notices a binary
+must carry, covering JUCE and the VST 3 SDK, are in `docs/Distribution-Credits.txt`.
