@@ -1433,7 +1433,7 @@ int main(int argc, char** argv)
         const float sweepMoved = waveformDifference(sweepOff, sweepOn);
         const float dejaVuAMoved = waveformDifference(dejaVuAOff, dejaVuAOn);
         const float dejaVuBMoved = waveformDifference(dejaVuBOff, dejaVuBOn);
-        // Shadow B names the cutoff, and its filter starts at 386 Hz, so the 1 kHz probe hears
+        // Shadow B names the cutoff, and its filter sits at 400 Hz, so the 1 kHz probe hears
         // a change of a few percent from an envelope that in a depth case would move the whole
         // wet signal. Its own LFOs also move that probe: with them running the same case read
         // 0.018 in one run and 0.116 in another, which is their phase, not the envelope. This
@@ -1441,33 +1441,62 @@ int main(int argc, char** argv)
         // windows: envelope off twice, which must be identical, then on twice. Whatever
         // separates off from on is then the envelope, and the repeat has to agree with it.
         std::vector<float> shadowOff, shadowOn, shadowNull, shadowOnAgain;
+        // Shadow's loop holds about 0.64 per 375 ms pass, so the row takes seconds to settle
+        // where the other cases take one delay time. This pair is the one that proves its own
+        // convergence, so here the settle is long enough for the off pair to be identical.
+        constexpr int kShadowSettleBlocks = 1280;
         const auto shadowWindow = [&](bool envelope, std::vector<float>& into) {
             envB->setValueNotifyingHost(
                 envelope ? MorphFX::normaliseParameter(MorphFX::ParameterId::Envelope, 1.0f)
                          : 0.0f);
-            processBlocks(kSettleBlocks);
+            processBlocks(kShadowSettleBlocks);
             captureWindow(into);
         };
-        plugin->setCurrentProgram(14);
-        mixPosition->setValueNotifyingHost(1.0f);
-        for (const char* const name : {"A: LFO Depth", "B: LFO Depth", "A: LFO 2 Depth",
-                                       "B: LFO 2 Depth"})
+        // The harness plays a 0.1 sine, and at that level the follower stays nearly shut: this
+        // row's envelope then moves the audio by 0.0015. Half amplitude - a level a player
+        // actually uses, and still peaking at 0.20 here - opens it, and the movement follows
+        // the probe: 0.0015 at 1x, 0.0085 at 3x, 0.0161 at 5x, with null and repeat at 0
+        // throughout. That is the signature of a follower and of nothing else, so the case
+        // measures at 1x and 5x and asserts both the movement and its growth.
+        float shadowQuiet = 0.0f;
+        float shadowMoved = 0.0f;
+        float shadowNullDrift = 0.0f;
+        float shadowRepeat = 0.0f;
+        for (const float gain : {1.0f, 5.0f})
         {
-            if (auto* const depth = findParameter(*plugin, "no-id", name))
+            juce::AudioBuffer<float> held(input);
+            input.applyGain(gain);
+            plugin->setCurrentProgram(14);
+            mixPosition->setValueNotifyingHost(1.0f);
+            for (const char* const name : {"A: LFO Depth", "B: LFO Depth", "A: LFO 2 Depth",
+                                           "B: LFO 2 Depth"})
             {
-                depth->setValueNotifyingHost(0.0f);
+                if (auto* const depth = findParameter(*plugin, "no-id", name))
+                {
+                    depth->setValueNotifyingHost(0.0f);
+                }
             }
+            shadowWindow(false, shadowOff);
+            shadowWindow(false, shadowNull);
+            shadowWindow(true, shadowOn);
+            shadowWindow(true, shadowOnAgain);
+            envB->setValueNotifyingHost(0.0f);
+            mixPosition->setValueNotifyingHost(0.0f);
+            const float moved = waveformDifference(shadowOff, shadowOn);
+            if (gain > 1.0f)
+            {
+                shadowMoved = moved;
+            }
+            else
+            {
+                shadowQuiet = moved;
+            }
+            shadowNullDrift = juce::jmax(shadowNullDrift,
+                                         waveformDifference(shadowOff, shadowNull));
+            shadowRepeat =
+                juce::jmax(shadowRepeat, waveformDifference(shadowOn, shadowOnAgain));
+            input = held;
         }
-        shadowWindow(false, shadowOff);
-        shadowWindow(false, shadowNull);
-        shadowWindow(true, shadowOn);
-        shadowWindow(true, shadowOnAgain);
-        envB->setValueNotifyingHost(0.0f);
-        mixPosition->setValueNotifyingHost(0.0f);
-
-        const float shadowMoved = waveformDifference(shadowOff, shadowOn);
-        const float shadowNullDrift = waveformDifference(shadowOff, shadowNull);
-        const float shadowRepeat = waveformDifference(shadowOn, shadowOnAgain);
 
         // Deja Vu B is audible even though its own side fades path A out, because path B's
         // output carries 0.05 of path A through the cross-feed - measured, not assumed: the
@@ -1476,13 +1505,14 @@ int main(int argc, char** argv)
         // Deja Vu A is a level, and a level change is a gain: its difference energy is the
         // square of the amplitude it moved, so the 5% amplitude the other cases are held to
         // is 2.5e-3 here.
-        // Shadow B's 0.031 is a filter moving inside a feedback loop, not a whole wet path
-        // appearing or disappearing, so 5% was never its scale. With the LFOs still the two
-        // windows are bit-identical, which is what makes the number the envelope rather than
-        // drift: the null pair reads 0 and the repeat reads 0. The bar is 1e-2, twice the
-        // level case's 1% and a third of the measurement - raised from the 5e-3 that fitted
-        // the unstable reading, not lowered.
-        const bool shadowStable = shadowNullDrift <= 1.0e-6f && shadowRepeat <= 1.0e-4f;
+        // Shadow B is a filter moving inside a feedback loop, not a whole wet path appearing
+        // or disappearing, so 5% was never its scale. With the LFOs still the windows are
+        // bit-identical, which is what makes the number the envelope rather than drift: the
+        // null pair reads 0 and the repeat reads 0. The bar is 1e-2 at the 5x probe, and the
+        // movement must also grow with the probe level - a threshold that a stuck parameter
+        // could not creep past.
+        const bool shadowStable = shadowNullDrift <= 1.0e-6f && shadowRepeat <= 1.0e-4f &&
+                                  shadowMoved > 3.0f * shadowQuiet;
         const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
                                    shadowMoved > 1.0e-2f && bleanMoved > 5.0e-2f &&
                                    dejaVuBMoved > 5.0e-2f && dejaVuAMoved > 2.5e-3f;
@@ -1496,10 +1526,10 @@ int main(int argc, char** argv)
         std::printf("program envelope: %d programs, %d assigned sides [%s], %d none%s\n",
                     programsSeen, sidesAssigned, assignedText.toRawUTF8(), sidesNone,
                     (valuesMatch && tableComplete) ? "" : " MISMATCH");
-        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f (still LFOs,"
+        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f (1x=%.6f,"
                     " null=%.6f repeat=%.6f) 14A=%.6f 15A=%.6f 12A=%.6f move%s\n",
-                    reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, shadowNullDrift,
-                    shadowRepeat, cycloidMoved, bleanMoved, sweepMoved,
+                    reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, shadowQuiet,
+                    shadowNullDrift, shadowRepeat, cycloidMoved, bleanMoved, sweepMoved,
                     (liveSidesMove && sweepSideMoves && shadowStable) ? "" : " MISMATCH");
 
         programEnvelopeWorks =

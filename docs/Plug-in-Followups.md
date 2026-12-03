@@ -33,10 +33,16 @@ Done, in the only way the current data allows: each row is now named for its Vor
 `presetEffect()` transfer the register bank uses. The numbers are the sheet's name-derived
 seeds, not readings, and `docs/User-Guide.md` says so. 1A's verified dry MIX stays with the
 register slot: a program row made from it would pass the input unchanged at Position 0, so
-`presetEffect()` gives a row the sheet's mix where a verified cell would silence that end. A
-row's echo columns stay at the milliseconds it stores, because a seed does not name a
-division; that is why the sixteen differ in mix, path levels, feedback, modulation and filter
-rather than in echo rhythm.
+`presetEffect()` gives a row the sheet's mix where a verified cell would silence that end.
+
+Four settings per row are set from the name instead of the sheet (`kNamedSettings`): the two
+echo times, the feedback pair through `feedbackGains()`, the LFO depth and the cutoff. That is
+where the sheet has nothing to give - its ECHO columns are unread, and its feedback and cutoff
+cells are empty for most rows - so without it the sixteen were one broad setting with sixteen
+names. They are interpretation: "Maze" and "Fractal" argue for long self-similar tails and
+"Shadow" for a dark filter, while "Bleen" and "Cycloid" argue nothing and their entries are
+middling on purpose. Pair 1's echo times are the values its divisions resolve to at 65 bpm,
+because that row carries the tempo path and overwrites anything the table says.
 
 Still blocked for accuracy: the dumps the values would come from have not been verified, so
 inventing a finer setting would put fiction behind a name that claims to be a specific

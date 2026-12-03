@@ -176,6 +176,46 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
     {"Fractal", {kNoDestination, 0.0f}, {kNoDestination, 0.0f}},
 }};
 
+/// The four settings a preset's name argues for, laid over the row the sheet fills: its two
+/// echo times, its feedback pair, its modulation depth and its cutoff. Everything else in the
+/// row - mix, path levels, resonance, rates, envelope - stays as the sheet states it.
+///
+/// This is interpretation, not a reading. "Maze" and "Fractal" argue for long, self-similar
+/// tails and "Shadow" for a closed filter; "Bleen" and "Cycloid" mean nothing in particular,
+/// so their entries are middling by design and say only that. A feedback pair goes through
+/// `feedbackGains()` like a panel reading, so the two cells are a gain and a self/cross blend,
+/// not two gains. Delay times are milliseconds. Pair 1's are the ones its divisions resolve to
+/// at the manual's 65 bpm: that row carries the tempo path and overwrites anything else.
+struct NamedSettings
+{
+    float delayAMs;
+    float delayBMs;
+    int feedback1;
+    int feedback2;
+    float depthMs;
+    float cutoffHz;
+};
+
+constexpr std::array<NamedSettings, kPairCount> kNamedSettings{{
+    //                     A ms    B ms  fb1  fb2  depth   cutoff
+    {115.0f, 231.0f, 36, 30, 2.0f, 9000.0f},    // Reflexion: short, bright reflections
+    {480.0f, 640.0f, 52, 35, 3.0f, 3500.0f},    // Atmosphere: long, dark, diffuse
+    {260.0f, 390.0f, 42, 52, 6.0f, 6000.0f},    // Orbits: circling, cross-fed motion
+    {130.0f, 195.0f, 54, 55, 8.0f, 5000.0f},    // Centrifuge: fast spin, deep modulation
+    {90.0f, 140.0f, 24, 40, 1.0f, 2500.0f},     // Aerosol: short, soft, airy
+    {60.0f, 90.0f, 18, 58, 4.0f, 7000.0f},      // Mosaic: chopped, cross-fed
+    {470.0f, 700.0f, 60, 22, 2.0f, 2000.0f},    // Maze: long, dark, self-fed
+    {180.0f, 270.0f, 44, 46, 3.0f, 10000.0f},   // Duo: two voices, ping-pong pair
+    {300.0f, 300.0f, 56, 24, 1.0f, 8000.0f},    // Deja Vu: even repeats that come back
+    {40.0f, 55.0f, 28, 44, 2.0f, 4000.0f},      // Choir: short, thick, voice-like
+    {350.0f, 525.0f, 58, 30, 5.0f, 12000.0f},   // Shimmer: long, bright, ringing
+    {200.0f, 300.0f, 38, 36, 9.0f, 6000.0f},    // Sweep: slow, deep modulation
+    {250.0f, 375.0f, 46, 32, 1.5f, 400.0f},     // Shadow: dark master tone
+    {100.0f, 150.0f, 44, 54, 7.0f, 5000.0f},    // Cycloid: rotating cross-feed
+    {240.0f, 360.0f, 34, 40, 2.0f, 6000.0f},    // Bleen: a word with no stated meaning
+    {600.0f, 900.0f, 62, 26, 3.0f, 8000.0f},    // Fractal: long, self-similar tail
+}};
+
 /// What a slot's side is wired to. Out-of-range slots are the caller's to refuse.
 const ResonanceAssignment& sideResonance(std::size_t slot)
 {
@@ -410,6 +450,12 @@ std::array<Program, kProgramCount> buildPrograms()
     // readings - the documents keep them labelled as such - and a row's echo columns stay at
     // the milliseconds it stores, for the reason presetEffect() gives: a seed does not name a
     // division.
+    //
+    // Over that sheet each row takes the four settings its name argues for (kNamedSettings):
+    // the two echo times, the feedback pair, the depth and the cutoff. The sheet cannot give
+    // those - it has no reading for Echo 1 or Echo 2, and its feedback and cutoff cells say
+    // what the source stated, which for most rows is nothing - so a row that kept only the
+    // sheet's numbers would still be sixteen way stations on the same broad setting.
     for (std::size_t pair = 0; pair < kPairCount; ++pair)
     {
         Program& program = programs[2 + pair];
@@ -420,6 +466,22 @@ std::array<Program, kProgramCount> buildPrograms()
         {
             program.values[i] = a[i];
             program.values[PluginProcessor::kProgramParameterCount + i] = b[i];
+        }
+
+        const NamedSettings& named = kNamedSettings[pair];
+        const PluginProcessor::FeedbackGains gains =
+            PluginProcessor::feedbackGains(named.feedback1, named.feedback2);
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            float* const values =
+                program.values.data() + side * PluginProcessor::kProgramParameterCount;
+            values[programSlot(MorphFX::ParameterId::DelayTimeAMs)] = named.delayAMs;
+            values[programSlot(MorphFX::ParameterId::DelayTimeBMs)] = named.delayBMs;
+            values[programSlot(MorphFX::ParameterId::FeedbackA)] = gains.self;
+            values[programSlot(MorphFX::ParameterId::FeedbackB)] = gains.self;
+            values[programSlot(MorphFX::ParameterId::CrossFeedback)] = gains.cross;
+            values[programSlot(MorphFX::ParameterId::LfoDepthMs)] = named.depthMs;
+            values[programSlot(MorphFX::ParameterId::FilterCutoffHz)] = named.cutoffHz;
         }
     }
 
