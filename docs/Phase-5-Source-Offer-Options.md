@@ -32,8 +32,9 @@ configure time.
   tracked tree. Three documents - Phase 0, 1 and 2 - name the build directory
   `C:\Development`; nothing names the machine.
 - One tag, `v0.1.0`, on the release commit; `CMakeLists.txt` declares version 0.1.0.
-- No `LICENSE` at the root: the AGPLv3 text lives at `docs/LICENSE-AGPL-3.0.txt`, so GitHub
-  reports no licence for the repository.
+- Two copies of the AGPLv3 text: `LICENSE` at the root, which is what GitHub reads to report
+  the licence for the repository, and `docs/LICENSE-AGPL-3.0.txt`, which is the one the
+  downloads carry. They are byte for byte the same file.
 
 ## 3. Option A: a source archive with each release
 
@@ -107,5 +108,6 @@ the credits now say. Option A was taken as well, because the release carries its
 release notes. `tools/make_release.py` and `.github/workflows/release.yml` do that per tag, so
 the archive, the offer and the notes keep naming one commit.
 
-Still absent: a root `LICENSE` file, so GitHub detects no licence for the repository. The text
-ships at `docs/LICENSE-AGPL-3.0.txt` and in every download.
+The last gap is closed: a root `LICENSE` holds the AGPLv3 text, a copy of
+`docs/LICENSE-AGPL-3.0.txt`, so the repository page states its licence instead of reporting
+none. Nothing in the option record is outstanding.
