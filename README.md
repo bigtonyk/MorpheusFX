@@ -1,0 +1,48 @@
+# MorpheusFX
+
+MorpheusFX (the CMake project is `MorphFX`) is a morphing delay: a delay graph that travels
+between two configurations instead of switching between fixed effects. A program carries a
+complete A/B pair - the two delays and feedbacks, cross feedback, both LFOs, the filter and the
+Modern modules - and the engine morphs across it. It builds as a VST3 plug-in and as a
+standalone application.
+
+The DSP is this project's own code: nothing is vendored, and JUCE is fetched for the adapter
+alone, so the core builds and tests without an audio framework.
+
+## Requirements
+
+- CMake 3.22 or newer and a C++20 compiler; the build is developed on Windows with MSVC.
+- Network access on the first adapter configure: JUCE 8.0.9 is fetched at a pinned tag, not
+  vendored.
+
+## Build
+
+The core engine and its tests, without JUCE:
+
+    cmake -S . -B build/core
+    cmake --build build/core
+    ctest --test-dir build/core --output-on-failure
+
+The plug-in, the standalone application and the console checks (fetches JUCE):
+
+    cmake -S adapter -B build/adapter
+    cmake --build build/adapter --config Debug
+
+## Layout
+
+| Path | What lives there |
+| --- | --- |
+| `src/Core` | Engine: delays, filters, LFOs, the morph matrix, presets. No JUCE. |
+| `src/Tests` | Core tests and the CPU and allocation benchmarks. |
+| `adapter` | JUCE wrapper and editor for VST3 and standalone, plus the console checks. |
+| `listening` | Material for the listening comparisons the checks ask a person to make. |
+| `tools` | Small scripts, such as the preset-candidate generator. |
+| `docs` | Phase records, preflights, the preset schema, the artwork and the licence texts. |
+
+The phase records in `docs` are the project's own account of what was built, what was measured
+and what is still open; `docs/Phase-5-Preflight.md` is the current one.
+
+## Licence
+
+The project is AGPLv3 - see `docs/LICENSE-AGPL-3.0.txt`. The notices a binary has to carry,
+covering JUCE and the VST 3 SDK, are in `docs/Distribution-Credits.txt`.
