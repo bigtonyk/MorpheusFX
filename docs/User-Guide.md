@@ -84,6 +84,11 @@ Each panel also has its own **register** chooser and a **Store** button. The reg
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
 current end into the chosen slot; the slots you never stored keep the preset they shipped with.
 
+The heading over each panel names its end and where that end sits on the morph axis, such as
+`A end (position 0)`. A `, provisional` after it means the end is playing a slot that still
+holds the seed values the build ships rather than verified readings; storing your own effect
+into the slot removes the note.
+
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
