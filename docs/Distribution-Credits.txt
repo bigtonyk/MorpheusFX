@@ -9,9 +9,9 @@ MorphFX
 --------------------------------------------------------------------------------
 
 MorphFX is licensed under the GNU Affero General Public License, version 3. The
-complete corresponding source is offered as described in the source notice that
-ships with this distribution. The licence text travels beside this file as
-LICENSE-AGPL-3.0.txt.
+complete corresponding source is at https://github.com/bigtonyk/MorpheusFX, and
+the tag this build was made from is named in Source-Offer.txt beside this file.
+The licence text travels beside this file as LICENSE-AGPL-3.0.txt.
 
 --------------------------------------------------------------------------------
 JUCE Framework 8.0.9

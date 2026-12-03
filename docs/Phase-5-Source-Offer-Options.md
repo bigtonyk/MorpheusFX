@@ -1,10 +1,11 @@
 # Phase 5 source-offer options
 
-Draft, written 2026-12-03 and refreshed after `e7ca128`. The credits keep their generic offer
-(`docs/Distribution-Credits.txt`); this records the two ways a release could meet the AGPLv3
-source obligation, so one can be chosen before anything is published or made public. Nothing
-here has been executed: no tag exists, the repository is still private, and the credits are
-untouched.
+Written 2026-12-03 and refreshed after `e7ca128`. This recorded the two ways a release could
+meet the AGPLv3 source obligation in `docs/Distribution-Credits.txt`; both are now in use. The
+repository is public, so the corresponding source is reachable at
+https://github.com/bigtonyk/MorpheusFX, and the credits name that URL. Option A still ships
+beside each release as a source archive with its own offer, made from the tag by
+`tools/make_release.py`, so a download never depends on the repository staying reachable.
 
 ## 1. What the obligation is
 
@@ -22,7 +23,7 @@ configure time.
 
 ## 2. What the repository actually contains
 
-- 144 tracked files. A tarball of `HEAD` is 2.25 MB, 675 KB gzipped: the four EPS logotypes
+- 148 tracked files. A tarball of `HEAD` is 2.25 MB, 675 KB gzipped: the four EPS logotypes
   left the tree at `e7ca128`, leaving the eight SVG and PNG files, so no print originals ship.
 - History does not carry them either. The branch was rewritten and force-pushed on 2026-12-03
   to drop the four EPS blobs, after which a fresh clone is 1.3 MB with none of them in it.
@@ -30,7 +31,7 @@ configure time.
 - No `.env` file, and no common credential pattern (`sk-`, `ghp_`, `AKIA`, private keys) in the
   tracked tree. Three documents - Phase 0, 1 and 2 - name the build directory
   `C:\Development`; nothing names the machine.
-- No tag exists; `CMakeLists.txt` declares version 0.1.0.
+- One tag, `v0.1.0`, on the release commit; `CMakeLists.txt` declares version 0.1.0.
 - No `LICENSE` at the root: the AGPLv3 text lives at `docs/LICENSE-AGPL-3.0.txt`, so GitHub
   reports no licence for the repository.
 
@@ -88,17 +89,23 @@ itself, and there is no second thing to produce, host and checksum per release.
 | | Option A: archive | Option B: public |
 | --- | --- | --- |
 | What ships | a tarball per release, ~0.7 MB | a URL |
-| Repository visibility | stays private | public, permanently |
+| Repository visibility | stays private | public since `v0.1.0`, permanently |
 | Extra work per release | tag, archive, checksum, offer text | tag only |
 | Exposes history | no | yes, including this record |
 | JUCE corresponding source | ship it or name the exact fetch | same, public upstream |
-| Credits can name a URL | no, stays generic | yes |
+| Credits can name a URL | no, stays generic | yes, and now do |
 
 Both need a tag at the release commit, and both need the licence texts that `docs/` already
 carries. They are not exclusive: the archive can ship now and the repository be opened later
 without redoing the tag.
 
-## 6. Not done
+## 6. What happened
 
-No tag, no archive, no `Source-Offer.txt`, no root `LICENSE`, no visibility change and no edit
-to `docs/Distribution-Credits.txt`. Each is a decision for the release, not for this record.
+Option B was taken: the repository is public and the source is at its URL, which is also what
+the credits now say. Option A was taken as well, because the release carries its own copy: tag
+`v0.1.0`, a source archive and `Source-Offer.txt` written from the tag, with the digests in the
+release notes. `tools/make_release.py` and `.github/workflows/release.yml` do that per tag, so
+the archive, the offer and the notes keep naming one commit.
+
+Still absent: a root `LICENSE` file, so GitHub detects no licence for the repository. The text
+ships at `docs/LICENSE-AGPL-3.0.txt` and in every download.
