@@ -198,7 +198,7 @@ struct NamedSettings
 
 constexpr std::array<NamedSettings, kPairCount> kNamedSettings{{
     //                     A ms    B ms  fb1  fb2  depth   cutoff
-    {115.0f, 231.0f, 36, 30, 2.0f, 9000.0f},    // Reflexion: short, bright reflections
+    {115.38462f, 230.76923f, 36, 30, 2.0f, 9000.0f},  // Reflexion: short, bright reflections
     {480.0f, 640.0f, 52, 35, 3.0f, 3500.0f},    // Atmosphere: long, dark, diffuse
     {260.0f, 390.0f, 42, 52, 6.0f, 6000.0f},    // Orbits: circling, cross-fed motion
     {130.0f, 195.0f, 54, 55, 8.0f, 5000.0f},    // Centrifuge: fast spin, deep modulation
@@ -733,6 +733,28 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm, bool progra
 }
 
 } // namespace
+
+bool PluginProcessor::namedProgramSettings(const juce::String& programName,
+                                           NamedProgramSettings& settings)
+{
+    for (std::size_t pair = 0; pair < kPairCount; ++pair)
+    {
+        if (programName != kPairPrograms[pair].name)
+        {
+            continue;
+        }
+        const NamedSettings& named = kNamedSettings[pair];
+        settings.name = programName;
+        settings.delayAMs = named.delayAMs;
+        settings.delayBMs = named.delayBMs;
+        settings.feedback1 = named.feedback1;
+        settings.feedback2 = named.feedback2;
+        settings.depthMs = named.depthMs;
+        settings.cutoffHz = named.cutoffHz;
+        return true;
+    }
+    return false;
+}
 
 PluginProcessor::PluginProcessor()
     : juce::AudioProcessor(BusesProperties()

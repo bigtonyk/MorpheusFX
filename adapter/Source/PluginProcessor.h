@@ -335,6 +335,28 @@ public:
     };
     static MorphTiming morphTiming(int rateA, int rateB);
 
+    /// @brief One row of the name-derived settings the program list lays over the preset sheet:
+    ///        the six numbers a preset's name argues for - its two echo times, its feedback
+    ///        pair, its modulation depth and its cutoff. Everything else in a row comes from
+    ///        the sheet.
+    struct NamedProgramSettings
+    {
+        juce::String name;
+        float delayAMs{0.0f};
+        float delayBMs{0.0f};
+        int feedback1{1};
+        int feedback2{1};
+        float depthMs{0.0f};
+        float cutoffHz{0.0f};
+    };
+
+    /// @brief The named settings for the program row called `programName`, false when no row
+    ///        carries that name. Matched by name rather than by index on purpose: the check
+    ///        that reads this back then proves the row named "Maze" plays Maze's numbers, not
+    ///        that the table's first row plays the table's first row.
+    static bool namedProgramSettings(const juce::String& programName,
+                                     NamedProgramSettings& settings);
+
     /// @brief The pair of panel rates a timing came from, or {0, 0} when there is none.
     ///
     /// The inverse of `morphTiming()`: D6 makes the curve the fraction of the travel spent

@@ -184,6 +184,81 @@ int main()
     processor.changeProgramName(1, "Renamed");
     check(processor.getProgramName(1) == "Slapback", "a program row cannot be renamed");
 
+    // The name-derived layer, row by row: each of the sixteen has to hold the delay times,
+    // feedback gains, depth and cutoff its own name's table entry states. The expectation is
+    // looked up by the row's name rather than by its position, so a row filled from the wrong
+    // table index - Maze playing Choir's numbers - fails here rather than shipping. Pair 1 is
+    // compared too: its divisions resolve to the times its entry states at the manual's 65 bpm.
+    {
+        processor.setHostTempo(65.0);
+        const auto near = [](float value, float wanted, float tolerance) {
+            return std::abs(value - wanted) <= tolerance;
+        };
+        const auto sideValue = [&processor](MorphFX::ParameterId id, char side) {
+            return parameterValue(processor, id, side);
+        };
+
+        int rowsMatched = 0;
+        juce::String wrongRows;
+        for (int program = 2; program < programCount; ++program)
+        {
+            const juce::String name = processor.getProgramName(program);
+            PluginProcessor::NamedProgramSettings expected;
+            if (!PluginProcessor::namedProgramSettings(name, expected))
+            {
+                wrongRows << (wrongRows.isEmpty() ? "" : " ") << name << "(no entry)";
+                continue;
+            }
+
+            processor.setCurrentProgram(program);
+            const PluginProcessor::FeedbackGains gains =
+                PluginProcessor::feedbackGains(expected.feedback1, expected.feedback2);
+            bool rowMatches = true;
+            for (const char side : {'a', 'b'})
+            {
+                const float delays[2] = {
+                    sideValue(MorphFX::ParameterId::DelayTimeAMs, side),
+                    sideValue(MorphFX::ParameterId::DelayTimeBMs, side)};
+                const float gainsPlayed[3] = {
+                    sideValue(MorphFX::ParameterId::FeedbackA, side),
+                    sideValue(MorphFX::ParameterId::FeedbackB, side),
+                    sideValue(MorphFX::ParameterId::CrossFeedback, side)};
+                const float depth = sideValue(MorphFX::ParameterId::LfoDepthMs, side);
+                const float cutoff = sideValue(MorphFX::ParameterId::FilterCutoffHz, side);
+
+                // A delay takes 0.01 ms because Pair 1's 115.38462 arrives as the division's
+                // own float at 65 bpm; the gains are written from the same call, so 1e-6.
+                rowMatches = rowMatches && near(delays[0], expected.delayAMs, 0.01f) &&
+                             near(delays[1], expected.delayBMs, 0.01f) &&
+                             near(gainsPlayed[0], gains.self, 1.0e-6f) &&
+                             near(gainsPlayed[1], gains.self, 1.0e-6f) &&
+                             near(gainsPlayed[2], gains.cross, 1.0e-6f) &&
+                             near(depth, expected.depthMs, 1.0e-3f) &&
+                             near(cutoff, expected.cutoffHz, 0.5f);
+            }
+
+            if (rowMatches)
+            {
+                ++rowsMatched;
+            }
+            else
+            {
+                wrongRows << (wrongRows.isEmpty() ? "" : " ") << name;
+            }
+        }
+
+        juce::String detail;
+        if (!wrongRows.isEmpty())
+        {
+            detail = " - " + wrongRows;
+        }
+        std::printf("named settings: %d of %d rows hold their own entry%s\n", rowsMatched,
+                    programCount - 2, detail.toRawUTF8());
+        check(rowsMatched == programCount - 2 && wrongRows.isEmpty(),
+              "every preset row holds its name's delay times, feedback, depth and cutoff");
+        processor.setCurrentProgram(0);
+    }
+
     // A program's echo divisions resolve against the tempo in force when it loads, and a
     // tempo change re-resolves them. Pair 1 carries working divisions of 8 and 4 on both
     // sides - not a reading - so the expected times are the tap (one quarter note) divided by
