@@ -11,7 +11,7 @@ confirmed counts as done.
 | --- | --- | --- | --- | --- |
 | 1 | Fill the sixteen pair programs | high | data | blocked on verified dumps |
 | 2 | Tracked parameter-driven check | high | small | done |
-| 3 | Parameter identity in a host | high | small | not started |
+| 3 | Parameter identity in a host | high | small | answered, see below |
 | 4 | Output meter and clip indicator | medium | small | not started |
 | 5 | Edit an end without moving Position | medium | medium | not started |
 | 6 | Fit a 1366x768 laptop | medium | small | not started |
@@ -52,11 +52,37 @@ address, which is the evidence item 3 needs.
 
 ## 3. Parameter identity in a host
 
-Loaded as a VST3, the plugin presents 66 parameters with no ids at all - only positions and
-names (`-list` in the check shows this). If a host maps automation by id, a name is all it has,
-and a renamed or reordered parameter is a broken automation lane. Worth establishing whether
-this is JUCE's VST3 wrapper behaviour here or something the project can fix, then documenting
-the answer either way, because "automation survives an update" is a promise a 1.0 should keep.
+`MorphFXParamCheck -list` printed `id=-` for all 66 parameters, which reads as a plugin
+publishing no ids. It does not: that line asked whether each parameter is a
+`juce::AudioProcessorParameterWithID`, and JUCE's hosted VST3 wrapper derives its parameters
+from plain `AudioProcessorParameter` instead (`juce_VST3PluginFormat.cpp`); the cast fails
+for every one of them whatever the plugin does. The ids are there, on
+`AudioProcessorParameter::getParameterID()`, which the same class overrides to return the VST3
+parameter id. The `-list` diagnostic was the only thing wrong, and printing that call instead
+costs two lines.
+
+What a host actually receives is a number, and that part is JUCE's doing and VST3's, not a
+defect to fix: VST3's `ParamID` is a 32-bit integer, so JUCE maps each JUCE parameter id through
+`VST3ClientExtensions::convertJuceParameterId`, which is `String::hashCode()` masked to 31 bits
+(`juce_VST3ClientExtensions.cpp`, the plugin side selects it in
+`juce_audio_plugin_client_VST3.cpp` unless `JUCE_FORCE_USE_LEGACY_PARAM_IDS` is set). The
+project's ids are already numeric strings - `parameterId()` returns `"0"` to `"63"`,
+`programParameterId()` returns `"a0"` to `"b63"` - so a host sees the hash of `"17"` rather
+than `"17"`, which is opaque but stable.
+
+Stable is the property that matters, and it holds only while those id strings never change.
+They are positional: the number is the `MorphFX::ParameterId` enum value and the side letter, so
+inserting a parameter in the middle of the enum renumbers everything after it, silently
+breaking every host automation lane. `docs/Preset-Schema.md` already treats the same strings as
+a published contract (`<side><id>` keys, "ids are stable, names are not"), so the freeze is
+already load-bearing in two places.
+
+So there is nothing here worth changing before 1.0. Making the ids semantic (`"delay.a.time"`)
+would cost a schema version, a migration for every existing `.mfxp` and saved session, and a
+rewrite of the tests that address parameters by id - far more risk than the opacity is worth.
+The cheap work is the two-line `-list` fix and a golden id list the check compares against, so a
+renumber fails a build instead of a user's session. That second item is the next step; neither
+has been done.
 
 ## 4. Output meter and clip indicator
 
