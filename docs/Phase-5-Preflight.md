@@ -70,10 +70,36 @@ repository or the relevant files, plus permission to inspect them.**
   combination, the SDK's part remaining GPLv3, so no Steinberg agreement or royalty applies and
   no SDK source is redistributed - the bundle is compiled code. Two obligations fall on the
   installer: the BSD subtrees require their copyright notice, conditions and disclaimer in the
-  documentation or materials shipped with the binaries, and the VST and logo rules in
-  Steinberg's guidelines govern how the product describes its VST3 support and any logo it
-  uses; the BSD terms also forbid using Steinberg's name to endorse. The source offer the
-  AGPLv3 release already makes covers the GPLv3 part, because the build recipe pins the tag.
+  documentation or materials shipped with the binaries, and the trademark rules the licence
+  defers to are the next bullet; the BSD terms also forbid using Steinberg's name to endorse.
+  The source offer the AGPLv3 release already makes covers the GPLv3 part, because the build
+  recipe pins the tag.
+- **The trademark rules, read where the licence points.** Steinberg's VST usage guidelines make
+  the mark optional: a product that never writes "VST" and shows no logotype owes nothing. Once
+  it is used, the VST Compatible logo is required in the same context - on all product
+  packaging, on every page that promotes the product (a site-wide footer or imprint is
+  explicitly not enough), in the documentation or manual, the marketing, the About box and the
+  legal or imprint page - with a text-only attribution only where space rules the logo out. In
+  a product name "VST" must be plain text with the logo in immediate proximity; it may not be
+  stylised, merged into the product brand, abbreviated ("VSTi") or placed in a company name or
+  company logo. A compatibility claim ("Compatible with 64-bit VST") is permitted only if it
+  is true and the logo sits beside it. The first use in product material carries the registered
+  mark, and "VST is a registered trademark of Steinberg Media Technologies GmbH." must appear
+  in all product credits and documentation. The page calls the mark optional "under MIT
+  license", which is the portal's claim about the current SDK rather than the dual copy this
+  project pins; the rules attach to using the mark either way.
+- **What that fixes for the installer and the product page.** The decision is product-wide, not
+  per screen: one mention of the mark anywhere obliges the logo on every surface listed above,
+  so "MorphFX" stays the product and company name with no VST in either, company logos and
+  domain names stay clear of it, and what stays open is whether the product page and installer
+  name VST3 at all. If they do, that page, the installer's credits or About box, the manual and
+  the packaging each carry the logo and the attribution sentence; if they do not, none needs
+  it, and a host still loads the plugin as a VST3 because it reads the bundle, not the page.
+  The logotypes are not in the pinned tree: the guidelines locate them at
+  `VST3_SDK/vst3_doc/artwork`, and JUCE 8.0.9 ships no `vst3_doc`, no artwork and no VST image
+  anywhere, so they have to come from Steinberg's SDK download or developer portal before any
+  surface uses the name, at the two minimum sizes the guidelines give, 20 x 18.7 mm and
+  15 x 10 mm, which apply to print and screen.
 - **Toolchain.** The adapter requires CMake 3.22 and C++20; the Debug checks above were built
   and run with the installed MSVC toolchain.
 - **Packaging the licence does not decide.** Installer layout, DLL architecture and
