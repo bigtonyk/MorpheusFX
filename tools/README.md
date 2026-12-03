@@ -15,3 +15,19 @@ before writing if a sheet column is missing from the JSON, a value falls outside
 field count disagrees with the header, the sheet does not hold 1A-16A and 1B-16B exactly once,
 or a row's label disagrees with its side or pair column. The output is deterministic: running it
 twice changes nothing.
+
+## `make_release.py`
+
+Builds everything a release publishes from one tag: the source archive, the Windows zip, the
+source offer and the notes with both checksums. `.github/workflows/release.yml` runs it after
+the Release build, so the published files cannot name different commits.
+
+```
+python tools/make_release.py --tag v0.1.0 \
+    --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist
+```
+
+It reads the commit from the tag and stops if the checkout is anything else, so the binaries
+it packages have to be the tag's. The archive is `git archive` of the tag, the offer names
+that commit and the archive's digest, and the zip's metadata is fixed from the tag's date:
+the same tag and binaries give the same bytes, and the notes' hashes are the assets' own.

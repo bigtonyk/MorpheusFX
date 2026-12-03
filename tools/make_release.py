@@ -1,0 +1,190 @@
+"""Build the files a release publishes, all of them derived from one tag.
+
+Run after the Release build, so the plug-in and the standalone in the package are the
+binaries CI just made from that tag:
+
+    python tools/make_release.py --tag v0.1.0 \
+        --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist
+
+The tag names the commit, and every file that states a commit or a hash is written from
+it: the source archive is `git archive` of the tag, the offer names the tag's commit and
+the archive's digest, and the notes carry both digests. Nothing is typed by hand, which is
+what stops the download, the offer and the notes describing different trees.
+"""
+
+import argparse
+import datetime
+import hashlib
+import io
+import pathlib
+import subprocess
+import sys
+import tarfile
+import zipfile
+
+DOCS = ("LICENSE-AGPL-3.0.txt", "Distribution-Credits.txt", "User-Guide.md")
+
+
+def git(*args, cwd):
+    # safe.directory is set per call: a checkout owned by another account (a Windows
+    # build machine, say) is refused by git otherwise, and this must not need a global
+    # setting to run.
+    return subprocess.run(["git", "-c", f"safe.directory={cwd}", *args], cwd=cwd,
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def offer(version, tag, commit, archive, digest, url, valid_until):
+    return f"""MorphFX {version} - source offer
+
+This download conveys MorphFX {version} as object code: the VST3 plug-in in
+MorphFX.vst3 and the standalone application MorphFX.exe. MorphFX is licensed
+under the GNU Affero General Public License, version 3; the licence text is
+LICENSE-AGPL-3.0.txt beside this file.
+
+Complete corresponding source
+
+    {archive}
+
+    Version:  {version}, tag {tag}, commit {commit}
+    Where:    {url}/{tag}/{archive}
+    SHA-256:  {digest}
+
+The archive is the tracked tree at the tag and holds the CMake files, src/,
+adapter/, tools/, listening/, docs/ with both licence texts, and
+.gitattributes. Extract it into an empty directory and configure the adapter
+with CMake to build the same binaries.
+
+This offer is valid for three years from the release date, that is until
+{valid_until}.
+
+The one dependency the archive does not carry is JUCE 8.0.9, which
+adapter/CMakeLists.txt fetches at configure time. Upstream is the source of
+that dependency:
+
+    git clone --depth 1 --branch 8.0.9 https://github.com/juce-framework/JUCE.git
+
+Third-party notices travel beside this file as Distribution-Credits.txt.
+"""
+
+
+def notes(version, tag, commit, zip_name, zip_digest, archive, archive_digest):
+    return f"""# MorphFX {version}
+
+A delay that morphs: one patch holds two complete settings - the A end and the B end - and
+the Morph Position control moves the sound between them, taking delay times, feedback, both
+filters, the modulation and the Modern modules with it.
+
+Built from tag `{tag}` (`{commit}`).
+
+## Downloads
+
+**`{zip_name}`**
+
+- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
+  Files\\VST3` (or your own VST3 folder) and rescan in your host.
+- `MorphFX.exe` - the standalone application.
+- `User-Guide.md` - installing, every control and its range, programs and registers,
+  presets, the matrix, and what to check when there is no sound.
+- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`.
+
+**`{archive}`**
+
+The complete corresponding source of this build, as AGPLv3 section 6 requires: the tracked
+tree at the tag. JUCE 8.0.9 is not vendored - it is fetched at configure time, and the
+source offer names the exact clone.
+
+## Checksums (SHA-256)
+
+| File | SHA-256 |
+| --- | --- |
+| `{zip_name}` | `{zip_digest}` |
+| `{archive}` | `{archive_digest}` |
+
+Both assets are written by `tools/make_release.py` from this tag, so the package, the
+offer and these hashes cannot describe different commits.
+
+## Licence
+
+AGPLv3. The source is offered in this same release; the notice in the download says where
+and for how long.
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--artefacts", required=True, type=pathlib.Path)
+    parser.add_argument("--out", required=True, type=pathlib.Path)
+    args = parser.parse_args()
+
+    root = pathlib.Path.cwd()
+    tag = args.tag
+    version = tag[1:] if tag.startswith("v") else tag
+    commit = git("rev-list", "-n1", tag, cwd=root)
+    head = git("rev-parse", "HEAD", cwd=root)
+    if commit != head:
+        sys.exit(f"tag {tag} is {commit}, the checkout is {head}: build what the tag names")
+    date = datetime.date.fromisoformat(git("log", "-1", "--format=%cs", tag, cwd=root))
+    until = date.replace(year=date.year + 3)
+    valid_until = f"{until.day} {until.strftime('%B %Y')}"
+
+    repository = git("remote", "get-url", "origin", cwd=root)
+    slug = repository.removesuffix(".git").split("github.com")[-1].lstrip("/:")
+    download = f"https://github.com/{slug}/releases/download"
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    archive_name = f"MorphFX-{version}-source.tar.gz"
+    archive = args.out / archive_name
+    archive.write_bytes(subprocess.run(
+        ["git", "-c", f"safe.directory={root}", "archive", "--format=tar.gz",
+         f"--prefix=MorphFX-{version}/", tag],
+        cwd=root, capture_output=True, check=True).stdout)
+    archive_digest = sha256(archive)
+
+    zip_name = f"MorphFX-{version}-windows-x64.zip"
+    zip_path = args.out / zip_name
+    staged = f"MorphFX-{version}-windows-x64"
+    offer_text = offer(version, tag, commit, archive_name, archive_digest, download,
+                       valid_until)
+
+    # Fixed metadata, so the same tag and binaries give the same archive bytes.
+    stamp = tuple(date.timetuple()[:6]) + (0, 0, 0)
+
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as bundle:
+        def add(name, data, executable=False):
+            info = zipfile.ZipInfo(f"{staged}/{name}", date_time=stamp)
+            info.external_attr = (0o755 if executable else 0o644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            bundle.writestr(info, data)
+
+        for relative in sorted(_tree(args.artefacts / "VST3" / "MorphFX.vst3")):
+            add(str(pathlib.PurePosixPath("MorphFX.vst3") / relative),
+                (args.artefacts / "VST3" / "MorphFX.vst3" / relative).read_bytes())
+        add("MorphFX.exe", (args.artefacts / "Standalone" / "MorphFX.exe").read_bytes(),
+            executable=True)
+        for name in DOCS:
+            add(name, (root / "docs" / name).read_bytes())
+        add("Source-Offer.txt", offer_text.replace("\n", "\r\n").encode("utf-8"))
+
+    zip_digest = sha256(zip_path)
+
+    (args.out / "RELEASE-NOTES.md").write_text(
+        notes(version, tag, commit, zip_name, zip_digest, archive_name, archive_digest),
+        encoding="utf-8")
+    (args.out / "Source-Offer.txt").write_text(offer_text, encoding="utf-8")
+
+    print(f"tag      {tag} -> {commit}")
+    print(f"{zip_name}   {zip_path.stat().st_size}  {zip_digest}")
+    print(f"{archive_name}  {archive.stat().st_size}  {archive_digest}")
+
+
+def _tree(root):
+    return sorted(p.relative_to(root) for p in root.rglob("*") if p.is_file())
+
+
+if __name__ == "__main__":
+    main()

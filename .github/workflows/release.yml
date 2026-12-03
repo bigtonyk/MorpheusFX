@@ -1,0 +1,90 @@
+name: release
+
+# A release is built and packaged from one tag by this job, so the download, the source
+# archive, the offer and the checksums in the notes cannot describe different commits.
+#
+# Two ways in: push a tag, or run this with a version and let it create the tag. The
+# packaging step then reads the commit from the tag itself and refuses to run if the
+# checkout is anything else.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the leading v
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide the tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="v${{ inputs.version }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag is $tag"
+
+      - name: Create the tag
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          if git rev-parse "$TAG" > /dev/null 2>&1; then
+            echo "$TAG already exists"
+          else
+            git tag -a "$TAG" -m "MorphFX ${TAG#v}"
+            git push origin "$TAG"
+          fi
+
+      - name: Configure
+        run: cmake -S adapter -B build/adapter -G "Visual Studio 17 2022" -A x64
+
+      - name: Build Release
+        run: >
+          cmake --build build/adapter --config Release
+          --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck
+
+      - name: Smoke load the bundle
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXHostCheck_artefacts/Release/MorphFXHostCheck.exe" "$bundle"
+
+      - name: Package from the tag
+        shell: bash
+        run: |
+          python tools/make_release.py \
+            --tag "$TAG" \
+            --artefacts build/adapter/MorphFX_artefacts/Release \
+            --out build/dist
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+              build/dist/*.zip build/dist/*.tar.gz --clobber
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "MorphFX ${TAG#v}" \
+              --notes-file build/dist/RELEASE-NOTES.md \
+              build/dist/*.zip build/dist/*.tar.gz
+          fi
+          # The notes name the hashes of the assets just uploaded.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --notes-file build/dist/RELEASE-NOTES.md
