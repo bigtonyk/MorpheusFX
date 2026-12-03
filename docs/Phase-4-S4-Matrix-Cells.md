@@ -206,6 +206,10 @@ path, in the adapter only; the core is untouched.
   laid out inside it rather than only built, and the panels returning when the button is pressed
   again.
 
+Since S13 the `Matrix` toggle is the second button of a three-page selector (Classic, Matrix,
+Modern), so the page is one of three rather than a swap with the Classic panels alone
+(`Phase-4-S13-Modern-Page-and-Set-Chooser.md`).
+
 ## 9. Verification
 
 At this tree: `all_build` exit 0; `DelayTest` 84 PASS, 0 FAIL; `MorphFXRegisterCheck`

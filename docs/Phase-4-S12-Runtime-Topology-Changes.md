@@ -13,15 +13,17 @@ is a real choice. `GraphCrossfade` builds, adopts, mixes and retires two graphs 
 two-slot pool without allocating on the audio thread. The dual mode measures 2.05-2.39 times one
 graph across six Release runs, which is where `kDualGraphCostRatio`'s 2.4 comes from.
 
-The adapter asks none of it, for two reasons in the code:
+The adapter asked none of it then, for two reasons in the code:
 
-- `PreparedGraph::configure()` stores the topology rather than interpreting it, and `CoreEngine`
-  never reads the mask: every module is prepared and processed. Two graphs with different sets
-  therefore differ only through their configurations, so a crossfade would be a label changing.
-- Every end in every project is the same set, and until version 9 the preset document carried no
-topology at all. S8's `RandomizedPatch` still draws one set for both ends, and the adapter holds
-one `MorphController` with two configurations, so `decideMorph` would answer `ParameterMorph` on
-any project that has not set two ends apart. S12a is what made that expressible.
+- `PreparedGraph::configure()` stored the topology rather than interpreting it, and `CoreEngine`
+  never read the mask: every module was prepared and processed. Two graphs with different sets
+  therefore differed only through their configurations, so a crossfade would have been a label
+  changing.
+- Every end in every project was the same set, and until version 9 the preset document carried
+no topology at all. S8's `RandomizedPatch` still draws one set for both ends, and the adapter
+holds one `MorphController` with two configurations, so `decideMorph` would answer
+`ParameterMorph` on any project that has not set two ends apart. S12a is what made that
+expressible.
 
 The gap is a document and an engine that can express a difference, not wiring.
 

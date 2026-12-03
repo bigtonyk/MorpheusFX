@@ -39,10 +39,11 @@ same fields. A `modern` value would be a label with nothing for a reader to chec
 machinery this project cuts: the reader would have to accept it and then do exactly what it does
 for `classic`.
 
-The field stays, and stays required. It is the gate a future document needs, and the check that
-another mode is refused still holds. What would earn a second value is a field with content - a
-module set, say - and D1 keeps the engine's structure fixed, so there is nothing to store and a
-`modern` mode would describe nothing.
+The field stays, and stays required. The version is the gate a future Modern-only field needs,
+and the field is what a document declares its mode with; the check that another mode is refused
+still holds. What would earn a second value is a field with content. S12a has since stored a
+module set at each end of a version-9 document, and the sets travel with any document regardless
+of mode, so a `modern` value would still describe nothing a reader would check.
 
 ## 2. Version 8
 
@@ -101,8 +102,9 @@ reader and the checks now agree at one version.
 ## 5. Not in this slice
 
 - **A `modern` mode value.** Section 1 says what would have to exist first.
-- **A module set or graph description.** D1 keeps the structure fixed, so a preset has no graph
-  to store.
+- **A module set or graph description.** This slice's version 8 had none, because D1 kept the
+  structure fixed; S12a made it per-end data, so version 9 carries `a.modules` and `b.modules`
+  (`Phase-4-S12a-Module-Sets.md`).
 - **The HaloLoop reader.** Phase 5; this document is the contract it will read.
 - **A preset browser or factory library.** File import and export only, unchanged.
 - **Tempo-synced presets.** Still not expressible; the delays a document stores are absolute.

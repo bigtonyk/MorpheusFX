@@ -106,7 +106,8 @@ schema stays at version 7.
 - **Matrix randomization.** A patch leaves the 24 cells empty. Drawing them needs a policy for
   how many rows to set and at what depth, which is a musical decision rather than a bound.
 - **A topology per end.** Both ends share a set, so a patch never crossfades. Two sets per patch
-  is representable and cheap to add once a Modern editor can show what a crossfade means.
+  is representable and cheap to add now that S13's page shows the live end and a change in
+  flight; the generator still draws one set.
 - **A budget in the draw.** The draw repairs the set but never varies it, so no draw can raise
   the engine's memory; cost follows what is audible, which S11 measured at the full set. S12a
   made a smaller set cost less, so a draw of two sets would need a per-set figure.

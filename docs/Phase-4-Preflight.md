@@ -219,8 +219,9 @@ transition, which is part of the sound a pair makes, so version 8 of the preset 
 host control still exports a choice. A document older than 8 translates to Power, and an import
 writes it with the other morph controls, the same rule a rated program load follows. `mode`
 does not gain a `modern` value: every Modern id is already required per end, so a second value
-would be a label with nothing for a reader to check; it stays as the gate a future Modern-only
-field would need. The reasoning is in `Phase-4-S10-Modern-Presets.md` section 1.
+would be a label with nothing for a reader to check. The version is the gate a future
+Modern-only field needs, and `mode` is what a document declares its mode with. The reasoning is
+in `Phase-4-S10-Modern-Presets.md` section 1.
 
 **D11 - The ceiling is a patch at the largest format, and the set is the other axis (S11;
 amended by S12a).** S11 measured a fixed structure: every module was prepared and processed

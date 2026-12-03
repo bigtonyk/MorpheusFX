@@ -10,7 +10,7 @@ what is built, what the checks measure and what still needs a person, and it end
 Modern mode is implemented in the core, with its modules and their controls exposed through the
 adapter: feedback damping in both paths, a third delay structure with a tap, a three-source
 modulation matrix, a band-pass filter type, a four-line reverb, a two-head pitch shifter with
-reported latency, two morph curve families, a version-8 preset document, a constrained
+reported latency, two morph curve families, a version-9 preset document, a constrained
 randomizer and the stress cases that measure the ceiling, on a Modern page beside the Classic
 panels and the matrix page, with a module-set chooser built from the engine's own budget
 arithmetic (S13). The host list grew from 39 parameters before S1 to 66; the state from 2012
@@ -199,8 +199,8 @@ reset (S5a); the reverb's bypass, tail, decay, damping, width and four measured 
 (S5b); the shifter's latency, ratio, stereo coherence, bypass and blend (S6); the budget's
 figures, refusals and the pool's (S7); the randomizer's determinism, bounds and zero allocations
 (S8); the two families and the bit-identical Power default (S9); the version-8 document, its
-refusals and its example (S10); and the ceiling's memory, stability, allocation-freedom and
-patch (S11).
+refusals and its example (S10); version 9's sets (S12a); and the ceiling's memory,
+stability, allocation-freedom and patch (S11).
 
 What they do not establish:
 
@@ -285,7 +285,7 @@ Against the phase plan's list:
 - **Randomized presets remain valid and safe** - Met: draws are inside every range, topologies
   are valid, loop limits hold, and 32 drawn patches at the ceiling stay finite and
   allocation-free.
-- **The preset schema is versioned and portable** - Met: version 8, whole-document validation,
+- **The preset schema is versioned and portable** - Met: version 9, whole-document validation,
   migrations from every earlier version as a value or a default.
 - **Audio-thread allocation tests pass** - Met: engine, morph, crossfade (an aligned change
   through its ring included), matrix and the stress cases report zero allocations after
@@ -298,8 +298,9 @@ Against the phase plan's list:
    either answer is a small commit.
 3. **A listening judgement of the reverb** if one is wanted, per D6 - not blocking, since the
    network was chosen in-house.
-4. **A decision on whether randomization and graph transitions belong in the UI**, which is the
-   next phase's shape rather than this one's.
+4. **A decision on whether randomization belongs in the UI.** A graph transition's does now:
+   S13's chooser edits the sets S12b fades between, so a user can start one; no control draws a
+   randomized patch yet.
 5. **Phase 3's open items**, unchanged: the 512 preset values, a unit, and the hardware
    comparisons.
 

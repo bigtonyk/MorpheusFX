@@ -106,7 +106,10 @@ preset schema stays at version 7.
 - **A refused allocation.** A format inside the ceiling whose `std::vector` allocation still
   throws is unchanged: `prepare()` has no failure channel for that today beyond the adapter's
   `jassert`.
-- **A host-facing warning.** The log line is the only report; there is no editor message, and
-  the plugin does not refuse to load.
+- **A host-facing warning for a refused format.** The log line is still the only report for
+  the rate the host chose: there is no editor message for it, and the plugin does not refuse to
+  load. A refused *set* is different since S13: the Modern page's chooser shows the reason in
+  its figure's place (`Phase-4-S13-Modern-Page-and-Set-Chooser.md`), because there the user
+  made the choice.
 - **Any figure for another machine or another rate family.** All of it is arithmetic on this
   project's frame counts, not a measurement of another host's memory accounting.

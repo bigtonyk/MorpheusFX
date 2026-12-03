@@ -74,11 +74,11 @@ neither of these can make.
 
 ## 3. The transition policy (D9)
 
-Two decisions exist today and nothing composes them: `decideMorph()` says parameter morph iff
+Two decisions existed then and nothing composed them: `decideMorph()` says parameter morph iff
 both sets are valid and equal, and `chooseTransitionMode()` says dual-graph crossfade iff the
-budget affords `kDualGraphCostRatio`. `GraphCrossfade` defaults to the dual graph whatever the
-topology says, and nothing in production calls `decideMorph()` at all: the crossfade is a
-prototype whose callers are the checks and the benchmark.
+budget affords `kDualGraphCostRatio`. `GraphCrossfade` defaulted to the dual graph whatever the
+topology said, and nothing in production called `decideMorph()` at all: the crossfade was a
+prototype whose callers were the checks and the benchmark.
 
 The policy, in that order:
 
@@ -92,10 +92,10 @@ transition that needs one graph into a crossfade, and a generous budget cannot m
 shared-structure change pay for two.
 
 S9 first shipped that as `TransitionPlan` and `planTransition()`, composing the two functions.
-Nothing called it - the adapter does not use `GraphCrossfade` at all - so it was removed rather
-than kept as machinery waiting for a caller. The first slice that changes a graph while audio
-runs writes the decision at the call that makes the change, where it can be measured; until
-then this section is the rule and there is no code to drift from it.
+Nothing called it - the adapter did not use `GraphCrossfade` at all - so it was removed rather
+than kept as machinery waiting for a caller. S12b is that caller: the decision now sits at
+`PluginProcessor::adoptGraphFor()`, the call that changes a graph while audio runs
+(`Phase-4-S12-Runtime-Topology-Changes.md`).
 
 This is "hybrid" in the DSP specification's sense (section 5): parameter morphing for shared
 structure, a crossfade only for incompatible structure. It is **not** a partial hybrid that
@@ -157,9 +157,10 @@ The adapter, at the tree this record describes:
 
 ## 6. Not in this slice
 
-- **The transition policy as code.** Section 3 is the rule; nothing plans a topology change in
-  production, so the composition S9 first shipped was removed rather than left waiting for a
-  caller. The slice that changes a graph while audio runs writes it at that call.
+- **The transition policy as code.** Section 3 is the rule. S9's composition was removed rather
+  than left waiting for a caller; S12b wrote the decision at
+  `PluginProcessor::adoptGraphFor()`, the call that changes a graph while audio runs
+  (`Phase-4-S12-Runtime-Topology-Changes.md`).
 - **A partial hybrid transition.** Morphing the shared modules while fading only the ones that
   differ needs a union graph and a per-module bypass, and feedback, the LFO and the filter have
   no level to fade. D9 records it as the next step.
@@ -170,8 +171,9 @@ The adapter, at the tree this record describes:
 - **A curve per end.** The curve and its family are global. A different departure and arrival
   shape is representable - `morphRates()` already recovers two rates from one curve - but it is
   a second surface, and the S is what the curve set needed.
-- **The chooser in the Modern strip.** The strip is A/B parameters; the family is global, so it
-  sits in the morph row. Moving it is part of the editor question the preflight still lists.
+- **A chooser on the Modern page.** The family is global, unlike the A/B parameters, so it
+  stays in the morph row; S13 moved those parameters to their own page and left a global
+  choice where it belongs.
 - **A third family.** Section 2 says what one would have to be able to draw.
 
 ## 7. What the review changed

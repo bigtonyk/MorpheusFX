@@ -156,6 +156,7 @@ Debug row is not a shipping cost.
   wanted.
 - **Another machine.** Every figure is this host at this build, as every earlier phase record's
   numbers are.
-- **A graph-shape cost.** With the structure fixed there is no topology whose cost differs;
-  when a module can be left out (D1's excluded union graph), the ceiling patch becomes a
-  ceiling topology and this slice's shape is what it extends.
+- **A graph-shape cost.** S11 measured a fixed structure, so no topology's cost differed;
+  S12a made a set consequential, so a smaller set allocates less and the ceiling patch is the
+  full set's. A cost that varies with the graph's shape, rather than with the format and the
+  controls, is still not modelled.
