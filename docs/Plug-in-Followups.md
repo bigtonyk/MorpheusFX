@@ -51,6 +51,26 @@ inventing a finer setting would put fiction behind a name that claims to be a sp
 producer's sound. The unblocking step is a small listening pass per pair against the
 reference, recorded in the sheet, not a code change.
 
+### Why the bank's slots are not the program rows
+
+A slot and a row can carry the same preset name and still differ, and that is deliberate. A
+bank slot is the unit's own content: the sixteen panel cells the sheet states for that preset,
+with a verified reading winning where one exists (1A's MIX 1 and ECHO 1 32, 10B's MIX 17), and
+nothing invented on top. `registerIsProvisional` marks the seeded cells and the panel heading
+says `provisional`. A program row is this build's working preset: the sheet's values, then the
+four name-chosen settings, and 1A's dry MIX deliberately ignored because a row that passes the
+input unchanged reads as a fault.
+
+Unifying them would cost the bank its meaning and the rules its checks pin. 1A's ECHO 1 is a
+reading of 32, which plays 28.8 ms at 65 bpm where the name layer says 115.38; 2A's seeded
+echo must not reach a slot at all; and the three sides whose source names a filter - Shadow B,
+Cycloid A and B - play their RESONANCE cell as the cutoff, 386 Hz, which is the only place
+D3's role is audible and would be replaced by a name value. `RegisterCheck` pins all three,
+plus 1B's seeded feedback pair (20/6) and depths (22/32).
+
+So the split stays: the bank is the data, the rows are the presets to play. The guide says so
+where a player meets both.
+
 ## 2. Tracked parameter-driven check
 
 `MorphFXHostCheck` loads the bundle and plays through it, but nothing in the tree asserts that

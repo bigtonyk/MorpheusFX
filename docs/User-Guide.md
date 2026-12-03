@@ -106,6 +106,12 @@ Each panel also has its own **register** chooser and a **Store** button. The reg
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
 current end into the chosen slot; the slots you never stored keep the preset they shipped with.
 
+A slot is not the same thing as a program row. A slot holds the sheet's effect for that preset,
+with a verified reading winning where one exists; a row holds this build's working version,
+including the four name-chosen settings. Selecting Reflexion at Position 1 and loading register
+slot 1B therefore will not sound identical - by design, and `docs/Plug-in-Followups.md` records
+why unifying them would cost the bank its meaning and two reading rules.
+
 The heading over each panel names its end and where that end sits on the morph axis, such as
 `A end (position 0)`. A `, provisional` after it means the end is playing a slot that still
 holds the seed values the build ships rather than verified readings; storing your own effect
