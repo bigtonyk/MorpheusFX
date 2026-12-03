@@ -39,6 +39,9 @@ struct Render
     juce::AudioBuffer<float> audio;
     int latency{0};
     double rms{0.0};
+    // What the instance that made this render listed, so a caller can walk the program list
+    // without loading the bundle again.
+    int programs{0};
 };
 
 /// The parameters a case sets, by the name the host lists. The VST3 wrapper the plugin is
@@ -117,6 +120,7 @@ bool render(const juce::File& bundle, const Settings& settings, int programIndex
     plugin->prepareToPlay(kRate, kBlock);
     plugin->reset();
 
+    out.programs = plugin->getNumPrograms();
     out.audio.setSize(kChannels, kFrames);
     out.audio.clear();
     out.latency = plugin->getLatencySamples();
@@ -206,24 +210,6 @@ bool passes(const char* what, bool condition)
         ++failures;
     }
     return condition;
-}
-
-/// How many programs the plugin lists, or zero if it cannot be loaded: the loop below needs the
-/// count up front, because asking a loaded instance for a program past the end is an error and
-/// not the end of a list.
-int programCount(const juce::File& bundle)
-{
-    juce::AudioPluginFormatManager formats;
-    formats.addDefaultFormats();
-
-    juce::String error;
-    auto plugin = MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, error);
-    if (plugin == nullptr)
-    {
-        std::printf("load failed: %s\n", error.toRawUTF8());
-        return 0;
-    }
-    return plugin->getNumPrograms();
 }
 
 } // namespace
@@ -317,8 +303,9 @@ int main(int argc, char** argv)
     passes("an end's reverb level changes the audio", reverb);
 
     // Every program is rendered, because a program whose row is entirely neutral still has to
-    // reach the parameters: a silent one would mean the pick never arrived.
-    const int listed = programCount(bundle);
+    // reach the parameters: a silent one would mean the pick never arrived. The count comes from
+    // the instance the default render already asked, so the loop adds no load of its own.
+    const int listed = byDefault.programs;
     int rendered = 0;
     int silent = 0;
     for (int index = 0; index < listed; ++index)
