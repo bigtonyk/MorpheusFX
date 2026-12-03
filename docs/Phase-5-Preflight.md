@@ -143,8 +143,9 @@ repository or the relevant files, plus permission to inspect them.**
   off the page - the guidelines' four sample images are byte-identical to the four artwork
   pngs (474 x 443 beside "20 x 18,7 mm"; 481 x 309 and 473 x 311 beside "15 x 10 mm"), and the
   minimums apply to print and screen alike. The twelve files (four designs in three formats)
-  are in place at commit `8bfca19d`, each verified against that commit's blob, and the folder's
-  `README.md` restates the sizes; re-fetch only to take a newer commit.
+  are in place at commit `8bfca19d` - four designs as svg and png, each verified against that
+  commit's blob. The eps originals, 12.4 MB of the set, are fetched only for a print job and
+  are not tracked; the folder's `README.md` restates the sizes and that fetch route.
 - **Toolchain.** The adapter requires CMake 3.22 and C++20; the Debug checks above were built
   and run with the installed MSVC toolchain.
 - **Packaging the licence does not decide.** Installer layout, DLL architecture and

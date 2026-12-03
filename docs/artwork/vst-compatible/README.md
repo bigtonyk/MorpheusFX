@@ -18,11 +18,17 @@ names VST3.
 - `VST_Compatible_Logo_Steinberg_negative.*` - the same for dark backgrounds.
   Minimum 15 x 10 mm.
 
-Each design ships as `.svg`, `.png` and `.eps`. The minimums apply to print and screen alike,
-and the two sizes are not interchangeable. The pairing is measured rather than inferred from
-the page layout: the guidelines' four sample images are byte-identical to the four pngs here,
-the 474 x 443 pair standing beside "20 x 18,7 mm" and the 481 x 309 and 473 x 311 files beside
-"15 x 10 mm".
+Each design is tracked as `.svg` and `.png`, which covers the installer, the product page, the
+documentation and an About box. Steinberg's `.eps` originals - 12.4 MB for the four - are not
+kept: they matter only to a print job, and they re-fetch unaltered from the same commit, as
+`artwork/<name>.eps` under `raw.githubusercontent.com/steinbergmedia/vst3_doc/8bfca19d/`.
+That reproduces the exact bytes; the blobs they had while tracked are still in history at
+`ed3fe15`, so `git hash-object` against `git rev-parse ed3fe15:<path>` is the check.
+
+The minimums apply to print and screen alike, and the two sizes are not interchangeable. The
+pairing is measured rather than inferred from the page layout: the guidelines' four sample
+images are byte-identical to the four pngs here, the 474 x 443 pair standing beside
+"20 x 18,7 mm" and the 481 x 309 and 473 x 311 files beside "15 x 10 mm".
 
 ## Rules that come with them
 
