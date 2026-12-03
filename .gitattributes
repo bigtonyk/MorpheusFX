@@ -1,0 +1,3 @@
+# Brand assets are shipped byte for byte: no newline translation, no text conversion, so the
+# svg files check out exactly as Steinberg published them.
+docs/artwork/** -text
