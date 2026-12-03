@@ -12,6 +12,11 @@ alone, so the core builds and tests without an audio framework.
 ## Requirements
 
 - CMake 3.22 or newer and a C++20 compiler; the build is developed on Windows with MSVC.
+- On Windows the CMake and CTest that come with Visual Studio Build Tools are not on PATH.
+  Run the commands below from a Developer Command Prompt, or put
+  `<BuildTools>\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` on PATH the way
+  `build/all_build.bat` does; the copy there is CMake 4.2.3 and drives the default Visual
+  Studio generator.
 - Network access on the first adapter configure: JUCE 8.0.9 is fetched at a pinned tag, not
   vendored.
 
@@ -21,8 +26,11 @@ The core engine and its tests, without JUCE:
 
     cmake -S . -B build/core
     cmake --build build/core
-    ctest --test-dir build/core --output-on-failure
+    ctest --test-dir build/core -C Debug --output-on-failure
 
+`-C Debug` is not optional: the default generator is Visual Studio, which is
+multi-configuration, so CTest has to be told which configuration to run. `cmake --build`
+picks Debug on its own.
 The plug-in, the standalone application and the console checks (fetches JUCE):
 
     cmake -S adapter -B build/adapter
