@@ -24,8 +24,8 @@ From the top down:
 1. **Program row** - the program box, Import and Export, and the three page buttons
    (Classic, Matrix, Modern).
 2. **Morph row** - Position, Curve, Curve Type and Duration, with Morph to A and Morph to B.
-3. **The working area** - either the two Classic panels (A on the left, B on the right), or
-   the Matrix page, or the Modern page. One of the three is up at a time; the page buttons
+3. **The working area** - either the two Classic panels (A end on the left, B end on the right),
+   or the Matrix page, or the Modern page. One of the three is up at a time; the page buttons
    switch between them, and pressing the button for the page already up returns to Classic.
 
 ## Morphing
@@ -95,9 +95,23 @@ Saving the host project stores everything too, so a reopened session comes back 
 ## Matrix page
 
 The matrix routes the three modulation sources - LFO 1, LFO 2 and the envelope follower - to
-eight destinations per end. Each cell is an amount; edit a cell and the engine routes with it
-immediately. The grid is per end, so A's routing and B's routing can differ and morph with the
-rest of the patch.
+eight destinations per end, named across the top of each block in this order:
+
+| Column | Destination |
+| --- | --- |
+| 1 | LFO Depth |
+| 2 | LFO 2 Depth |
+| 3 | Feedback A |
+| 4 | Feedback B |
+| 5 | Cross Feedback |
+| 6 | Filter Cutoff |
+| 7 | Echo FX |
+| 8 | Mod FX |
+
+They are the same eight the envelope can be pointed at, without None. Each cell is a signed
+percent of its destination's span and 0 means no cell; edit a cell and the engine routes with
+it immediately. The grid is per end, so A's routing and B's routing can differ and morph with
+the rest of the patch.
 
 ## Modern page
 

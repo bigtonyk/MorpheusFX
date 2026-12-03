@@ -6,6 +6,9 @@ complete A/B pair - the two delays and feedbacks, cross feedback, both LFOs, the
 Modern modules - and the engine morphs across it. It builds as a VST3 plug-in and as a
 standalone application.
 
+The [user guide](docs/User-Guide.md) covers installing it, the morph row, every control with its
+range, programs and registers, presets, and what to check when there is no sound.
+
 The DSP is this project's own code: nothing is vendored, and JUCE is fetched for the adapter
 alone, so the core builds and tests without an audio framework.
 
