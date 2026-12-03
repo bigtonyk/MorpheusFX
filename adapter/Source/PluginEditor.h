@@ -159,7 +159,7 @@ private:
     void refreshModuleChooser();
 
     /// @brief Say which end the position plays, or which end a change is heading for while the
-    ///        pair still holds two graphs (S13, check 6).
+    ///        pair is still building or fading one (S13, check 6).
     void refreshLiveEnd();
 
     /// @brief Add or remove one module from one end, if the engine will take the result.

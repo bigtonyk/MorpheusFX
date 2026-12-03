@@ -1150,11 +1150,11 @@ void PluginEditor::refreshLiveEnd()
     // fade from a jump, and the topology comparison is what makes the edit show at the click
     // rather than one block later.
     const MorphFX::GraphCrossfade& graphs = m_processor.getCrossfade();
-    const MorphFX::PreparedGraph* running =
-        graphs.isPrepared() ? graphs.incomingGraph() : nullptr;
-    const bool inFlight =
-        graphs.isPrepared() && (graphs.hasPendingChange() || graphs.isTransitioning() ||
-                                (running != nullptr && running->topology() != at));
+    // release() frees both graphs and clears the fade, so an unprepared pair has no graph to
+    // compare and neither a pending change nor a transition: a null graph covers it.
+    const MorphFX::PreparedGraph* const running = graphs.incomingGraph();
+    const bool inFlight = graphs.hasPendingChange() || graphs.isTransitioning() ||
+                          (running != nullptr && running->topology() != at);
 
     const juce::String end = (at == morph.getTopologyB() && !sameSets) ? "B" : "A";
     const juce::String text = inFlight ? "Changing to " + end
