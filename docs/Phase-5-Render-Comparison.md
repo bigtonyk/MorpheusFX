@@ -1,0 +1,149 @@
+# Phase 5 render comparison: the VST3 reference and its tolerance
+
+Phase 5 task 11 compares VST3 and HaloLoop output for an identical engine state and input. The
+HaloLoop half needs HaloLoop's source, which this repository does not contain (section 3 of
+`Phase-5-Preflight.md`). This records the half that does not: a deterministic render from the
+built VST3, the files a candidate needs, the conditions the comparison holds fixed, and the
+tolerance a candidate is measured against. It assumes nothing about HaloLoop's callback,
+buffers, block size, effect chain or interop, and it changes no engine or adapter code.
+
+Recorded 2026-12-03 on the tree at `f618ff2` with this check added, on the same Debug build as
+the other checks.
+
+## 1. What was added
+
+`adapter/Tests/RenderCheck.cpp`, built as the `MorphFXRenderCheck` console target. It loads the
+built VST3 the way `MorphFXHostCheck` does, renders one fixed state with one fixed input, and
+writes three files:
+
+| File | What it is |
+| --- | --- |
+| `morphfx-render-state.json` | the state, as a preset document (schema 9) |
+| `morphfx-render-input.wav` | the input, float32, 48 kHz, stereo |
+| `morphfx-render-vst3.wav` | the reference output, the same format |
+
+The command is:
+
+```
+MorphFXRenderCheck <path to MorphFX.vst3> <output directory> [candidate.wav]
+```
+
+Without a candidate the check renders, verifies itself and writes the three files. With one it
+also measures that file against the render just made - a fresh render rather than a stored
+reference, so a candidate is never compared with a different build's output by accident. The
+exit status is 0 when every field of its `RESULT` line is ok (and a candidate is within
+tolerance), 1 for a failed check, and 2 for a bad path or usage.
+
+Three things are measured on every run, because the comparison rests on them:
+
+- The state arrived. The plugin is given the state wrapped the way a host stores it, and the
+  render with it must differ from the same binary's render at its own defaults. The default
+  render is this check's guard only; a candidate is compared with the reference.
+- The render is deterministic. Two independent loads of the binary, given the same state and
+  input, are compared sample by sample and must be identical.
+- The render is processed. The output must be finite, non-silent, and different from the input.
+
+At this tree:
+
+| Measurement | Value |
+| --- | --- |
+| state | 2290 bytes, document 2028 chars |
+| latency | 0 samples |
+| output | peak 0.127478 (-17.9 dBFS), rms 0.016786 (-35.5 dBFS) |
+| two loads, same state and input | identical |
+| the reference compared with itself | peak 0.000000, rms 0.000000, exit 0 |
+| the input compared as a candidate | peak 0.500000, rms 0.026254, exit 1 |
+
+The last two rows are the comparison checked in both directions: it passes a copy of the
+reference and refuses a file that is not it.
+
+## 2. The conditions
+
+A candidate is the same test only if it holds all of these.
+
+| Condition | Value |
+| --- | --- |
+| Sample rate | 48000 Hz |
+| Block size | 512 frames, 282 whole blocks |
+| Length | 144384 frames (3.008 s), no short final block |
+| Channels | 2, stereo |
+| State | the document this run writes, applied to a fresh engine |
+| Start | the engine cleared (the adapter's `reset()`) immediately before frame 0 |
+| Latency | 0 samples; the shifter is at level 0 at both ends, so nothing is aligned |
+| Tempo | the adapter's 65 bpm default: no playhead, so no division is re-resolved |
+| MIDI, automation, bypass | none |
+| Morph | position 0.5, curve 0.5, 500 ms, Power family, set once and never moved |
+
+## 3. The input
+
+One impulse of 0.5 on both channels at frame 0, then 250 ms of 0.1 sine - 1 kHz left and
+1.5 kHz right, so a difference between the channels is visible - then silence to the end. The
+impulse and the burst reach the delays, the feedback loop, the filter and the envelope; the
+silence lets the tail and the envelope's release happen inside the render. It is written to
+`morphfx-render-input.wav` rather than left as a formula, so a candidate's input is the same
+file rather than the same description.
+
+## 4. The state
+
+The document is both what the reference plays and what a candidate applies: the reference is
+not given a second, host-only state. Both ends name every Classic program parameter - the
+table is `kSettings` in the check, and the JSON is the record of what the parameters actually
+hold, after their own quantisation - and the Modern ids stay at their defaults, which is what
+leaves the tap, the reverb and the shifter out of the signal path and the latency at zero.
+
+The state engages both delay lines, self and cross feedback, the shared filter, the envelope
+aimed at the cutoff, both LFOs, and a morph between two different ends. The document also
+carries the matrix and the module sets, so a candidate needs nothing but the file. The adapter's
+project state also carries the user register bank and the program index; neither reaches the
+signal path for a pair that comes from no slot, so neither is part of this render.
+
+## 5. The tolerance
+
+A candidate passes when, over the whole render and every channel:
+
+| Metric | Bound | In dBFS |
+| --- | --- | --- |
+| Peak absolute difference | 1e-5 | -100 |
+| RMS difference | 1e-6 | -120 |
+| Non-finite samples | none | - |
+
+Both sides run the same core, so a difference can only come from how the same arithmetic was
+evaluated - an FMA contraction, or a different association - and every gain in the reference is
+below 0.9, so such a difference cannot grow without bound through the feedback. The bounds are
+chosen on that reasoning rather than measured against another implementation; what this half can
+measure is the floor, and two loads of one binary differ by exactly zero here. Every run prints
+the figures it measured, so a near miss is visible before it becomes a failure.
+
+## 6. What the tolerance does not cover
+
+- The pitch shifter at level 0 is a bypass. A pitched render carries latency L and needs an
+  alignment rule on both sides, so it is not part of this comparison.
+- The tap and the reverb are at their off defaults, so neither is compared.
+- The block cadence. Coefficient refreshes and parameter smoothing are per block, so a
+  candidate rendered at another block size is a different test, not a failing one.
+- Sample rate. Another rate rebuilds every coefficient; the reference is 48 kHz only.
+- Anything outside the plugin: host gain, resampling, dither, an integer file format, or a live
+  device path. ASIO is task 12, and this render is offline.
+- Automation, state recall and preset interchange. The other checks own those; this compares one
+  fixed state.
+
+## 7. The HaloLoop half
+
+When HaloLoop's source is available (section 3 of `Phase-5-Preflight.md`), a candidate is:
+
+1. apply `morphfx-render-state.json` through HaloLoop's own path into a fresh engine;
+2. clear that engine the way the adapter's `reset()` does;
+3. render `morphfx-render-input.wav` offline at 48 kHz stereo in 512-frame blocks;
+4. write the result as a float32 48 kHz stereo WAV of the same length;
+5. run `MorphFXRenderCheck` with that file as the candidate.
+
+Nothing here fixes HaloLoop's callback, buffer ownership, threading or interop; those come from
+that review.
+
+## 8. What this settles
+
+- The host-free half of task 11 exists and is reproducible: a state, an input, a reference and a
+  tolerance, all produced by the shipped binary.
+- The comparison itself has not been made. No HaloLoop render has been measured against this
+  reference, so task 11 is open and its acceptance criterion - that the two outputs match within
+  a defined tolerance - is not met by this document.

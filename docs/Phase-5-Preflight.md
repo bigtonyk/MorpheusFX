@@ -69,6 +69,10 @@ repository or the relevant files, plus permission to inspect them.**
   it is not closed either: MIDI is declared off, no check exercises the standalone, and the
   only DAW verification on record is Phase 2's REAPER run, which predates the Phase 4
   surface.
+- The host-free half of task 11 is built: `MorphFXRenderCheck` renders one fixed state
+  through the built VST3 and measures another renderer's file against a stated tolerance
+  (`Phase-5-Render-Comparison.md`). No HaloLoop render has been compared, and the
+  HaloLoop half is still blocked at section 3.
 - No ABI version, handle representation, buffer ownership rule, threading contract or
   deployment layout is fixed here. Fixing one before the review would be inventing the host.
 - The next implementable slice is the native boundary, and it starts only after section 3 is

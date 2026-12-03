@@ -223,3 +223,33 @@ target_link_libraries(MorphFXPresetCheck PRIVATE
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+# Render check (Phase 5 task 11's host-free half): renders one fixed state through the built
+# VST3 with one fixed input, writes both, and can measure another renderer's output against the
+# stated tolerance. It loads the plugin the way a host does, so the reference is the shipped
+# binary's output rather than a linked copy of the processor's.
+juce_add_console_app(MorphFXRenderCheck PRODUCT_NAME "MorphFXRenderCheck")
+
+target_sources(MorphFXRenderCheck PRIVATE
+    Tests/RenderCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
+
+target_include_directories(MorphFXRenderCheck PRIVATE Source)
+
+target_compile_definitions(MorphFXRenderCheck PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    # Instantiation completes on the message thread, which a console app has to run itself.
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(MorphFXRenderCheck PRIVATE
+    MorphFXCore
+    MorphFXPresetSeeds
+    juce::juce_audio_formats
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
