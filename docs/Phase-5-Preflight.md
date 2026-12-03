@@ -98,6 +98,11 @@ repository or the relevant files, plus permission to inspect them.**
   The credits text now exists as `Distribution-Credits.txt`, beside the AGPLv3 and GPLv3
   texts it names, `LICENSE-AGPL-3.0.txt` and `LICENSE-GPL-3.0.txt`: it carries the SDK's
   BSD notice, the trademark sentence and the JUCE notice.
+  The source offer stays generic: on 2026-12-03 the remote answered 404 to anonymous web and
+  API requests and 401 to an anonymous fetch, while an authenticated fetch succeeded, so the
+  repository is private and its URL would be a dead link in the credits. Distribution has to
+  offer the source another way - a source archive with the release, or the repository made
+  public first.
   The logotypes are not in the pinned tree: the guidelines locate them at
   `VST3_SDK/vst3_doc/artwork`, and JUCE 8.0.9 ships no `vst3_doc`, no artwork and no VST image
   anywhere, so they have to come from Steinberg's SDK download or developer portal before any
