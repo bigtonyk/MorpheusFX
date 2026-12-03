@@ -105,6 +105,16 @@ repository or the relevant files, plus permission to inspect them.**
   repository is private and its URL would be a dead link in the credits. Distribution has to
   offer the source another way - a source archive with the release, or the repository made
   public first.
+  The remote's default branch is not the one this work is on. `ls-remote --symref origin HEAD`
+  answers `ref: refs/heads/main`, and `main` is one orphan commit, "Initial commit" of
+  2026-11-25, sharing no ancestor with `master`; `master` was pushed on 2026-12-03 and sits 99
+  commits past the previous tip `f442343`. A public view of the repository, and every clone
+  that does not name a branch, would therefore open on that empty commit instead of the
+  project. Changing it is not a git operation: it is GitHub's Settings > Branches, `gh repo
+  edit --default-branch master`, or the repository's `default_branch` field over the REST API,
+  and it needs admin on the repository. `main` can be deleted only after the switch, since
+  GitHub refuses to remove a default branch, and its one commit would then be reachable by
+  hash alone.
   The logotypes are not in the pinned tree - JUCE 8.0.9 ships no `vst3_doc` and no VST image
   anywhere - so they have to be fetched before any surface uses the name; the next bullet has
   the source, the folder and the sizes.
