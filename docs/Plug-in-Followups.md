@@ -36,13 +36,15 @@ register slot: a program row made from it would pass the input unchanged at Posi
 `presetEffect()` gives a row the sheet's mix where a verified cell would silence that end.
 
 Four settings per row are set from the name instead of the sheet (`kNamedSettings`): the two
-echo times, the feedback pair through `feedbackGains()`, the LFO depth and the cutoff. That is
-where the sheet has nothing to give - its ECHO columns are unread, and its feedback and cutoff
-cells are empty for most rows - so without it the sixteen were one broad setting with sixteen
-names. They are interpretation: "Maze" and "Fractal" argue for long self-similar tails and
-"Shadow" for a dark filter, while "Bleen" and "Cycloid" argue nothing and their entries are
-middling on purpose. Pair 1's echo times are the values its divisions resolve to at 65 bpm,
-because that row carries the tempo path and overwrites anything the table says.
+echo times, the feedback pair through `feedbackGains()`, the LFO depth and the cutoff, with a
+separate set for each end so the two versions of a preset differ and the morph has somewhere
+to travel. That is where the sheet has nothing to give - its ECHO columns are unread, and its
+feedback and cutoff cells are empty for most rows - so without it the sixteen were one broad
+setting with sixteen names. They are interpretation: "Maze" and "Fractal" argue for long
+self-similar tails and "Shadow" for a dark filter, while "Bleen" and "Cycloid" argue nothing
+and their entries are middling on purpose. Pair 1's echo times are the values its divisions
+resolve to at 65 bpm, because that row carries the tempo path and overwrites anything the
+table says.
 
 Still blocked for accuracy: the dumps the values would come from have not been verified, so
 inventing a finer setting would put fiction behind a name that claims to be a specific

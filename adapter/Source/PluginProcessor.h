@@ -335,19 +335,26 @@ public:
     };
     static MorphTiming morphTiming(int rateA, int rateB);
 
-    /// @brief One row of the name-derived settings the program list lays over the preset sheet:
-    ///        the six numbers a preset's name argues for - its two echo times, its feedback
-    ///        pair, its modulation depth and its cutoff. Everything else in a row comes from
-    ///        the sheet.
-    struct NamedProgramSettings
+    /// @brief One end's name-derived settings: the six numbers a preset's name argues for -
+    ///        its two echo times, its feedback pair, its modulation depth and its cutoff. Each
+    ///        preset has one of these for each of its two versions, so a row's ends differ.
+    struct NamedSideSettings
     {
-        juce::String name;
         float delayAMs{0.0f};
         float delayBMs{0.0f};
         int feedback1{1};
         int feedback2{1};
         float depthMs{0.0f};
         float cutoffHz{0.0f};
+    };
+
+    /// @brief The name-derived settings for a whole row, one per version. Everything else in
+    ///        a row - mix, path levels, resonance, rates, envelope - comes from the sheet.
+    struct NamedProgramSettings
+    {
+        juce::String name;
+        NamedSideSettings a;
+        NamedSideSettings b;
     };
 
     /// @brief The named settings for the program row called `programName`, false when no row

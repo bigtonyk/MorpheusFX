@@ -1453,16 +1453,16 @@ int main(int argc, char** argv)
             captureWindow(into);
         };
         // The harness plays a 0.1 sine, and at that level the follower stays nearly shut: this
-        // row's envelope then moves the audio by 0.0015. Half amplitude - a level a player
-        // actually uses, and still peaking at 0.20 here - opens it, and the movement follows
-        // the probe: 0.0015 at 1x, 0.0085 at 3x, 0.0161 at 5x, with null and repeat at 0
-        // throughout. That is the signature of a follower and of nothing else, so the case
-        // measures at 1x and 5x and asserts both the movement and its growth.
+        // row's envelope then moves the audio by 0.0007. Ten times that - a hot but legal 1.0,
+        // still well below full scale here - opens it, and the movement follows the probe:
+        // 0.0007 at 1x, 0.0133 at 8x, 0.0150 at 10x, with null and repeat at 0 throughout.
+        // That is the signature of a follower and of nothing else, so the case measures at 1x
+        // and 10x and asserts both the movement and its growth.
         float shadowQuiet = 0.0f;
         float shadowMoved = 0.0f;
         float shadowNullDrift = 0.0f;
         float shadowRepeat = 0.0f;
-        for (const float gain : {1.0f, 5.0f})
+        for (const float gain : {1.0f, 10.0f})
         {
             juce::AudioBuffer<float> held(input);
             input.applyGain(gain);

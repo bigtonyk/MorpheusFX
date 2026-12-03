@@ -211,11 +211,14 @@ int main()
             }
 
             processor.setCurrentProgram(program);
-            const PluginProcessor::FeedbackGains gains =
-                PluginProcessor::feedbackGains(expected.feedback1, expected.feedback2);
             bool rowMatches = true;
+            float endsApart = 0.0f;
             for (const char side : {'a', 'b'})
             {
+                const PluginProcessor::NamedSideSettings& wanted =
+                    side == 'a' ? expected.a : expected.b;
+                const PluginProcessor::FeedbackGains gains =
+                    PluginProcessor::feedbackGains(wanted.feedback1, wanted.feedback2);
                 const float delays[2] = {
                     sideValue(MorphFX::ParameterId::DelayTimeAMs, side),
                     sideValue(MorphFX::ParameterId::DelayTimeBMs, side)};
@@ -228,13 +231,27 @@ int main()
 
                 // A delay takes 0.01 ms because Pair 1's 115.38462 arrives as the division's
                 // own float at 65 bpm; the gains are written from the same call, so 1e-6.
-                rowMatches = rowMatches && near(delays[0], expected.delayAMs, 0.01f) &&
-                             near(delays[1], expected.delayBMs, 0.01f) &&
+                rowMatches = rowMatches && near(delays[0], wanted.delayAMs, 0.01f) &&
+                             near(delays[1], wanted.delayBMs, 0.01f) &&
                              near(gainsPlayed[0], gains.self, 1.0e-6f) &&
                              near(gainsPlayed[1], gains.self, 1.0e-6f) &&
                              near(gainsPlayed[2], gains.cross, 1.0e-6f) &&
-                             near(depth, expected.depthMs, 1.0e-3f) &&
-                             near(cutoff, expected.cutoffHz, 0.5f);
+                             near(depth, wanted.depthMs, 1.0e-3f) &&
+                             near(cutoff, wanted.cutoffHz, 0.5f);
+            }
+
+            // A row whose two versions agreed on all four settings would be one effect with a
+            // morph that has nothing to travel over, which is what this row set is for.
+            const int feedbackSteps = std::abs(expected.a.feedback1 - expected.b.feedback1) +
+                                      std::abs(expected.a.feedback2 - expected.b.feedback2);
+            endsApart = std::abs(expected.a.delayAMs - expected.b.delayAMs) +
+                        std::abs(expected.a.delayBMs - expected.b.delayBMs) +
+                        std::abs(expected.a.depthMs - expected.b.depthMs) +
+                        std::abs(expected.a.cutoffHz - expected.b.cutoffHz) +
+                        static_cast<float>(feedbackSteps);
+            if (!(endsApart > 0.0f))
+            {
+                rowMatches = false;
             }
 
             if (rowMatches)

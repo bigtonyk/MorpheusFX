@@ -95,10 +95,12 @@ seeds, not a dump from a Vortex, so they are a starting point to edit rather tha
 about the original. Four settings in each row are chosen from the preset's name rather than
 the sheet - the two echo times, the feedback pair, the modulation depth and the filter
 cutoff - because the sheet states nothing usable for them; the rest, including mix, path
-levels and resonance, comes from the sheet. The one verified reading in the sheet -
-Reflexion's fully dry A mix - stays with the register slot it was read from, because a
-factory row that passed the input unchanged would look like a fault. Later readings will
-replace the rows and the bank.
+levels and resonance, comes from the sheet. Those four are set per end, so a row's B version
+is the same effect a step further along its name's axis - longer, darker, more modulated,
+with the delay lines exchanged - and moving Position travels between the two. The one
+verified reading in the sheet - Reflexion's fully dry A mix - stays with the register slot
+it was read from, because a factory row that passed the input unchanged would look like a
+fault. Later readings will replace the rows and the bank.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
