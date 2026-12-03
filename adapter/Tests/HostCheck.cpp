@@ -10,6 +10,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
 
+#include "CheckSupport.h"
 #include "Parameter.h"
 #include "PluginProcessor.h"
 
@@ -27,72 +28,20 @@ namespace {
 constexpr double kSampleRate = 48000.0;
 constexpr int kBlockSize = 512;
 
+/// The shared loader, plus the line this check has always printed: which type it found.
 std::unique_ptr<juce::AudioPluginInstance> instantiate(juce::AudioPluginFormatManager& formats,
                                                        const juce::File& bundle,
                                                        juce::String& error)
 {
-    juce::VST3PluginFormat vst3;
-    juce::OwnedArray<juce::PluginDescription> types;
-    vst3.findAllTypesForFile(types, bundle.getFullPathName());
-
-    if (types.isEmpty())
+    std::unique_ptr<juce::AudioPluginInstance> instance =
+        MorphFXChecks::instantiate(formats, bundle, kSampleRate, kBlockSize, error);
+    if (instance != nullptr)
     {
-        error = "no plugin types found in " + bundle.getFullPathName();
-        return nullptr;
+        const juce::PluginDescription description = instance->getPluginDescription();
+        std::printf("found: %s (%s)\n", description.name.toRawUTF8(),
+                    description.pluginFormatName.toRawUTF8());
     }
-
-    std::printf("found: %s (%s)\n", types[0]->name.toRawUTF8(),
-                types[0]->pluginFormatName.toRawUTF8());
-
-    std::unique_ptr<juce::AudioPluginInstance> instance;
-    juce::WaitableEvent finished;
-
-    formats.createPluginInstanceAsync(
-        *types[0], kSampleRate, kBlockSize,
-        [&instance, &error, &finished](std::unique_ptr<juce::AudioPluginInstance> created,
-                                       const juce::String& failure) {
-            instance = std::move(created);
-            error = failure;
-            finished.signal();
-        });
-
-    // The async instantiation posts its callback to the message thread, so the
-    // message loop has to run while waiting - a console app has no event loop of
-    // its own.
-    bool completed = false;
-    for (int waited = 0; waited < 30000 && !completed; waited += 10)
-    {
-        completed = finished.wait(10);
-        if (!completed)
-        {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
-        }
-    }
-
-    if (!completed)
-    {
-        error = "instantiation timed out";
-        return nullptr;
-    }
-
     return instance;
-}
-
-void dumpParameters(juce::AudioProcessor& processor)
-{
-    for (auto* parameter : processor.getParameters())
-    {
-        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
-        {
-            std::printf("  parameter id=\"%s\" name=\"%s\"\n", withId->paramID.toRawUTF8(),
-                        withId->getName(64).toRawUTF8());
-        }
-        else
-        {
-            std::printf("  parameter (no id) name=\"%s\"\n",
-                        parameter->getName(64).toRawUTF8());
-        }
-    }
 }
 
 // Hosted parameters are matched by id first and by name second: a host wrapper is
@@ -121,6 +70,23 @@ juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& processor,
         }
     }
     return byName;
+}
+
+void dumpParameters(juce::AudioProcessor& processor)
+{
+    for (auto* parameter : processor.getParameters())
+    {
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
+        {
+            std::printf("  parameter id=\"%s\" name=\"%s\"\n", withId->paramID.toRawUTF8(),
+                        withId->getName(64).toRawUTF8());
+        }
+        else
+        {
+            std::printf("  parameter (no id) name=\"%s\"\n",
+                        parameter->getName(64).toRawUTF8());
+        }
+    }
 }
 
 /// The plugin's own state, unwrapped from the VST3 host envelope. A hosted VST3 stores
@@ -261,7 +227,8 @@ int main(int argc, char** argv)
     formats.addDefaultFormats();
 
     juce::String error;
-    std::unique_ptr<juce::AudioPluginInstance> plugin = instantiate(formats, bundle, error);
+    std::unique_ptr<juce::AudioPluginInstance> plugin =
+        instantiate(formats, bundle, error);
     if (plugin == nullptr)
     {
         std::printf("LOAD FAILED: %s\n", error.toRawUTF8());

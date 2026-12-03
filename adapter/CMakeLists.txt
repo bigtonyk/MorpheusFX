@@ -197,6 +197,10 @@ if(MORPHFX_LISTENING_RIG)
 
     target_sources(MorphFXShiftCompare PRIVATE Tools/ShiftCompare.cpp)
 
+    # The float WAV helpers it shares with the console checks live beside them.
+    target_include_directories(MorphFXShiftCompare PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Tests)
+
     target_compile_definitions(MorphFXShiftCompare PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0)

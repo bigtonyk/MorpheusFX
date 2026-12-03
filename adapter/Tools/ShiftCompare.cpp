@@ -7,11 +7,12 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include "CheckSupport.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <memory>
 #include <vector>
 
 // Phase 4 S6's last open item: D5 asks whether the in-house shifter holds up against
@@ -31,74 +32,11 @@ namespace {
 /// describe, and this is the set docs/Phase-4-S6-Listening.md §4 asks about.
 constexpr float kSettings[] = {-12.0f, -7.0f, -3.0f, 0.0f, 3.0f, 7.0f, 12.0f};
 
-struct Audio
-{
-    juce::AudioBuffer<float> samples;
-    double sampleRate = 48000.0;
-
-    int channels() const { return samples.getNumChannels(); }
-    int frames() const { return samples.getNumSamples(); }
-};
-
 /// @brief The file name fragment for a setting: "+12", "0", "-3".
 juce::String settingName(float semitones)
 {
     const int rounded = static_cast<int>(std::lround(semitones));
     return (rounded > 0 ? "+" : "") + juce::String(rounded);
-}
-
-bool readWav(const juce::File& file, Audio& audio)
-{
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-
-    if (reader == nullptr)
-    {
-        std::printf("cannot read %s\n", file.getFullPathName().toRawUTF8());
-        return false;
-    }
-
-    const int channels = juce::jlimit(1, 2, static_cast<int>(reader->numChannels));
-    audio.sampleRate = reader->sampleRate;
-    audio.samples.setSize(channels, static_cast<int>(reader->lengthInSamples));
-    reader->read(&audio.samples, 0, audio.frames(), 0, true, true);
-
-    if (static_cast<int>(reader->numChannels) > channels)
-    {
-        std::printf("note: %s has %d channels, the first %d are used\n",
-                    file.getFileName().toRawUTF8(), static_cast<int>(reader->numChannels),
-                    channels);
-    }
-    return true;
-}
-
-bool writeWav(const juce::File& file, const juce::AudioBuffer<float>& audio, double sampleRate)
-{
-    // 32-bit float: the renders are compared by ear, and nothing in the comparison should be the
-    // file format's rounding.
-    juce::WavAudioFormat format;
-    const auto options = juce::AudioFormatWriterOptions{}
-                             .withSampleRate(sampleRate)
-                             .withNumChannels(audio.getNumChannels())
-                             .withBitsPerSample(32)
-                             .withSampleFormat(
-                                 juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
-
-    // createOutputStream() truncates an existing file and returns null where the directory is not
-    // writable, so the writer's own null check covers both.
-    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
-    std::unique_ptr<juce::AudioFormatWriter> writer = format.createWriterFor(stream, options);
-
-    if (writer == nullptr)
-    {
-        std::printf("cannot write %s\n", file.getFullPathName().toRawUTF8());
-        return false;
-    }
-
-    const bool written = writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples());
-    writer.reset();  // close and flush before anyone reads the file back
-    return written;
 }
 
 /// @brief RMS over the middle of the file: the ends are where an aligned renderer is still
@@ -142,41 +80,41 @@ float gainToMatch(const juce::AudioBuffer<float>& audio, float targetRms)
 /// Its output carries the module's `L` of latency, so the first `L` frames are dropped and the end
 /// padded to the dry file's length: the two files then start on the same sample of the material
 /// and run the same length, which is what lets a player switch between them mid-file.
-juce::AudioBuffer<float> renderInHouse(const Audio& dry, float semitones)
+juce::AudioBuffer<float> renderInHouse(const MorphFXChecks::WavData& dry, float semitones)
 {
     MorphFX::PitchShifter shifter;
-    shifter.initialize(static_cast<int>(dry.sampleRate), dry.channels());
+    shifter.initialize(static_cast<int>(dry.sampleRate), dry.audio.getNumChannels());
     shifter.setSemitones(semitones);
     shifter.setLevel(1.0f);
 
-    juce::AudioBuffer<float> rendered(dry.channels(), dry.frames());
+    juce::AudioBuffer<float> rendered(dry.audio.getNumChannels(), dry.audio.getNumSamples());
     rendered.clear();
 
     std::array<float, 2> input{};
     std::array<float, 2> shifted{};
     std::array<float, 2> delayedDry{};
 
-    for (int frame = 0; frame < dry.frames(); ++frame)
+    for (int frame = 0; frame < dry.audio.getNumSamples(); ++frame)
     {
-        for (int channel = 0; channel < dry.channels(); ++channel)
+        for (int channel = 0; channel < dry.audio.getNumChannels(); ++channel)
         {
-            input[static_cast<std::size_t>(channel)] = dry.samples.getSample(channel, frame);
+            input[static_cast<std::size_t>(channel)] = dry.audio.getSample(channel, frame);
         }
 
         shifter.processFrame(input.data(), shifted.data(), delayedDry.data());
 
-        for (int channel = 0; channel < dry.channels(); ++channel)
+        for (int channel = 0; channel < dry.audio.getNumChannels(); ++channel)
         {
             rendered.setSample(channel, frame, shifted[static_cast<std::size_t>(channel)]);
         }
     }
 
-    const int latency = juce::jmin(shifter.getLatencySamples(), dry.frames());
-    juce::AudioBuffer<float> aligned(dry.channels(), dry.frames());
+    const int latency = juce::jmin(shifter.getLatencySamples(), dry.audio.getNumSamples());
+    juce::AudioBuffer<float> aligned(dry.audio.getNumChannels(), dry.audio.getNumSamples());
     aligned.clear();
-    for (int channel = 0; channel < dry.channels(); ++channel)
+    for (int channel = 0; channel < dry.audio.getNumChannels(); ++channel)
     {
-        aligned.copyFrom(channel, 0, rendered, channel, latency, dry.frames() - latency);
+        aligned.copyFrom(channel, 0, rendered, channel, latency, dry.audio.getNumSamples() - latency);
     }
     return aligned;
 }
@@ -188,13 +126,13 @@ juce::AudioBuffer<float> renderInHouse(const Audio& dry, float semitones)
 /// is aligned to the dry file by construction and nothing is trimmed off it. The run then stops
 /// one interval before the end, and flush() writes that interval without clicks. Equal input and
 /// output counts are what make this a transpose rather than a time-stretch.
-juce::AudioBuffer<float> renderChallenger(const Audio& dry, float semitones)
+juce::AudioBuffer<float> renderChallenger(const MorphFXChecks::WavData& dry, float semitones)
 {
     signalsmith::stretch::SignalsmithStretch<float> stretch;
-    stretch.presetDefault(dry.channels(), static_cast<float>(dry.sampleRate));
+    stretch.presetDefault(dry.audio.getNumChannels(), static_cast<float>(dry.sampleRate));
     stretch.setTransposeSemitones(semitones);
 
-    const int frames = dry.frames();
+    const int frames = dry.audio.getNumSamples();
     const int interval = stretch.intervalSamples();
     const int seekLength = stretch.outputSeekLength(1.0);
     const int outputIndex = juce::jmax(0, frames - interval);
@@ -203,15 +141,15 @@ juce::AudioBuffer<float> renderChallenger(const Audio& dry, float semitones)
 
     // Zero-padded past the file, which is what the recipe asks for: the run reads a little beyond
     // the end, and the last interval is silence by design.
-    std::vector<float> input(static_cast<std::size_t>(inputFrames) * dry.channels(), 0.0f);
-    for (int channel = 0; channel < dry.channels(); ++channel)
+    std::vector<float> input(static_cast<std::size_t>(inputFrames) * dry.audio.getNumChannels(), 0.0f);
+    for (int channel = 0; channel < dry.audio.getNumChannels(); ++channel)
     {
-        std::copy(dry.samples.getReadPointer(channel),
-                  dry.samples.getReadPointer(channel) + frames,
+        std::copy(dry.audio.getReadPointer(channel),
+                  dry.audio.getReadPointer(channel) + frames,
                   input.begin() + static_cast<std::ptrdiff_t>(channel) * inputFrames);
     }
 
-    juce::AudioBuffer<float> output(dry.channels(), frames);
+    juce::AudioBuffer<float> output(dry.audio.getNumChannels(), frames);
     output.clear();
 
     // The library takes a pointer per channel, so each stage needs its own view of the buffers.
@@ -219,7 +157,7 @@ juce::AudioBuffer<float> renderChallenger(const Audio& dry, float semitones)
     std::array<float*, 2> process{};
     std::array<float*, 2> write{};
     std::array<float*, 2> flush{};
-    for (int channel = 0; channel < dry.channels(); ++channel)
+    for (int channel = 0; channel < dry.audio.getNumChannels(); ++channel)
     {
         const auto index = static_cast<std::size_t>(channel);
         seek[index] = input.data() + static_cast<std::ptrdiff_t>(channel) * inputFrames;
@@ -285,11 +223,22 @@ int main(int argc, char* argv[])
         }
     }
 
-    Audio dry;
-    if (dryFile == juce::File() || !readWav(dryFile, dry))
+    juce::String error;
+    MorphFXChecks::WavData dry;
+    if (dryFile == juce::File() || !MorphFXChecks::readWav(dryFile, dry, error))
     {
+        if (error.isNotEmpty())
+        {
+            std::printf("%s\n", error.toRawUTF8());
+        }
         printUsage();
         return 2;
+    }
+    if (dry.channels > dry.audio.getNumChannels())
+    {
+        std::printf("note: %s has %d channels, the first %d are used\n",
+                    dryFile.getFileName().toRawUTF8(), dry.channels,
+                    dry.audio.getNumChannels());
     }
 
     if (outputDirectory == juce::File())
@@ -313,14 +262,17 @@ int main(int argc, char* argv[])
     }
 
     // The material itself, so a render can always be traced back to what went in.
-    if (!writeWav(outputDirectory.getChildFile("input.wav"), dry.samples, dry.sampleRate))
+    if (!MorphFXChecks::writeWav(outputDirectory.getChildFile("input.wav"), dry.audio,
+                                 dry.sampleRate, error))
     {
+        std::printf("%s\n", error.toRawUTF8());
         return 1;
     }
 
-    const float dryRms = middleRms(dry.samples);
+    const float dryRms = middleRms(dry.audio);
     std::printf("input: %s, %d frames, %d channels, %g Hz, middle RMS %.4f\n",
-                dryFile.getFileName().toRawUTF8(), dry.frames(), dry.channels(), dry.sampleRate,
+                dryFile.getFileName().toRawUTF8(), dry.audio.getNumSamples(),
+                dry.audio.getNumChannels(), dry.sampleRate,
                 static_cast<double>(dryRms));
     std::printf("output: %s\n\n", outputDirectory.getFullPathName().toRawUTF8());
 
@@ -342,11 +294,13 @@ int main(int argc, char* argv[])
         // Both are the dry file's length, so the two files differ only in what was done to them: a
         // length difference is visible in a player and reads as an artefact of its own.
         const bool written =
-            writeWav(abDirectory.getChildFile("inhouse_" + name + "st.wav"), inHouse, dry.sampleRate) &&
-            writeWav(abDirectory.getChildFile("signalsmith_" + name + "st.wav"), challenger,
-                     dry.sampleRate);
+            MorphFXChecks::writeWav(abDirectory.getChildFile("inhouse_" + name + "st.wav"),
+                                    inHouse, dry.sampleRate, error) &&
+            MorphFXChecks::writeWav(abDirectory.getChildFile("signalsmith_" + name + "st.wav"),
+                                    challenger, dry.sampleRate, error);
         if (!written)
         {
+            std::printf("%s\n", error.toRawUTF8());
             return 1;
         }
 
@@ -361,12 +315,15 @@ int main(int argc, char* argv[])
             const bool challengerIsA = random.nextBool();
             const juce::String prefix = "pair" + juce::String(pair).paddedLeft('0', 2);
             const bool blindWritten =
-                writeWav(blindDirectory.getChildFile(prefix + "_A.wav"),
-                         challengerIsA ? challenger : inHouse, dry.sampleRate) &&
-                writeWav(blindDirectory.getChildFile(prefix + "_B.wav"),
-                         challengerIsA ? inHouse : challenger, dry.sampleRate);
+                MorphFXChecks::writeWav(blindDirectory.getChildFile(prefix + "_A.wav"),
+                                        challengerIsA ? challenger : inHouse, dry.sampleRate,
+                                        error) &&
+                MorphFXChecks::writeWav(blindDirectory.getChildFile(prefix + "_B.wav"),
+                                        challengerIsA ? inHouse : challenger, dry.sampleRate,
+                                        error);
             if (!blindWritten)
             {
+                std::printf("%s\n", error.toRawUTF8());
                 return 1;
             }
             // The same label the labelled files carry, so a pair can be looked up by name.

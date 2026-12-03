@@ -15,6 +15,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
 
+#include "CheckSupport.h"
 #include "Parameter.h"
 #include "PluginProcessor.h"
 
@@ -90,25 +91,6 @@ static_assert(std::size(kSettings) == PluginProcessor::kProgramParameterCount,
 double dbfs(double gain)
 {
     return gain > 0.0 ? 20.0 * std::log10(gain) : -200.0;
-}
-
-/// Load the built VST3 the way a host does. Synchronous on purpose: this check has no editor
-/// and no message loop work to interleave, so the async form the host check needs would only
-/// add a callback and a wait.
-std::unique_ptr<juce::AudioPluginInstance> instantiate(juce::AudioPluginFormatManager& formats,
-                                                       const juce::File& bundle,
-                                                       juce::String& error)
-{
-    juce::VST3PluginFormat vst3;
-    juce::OwnedArray<juce::PluginDescription> types;
-    vst3.findAllTypesForFile(types, bundle.getFullPathName());
-
-    if (types.isEmpty())
-    {
-        error = "no plugin types found in " + bundle.getFullPathName();
-        return nullptr;
-    }
-    return formats.createPluginInstance(*types[0], kSampleRate, kBlockSize, error);
 }
 
 void writeProgram(PluginProcessor& processor, MorphFX::ParameterId id, char side, float value)
@@ -226,7 +208,8 @@ bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundl
                 const KnownState* state, const juce::AudioBuffer<float>& input, Render& render,
                 juce::String& error)
 {
-    std::unique_ptr<juce::AudioPluginInstance> plugin = instantiate(formats, bundle, error);
+    std::unique_ptr<juce::AudioPluginInstance> plugin =
+        MorphFXChecks::instantiate(formats, bundle, kSampleRate, kBlockSize, error);
     if (plugin == nullptr)
     {
         return false;
@@ -313,79 +296,35 @@ Levels levelsOf(const juce::AudioBuffer<float>& audio,
     return levels;
 }
 
-bool writeFloatWav(const juce::File& file, const juce::AudioBuffer<float>& audio,
-                   juce::String& error)
-{
-    // 32-bit float: the comparison must not be the file format's rounding.
-    juce::WavAudioFormat format;
-    const auto options = juce::AudioFormatWriterOptions{}
-                             .withSampleRate(kSampleRate)
-                             .withNumChannels(audio.getNumChannels())
-                             .withBitsPerSample(32)
-                             .withSampleFormat(
-                                 juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
-
-    // createOutputStream() appends to an existing file, so a second run would leave the first
-    // render's samples in front of the new ones and a candidate would be measured against the
-    // old file. The file is replaced, and one that cannot be removed is a failure rather than
-    // an append.
-    if (file.existsAsFile() && !file.deleteFile())
-    {
-        error = "cannot replace " + file.getFullPathName();
-        return false;
-    }
-
-    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
-    std::unique_ptr<juce::AudioFormatWriter> writer = format.createWriterFor(stream, options);
-    if (writer == nullptr)
-    {
-        error = "cannot write " + file.getFullPathName();
-        return false;
-    }
-
-    const bool written = writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples());
-    writer.reset();  // close and flush before anyone reads the file back
-    if (!written)
-    {
-        error = "cannot write " + file.getFullPathName();
-    }
-    return written;
-}
-
 /// Read a candidate render. A file at another rate, of another length or without two channels
 /// is a different test rather than a failing one, so each is named.
 bool readCandidate(const juce::File& file, juce::AudioBuffer<float>& audio, juce::String& error)
 {
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-
-    if (reader == nullptr)
+    MorphFXChecks::WavData data;
+    if (!MorphFXChecks::readWav(file, data, error, kFrames))
     {
-        error = "cannot read " + file.getFullPathName();
         return false;
     }
-    if (reader->numChannels < kChannels)
+    if (data.audio.getNumChannels() < kChannels)
     {
-        error = "the candidate has " + juce::String(static_cast<int>(reader->numChannels)) +
+        error = "the candidate has " + juce::String(data.channels) +
                 " channels, the reference has " + juce::String(kChannels);
         return false;
     }
-    if (std::abs(reader->sampleRate - kSampleRate) > 0.5)
+    if (std::abs(data.sampleRate - kSampleRate) > 0.5)
     {
-        error = "the candidate is at " + juce::String(reader->sampleRate, 1) +
+        error = "the candidate is at " + juce::String(data.sampleRate, 1) +
                 " Hz, the reference at " + juce::String(kSampleRate, 0);
         return false;
     }
-    if (reader->lengthInSamples != kFrames)
+    if (data.frames != kFrames)
     {
-        error = "the candidate has " + juce::String(reader->lengthInSamples) +
+        error = "the candidate has " + juce::String(data.frames) +
                 " frames, the reference has " + juce::String(kFrames);
         return false;
     }
 
-    audio.setSize(kChannels, kFrames);
-    reader->read(&audio, 0, kFrames, 0, true, true);
+    audio = std::move(data.audio);
     return true;
 }
 
@@ -452,7 +391,7 @@ int main(int argc, char** argv)
 
     const juce::AudioBuffer<float> input = makeInput();
     const juce::File inputFile = directory.getChildFile("morphfx-render-input.wav");
-    if (writeFloatWav(inputFile, input, error))
+    if (MorphFXChecks::writeWav(inputFile, input, kSampleRate, error))
     {
         std::printf("wrote: %s\n", inputFile.getFullPathName().toRawUTF8());
     }
@@ -494,7 +433,7 @@ int main(int argc, char** argv)
     }
 
     const juce::File referenceFile = directory.getChildFile("morphfx-render-vst3.wav");
-    if (writeFloatWav(referenceFile, reference.output, error))
+    if (MorphFXChecks::writeWav(referenceFile, reference.output, kSampleRate, error))
     {
         std::printf("wrote: %s\n", referenceFile.getFullPathName().toRawUTF8());
     }
