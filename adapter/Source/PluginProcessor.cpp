@@ -267,6 +267,8 @@ constexpr std::array<PresetDump, PluginProcessor::kNumRegisters> kPresetDump{{
     // firmware not recorded). Panel 1 is fully dry, so MIX plays 0 where the handoff's seed
     // would have made it 39/63 - the precedence in `slotPanelValue()`, exercised by a reading
     // rather than a quote. ECHO 1 is a division, so the slot's A delay is (60000 / bpm) / 32.
+    // The dry end belongs to this slot: `presetEffect()`'s programRow gives a program row the
+    // sheet's mix instead, so the row named Reflexion does not pass the input unchanged.
     {1, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, // 1A
     unread, // 2A
     unread, // 3A
@@ -372,7 +374,7 @@ constexpr std::size_t kProgramCount = 2 + kPairCount;
 /// Fills one register slot from the preset sheet. Defined below, with the sheet it reads:
 /// the pair rows fill through it too, so a preset cannot sound one way in the bank and
 /// another in the program list.
-PluginProcessor::Register presetEffect(std::size_t slot, double bpm);
+PluginProcessor::Register presetEffect(std::size_t slot, double bpm, bool programRow = false);
 
 /// The factory list. These are working programs, not the verified classic inventory:
 /// Phase 3's source matrix replaces their contents, and the mechanism - one complete
@@ -412,8 +414,8 @@ std::array<Program, kProgramCount> buildPrograms()
     {
         Program& program = programs[2 + pair];
         program.name = kPairPrograms[pair].name;
-        const PluginProcessor::Register a = presetEffect(pair, kManualBpm);
-        const PluginProcessor::Register b = presetEffect(kPairCount + pair, kManualBpm);
+        const PluginProcessor::Register a = presetEffect(pair, kManualBpm, true);
+        const PluginProcessor::Register b = presetEffect(kPairCount + pair, kManualBpm, true);
         for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
         {
             program.values[i] = a[i];
@@ -579,7 +581,7 @@ PluginProcessor::Register neutralEffect()
 /// A control whose law is `TapDivision` resolves against `bpm` at fill time and takes its value
 /// from the dump alone: a seed's echo value is a speculative division, and resolving it would
 /// retune every slot's delay.
-PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
+PluginProcessor::Register presetEffect(std::size_t slot, double bpm, bool programRow)
 {
     PluginProcessor::Register values = neutralEffect();
     if (slot >= PluginProcessor::kNumRegisters)
@@ -647,6 +649,24 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm)
     // only becomes the pair's timing when both ends are selected.
     values[PluginProcessor::kRegisterRateIndex] =
         static_cast<float>(slotPanelValue(slot, PresetControl::MorphRate));
+
+    // A program row is a working preset, and an end that plays only the dry input is not one:
+    // a player who selects the row hears the input unchanged and looks for a fault. Slot 1A's
+    // verified MIX of 1 is the one cell that does this, and it is what the front panel showed,
+    // so the register slot keeps it while the row named for the preset takes the sheet's mix.
+    if (programRow)
+    {
+        const std::size_t mixSlot = programSlot(MorphFX::ParameterId::Mix);
+        if (values[mixSlot] <= 0.0f)
+        {
+            const int seeded = seedDump()[slot][controlColumn(PresetControl::Mix)];
+            if (seeded > 0)
+            {
+                values[mixSlot] =
+                    PluginProcessor::presetControlValue(PresetControl::Mix, seeded, bpm);
+            }
+        }
+    }
     return values;
 }
 

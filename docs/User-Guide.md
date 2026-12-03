@@ -91,9 +91,10 @@ that preset's A and B versions. A program is one complete A/B pair, so choosing 
 replaces both ends at once.
 
 The sixteen preset rows are provisional: their values are the sheet's name-derived working
-seeds, plus its one verified reading - Reflexion's fully dry A end, which is why that row is
-heard through Morph Position 1 - rather than a dump from a Vortex. They are a starting point
-to edit rather than a claim about the original, and verified readings will replace them.
+seeds, not a dump from a Vortex, so they are a starting point to edit rather than a claim
+about the original. The one verified reading in the sheet - Reflexion's fully dry A mix -
+stays with the register slot it was read from, because a factory row that passed the input
+unchanged would look like a fault. Later readings will replace the rows and the bank.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the

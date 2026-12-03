@@ -1448,14 +1448,9 @@ int main(int argc, char** argv)
         // so its envelope has less to remove than a row starting from the open filter: the
         // measured 0.018 is a real change, and the bar is the level case's rather than the
         // amplitude cases' 5%, which were calibrated on rows that began at the default.
-        const bool liveSidesMove = cycloidMoved > 5.0e-2f && shadowMoved > 5.0e-3f &&
-                                   bleanMoved > 5.0e-2f && dejaVuBMoved > 5.0e-2f &&
-                                   dejaVuAMoved > 2.5e-3f;
-        // Reflexion A is dry by its verified MIX reading: panel 1 plays the parameter's 0,
-        // which is the dry end, so an envelope on its modulation depth has no wet path to
-        // move. What reaches the audio is the dry input, unchanged; asserted, so a later
-        // reading that makes the end wet is noticed here.
-        const bool reflexionStaysDry = reflexionMoved <= 1.0e-6f;
+        const bool liveSidesMove = reflexionMoved > 5.0e-2f && cycloidMoved > 5.0e-2f &&
+                                   shadowMoved > 5.0e-3f && bleanMoved > 5.0e-2f &&
+                                   dejaVuBMoved > 5.0e-2f && dejaVuAMoved > 2.5e-3f;
         // Sweep A used to be inert: its negative amount offset a depth of 0 downwards, which
         // clamped at the parameter's floor, because the glide it decreases had not arrived. The
         // preset sheet now gives it a depth, so the side moves; asserted, so losing that depth
@@ -1466,14 +1461,13 @@ int main(int argc, char** argv)
         std::printf("program envelope: %d programs, %d assigned sides [%s], %d none%s\n",
                     programsSeen, sidesAssigned, assignedText.toRawUTF8(), sidesNone,
                     (valuesMatch && tableComplete) ? "" : " MISMATCH");
-        std::printf("program envelope audio: 1A=%.6f dry, 9A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f"
+        std::printf("program envelope audio: 1A=%.6f 9A=%.6f 9B=%.6f 13B=%.6f 14A=%.6f"
                     " 15A=%.6f 12A=%.6f move%s\n",
                     reflexionMoved, dejaVuAMoved, dejaVuBMoved, shadowMoved, cycloidMoved,
                     bleanMoved, sweepMoved,
-                    (liveSidesMove && sweepSideMoves && reflexionStaysDry) ? "" : " MISMATCH");
+                    (liveSidesMove && sweepSideMoves) ? "" : " MISMATCH");
 
-        programEnvelopeWorks = valuesMatch && tableComplete && liveSidesMove &&
-                               sweepSideMoves && reflexionStaysDry;
+        programEnvelopeWorks = valuesMatch && tableComplete && liveSidesMove && sweepSideMoves;
 
         // Leave Init selected and the envelope off.
         plugin->setCurrentProgram(0);

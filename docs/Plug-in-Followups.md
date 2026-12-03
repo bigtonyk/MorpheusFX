@@ -31,10 +31,12 @@ which is the first thing anyone opening the plugin sees. The rows come from
 Done, in the only way the current data allows: each row is now named for its Vortex preset
 (Reflexion to Fractal) and holds that preset's A and B versions, filled through the same
 `presetEffect()` transfer the register bank uses. The numbers are the sheet's name-derived
-seeds, not readings, bar 1A's verified dry MIX which the row honours; `docs/User-Guide.md`
-says so. A row's echo columns stay at the milliseconds it stores, because a seed does not
-name a division; that is why the sixteen differ in mix, path levels, feedback, modulation and
-filter rather than in echo rhythm.
+seeds, not readings, and `docs/User-Guide.md` says so. 1A's verified dry MIX stays with the
+register slot: a program row made from it would pass the input unchanged at Position 0, so
+`presetEffect()` gives a row the sheet's mix where a verified cell would silence that end. A
+row's echo columns stay at the milliseconds it stores, because a seed does not name a
+division; that is why the sixteen differ in mix, path levels, feedback, modulation and filter
+rather than in echo rhythm.
 
 Still blocked for accuracy: the dumps the values would come from have not been verified, so
 inventing a finer setting would put fiction behind a name that claims to be a specific
