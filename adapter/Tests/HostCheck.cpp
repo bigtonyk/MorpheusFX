@@ -1546,32 +1546,24 @@ int main(int argc, char** argv)
         std::printf("program envelope: Morph Position or Envelope not found\n");
     }
 
-    // The sixteen rows, heard rather than read. The envelope check above proves each side's
-    // assignment reaches the audio, but nothing yet plays a row's two versions against each
-    // other. The probe is one click, so each capture is that row's impulse response on that
-    // end - echo times, loop and filter all sit in it - and `waveformDifference` compares the
-    // A end's response with the B end's. Every capture starts from a host reset, so the two
-    // captures of one end must be the same samples: that repeat has to read 0 and keeps LFO
-    // phase or drift from standing in for a setting. 176 blocks is 1.88 s, past Fractal's
-    // 900 ms first echo, and 100 silent blocks let the adopted position and its fade land.
-    //
-        // The sheet states different values for the two ends too - mix, levels, resonance, even
-    // which modules the graph holds - so comparing the two ends as loaded would pass even if
-    // the name layer held nothing: flattening Shadow's B entry onto its A entry left 0.064.
-    // Each row is therefore measured by holding the position still and writing one end's seven
-    // name values onto the other, with every per-side parameter the name layer does not own
-    // made equal first. Same graph, same sheet, and only the name layer moves: a row whose two
-    // entries agree writes nothing and reads 0.
+    // The sixteen rows' name layer, heard rather than read. Comparing the two ends as loaded
+    // would not do: the sheet states different values per side too - mix, levels, resonance,
+    // even which modules the graph holds - so a flattened row still differed by 0.064. Each end
+    // is therefore played twice through one click, once with its own seven name values and once
+    // with the other end's written onto it, at the same position. Nothing else moves between
+    // the two: same graph, same sheet, same matrix. What the audio does is the name layer's
+    // own change, and a row whose two entries agree writes nothing and reads 0. Every capture
+    // starts from a host reset, so the first is repeated and that repeat must read 0 - LFO
+    // phase or drift cannot stand in for a setting. The click makes each capture that end's
+    // impulse response, 176 blocks of it, 1.88 s, past Fractal's 900 ms echo.
     bool programEndsAudible = false;
     if (mixPosition != nullptr)
     {
-        constexpr int kImpulseSettleBlocks = 100;
         constexpr int kImpulseBlocks = 176;
         // Difference energy relative to the response: 2e-2 is about 14% of the whole
         // response's amplitude - far past a level a listener could mistake for the same sound.
         constexpr float kEndsApartBar = 2.0e-2f;
-        // The seven ids the name layer owns, by the suffix each side's parameter carries. Every
-        // other per-side parameter is the sheet's and is made equal across the ends.
+        // The seven ids the name layer owns, by the suffix each side's parameter carries.
         const juce::StringArray kNameSettings{"Delay A", "Delay B", "Feedback A",
                                               "Feedback B", "Cross Feedback", "LFO Depth",
                                               "Filter Cutoff"};
@@ -1582,32 +1574,7 @@ int main(int argc, char** argv)
             click.setSample(channel, 0, 0.5f);
         }
 
-        const auto parameters = plugin->getParameters();
-        const auto equaliseSides = [&]() {
-            for (auto* const b : parameters)
-            {
-                const juce::String name = b->getName(64);
-                if (!name.startsWith("B: ") || kNameSettings.contains(name.substring(3)))
-                {
-                    continue;
-                }
-                const juce::String aName = "A: " + name.substring(3);
-                for (auto* const a : parameters)
-                {
-                    if (a->getName(64) == aName)
-                    {
-                        b->setValueNotifyingHost(a->getValue());
-                        break;
-                    }
-                }
-            }
-        };
-
-        // The seven ids, each with its two sides. Writing one end's value onto the other end
-        // at one position changes nothing else - same graph, same matrix, same sheet - so the
-        // audio that follows is the name layer's own contribution and not the sheet's. A row
-        // whose two entries agreed would write nothing and measure 0, which is the failure this
-        // check is for.
+        // The seven ids, each with its two sides.
         struct NamePair
         {
             juce::AudioProcessorParameter* a = nullptr;
@@ -1641,7 +1608,6 @@ int main(int argc, char** argv)
             deliver();
             plugin->setCurrentProgram(program);
             deliver();
-            equaliseSides();
             if (otherEndsValues)
             {
                 for (const NamePair& pair : nameParameters)
@@ -1659,11 +1625,6 @@ int main(int argc, char** argv)
             mixPosition->setValueNotifyingHost(position);
             deliver();
             plugin->reset();
-            for (int block = 0; block < kImpulseSettleBlocks; ++block)
-            {
-                buffer.clear();
-                plugin->processBlock(buffer, midi);
-            }
             into.assign(static_cast<std::size_t>(kImpulseBlocks) * kBlockSize, 0.0f);
             for (int block = 0; block < kImpulseBlocks; ++block)
             {
