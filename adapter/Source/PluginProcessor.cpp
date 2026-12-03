@@ -194,56 +194,41 @@ constexpr std::array<PairProgram, kPairCount> kPairPrograms{{
 /// `feedbackGains()` like a panel reading, so the two cells are a gain and a self/cross blend,
 /// not two gains. Delay times are milliseconds. Pair 1 carries the tempo path on both ends, so
 /// its divisions resolve to the same echo times on both sides: only its loop and filter differ.
-struct NamedSide
-{
-    float delayAMs;
-    float delayBMs;
-    int feedback1;
-    int feedback2;
-    float depthMs;
-    float cutoffHz;
-};
-
-struct NamedSettings
-{
-    NamedSide a;
-    NamedSide b;
-};
-
-constexpr std::array<NamedSettings, kPairCount> kNamedSettings{{
-    // A version:                    B version:                     preset
-    {{115.38462f, 230.76923f, 36, 30, 2.0f, 9000.0f},
-     {115.38462f, 230.76923f, 44, 38, 3.0f, 6000.0f}},   // Reflexion: reflections
-    {{480.0f, 640.0f, 52, 35, 3.0f, 3500.0f},
-     {640.0f, 480.0f, 58, 30, 4.5f, 2200.0f}},           // Atmosphere: long, dark
-    {{260.0f, 390.0f, 42, 52, 6.0f, 6000.0f},
-     {390.0f, 260.0f, 48, 58, 7.5f, 4500.0f}},           // Orbits: circling motion
-    {{130.0f, 195.0f, 54, 55, 8.0f, 5000.0f},
-     {195.0f, 130.0f, 58, 60, 9.5f, 3800.0f}},           // Centrifuge: the spin
-    {{90.0f, 140.0f, 24, 40, 1.0f, 2500.0f},
-     {140.0f, 90.0f, 30, 46, 1.5f, 1800.0f}},            // Aerosol: short, airy
-    {{60.0f, 90.0f, 18, 58, 4.0f, 7000.0f},
-     {90.0f, 60.0f, 26, 62, 5.0f, 5500.0f}},             // Mosaic: chopped
-    {{470.0f, 700.0f, 60, 22, 2.0f, 2000.0f},
-     {700.0f, 470.0f, 62, 18, 3.0f, 1400.0f}},           // Maze: the labyrinth
-    {{180.0f, 270.0f, 44, 46, 3.0f, 10000.0f},
-     {270.0f, 180.0f, 50, 50, 4.0f, 7500.0f}},           // Duo: two voices
-    {{300.0f, 300.0f, 56, 24, 1.0f, 8000.0f},
-     {300.0f, 450.0f, 60, 20, 1.5f, 6000.0f}},           // Deja Vu: the repeats
-    {{40.0f, 55.0f, 28, 44, 2.0f, 4000.0f},
-     {55.0f, 40.0f, 34, 50, 3.0f, 3000.0f}},             // Choir: the voices
-    {{350.0f, 525.0f, 58, 30, 5.0f, 12000.0f},
-     {525.0f, 350.0f, 62, 26, 6.5f, 9000.0f}},           // Shimmer: the ring
-    {{200.0f, 300.0f, 38, 36, 9.0f, 6000.0f},
-     {300.0f, 200.0f, 44, 42, 11.0f, 4500.0f}},          // Sweep: the glide
-    {{250.0f, 375.0f, 46, 32, 1.5f, 400.0f},
-     {375.0f, 250.0f, 52, 28, 2.5f, 300.0f}},            // Shadow: the dark filter
-    {{100.0f, 150.0f, 44, 54, 7.0f, 5000.0f},
-     {150.0f, 100.0f, 50, 58, 8.5f, 3800.0f}},           // Cycloid: the rotation
-    {{240.0f, 360.0f, 34, 40, 2.0f, 6000.0f},
-     {360.0f, 240.0f, 40, 46, 3.0f, 4500.0f}},           // Bleen: no stated meaning
-    {{600.0f, 900.0f, 62, 26, 3.0f, 8000.0f},
-     {900.0f, 600.0f, 64, 22, 4.5f, 6000.0f}},           // Fractal: the whole of it
+/// One row per version, A and B together: pair p's versions are entries 2p and 2p + 1.
+constexpr std::array<PluginProcessor::NamedSideSettings, 2 * kPairCount> kNamedSettings{{
+    //                     A ms   B ms  fb1 fb2  depth   cutoff
+    {115.38462f, 230.76923f, 36, 30, 2.0f, 9000.0f},    // Reflexion A
+    {115.38462f, 230.76923f, 44, 38, 3.0f, 6000.0f},    // Reflexion B
+    {480.0f, 640.0f, 52, 35, 3.0f, 3500.0f},            // Atmosphere A
+    {640.0f, 480.0f, 58, 30, 4.5f, 2200.0f},            // Atmosphere B
+    {260.0f, 390.0f, 42, 52, 6.0f, 6000.0f},            // Orbits A
+    {390.0f, 260.0f, 48, 58, 7.5f, 4500.0f},            // Orbits B
+    {130.0f, 195.0f, 54, 55, 8.0f, 5000.0f},            // Centrifuge A
+    {195.0f, 130.0f, 58, 60, 9.5f, 3800.0f},            // Centrifuge B
+    {90.0f, 140.0f, 24, 40, 1.0f, 2500.0f},             // Aerosol A
+    {140.0f, 90.0f, 30, 46, 1.5f, 1800.0f},             // Aerosol B
+    {60.0f, 90.0f, 18, 58, 4.0f, 7000.0f},              // Mosaic A
+    {90.0f, 60.0f, 26, 62, 5.0f, 5500.0f},              // Mosaic B
+    {470.0f, 700.0f, 60, 22, 2.0f, 2000.0f},            // Maze A
+    {700.0f, 470.0f, 62, 18, 3.0f, 1400.0f},            // Maze B
+    {180.0f, 270.0f, 44, 46, 3.0f, 10000.0f},           // Duo A
+    {270.0f, 180.0f, 50, 50, 4.0f, 7500.0f},            // Duo B
+    {300.0f, 300.0f, 56, 24, 1.0f, 8000.0f},            // Deja Vu A
+    {300.0f, 450.0f, 60, 20, 1.5f, 6000.0f},            // Deja Vu B
+    {40.0f, 55.0f, 28, 44, 2.0f, 4000.0f},              // Choir A
+    {55.0f, 40.0f, 34, 50, 3.0f, 3000.0f},              // Choir B
+    {350.0f, 525.0f, 58, 30, 5.0f, 12000.0f},           // Shimmer A
+    {525.0f, 350.0f, 62, 26, 6.5f, 9000.0f},            // Shimmer B
+    {200.0f, 300.0f, 38, 36, 9.0f, 6000.0f},            // Sweep A
+    {300.0f, 200.0f, 44, 42, 11.0f, 4500.0f},           // Sweep B
+    {250.0f, 375.0f, 46, 32, 1.5f, 400.0f},             // Shadow A
+    {375.0f, 250.0f, 52, 28, 2.5f, 300.0f},             // Shadow B
+    {100.0f, 150.0f, 44, 54, 7.0f, 5000.0f},            // Cycloid A
+    {150.0f, 100.0f, 50, 58, 8.5f, 3800.0f},            // Cycloid B
+    {240.0f, 360.0f, 34, 40, 2.0f, 6000.0f},            // Bleen A
+    {360.0f, 240.0f, 40, 46, 3.0f, 4500.0f},            // Bleen B
+    {600.0f, 900.0f, 62, 26, 3.0f, 8000.0f},            // Fractal A
+    {900.0f, 600.0f, 64, 22, 4.5f, 6000.0f},            // Fractal B
 }};
 
 /// What a slot's side is wired to. Out-of-range slots are the caller's to refuse.
@@ -498,10 +483,10 @@ std::array<Program, kProgramCount> buildPrograms()
             program.values[PluginProcessor::kProgramParameterCount + i] = b[i];
         }
 
-        const NamedSettings& named = kNamedSettings[pair];
         for (std::size_t side = 0; side < 2; ++side)
         {
-            const NamedSide& namedSide = side == 0 ? named.a : named.b;
+            const PluginProcessor::NamedSideSettings& namedSide =
+                kNamedSettings[2 * pair + side];
             const PluginProcessor::FeedbackGains gains =
                 PluginProcessor::feedbackGains(namedSide.feedback1, namedSide.feedback2);
             float* const values =
@@ -765,22 +750,16 @@ PluginProcessor::Register presetEffect(std::size_t slot, double bpm, bool progra
 
 } // namespace
 
-bool PluginProcessor::namedProgramSettings(const juce::String& programName,
-                                           NamedProgramSettings& settings)
+bool PluginProcessor::namedProgramSides(const juce::String& programName,
+                                        std::array<NamedSideSettings, 2>& sides)
 {
     for (std::size_t pair = 0; pair < kPairCount; ++pair)
     {
-        if (programName != kPairPrograms[pair].name)
+        if (programName == kPairPrograms[pair].name)
         {
-            continue;
+            sides = {kNamedSettings[2 * pair], kNamedSettings[2 * pair + 1]};
+            return true;
         }
-        const NamedSettings& named = kNamedSettings[pair];
-        settings.name = programName;
-        settings.a = {named.a.delayAMs, named.a.delayBMs, named.a.feedback1,
-                      named.a.feedback2, named.a.depthMs, named.a.cutoffHz};
-        settings.b = {named.b.delayAMs, named.b.delayBMs, named.b.feedback1,
-                      named.b.feedback2, named.b.depthMs, named.b.cutoffHz};
-        return true;
     }
     return false;
 }

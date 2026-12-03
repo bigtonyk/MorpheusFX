@@ -336,8 +336,9 @@ public:
     static MorphTiming morphTiming(int rateA, int rateB);
 
     /// @brief One end's name-derived settings: the six numbers a preset's name argues for -
-    ///        its two echo times, its feedback pair, its modulation depth and its cutoff. Each
-    ///        preset has one of these for each of its two versions, so a row's ends differ.
+    ///        its two echo times, its feedback pair, its modulation depth and its cutoff. A
+    ///        preset has one for each of its two versions, so a row's ends differ. Everything
+    ///        else in a row - mix, path levels, resonance, rates, envelope - is the sheet's.
     struct NamedSideSettings
     {
         float delayAMs{0.0f};
@@ -348,21 +349,12 @@ public:
         float cutoffHz{0.0f};
     };
 
-    /// @brief The name-derived settings for a whole row, one per version. Everything else in
-    ///        a row - mix, path levels, resonance, rates, envelope - comes from the sheet.
-    struct NamedProgramSettings
-    {
-        juce::String name;
-        NamedSideSettings a;
-        NamedSideSettings b;
-    };
-
-    /// @brief The named settings for the program row called `programName`, false when no row
+    /// @brief Both versions of the row called `programName`, A first, or false when no row
     ///        carries that name. Matched by name rather than by index on purpose: the check
     ///        that reads this back then proves the row named "Maze" plays Maze's numbers, not
     ///        that the table's first row plays the table's first row.
-    static bool namedProgramSettings(const juce::String& programName,
-                                     NamedProgramSettings& settings);
+    static bool namedProgramSides(const juce::String& programName,
+                                  std::array<NamedSideSettings, 2>& sides);
 
     /// @brief The pair of panel rates a timing came from, or {0, 0} when there is none.
     ///

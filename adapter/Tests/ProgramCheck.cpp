@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -194,17 +195,18 @@ int main()
         const auto near = [](float value, float wanted, float tolerance) {
             return std::abs(value - wanted) <= tolerance;
         };
-        const auto sideValue = [&processor](MorphFX::ParameterId id, char side) {
-            return parameterValue(processor, id, side);
-        };
-
         int rowsMatched = 0;
         juce::String wrongRows;
+        bool endsDiffer = true;
+        bool delayDiffers = false;
+        bool feedbackDiffers = false;
+        bool depthDiffers = false;
+        bool cutoffDiffers = false;
         for (int program = 2; program < programCount; ++program)
         {
             const juce::String name = processor.getProgramName(program);
-            PluginProcessor::NamedProgramSettings expected;
-            if (!PluginProcessor::namedProgramSettings(name, expected))
+            std::array<PluginProcessor::NamedSideSettings, 2> sides;
+            if (!PluginProcessor::namedProgramSides(name, sides))
             {
                 wrongRows << (wrongRows.isEmpty() ? "" : " ") << name << "(no entry)";
                 continue;
@@ -212,48 +214,58 @@ int main()
 
             processor.setCurrentProgram(program);
             bool rowMatches = true;
-            float endsApart = 0.0f;
+            float playedDelay[2][2] = {};
+            float playedSelf[2] = {};
+            float playedDepth[2] = {};
+            float playedCutoff[2] = {};
             for (const char side : {'a', 'b'})
             {
-                const PluginProcessor::NamedSideSettings& wanted =
-                    side == 'a' ? expected.a : expected.b;
+                const std::size_t index = side == 'a' ? 0 : 1;
+                const PluginProcessor::NamedSideSettings& wanted = sides[index];
                 const PluginProcessor::FeedbackGains gains =
                     PluginProcessor::feedbackGains(wanted.feedback1, wanted.feedback2);
-                const float delays[2] = {
-                    sideValue(MorphFX::ParameterId::DelayTimeAMs, side),
-                    sideValue(MorphFX::ParameterId::DelayTimeBMs, side)};
-                const float gainsPlayed[3] = {
-                    sideValue(MorphFX::ParameterId::FeedbackA, side),
-                    sideValue(MorphFX::ParameterId::FeedbackB, side),
-                    sideValue(MorphFX::ParameterId::CrossFeedback, side)};
-                const float depth = sideValue(MorphFX::ParameterId::LfoDepthMs, side);
-                const float cutoff = sideValue(MorphFX::ParameterId::FilterCutoffHz, side);
+                playedDelay[index][0] =
+                    parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, side);
+                playedDelay[index][1] =
+                    parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, side);
+                playedSelf[index] =
+                    parameterValue(processor, MorphFX::ParameterId::FeedbackA, side);
+                const float playedFeedbackB =
+                    parameterValue(processor, MorphFX::ParameterId::FeedbackB, side);
+                const float playedCross =
+                    parameterValue(processor, MorphFX::ParameterId::CrossFeedback, side);
+                playedDepth[index] =
+                    parameterValue(processor, MorphFX::ParameterId::LfoDepthMs, side);
+                playedCutoff[index] =
+                    parameterValue(processor, MorphFX::ParameterId::FilterCutoffHz, side);
 
                 // A delay takes 0.01 ms because Pair 1's 115.38462 arrives as the division's
                 // own float at 65 bpm; the gains are written from the same call, so 1e-6.
-                rowMatches = rowMatches && near(delays[0], wanted.delayAMs, 0.01f) &&
-                             near(delays[1], wanted.delayBMs, 0.01f) &&
-                             near(gainsPlayed[0], gains.self, 1.0e-6f) &&
-                             near(gainsPlayed[1], gains.self, 1.0e-6f) &&
-                             near(gainsPlayed[2], gains.cross, 1.0e-6f) &&
-                             near(depth, wanted.depthMs, 1.0e-3f) &&
-                             near(cutoff, wanted.cutoffHz, 0.5f);
+                rowMatches = rowMatches &&
+                             near(playedDelay[index][0], wanted.delayAMs, 0.01f) &&
+                             near(playedDelay[index][1], wanted.delayBMs, 0.01f) &&
+                             near(playedSelf[index], gains.self, 1.0e-6f) &&
+                             near(playedFeedbackB, gains.self, 1.0e-6f) &&
+                             near(playedCross, gains.cross, 1.0e-6f) &&
+                             near(playedDepth[index], wanted.depthMs, 1.0e-3f) &&
+                             near(playedCutoff[index], wanted.cutoffHz, 0.5f);
             }
 
-            // A row whose two versions agreed on all four settings would be one effect with a
-            // morph that has nothing to travel over, which is what this row set is for.
-            const int feedbackSteps = std::abs(expected.a.feedback1 - expected.b.feedback1) +
-                                      std::abs(expected.a.feedback2 - expected.b.feedback2);
-            endsApart = std::abs(expected.a.delayAMs - expected.b.delayAMs) +
-                        std::abs(expected.a.delayBMs - expected.b.delayBMs) +
-                        std::abs(expected.a.depthMs - expected.b.depthMs) +
-                        std::abs(expected.a.cutoffHz - expected.b.cutoffHz) +
-                        static_cast<float>(feedbackSteps);
-            if (!(endsApart > 0.0f))
-            {
-                rowMatches = false;
-            }
-
+            // A row whose versions agreed would be one effect with a morph that has nothing
+            // to travel over. Two of the four settings have to differ on every row, and all
+            // four have to differ somewhere in the table.
+            const bool delayChanged =
+                std::abs(playedDelay[0][0] - playedDelay[1][0]) > 0.01f ||
+                std::abs(playedDelay[0][1] - playedDelay[1][1]) > 0.01f;
+            const bool feedbackChanged = std::abs(playedSelf[0] - playedSelf[1]) > 1.0e-4f;
+            const bool depthChanged = std::abs(playedDepth[0] - playedDepth[1]) > 1.0e-3f;
+            const bool cutoffChanged = std::abs(playedCutoff[0] - playedCutoff[1]) > 0.5f;
+            delayDiffers = delayDiffers || delayChanged;
+            feedbackDiffers = feedbackDiffers || feedbackChanged;
+            depthDiffers = depthDiffers || depthChanged;
+            cutoffDiffers = cutoffDiffers || cutoffChanged;
+            const int changes = delayChanged + feedbackChanged + depthChanged + cutoffChanged;
+            endsDiffer = endsDiffer && changes >= 2;
             if (rowMatches)
             {
                 ++rowsMatched;
@@ -273,6 +285,10 @@ int main()
                     programCount - 2, detail.toRawUTF8());
         check(rowsMatched == programCount - 2 && wrongRows.isEmpty(),
               "every preset row holds its name's delay times, feedback, depth and cutoff");
+        check(endsDiffer,
+              "every row's two versions differ in at least two of the four settings");
+        check(delayDiffers && feedbackDiffers && depthDiffers && cutoffDiffers,
+              "all four name-chosen settings differ somewhere in the table");
         processor.setCurrentProgram(0);
     }
 
