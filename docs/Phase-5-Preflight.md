@@ -105,24 +105,25 @@ repository or the relevant files, plus permission to inspect them.**
   repository is private and its URL would be a dead link in the credits. Distribution has to
   offer the source another way - a source archive with the release, or the repository made
   public first.
-  The remote's default branch is not the one this work is on. `ls-remote --symref origin HEAD`
-  answers `ref: refs/heads/main`, and `main` is one orphan commit, "Initial commit" of
-  2026-11-25, sharing no ancestor with `master`; `master` was pushed on 2026-12-03 and sits 99
-  commits past the previous tip `f442343`. A public view of the repository, and every clone
-  that does not name a branch, would therefore open on that empty commit instead of the
-  project. Changing it is not a git operation: it is the Default branch control on GitHub's
-  Settings > General page, `gh repo edit --default-branch master`, or a PATCH to
-  `/repos/{owner}/{repo}` carrying `default_branch`, which the REST reference describes as
-  "Updates the default branch for this repository". All three need admin on the repository,
-  and this machine has it: `gh` 2.100.0 is installed and logged in as `bigtonyk`, the commands
-  are available (`gh repo edit --default-branch name` is in its flag list), and the API
-  reports `admin: true` for this repository, with `master` present at `ed3fe15`. The command
-  is therefore the shortest route, from the clone or with `-R bigtonyk/MorpheusFX`. None of
-  this has been executed - the switch is a deliberate change to the repository, not part of
-  this record. `main` can be deleted only afterwards, since GitHub refuses to remove a default
-  branch (the API answers 422 "Cannot delete the default branch"), and its one commit would
-  then be reachable by hash alone. Checked against GitHub's docs and this machine on
-  2026-12-03.
+  The remote's default branch is now `master`; it was `main`, one orphan commit, "Initial
+  commit" of 2026-11-25, sharing no ancestor with `master`, so a public view and every clone
+  that named no branch opened on that empty commit instead of the project. The switch was made
+  on 2026-12-03 with `gh repo edit bigtonyk/MorpheusFX --default-branch master`, from this
+  machine (`gh` 2.100.0, logged in as `bigtonyk`, which the API reports as `admin: true` here),
+  and verified three ways: `gh repo view` gives `defaultBranchRef` `master`,
+  `ls-remote --symref origin HEAD` answers `ref: refs/heads/master` at `4e89c55`, and the API's
+  `default_branch` reads `master`; the local `origin/HEAD` was then repointed at `master`. The
+  Default branch control on Settings > General and a PATCH carrying `default_branch` to
+  `/repos/{owner}/{repo}` remain the other routes, both needing admin.
+  `main` still exists, pending deletion. Nothing was found to depend on it: no pull requests in
+  any state, no releases or tags, no forks, no Pages site, no Actions workflows and no `.github`
+  directory, and no branch protection or rulesets, which the API refuses on a private
+  repository without Pro. Its tree at `5ab17ea` holds `README.md`, reading `# MorpheusFX`, and
+  the standard Visual Studio `.gitignore` that `master` already carries; `master` has no
+  `README.md`, so deleting `main` would leave the landing page without one. A local `main`
+  branch also survives at `5ab17ea`. Deletion is possible only now that `main` is no longer the
+  default, since GitHub refuses to remove a default branch - the API answers 422 "Cannot delete
+  the default branch" - and its commit would then be reachable by hash alone.
   The logotypes are not in the pinned tree - JUCE 8.0.9 ships no `vst3_doc` and no VST image
   anywhere - so they have to be fetched before any surface uses the name; the next bullet has
   the source, the folder and the sizes.
