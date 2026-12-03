@@ -264,8 +264,6 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     for (std::size_t side = 0; side < 2; ++side)
     {
         juce::Label& heading = m_panelHeadings[side];
-        heading.setText(side == 0 ? "A - morph end" : "B - morph end",
-                        juce::dontSendNotification);
         heading.setFont(juce::FontOptions(12.0f));
         heading.setJustificationType(juce::Justification::centred);
         heading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -427,9 +425,10 @@ void PluginEditor::refreshPanelHeadings()
         const int slot = m_processor.getRegisterForSide(side == 0 ? 'a' : 'b');
         const bool provisional =
             slot >= 0 && m_processor.registerIsProvisional(static_cast<std::size_t>(slot));
+        // The axis, not a direction: either end can be where a move starts.
         const juce::String heading =
-            (side == 0 ? "A - morph end" : "B - morph end") +
-            (provisional ? " (provisional)" : juce::String());
+            (side == 0 ? "A end (position 0)" : "B end (position 1)") +
+            (provisional ? ", provisional" : juce::String());
         if (m_panelHeadings[side].getText() != heading)
         {
             m_panelHeadings[side].setText(heading, juce::dontSendNotification);

@@ -943,7 +943,7 @@ int main()
               "the editor has a register chooser, a store and a heading for each end");
         if (headingA != nullptr)
         {
-            check(headingA->getText() == "A - morph end",
+            check(headingA->getText() == "A end (position 0)",
                   "an end that is not from the bank carries no provisional note");
         }
 
@@ -970,7 +970,7 @@ int main()
             editor.refreshPanelHeadings();
             if (headingA != nullptr)
             {
-                check(headingA->getText() == "A - morph end (provisional)",
+                check(headingA->getText() == "A end (position 0), provisional",
                       "the heading names a slot holding provisional factory data");
             }
 
@@ -987,7 +987,7 @@ int main()
             editor.refreshPanelHeadings();
             if (headingA != nullptr)
             {
-                check(headingA->getText() == "A - morph end",
+                check(headingA->getText() == "A end (position 0)",
                       "and the note goes once the slot holds the user's own effect");
             }
 
