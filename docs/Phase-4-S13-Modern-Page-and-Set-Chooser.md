@@ -3,9 +3,10 @@
 This slice gives the Modern parameters their own page, and on it the chooser a module set
 needs: the eight modules per end, each end's bytes against the ceiling, and the refusals a set
 can get.
-The preflight's open item 2 recommends the page (section 6), and S12's record leaves the chooser
-open because it "has to show what a set means before it can edit one" (section 7). Nothing here
-changes the engine, the host surface or the document.
+The preflight's section 6 settled the surface as a page beside the matrix's and recommended it,
+and S12's record leaves the chooser open there because it "has to show what a set means before
+it can edit one" (section 7); this slice is both. Nothing here changes the engine, the host
+surface or the document.
 
 ## 1. What ships
 

@@ -100,9 +100,9 @@ schema stays at version 7.
 
 ## 6. Not in this slice
 
-- **An adapter surface.** No button, program or host action draws a patch. The Modern editor's
-  surface is still the preflight's open item 2, so S11's stress cases are the generator's caller
-  until that decision exists.
+- **An adapter surface.** No button, program or host action draws a patch. The Modern page and
+  its set chooser exist since S13, but no control on them asks the generator for one, so S11's
+  stress cases are still the generator's caller.
 - **Matrix randomization.** A patch leaves the 24 cells empty. Drawing them needs a policy for
   how many rows to set and at what depth, which is a musical decision rather than a bound.
 - **A topology per end.** Both ends share a set, so a patch never crossfades. Two sets per patch
