@@ -42,6 +42,8 @@ struct Render
     // What the instance that made this render listed, so a caller can walk the program list
     // without loading the bundle again.
     int programs{0};
+    // The ids that instance reported, in its own order: what a host stores for automation.
+    juce::StringArray ids;
 };
 
 /// The parameters a case sets, by the name the host lists. The VST3 wrapper the plugin is
@@ -52,6 +54,22 @@ juce::AudioProcessorParameter* parameter(juce::AudioProcessor& processor,
                                          const juce::String& name)
 {
     return MorphFXChecks::findParameter(processor, name, name);
+}
+
+/// The id a host would store for automation. A hosted wrapper reports it through
+/// HostedAudioProcessorParameter; the plugin-side type answers through paramID, which is what
+/// the editor and the other checks see.
+juce::String parameterId(juce::AudioProcessorParameter& entry)
+{
+    if (auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*>(&entry))
+    {
+        return hosted->getParameterID();
+    }
+    if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(&entry))
+    {
+        return withId->paramID;
+    }
+    return "-";
 }
 
 juce::AudioBuffer<float> makeInput()
@@ -93,6 +111,11 @@ bool render(const juce::File& bundle, const Settings& settings, int programIndex
         return false;
     }
     plugin->enableAllBuses();
+
+    for (auto* entry : plugin->getParameters())
+    {
+        out.ids.add(parameterId(*entry));
+    }
 
     if (programIndex >= 0)
     {
@@ -200,6 +223,30 @@ double echoLagMs(const juce::AudioBuffer<float>& output, const juce::AudioBuffer
     return blockMs * bestLag;
 }
 
+/// The golden list: one id per non-comment line, the id being the first word. Names follow
+/// for a reader and are not compared, because a name may change without changing what a host
+/// recalls.
+bool readGoldenIds(const juce::File& file, juce::StringArray& ids, juce::String& error)
+{
+    if (!file.existsAsFile())
+    {
+        error = "no golden id list at " + file.getFullPathName();
+        return false;
+    }
+
+    ids.clear();
+    for (const auto& line : juce::StringArray::fromLines(file.loadFileAsString()))
+    {
+        const auto trimmed = line.trim();
+        if (trimmed.isEmpty() || trimmed.startsWithChar('#'))
+        {
+            continue;
+        }
+        ids.add(trimmed.upToFirstOccurrenceOf(" ", false, false));
+    }
+    return true;
+}
+
 int failures = 0;
 
 bool passes(const char* what, bool condition)
@@ -231,7 +278,11 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    // Prints what a host can address: position, id when the wrapper gives one, and name.
+    // Prints what a host can address: position, the id the wrapper reports, and the name. A
+    // hosted parameter is a HostedAudioProcessorParameter, not the
+    // AudioProcessorParameterWithID a plugin's own parameters are, so the id comes from that
+    // class's getParameterID(); casting to the plugin-side type always fails and reports every
+    // id as missing.
     if (argc > 2 && juce::String(argv[2]) == "-list")
     {
         juce::AudioPluginFormatManager formats;
@@ -246,9 +297,7 @@ int main(int argc, char** argv)
         int index = 0;
         for (auto* entry : plugin->getParameters())
         {
-            const auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(entry);
-            std::printf("%3d id=%s name=%s\n", index++,
-                        withId != nullptr ? withId->paramID.toRawUTF8() : "-",
+            std::printf("%3d id=%s name=%s\n", index++, parameterId(*entry).toRawUTF8(),
                         entry->getName(64).toRawUTF8());
         }
         return 0;
@@ -303,8 +352,8 @@ int main(int argc, char** argv)
     passes("an end's reverb level changes the audio", reverb);
 
     // Every program is rendered, because a program whose row is entirely neutral still has to
-    // reach the parameters: a silent one would mean the pick never arrived. The count comes from
-    // the instance the default render already asked, so the loop adds no load of its own.
+    // reach the parameters: a silent one would mean the pick never arrived. The count comes
+    // from the instance the default render already asked, so the loop adds no load of its own.
     const int listed = byDefault.programs;
     int rendered = 0;
     int silent = 0;
@@ -326,9 +375,51 @@ int main(int argc, char** argv)
     const bool audible = listed > 0 && rendered == listed && silent == 0;
     passes("every program renders sound", audible);
 
-    std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s\n",
+    // A renumbered parameter table keeps every figure above intact - the plugin still plays -
+    // and breaks automation and saved presets instead, which no render can show. The ids are
+    // the only evidence, so they are compared against a committed list.
+    const juce::File golden{MORPHFX_PARAMETER_IDS_FILE};
+    juce::StringArray expected;
+    juce::String goldenError;
+    bool ids = readGoldenIds(golden, expected, goldenError);
+    if (!ids)
+    {
+        std::printf("%s\n", goldenError.toRawUTF8());
+    }
+    else if (expected.size() != byDefault.ids.size())
+    {
+        std::printf("id count: golden %d, plugin %d\n", expected.size(),
+                    byDefault.ids.size());
+        ids = false;
+    }
+    else
+    {
+        int reported = 0;
+        for (int index = 0; index < expected.size(); ++index)
+        {
+            if (expected[index] == byDefault.ids[index])
+            {
+                continue;
+            }
+            ids = false;
+            if (reported++ < 5)
+            {
+                std::printf("id %d: golden %s, plugin %s\n", index,
+                            expected[index].toRawUTF8(), byDefault.ids[index].toRawUTF8());
+            }
+        }
+        if (reported > 5)
+        {
+            std::printf("%d ids differ, first five shown\n", reported);
+        }
+    }
+    std::printf("ids        %d compared with %s\n", byDefault.ids.size(),
+                golden.getFileName().toRawUTF8());
+    passes("the host parameter ids match the golden list", ids);
+
+    std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
-                audible ? "ok" : "failed");
+                audible ? "ok" : "failed", ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

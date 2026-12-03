@@ -1,0 +1,76 @@
+# The ids a host stores for automation, in the order the hosted VST3 lists them.
+# MorphFXParamCheck compares the running plugin against this file and fails if any id
+# differs, so renumbering the parameter table breaks a build instead of a saved session.
+#
+# The id is the VST3 ParamID JUCE derives from each JUCE parameter id: String::hashCode()
+# masked to 31 bits (VST3ClientExtensions::convertJuceParameterId). It is therefore a
+# function of the id strings in PluginProcessor::parameterId()/programParameterId(), which
+# are the MorphFX::ParameterId values and the side letters - which is exactly what must not
+# move. Two spaces separate the id from the name; the name is for a reader and is not
+# compared, because a name may change without changing what a host recalls.
+57  Morph Position
+1567  Morph Curve
+1632  Morph Curve Type
+1568  Morph Duration
+3055  A: Delay A
+3086  B: Delay A
+3056  A: Delay B
+3087  B: Delay B
+3057  A: Feedback A
+3088  B: Feedback A
+3058  A: Feedback B
+3089  B: Feedback B
+3059  A: Cross Feedback
+3090  B: Cross Feedback
+3060  A: LFO Rate
+3091  B: LFO Rate
+3061  A: LFO Depth
+3092  B: LFO Depth
+3062  A: Filter Cutoff
+3093  B: Filter Cutoff
+3063  A: Filter Resonance
+3094  B: Filter Resonance
+94786  A: Mix
+95747  B: Mix
+94787  A: Mod FX
+95748  B: Mod FX
+94788  A: Echo FX
+95749  B: Echo FX
+94789  A: Envelope
+95750  B: Envelope
+94790  A: LFO 2 Rate
+95751  B: LFO 2 Rate
+94791  A: LFO 2 Depth
+95752  B: LFO 2 Depth
+94792  A: Envelope Destination
+95753  B: Envelope Destination
+94793  A: Envelope Amount
+95754  B: Envelope Amount
+94815  A: Damping A
+95776  B: Damping A
+94816  A: Damping B
+95777  B: Damping B
+94817  A: Tap Delay
+95778  B: Tap Delay
+94818  A: Tap Head
+95779  B: Tap Head
+94819  A: Tap Feedback
+95780  B: Tap Feedback
+94820  A: Tap Level
+95781  B: Tap Level
+94821  A: Filter Type
+95782  B: Filter Type
+94822  A: Reverb Decay
+95783  B: Reverb Decay
+94823  A: Reverb Damping
+95784  B: Reverb Damping
+94824  A: Reverb Width
+95785  B: Reverb Width
+94846  A: Reverb Level
+95807  B: Reverb Level
+94847  A: Pitch
+95808  B: Pitch
+94848  A: Pitch Level
+95809  B: Pitch Level
+1652125811  Bypass
+1886548852  Program

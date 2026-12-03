@@ -11,7 +11,7 @@ confirmed counts as done.
 | --- | --- | --- | --- | --- |
 | 1 | Fill the sixteen pair programs | high | data | blocked on verified dumps |
 | 2 | Tracked parameter-driven check | high | small | done |
-| 3 | Parameter identity in a host | high | small | answered, see below |
+| 3 | Parameter identity in a host | high | small | done |
 | 4 | Output meter and clip indicator | medium | small | not started |
 | 5 | Edit an end without moving Position | medium | medium | not started |
 | 6 | Fit a 1366x768 laptop | medium | small | not started |
@@ -54,12 +54,11 @@ address, which is the evidence item 3 needs.
 
 `MorphFXParamCheck -list` printed `id=-` for all 66 parameters, which reads as a plugin
 publishing no ids. It does not: that line asked whether each parameter is a
-`juce::AudioProcessorParameterWithID`, and JUCE's hosted VST3 wrapper derives its parameters
-from plain `AudioProcessorParameter` instead (`juce_VST3PluginFormat.cpp`); the cast fails
-for every one of them whatever the plugin does. The ids are there, on
-`AudioProcessorParameter::getParameterID()`, which the same class overrides to return the VST3
-parameter id. The `-list` diagnostic was the only thing wrong, and printing that call instead
-costs two lines.
+`juce::AudioProcessorParameterWithID` - the type a plugin's own parameters are - and a hosted
+plugin's parameters are `juce::HostedAudioProcessorParameter` instead
+(`juce_VST3PluginFormat.cpp`), so that cast fails for all 66 whatever the plugin publishes. The
+ids are there, on `HostedAudioProcessorParameter::getParameterID()`. The `-list` diagnostic was
+the only thing wrong.
 
 What a host actually receives is a number, and that part is JUCE's doing and VST3's, not a
 defect to fix: VST3's `ParamID` is a 32-bit integer, so JUCE maps each JUCE parameter id through
@@ -80,9 +79,10 @@ already load-bearing in two places.
 So there is nothing here worth changing before 1.0. Making the ids semantic (`"delay.a.time"`)
 would cost a schema version, a migration for every existing `.mfxp` and saved session, and a
 rewrite of the tests that address parameters by id - far more risk than the opacity is worth.
-The cheap work is the two-line `-list` fix and a golden id list the check compares against, so a
-renumber fails a build instead of a user's session. That second item is the next step; neither
-has been done.
+Both cheap pieces are in: `-list` prints the id the wrapper reports, and
+`adapter/Tests/ParameterIds.txt` is a committed list of the 66 ids that every run of the check
+compares against, so a renumber fails a build instead of a user's session. The list is compared,
+not regenerated; its names are commentary, since a rename changes nothing a host recalls.
 
 ## 4. Output meter and clip indicator
 

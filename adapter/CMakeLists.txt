@@ -103,6 +103,9 @@ target_sources(MorphFXParamCheck PRIVATE
 target_include_directories(MorphFXParamCheck PRIVATE Source)
 
 target_compile_definitions(MorphFXParamCheck PRIVATE
+    # The ids a host stores for automation, committed: a renumbered table changes no render, so
+    # the check compares against this list rather than inferring that nothing moved.
+    MORPHFX_PARAMETER_IDS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/Tests/ParameterIds.txt"
     JUCE_PLUGINHOST_VST3=1
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
