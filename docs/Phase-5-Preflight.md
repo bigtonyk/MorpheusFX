@@ -53,15 +53,33 @@ repository or the relevant files, plus permission to inspect them.**
 
 ## 4. Licensing, toolchain and packaging
 
-- **Licensing is already recorded.** `Phase-2-Preflight.md` holds the JUCE 8.0.9 dual licence,
-  the AGPLv3 decision and the VST3 SDK's MIT terms; nothing in Phase 5 changes them. The work
-  left is the check that document defers to packaging: read the `LICENSE` in the SDK copy that
-  actually ships, at the pinned JUCE tag, rather than trusting either Steinberg page.
+- **JUCE.** `Phase-2-Preflight.md` holds the JUCE 8.0.9 dual licence and the AGPLv3 decision,
+  and nothing in Phase 5 changes them.
+- **The VST3 SDK's licence, read in the copy that ships.** The pinned tag `8.0.9` (`f72bad64`)
+  carries the SDK at `modules/juce_audio_processors/format_types/VST3_SDK`, and it is not the
+  MIT licence `Phase-2-Preflight.md` recorded. `VST3_SDK/LICENSE.txt`, and the identical
+  `pluginterfaces/LICENSE.txt`, offer two choices: Steinberg's proprietary VST3 licence, which
+  forbids distributing the SDK in any part without a signed agreement, or GPLv3, which defers
+  VST and logo use to Steinberg's usage guidelines. `base/LICENSE.txt` and
+  `public.sdk/LICENSE.txt` are 3-clause BSD instead, and each licence covers only the files in
+  its own subtree. JUCE compiles from both: `pluginterfaces/` supplies `funknown.cpp`,
+  `coreiids.cpp` and the interface headers, `public.sdk/` the component, controller and
+  parameter sources. The shipped `.vst3` therefore carries object code under both licences.
+- **What the licence fixes for packaging.** The GPLv3 branch is the one an AGPLv3 adapter takes:
+  GPLv3 section 13 permits combining a GPLv3 work with an AGPLv3 one and conveying the
+  combination, the SDK's part remaining GPLv3, so no Steinberg agreement or royalty applies and
+  no SDK source is redistributed - the bundle is compiled code. Two obligations fall on the
+  installer: the BSD subtrees require their copyright notice, conditions and disclaimer in the
+  documentation or materials shipped with the binaries, and the VST and logo rules in
+  Steinberg's guidelines govern how the product describes its VST3 support and any logo it
+  uses; the BSD terms also forbid using Steinberg's name to endorse. The source offer the
+  AGPLv3 release already makes covers the GPLv3 part, because the build recipe pins the tag.
 - **Toolchain.** The adapter requires CMake 3.22 and C++20; the Debug checks above were built
   and run with the installed MSVC toolchain.
-- **Packaging is not designed.** Installer layout, DLL architecture and side-by-side
-  dependencies, missing-DLL behaviour and the ASIO test matrix are Phase 5's deployment work
-  and depend on the HaloLoop review.
+- **Packaging the licence does not decide.** Installer layout, DLL architecture and
+  side-by-side dependencies, missing-DLL behaviour and the ASIO test matrix stay design work.
+  They were waiting on the HaloLoop review; with that application deferred they stay open, and
+  nothing above is blocked by licensing.
 
 ## 5. What this preflight settles
 

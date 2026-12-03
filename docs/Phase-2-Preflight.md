@@ -22,9 +22,15 @@ copies - no source disclosure. Steinberg's developer-portal licensing FAQ still
 describes the older GPLv3/proprietary scheme, so the SDK's own `LICENSE` at the tag
 we pin is the authority; check it when vendoring rather than trusting either page.
 
-Consequence: the VST3 SDK no longer forces a licence choice in this project. Only
-JUCE's does, and only for distribution: an open-source adapter under AGPLv3 costs
-nothing, a commercial JUCE licence buys the right to ship it closed.
+**Corrected in Phase 5.** That check, made against the copy JUCE 8.0.9 actually ships
+(`f72bad64`), does not bear the MIT reading out: the SDK is 3-clause BSD in `base/` and
+`public.sdk/`, and dual Steinberg-proprietary/GPLv3 in `pluginterfaces/`. Section 4 of
+`Phase-5-Preflight.md` records the files and what the split fixes for packaging.
+
+Consequence, which the corrected reading keeps: the VST3 SDK does not force an
+additional licence choice in this project - an AGPLv3 adapter takes its GPLv3 branch -
+so only JUCE's licence does, and only for distribution: an open-source adapter under
+AGPLv3 costs nothing, a commercial JUCE licence buys the right to ship it closed.
 
 ## Build requirements
 
