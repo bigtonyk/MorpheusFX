@@ -1,3 +1,8 @@
 # Brand assets are shipped byte for byte: no newline translation, no text conversion, so the
 # svg files check out exactly as Steinberg published them.
 docs/artwork/** -text
+
+# The licence texts are shipped byte for byte and stay LF, so a working copy matches what a
+# download carries.
+LICENSE text eol=lf
+docs/LICENSE-AGPL-3.0.txt text eol=lf
