@@ -88,6 +88,26 @@ target_compile_definitions(MorphFXHostCheck PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
+# Parameter check: changes what a host can change - Morph Position, the program list, an end's
+# fill type and reverb level - on freshly loaded instances of the built VST3, and measures the
+# renders. A hosted plugin is the only place these are host-facing, so it is the wrapper's
+# parameter list the check drives, not the processor's.
+juce_add_console_app(MorphFXParamCheck PRODUCT_NAME "MorphFXParamCheck")
+
+target_sources(MorphFXParamCheck PRIVATE
+    Tests/ParamCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
+
+target_include_directories(MorphFXParamCheck PRIVATE Source)
+
+target_compile_definitions(MorphFXParamCheck PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
 # Program-box check: constructs the processor and its editor directly, because a hosted VST3
 # can be loaded but has no editor to pick a program in. Linking the sources is what lets the
 # check drive the box and read the control the parameter drives.
@@ -170,6 +190,15 @@ target_link_libraries(MorphFXProgramCheck PRIVATE
     juce::juce_recommended_warning_flags)
 
 target_link_libraries(MorphFXHostCheck PRIVATE
+    MorphFXCore
+    MorphFXPresetSeeds
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+target_link_libraries(MorphFXParamCheck PRIVATE
     MorphFXCore
     MorphFXPresetSeeds
     juce::juce_audio_utils

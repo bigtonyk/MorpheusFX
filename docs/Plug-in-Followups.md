@@ -1,0 +1,104 @@
+# Plug-in follow-ups
+
+Written 2026-12-03, after `v0.1.0` was published and the release moved to CI. This is the work
+the plugin itself needs, ranked by what a player notices first. Each entry says what is wrong
+now, what the change is, and what it costs. Status is honest: only what a check or a build
+confirmed counts as done.
+
+## Ranking
+
+| # | Item | Value | Effort | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Fill the sixteen pair programs | high | data | blocked on verified dumps |
+| 2 | Tracked parameter-driven check | high | small | done |
+| 3 | Parameter identity in a host | high | small | not started |
+| 4 | Output meter and clip indicator | medium | small | not started |
+| 5 | Edit an end without moving Position | medium | medium | not started |
+| 6 | Fit a 1366x768 laptop | medium | small | not started |
+| 7 | Preset browsing | medium | medium | not started |
+| 8 | Undo and A/B compare | medium | medium | not started |
+| 9 | Accessibility and keyboard control | medium | audit first | not started |
+| 10 | Real DAW in the release gate | medium | licence | blocked on a licence |
+
+## 1. Fill the sixteen pair programs
+
+The release notes say the provisional pairs "still carry neutral values, so they sound like
+Init". Seventeen of eighteen programs are therefore near-identical in a host's program list,
+which is the first thing anyone opening the plugin sees. The rows come from
+`docs/vortex-preset-agent-handoff/vortex-factory-presets-provisional.json` through
+`tools/make_preset_candidates.py`, and the sheet they produce is already 1A-16A and 1B-16B.
+
+Blocked, not open: the dumps the values would come from have not been verified, and inventing
+values would put fiction behind a name that claims to be a specific producer's sound. The
+unblocking step is a small listening pass per pair against the reference, recorded in the
+sheet, not a code change.
+
+## 2. Tracked parameter-driven check
+
+`MorphFXHostCheck` loads the bundle and plays through it, but nothing in the tree asserts that
+the host-facing controls reach the audio: Morph Position sweeping between its two ends, the
+program list changing the pair, one end's filter or reverb changing the render. That evidence
+existed only as an untracked harness in `build/paramcheck/`, so it died with the build folder
+and the release notes rested on a run nobody could repeat.
+
+The change is `adapter/Tests/ParamCheck.cpp` plus a `MorphFXParamCheck` target, using the
+shared helpers in `CheckSupport.h`. It renders a fresh instance per case, so no setting leaks
+between cases, and it reports each measurement it compares against.
+
+Done, and in the release workflow: against the Release bundle the check passes all five
+conditions and prints `RESULT morph=ok programs=ok fills=ok reverb=ok audible=ok`, having
+rendered all 18 programs with none silent. `-list` remains for reading what a host can
+address, which is the evidence item 3 needs.
+
+## 3. Parameter identity in a host
+
+Loaded as a VST3, the plugin presents 66 parameters with no ids at all - only positions and
+names (`-list` in the check shows this). If a host maps automation by id, a name is all it has,
+and a renamed or reordered parameter is a broken automation lane. Worth establishing whether
+this is JUCE's VST3 wrapper behaviour here or something the project can fix, then documenting
+the answer either way, because "automation survives an update" is a promise a 1.0 should keep.
+
+## 4. Output meter and clip indicator
+
+The guide's first troubleshooting entry is "no sound", and the editor has no meter to tell a
+player whether silence is the plugin or the routing. A peak meter with a clip hold answers it
+in the window and makes gain staging possible without guesswork - which matters here, because
+feedback-heavy delays are where overs build up unseen.
+
+## 5. Edit an end without moving Position
+
+The morph row is the instrument, and it also makes editing awkward: to shape the A end you
+set Position to 0, edit, then set it to 1 for B. A per-end preview (hear this end while
+editing) would remove the step without adding a second control surface. Needs care with the
+program list, which writes both ends at once.
+
+## 6. Fit a 1366x768 laptop
+
+The window is 622x946 points at 1.5x on a 1500x1000 screen; 946 does not fit 768. Either a
+collapsible morph row or a zoom factor fixes it. Small change, and the difference between "runs"
+and "usable" on a laptop, which is where a delay plugin often gets opened first.
+
+## 7. Preset browsing
+
+Presets exist as `.mfxp` files behind Import and Export, so every recall is a file dialog. A
+preset folder with previous/next and the current name in the window would make them usable in
+a session, and is the natural companion to the program list rather than a replacement.
+
+## 8. Undo and A/B compare
+
+Nothing in the editor undoes a parameter move, and there is no way to compare an edit against
+what you had. For an instrument shaped by many small moves, that is the difference between
+exploring and being careful.
+
+## 9. Accessibility and keyboard control
+
+The editor draws its own labels and rotaries; there is no evidence of a focus order,
+screen-reader names or a contrast guarantee. Audit before 1.0 rather than after, since a custom
+look-and-feel makes retrofitting expensive.
+
+## 10. Real DAW in the release gate
+
+The release notes' host evidence is a harness plus a manual REAPER session, and the batch-render
+half is blocked by an unlicensed evaluation dialog. A licensed host on a machine that can run
+unattended would let the parameter-driven renders happen inside a DAW, which is the last honest
+gap in what the notes claim.

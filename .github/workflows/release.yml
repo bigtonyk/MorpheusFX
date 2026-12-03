@@ -55,13 +55,19 @@ jobs:
       - name: Build Release
         run: >
           cmake --build build/adapter --config Release
-          --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck
+          --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck MorphFXParamCheck
 
       - name: Smoke load the bundle
         shell: bash
         run: |
           bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
           "build/adapter/MorphFXHostCheck_artefacts/Release/MorphFXHostCheck.exe" "$bundle"
+
+      - name: Check the host surface reaches the audio
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXParamCheck_artefacts/Release/MorphFXParamCheck.exe" "$bundle"
 
       - name: Package from the tag
         shell: bash

@@ -1,0 +1,347 @@
+// Drives the built VST3 through the plugin-host API, the way a host's automation and program
+// list do, and measures what the audio does. HostCheck answers whether the bundle loads, plays
+// and recalls state; this answers whether the surface a host can touch reaches the sound:
+// Morph Position between its two ends, the program list, and one end's own controls.
+//
+// Every case renders a fresh instance, so a setting cannot leak from one case into the next.
+// The input is one impulse plus a 250 ms stereo sine, so a change of delay end shows in the
+// render's envelope and not only in its level.
+
+#include "CheckSupport.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace {
+
+constexpr double kRate = 48000.0;
+constexpr int kBlock = 512;
+constexpr int kBlocks = 282;
+constexpr int kFrames = kBlock * kBlocks;
+constexpr int kChannels = 2;
+
+// A difference below this could be rounding in a re-render rather than a setting arriving:
+// the two renders differ by a whole delay end or a whole filter type, which is far above it.
+constexpr double kAudibleDifference = 1.0e-3;
+
+// The shortest render that counts as sound. The quietest program still prints an echo well
+// above this, so a zero here means a program that produced nothing.
+constexpr double kSilentRms = 1.0e-5;
+
+struct Render
+{
+    juce::AudioBuffer<float> audio;
+    int latency{0};
+    double rms{0.0};
+};
+
+/// The parameters a case sets, by the name the host lists. The VST3 wrapper the plugin is
+/// loaded through exposes no ids a name can be resolved against, so a name is what a host has.
+using Settings = std::vector<std::pair<juce::String, float>>;
+
+juce::AudioProcessorParameter* parameter(juce::AudioProcessor& processor,
+                                         const juce::String& name)
+{
+    return MorphFXChecks::findParameter(processor, name, name);
+}
+
+juce::AudioBuffer<float> makeInput()
+{
+    juce::AudioBuffer<float> input(kChannels, kFrames);
+    input.clear();
+
+    const int burst = static_cast<int>(0.25 * kRate);
+    for (int channel = 0; channel < kChannels; ++channel)
+    {
+        auto* samples = input.getWritePointer(channel);
+        samples[0] = 0.5f;
+        const double frequency = channel == 0 ? 1000.0 : 1500.0;
+        const double amplitude = channel == 0 ? 0.25 : 0.2;
+        for (int frame = 0; frame < burst; ++frame)
+        {
+            samples[frame] += static_cast<float>(
+                amplitude *
+                std::sin(2.0 * juce::MathConstants<double>::pi * frequency * frame / kRate));
+        }
+    }
+    return input;
+}
+
+/// Render `bundle` with `settings` written and, when `programIndex` is at least zero, that
+/// program picked first. The program pick comes before the settings, so a case that picks a
+/// program and changes one control tests the change on top of the program.
+bool render(const juce::File& bundle, const Settings& settings, int programIndex,
+            const juce::AudioBuffer<float>& input, Render& out)
+{
+    juce::AudioPluginFormatManager formats;
+    formats.addDefaultFormats();
+
+    juce::String error;
+    auto plugin = MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, error);
+    if (plugin == nullptr)
+    {
+        std::printf("load failed: %s\n", error.toRawUTF8());
+        return false;
+    }
+    plugin->enableAllBuses();
+
+    if (programIndex >= 0)
+    {
+        if (programIndex >= plugin->getNumPrograms())
+        {
+            std::printf("no program %d (plugin has %d)\n", programIndex,
+                        plugin->getNumPrograms());
+            return false;
+        }
+        plugin->setCurrentProgram(programIndex);
+    }
+
+    for (const auto& [name, value] : settings)
+    {
+        auto* target = parameter(*plugin, name);
+        if (target == nullptr)
+        {
+            std::printf("no parameter %s (plugin has %d)\n", name.toRawUTF8(),
+                        static_cast<int>(plugin->getParameters().size()));
+            return false;
+        }
+        target->setValueNotifyingHost(value);
+    }
+
+    plugin->prepareToPlay(kRate, kBlock);
+    plugin->reset();
+
+    out.audio.setSize(kChannels, kFrames);
+    out.audio.clear();
+    out.latency = plugin->getLatencySamples();
+
+    juce::MidiBuffer midi;
+    for (int offset = 0; offset < kFrames; offset += kBlock)
+    {
+        const int frames = juce::jmin(kBlock, kFrames - offset);
+        juce::AudioBuffer<float> block(out.audio.getArrayOfWritePointers(), kChannels, offset,
+                                       frames);
+        for (int channel = 0; channel < kChannels; ++channel)
+        {
+            std::copy_n(input.getReadPointer(channel, offset), frames,
+                        block.getWritePointer(channel));
+        }
+        plugin->processBlock(block, midi);
+    }
+
+    out.rms = MorphFXChecks::levelsOf(out.audio).rms;
+    plugin->releaseResources();
+    return true;
+}
+
+/// The delay spacing, measured on the envelope rather than on the samples: a 1 kHz carrier
+/// repeats every millisecond, so correlating the samples reports 1 ms for any echo. The
+/// envelope is mean energy per 1 ms block and its cross-correlation is a mean too, or the
+/// shortest lag would win by having the most overlapping blocks.
+constexpr int kEnvelopeBlock = 48;
+
+std::vector<double> envelopeOf(const juce::AudioBuffer<float>& audio)
+{
+    const int blocks = audio.getNumSamples() / kEnvelopeBlock;
+    std::vector<double> envelope(static_cast<std::size_t>(blocks), 0.0);
+    for (int block = 0; block < blocks; ++block)
+    {
+        double energy = 0.0;
+        for (int frame = 0; frame < kEnvelopeBlock; ++frame)
+        {
+            const double value = audio.getSample(0, block * kEnvelopeBlock + frame);
+            energy += value * value;
+        }
+        envelope[static_cast<std::size_t>(block)] = energy / kEnvelopeBlock;
+    }
+    return envelope;
+}
+
+/// The echo delay: where the output's envelope best matches the input's, so the burst's own
+/// length is not mistaken for a repeat. Started past the direct path's own correlation tail,
+/// which would otherwise sit at the lower bound and be read as the echo.
+double echoLagMs(const juce::AudioBuffer<float>& output, const juce::AudioBuffer<float>& input)
+{
+    const std::vector<double> out = envelopeOf(output);
+    const std::vector<double> in = envelopeOf(input);
+    const int blocks = static_cast<int>(out.size());
+    const double blockMs = 1000.0 * kEnvelopeBlock / kRate;
+
+    int bestLag = 0;
+    double best = 0.0;
+    const int firstLag = static_cast<int>(0.05 * kRate / kEnvelopeBlock);
+    for (int lag = firstLag; lag < blocks / 2; ++lag)
+    {
+        double product = 0.0;
+        int terms = 0;
+        for (int block = lag; block < blocks; ++block)
+        {
+            product += out[static_cast<std::size_t>(block)] *
+                       in[static_cast<std::size_t>(block - lag)];
+            ++terms;
+        }
+        const double mean = product / juce::jmax(1, terms);
+        if (mean > best)
+        {
+            best = mean;
+            bestLag = lag;
+        }
+    }
+    return blockMs * bestLag;
+}
+
+int failures = 0;
+
+bool passes(const char* what, bool condition)
+{
+    std::printf("[%s] %s\n", condition ? "PASS" : "FAIL", what);
+    if (!condition)
+    {
+        ++failures;
+    }
+    return condition;
+}
+
+/// How many programs the plugin lists, or zero if it cannot be loaded: the loop below needs the
+/// count up front, because asking a loaded instance for a program past the end is an error and
+/// not the end of a list.
+int programCount(const juce::File& bundle)
+{
+    juce::AudioPluginFormatManager formats;
+    formats.addDefaultFormats();
+
+    juce::String error;
+    auto plugin = MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, error);
+    if (plugin == nullptr)
+    {
+        std::printf("load failed: %s\n", error.toRawUTF8());
+        return 0;
+    }
+    return plugin->getNumPrograms();
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    if (argc < 2)
+    {
+        std::printf("usage: MorphFXParamCheck <path to MorphFX.vst3>\n");
+        return 2;
+    }
+
+    const juce::File bundle{juce::String::fromUTF8(argv[1])};
+    if (!bundle.exists())
+    {
+        std::printf("bundle not found: %s\n", bundle.getFullPathName().toRawUTF8());
+        return 2;
+    }
+
+    // Prints what a host can address: position, id when the wrapper gives one, and name.
+    if (argc > 2 && juce::String(argv[2]) == "-list")
+    {
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String error;
+        auto plugin = MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, error);
+        if (plugin == nullptr)
+        {
+            std::printf("load failed: %s\n", error.toRawUTF8());
+            return 1;
+        }
+        int index = 0;
+        for (auto* entry : plugin->getParameters())
+        {
+            const auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(entry);
+            std::printf("%3d id=%s name=%s\n", index++,
+                        withId != nullptr ? withId->paramID.toRawUTF8() : "-",
+                        entry->getName(64).toRawUTF8());
+        }
+        return 0;
+    }
+
+    const juce::AudioBuffer<float> input = makeInput();
+
+    Render byDefault, morphA, morphB, programOne, highPass, reverbA;
+    bool loaded = true;
+    loaded = render(bundle, {}, -1, input, byDefault) && loaded;
+    loaded = render(bundle, {{"Morph Position", 0.0f}}, -1, input, morphA) && loaded;
+    loaded = render(bundle, {{"Morph Position", 1.0f}}, -1, input, morphB) && loaded;
+    loaded = render(bundle, {}, 1, input, programOne) && loaded;
+    loaded = render(bundle, {{"A: Filter Type", 0.5f}}, -1, input, highPass) && loaded;
+    loaded = render(bundle, {{"A: Reverb Level", 1.0f}}, -1, input, reverbA) && loaded;
+    if (!loaded)
+    {
+        std::printf("RESULT driver=failed\n");
+        return 1;
+    }
+
+    const double defaultLag = echoLagMs(byDefault.audio, input);
+    const double bEndLag = echoLagMs(morphB.audio, input);
+
+    std::printf("default    rms %.6f echo %.1f ms latency %d\n", byDefault.rms, defaultLag,
+                byDefault.latency);
+    std::printf("morph 0    rms %.6f echo %.1f ms, difference from default %.6f\n", morphA.rms,
+                echoLagMs(morphA.audio, input),
+                MorphFXChecks::levelsOf(morphA.audio, &byDefault.audio).rms);
+    std::printf("morph 1    rms %.6f echo %.1f ms, difference from default %.6f\n", morphB.rms,
+                bEndLag, MorphFXChecks::levelsOf(morphB.audio, &byDefault.audio).rms);
+    std::printf("program 1  rms %.6f, difference from default %.6f\n", programOne.rms,
+                MorphFXChecks::levelsOf(programOne.audio, &byDefault.audio).rms);
+    std::printf("high-pass  rms %.6f, difference from default %.6f\n", highPass.rms,
+                MorphFXChecks::levelsOf(highPass.audio, &byDefault.audio).rms);
+    std::printf("reverb     rms %.6f, difference from default %.6f\n", reverbA.rms,
+                MorphFXChecks::levelsOf(reverbA.audio, &byDefault.audio).rms);
+
+    const bool morph = MorphFXChecks::levelsOf(morphB.audio, &byDefault.audio).rms >
+                           kAudibleDifference &&
+                       std::abs(bEndLag - defaultLag) > 20.0;
+    const bool program =
+        MorphFXChecks::levelsOf(programOne.audio, &byDefault.audio).rms > kAudibleDifference;
+    const bool fills =
+        MorphFXChecks::levelsOf(highPass.audio, &byDefault.audio).rms > kAudibleDifference;
+    const bool reverb =
+        MorphFXChecks::levelsOf(reverbA.audio, &byDefault.audio).rms > kAudibleDifference;
+
+    passes("the morph position moves the audio to the other end", morph);
+    passes("a program pick changes the pair the default renders", program);
+    passes("an end's fill type changes the audio", fills);
+    passes("an end's reverb level changes the audio", reverb);
+
+    // Every program is rendered, because a program whose row is entirely neutral still has to
+    // reach the parameters: a silent one would mean the pick never arrived.
+    const int listed = programCount(bundle);
+    int rendered = 0;
+    int silent = 0;
+    for (int index = 0; index < listed; ++index)
+    {
+        Render picked;
+        if (!render(bundle, {}, index, input, picked))
+        {
+            break;
+        }
+        ++rendered;
+        if (picked.rms < kSilentRms)
+        {
+            ++silent;
+            std::printf("program %d is silent (rms %.6f)\n", index, picked.rms);
+        }
+    }
+    std::printf("programs   %d listed, %d rendered, %d silent\n", listed, rendered, silent);
+    const bool audible = listed > 0 && rendered == listed && silent == 0;
+    passes("every program renders sound", audible);
+
+    std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s\n",
+                morph ? "ok" : "failed", program ? "ok" : "failed",
+                fills ? "ok" : "failed", reverb ? "ok" : "failed",
+                audible ? "ok" : "failed");
+    return failures == 0 ? 0 : 1;
+}
