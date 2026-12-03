@@ -111,7 +111,7 @@ repository or the relevant files, plus permission to inspect them.**
   on 2026-12-03 with `gh repo edit bigtonyk/MorpheusFX --default-branch master`, from this
   machine (`gh` 2.100.0, logged in as `bigtonyk`, which the API reports as `admin: true` here),
   and verified three ways: `gh repo view` gives `defaultBranchRef` `master`,
-  `ls-remote --symref origin HEAD` answers `ref: refs/heads/master` at `4e89c55`, and the API's
+  `ls-remote --symref origin HEAD` answers `ref: refs/heads/master` at `f10083a`, and the API's
   `default_branch` reads `master`; the local `origin/HEAD` was then repointed at `master`. The
   Default branch control on Settings > General and a PATCH carrying `default_branch` to
   `/repos/{owner}/{repo}` remain the other routes, both needing admin.

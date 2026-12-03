@@ -22,8 +22,20 @@ Each design is tracked as `.svg` and `.png`, which covers the installer, the pro
 documentation and an About box. Steinberg's `.eps` originals - 12.4 MB for the four - are not
 kept: they matter only to a print job, and they re-fetch unaltered from the same commit, as
 `artwork/<name>.eps` under `raw.githubusercontent.com/steinbergmedia/vst3_doc/8bfca19d/`.
-That reproduces the exact bytes; the blobs they had while tracked are still in history at
-`ed3fe15`, so `git hash-object` against `git rev-parse ed3fe15:<path>` is the check.
+That reproduces them byte for byte; `git hash-object` on a fetched file must equal the blob id
+upstream holds, and the four ids are:
+
+- `VST_Compatible_Logo_Steinberg.eps`
+  `06ea97daffd6f056af8c98051d32a505d874e325`
+- `VST_Compatible_Logo_Steinberg_negative.eps`
+  `0137b361d8396fa922e589294fed3e2e4e6b8031`
+- `VST_Compatible_Logo_Steinberg_with_TM.eps`
+  `4888b743498083ff7454c9df2b9004c5fe6b1317`
+- `VST_Compatible_Logo_Steinberg_with_TM_negative.eps`
+  `39c8b44a5075ef773b70fb6e23bb361183ac7793`
+
+The history was rewritten so that those blobs are not in it either: a clone carries the code,
+the records and the SVG and PNG logos only.
 
 The minimums apply to print and screen alike, and the two sizes are not interchangeable. The
 pairing is measured rather than inferred from the page layout: the guidelines' four sample

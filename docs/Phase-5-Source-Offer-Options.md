@@ -1,6 +1,6 @@
 # Phase 5 source-offer options
 
-Draft, written 2026-12-03 and refreshed after `0d8eaf0`. The credits keep their generic offer
+Draft, written 2026-12-03 and refreshed after `e7ca128`. The credits keep their generic offer
 (`docs/Distribution-Credits.txt`); this records the two ways a release could meet the AGPLv3
 source obligation, so one can be chosen before anything is published or made public. Nothing
 here has been executed: no tag exists, the repository is still private, and the credits are
@@ -22,10 +22,10 @@ configure time.
 
 ## 2. What the repository actually contains
 
-- 144 tracked files. A tarball of `HEAD` is 2.25 MB, 674 KB gzipped: the four EPS logotypes
-  left the tree at `0d8eaf0`, leaving the eight SVG and PNG files, so no print originals ship.
-- History is 2201 objects, 16.46 MiB, and its four largest blobs are those EPS files from
-  `ed3fe15` - out of the tree, still in history, so a clone still downloads them.
+- 144 tracked files. A tarball of `HEAD` is 2.25 MB, 675 KB gzipped: the four EPS logotypes
+  left the tree at `e7ca128`, leaving the eight SVG and PNG files, so no print originals ship.
+- History does not carry them either. The branch was rewritten and force-pushed on 2026-12-03
+  to drop the four EPS blobs, after which a fresh clone is 1.3 MB with none of them in it.
 - One author identity on every commit, `bigtonyk@gmail.com`.
 - No `.env` file, and no common credential pattern (`sk-`, `ghp_`, `AKIA`, private keys) in the
   tracked tree. Three documents - Phase 0, 1 and 2 - name the build directory
