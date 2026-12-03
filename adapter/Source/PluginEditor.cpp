@@ -293,7 +293,11 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // page now, so the window keeps this height and the strip's rows become the page's. Six
     // rotaries a row still, because a narrower cell cannot show "Reverb Damping" and its
     // value, and each end's filter-type chooser keeps a row to itself.
-    setSize(620, 918 + 4 * (kCellHeight + kRowGap));
+    // 918 is the tallest of the three surfaces and they share it: a page replaces the two
+    // panels rather than sitting under them, so the rows the matrix grid once pushed the
+    // window down by are spent inside it. At this height the panels still fit their six rows,
+    // and the matrix grid and the Modern page have room to spare.
+    setSize(620, 918);
 }
 
 void PluginEditor::exportPreset()
