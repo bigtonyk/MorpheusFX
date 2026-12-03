@@ -1,9 +1,9 @@
 #pragma once
 
 // Helpers the console checks and the listening rig share, so each is written once: loading the
-// built plugin the way a host does, and reading and writing float WAV files. Nothing here
-// decides what a check checks: the conditions, the tolerances and the printed messages stay
-// with the caller.
+// built plugin the way a host does, reading and writing float WAV files, and the peak and RMS
+// comparison both render checks measure against. Nothing here decides what a check checks: the
+// conditions and the printed messages stay with the caller.
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -14,6 +14,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #endif
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 
@@ -144,6 +146,54 @@ inline bool readWav(const juce::File& file, WavData& data, juce::String& error,
     data.audio.setSize(juce::jlimit(1, 2, data.channels), frames);
     reader->read(&data.audio, 0, frames, 0, true, true);
     return true;
+}
+
+// The comparison's bounds, and the same ones `docs/Phase-5-Render-Comparison.md` states. Both
+// sides render the same core, so a difference can only come from how that arithmetic was
+// evaluated; a change to an algorithm is expected to land far above these. A peak and an RMS
+// because a single sample and a sustained offset fail differently, and every run prints the
+// figures it measured so the margin is visible rather than assumed.
+inline constexpr double kPeakTolerance = 1.0e-5;  // -100 dBFS
+inline constexpr double kRmsTolerance = 1.0e-6;   // -120 dBFS
+
+/// Peak, RMS and finiteness of `audio`, or of `audio - subtract` when that is given. The
+/// comparison's two metrics and a render's own level are one loop with one definition of
+/// neither clamping nor normalising.
+struct Levels
+{
+    double peak{0.0};
+    double rms{0.0};
+    bool finite{true};
+};
+
+inline Levels levelsOf(const juce::AudioBuffer<float>& audio,
+                       const juce::AudioBuffer<float>* subtract = nullptr)
+{
+    Levels levels;
+    double sum = 0.0;
+    for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+    {
+        const float* const samples = audio.getReadPointer(channel);
+        const float* const other =
+            subtract != nullptr ? subtract->getReadPointer(channel) : nullptr;
+        for (int frame = 0; frame < audio.getNumSamples(); ++frame)
+        {
+            const double value =
+                other != nullptr
+                    ? static_cast<double>(samples[frame]) - static_cast<double>(other[frame])
+                    : static_cast<double>(samples[frame]);
+            if (!std::isfinite(value))
+            {
+                levels.finite = false;
+            }
+            levels.peak = std::max(levels.peak, std::abs(value));
+            sum += value * value;
+        }
+    }
+    const double count =
+        static_cast<double>(audio.getNumSamples()) * audio.getNumChannels();
+    levels.rms = count > 0.0 ? std::sqrt(sum / count) : 0.0;
+    return levels;
 }
 
 } // namespace MorphFXChecks

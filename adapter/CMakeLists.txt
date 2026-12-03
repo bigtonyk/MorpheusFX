@@ -257,3 +257,30 @@ target_link_libraries(MorphFXRenderCheck PRIVATE
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+# Standalone check (Phase 5 task 2): the application's audio path is AudioProcessorPlayer over
+# the same PluginProcessor the VST3 wraps, and nothing drove it - the application's device is
+# not something a console check can open, but the player is. It renders the render check's
+# state and input through that path and measures the result against the VST3 reference.
+juce_add_console_app(MorphFXStandaloneCheck PRODUCT_NAME "MorphFXStandaloneCheck")
+
+target_sources(MorphFXStandaloneCheck PRIVATE
+    Tests/StandaloneCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
+
+target_include_directories(MorphFXStandaloneCheck PRIVATE Source)
+
+target_compile_definitions(MorphFXStandaloneCheck PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(MorphFXStandaloneCheck PRIVATE
+    MorphFXCore
+    MorphFXPresetSeeds
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)

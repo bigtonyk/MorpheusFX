@@ -18,7 +18,8 @@ begin the preflight, not as approval of an ABI shape or of a HaloLoop change.
 - **VST3 and Standalone.** `adapter/CMakeLists.txt` builds both from one `juce_add_plugin`
   target, and `Source/StandaloneApp.cpp` supplies the standalone's own window.
   `MorphFXHostCheck` loads the built VST3 the way a host does; the other checks link the
-  processor sources directly, so no check exercises the standalone's window or device path.
+  processor sources directly. `MorphFXStandaloneCheck` drives the application's player path
+  (`Phase-5-Standalone-Check.md`), but no check draws its window or opens a device.
 - **Parameters and state.** 66 host parameters and preset schema version 9
   (`PresetSchema.h`). The host check reports the same 66 parameters and 3095-byte state the
   completion report records.
@@ -66,9 +67,9 @@ repository or the relevant files, plus permission to inspect them.**
 
 - The VST3 and standalone both build, and 66 parameters, schema 9 and mono/stereo buses already
   exist. Phase 5 task 1 is therefore not greenfield for parameters, automation and state, but
-  it is not closed either: MIDI is declared off, no check exercises the standalone, and the
-  only DAW verification on record is Phase 2's REAPER run, which predates the Phase 4
-  surface.
+  it is not closed either: MIDI is declared off, the standalone's window and device are
+  unexercised (`Phase-5-Standalone-Check.md` covers its player path), and the only DAW
+  verification on record is Phase 2's REAPER run, which predates the Phase 4 surface.
 - The host-free half of task 11 is built: `MorphFXRenderCheck` renders one fixed state
   through the built VST3 and measures another renderer's file against a stated tolerance
   (`Phase-5-Render-Comparison.md`). No HaloLoop render has been compared, and the

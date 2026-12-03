@@ -38,13 +38,12 @@ constexpr int kChannels = 2;
 constexpr int kBlocks = 282;
 constexpr int kFrames = kBlockSize * kBlocks;  // 144384 frames, 3.008 s
 
-// The comparison's bounds, and the same ones `docs/Phase-5-Render-Comparison.md` states. Both
-// sides render the same core, so a difference can only come from how that arithmetic was
-// evaluated; a change to an algorithm is expected to land far above these. A peak and an RMS
-// because a single sample and a sustained offset fail differently, and every run prints the
-// figures it measured so the margin is visible rather than assumed.
-constexpr double kPeakTolerance = 1.0e-5;  // -100 dBFS
-constexpr double kRmsTolerance = 1.0e-6;   // -120 dBFS
+// The bounds and the metrics live in CheckSupport.h, beside the conditions this check renders
+// under, so it and the standalone check cannot disagree about what matching means.
+using MorphFXChecks::kPeakTolerance;
+using MorphFXChecks::kRmsTolerance;
+using MorphFXChecks::Levels;
+using MorphFXChecks::levelsOf;
 
 // The input: one impulse on both channels at frame 0, then 250 ms of sine - 1 kHz left, 1.5 kHz
 // right, so a difference between the channels shows - and silence for the rest. The impulse
@@ -254,46 +253,6 @@ bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundl
     render.latency = plugin->getLatencySamples();
     plugin->releaseResources();
     return true;
-}
-
-struct Levels
-{
-    double peak{0.0};
-    double rms{0.0};
-    bool finite{true};
-};
-
-/// Peak, RMS and finiteness of `audio`, or of `audio - subtract` when that is given. The
-/// comparison's two metrics and the output's own level are one loop with one definition of
-/// neither clamping nor normalising.
-Levels levelsOf(const juce::AudioBuffer<float>& audio,
-                const juce::AudioBuffer<float>* subtract = nullptr)
-{
-    Levels levels;
-    double sum = 0.0;
-    for (int channel = 0; channel < audio.getNumChannels(); ++channel)
-    {
-        const float* const samples = audio.getReadPointer(channel);
-        const float* const other =
-            subtract != nullptr ? subtract->getReadPointer(channel) : nullptr;
-        for (int frame = 0; frame < audio.getNumSamples(); ++frame)
-        {
-            const double value =
-                other != nullptr
-                    ? static_cast<double>(samples[frame]) - static_cast<double>(other[frame])
-                    : static_cast<double>(samples[frame]);
-            if (!std::isfinite(value))
-            {
-                levels.finite = false;
-            }
-            levels.peak = std::max(levels.peak, std::abs(value));
-            sum += value * value;
-        }
-    }
-    const double count =
-        static_cast<double>(audio.getNumSamples()) * audio.getNumChannels();
-    levels.rms = count > 0.0 ? std::sqrt(sum / count) : 0.0;
-    return levels;
 }
 
 /// Read a candidate render. A file at another rate, of another length or without two channels
