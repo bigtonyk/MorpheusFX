@@ -1554,6 +1554,14 @@ int main(int argc, char** argv)
     // captures of one end must be the same samples: that repeat has to read 0 and keeps LFO
     // phase or drift from standing in for a setting. 176 blocks is 1.88 s, past Fractal's
     // 900 ms first echo, and 100 silent blocks let the adopted position and its fade land.
+    //
+        // The sheet states different values for the two ends too - mix, levels, resonance, even
+    // which modules the graph holds - so comparing the two ends as loaded would pass even if
+    // the name layer held nothing: flattening Shadow's B entry onto its A entry left 0.064.
+    // Each row is therefore measured by holding the position still and writing one end's seven
+    // name values onto the other, with every per-side parameter the name layer does not own
+    // made equal first. Same graph, same sheet, and only the name layer moves: a row whose two
+    // entries agree writes nothing and reads 0.
     bool programEndsAudible = false;
     if (mixPosition != nullptr)
     {
@@ -1561,13 +1569,12 @@ int main(int argc, char** argv)
         constexpr int kImpulseBlocks = 176;
         // Difference energy relative to the response: 2e-2 is about 14% of the whole
         // response's amplitude - far past a level a listener could mistake for the same sound.
-        //
-        // This measures the ends a player hears, not the name layer alone. Flattening Shadow's
-        // B row onto its A row left this number at 0.064 instead of 0, so most of that row's
-        // difference is the sheet's per-side values and only the parameter check says which
-        // numbers are in the ends. Isolating the four name settings needs both sides' other
-        // values made equal, which is a state the tree does not build.
         constexpr float kEndsApartBar = 2.0e-2f;
+        // The seven ids the name layer owns, by the suffix each side's parameter carries. Every
+        // other per-side parameter is the sheet's and is made equal across the ends.
+        const juce::StringArray kNameSettings{"Delay A", "Delay B", "Feedback A",
+                                              "Feedback B", "Cross Feedback", "LFO Depth",
+                                              "Filter Cutoff"};
         juce::AudioBuffer<float> click(input.getNumChannels(), kBlockSize);
         click.clear();
         for (int channel = 0; channel < click.getNumChannels(); ++channel)
@@ -1575,9 +1582,82 @@ int main(int argc, char** argv)
             click.setSample(channel, 0, 0.5f);
         }
 
-        const auto response = [&](int program, float position, std::vector<float>& into) {
+        const auto parameters = plugin->getParameters();
+        const auto equaliseSides = [&]() {
+            for (auto* const b : parameters)
+            {
+                const juce::String name = b->getName(64);
+                if (!name.startsWith("B: ") || kNameSettings.contains(name.substring(3)))
+                {
+                    continue;
+                }
+                const juce::String aName = "A: " + name.substring(3);
+                for (auto* const a : parameters)
+                {
+                    if (a->getName(64) == aName)
+                    {
+                        b->setValueNotifyingHost(a->getValue());
+                        break;
+                    }
+                }
+            }
+        };
+
+        // The seven ids, each with its two sides. Writing one end's value onto the other end
+        // at one position changes nothing else - same graph, same matrix, same sheet - so the
+        // audio that follows is the name layer's own contribution and not the sheet's. A row
+        // whose two entries agreed would write nothing and measure 0, which is the failure this
+        // check is for.
+        struct NamePair
+        {
+            juce::AudioProcessorParameter* a = nullptr;
+            juce::AudioProcessorParameter* b = nullptr;
+        };
+        std::vector<NamePair> nameParameters;
+        for (const juce::String& suffix : kNameSettings)
+        {
+            NamePair pair;
+            pair.a = findParameter(*plugin, "A: " + suffix, "A: " + suffix);
+            pair.b = findParameter(*plugin, "B: " + suffix, "B: " + suffix);
+            if (pair.a != nullptr && pair.b != nullptr)
+            {
+                nameParameters.push_back(pair);
+            }
+        }
+
+        // A hosted program change and each host parameter write are queued for the next block,
+        // so one silent block after the selection and one after the writes delivers them in
+        // order.
+        // Without that, a capture could play the previous capture's values.
+        const auto deliver = [&]() {
+            buffer.clear();
+            plugin->processBlock(buffer, midi);
+        };
+        const auto response = [&](int program, float position, bool otherEndsValues,
+                                  std::vector<float>& into) {
+            // Through Init first: a program change is delivered only when the index changes, so
+            // selecting the row twice would keep the previous capture's written values.
+            plugin->setCurrentProgram(0);
+            deliver();
             plugin->setCurrentProgram(program);
+            deliver();
+            equaliseSides();
+            if (otherEndsValues)
+            {
+                for (const NamePair& pair : nameParameters)
+                {
+                    if (position < 0.5f)
+                    {
+                        pair.a->setValueNotifyingHost(pair.b->getValue());
+                    }
+                    else
+                    {
+                        pair.b->setValueNotifyingHost(pair.a->getValue());
+                    }
+                }
+            }
             mixPosition->setValueNotifyingHost(position);
+            deliver();
             plugin->reset();
             for (int block = 0; block < kImpulseSettleBlocks; ++block)
             {
@@ -1610,20 +1690,20 @@ int main(int argc, char** argv)
         juce::String quietNames;
         for (int program = 2; program < plugin->getNumPrograms(); ++program)
         {
-            std::vector<float> a, aAgain, b, bAgain;
-            response(program, 0.0f, a);
-            response(program, 0.0f, aAgain);
-            response(program, 1.0f, b);
-            response(program, 1.0f, bAgain);
-            const float apart = waveformDifference(a, b);
-            const float repeat =
-                juce::jmax(waveformDifference(a, aAgain), waveformDifference(b, bAgain));
-            worstRepeat = juce::jmax(worstRepeat, repeat);
-            quietest = juce::jmin(quietest, apart);
+            std::vector<float> aOwn, aOther, aAgain, bOwn, bOther;
+            response(program, 0.0f, false, aOwn);
+            response(program, 0.0f, true, aOther);
+            response(program, 0.0f, false, aAgain);
+            response(program, 1.0f, false, bOwn);
+            response(program, 1.0f, true, bOther);
+            const float moved = juce::jmax(waveformDifference(aOwn, aOther),
+                                           waveformDifference(bOwn, bOther));
+            worstRepeat = juce::jmax(worstRepeat, waveformDifference(aOwn, aAgain));
+            quietest = juce::jmin(quietest, moved);
             ++rowsHeard;
             rowText << (rowText.isEmpty() ? "" : " ") << plugin->getProgramName(program)
-                    << "=" << juce::String(static_cast<double>(apart), 3);
-            if (!(apart >= kEndsApartBar))
+                    << "=" << juce::String(static_cast<double>(moved), 3);
+            if (!(moved >= kEndsApartBar))
             {
                 ++quietRows;
                 quietNames << (quietNames.isEmpty() ? "" : " ")
@@ -1639,8 +1719,9 @@ int main(int argc, char** argv)
         std::printf("program ends audio: %d rows, quietest %.6f, repeat %.6f, %d quiet%s\n",
                     rowsHeard, static_cast<double>(quietest), static_cast<double>(worstRepeat),
                     quietRows, quietDetail.toRawUTF8());
-        std::printf("program ends difference: %s\n", rowText.toRawUTF8());
-        programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstRepeat <= 1.0e-6f;
+        std::printf("program ends name layer: %s\n", rowText.toRawUTF8());
+        programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstRepeat <= 1.0e-6f &&
+                             nameParameters.size() == kNameSettings.size();
 
         plugin->setCurrentProgram(0);
         mixPosition->setValueNotifyingHost(0.0f);
