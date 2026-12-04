@@ -223,16 +223,23 @@ last resolved at - the same figure `resolvedBpm` records for the hand-edit rule.
 (1.4's lesson), so the tap is a parameter: the quarter note as a tempo, 2.14-1500 bpm - the
 tap's own 40 ms and 28 s inverted - with the manual's 65 as its default. The block reads it
 every block and hands a change to the message thread through the same pending tempo the
-playhead's change uses; `resolveEchoesAt()` writes the tempo in force back into it, so a host
-always reads what the divisions were resolved at, and a program load publishes too - without
-that a host could not tap a value the parameter already held. `HostCheck` proves the whole path
-on the binary a host loads: a playhead at 90 bpm - a third tempo, not 2.1's 65 and 120 - loads
-program 2 and settles at its 83.33 ms eighth, then a 250 ms tap repeats at 31.00 ms and a 500 ms
-tap at 62.00 ms against the law's 31.25 and 62.50, inside the same two-millisecond bar 2.1 uses,
-with the host's copy reading 90.00 bpm and then 120.00. Dropping the block's capture leaves both
-repeats at the host's 83.00 and fails the line; dropping the write-back leaves the copy at 65.00
-and fails it as well. The host is still the authority: its next change re-resolves the row, and
-that resolve is what writes the tap back out of the parameter.
+playhead's change uses; `publishTapTempo()` writes the tempo in force back into it, from the
+resolve and from `recordTempoInForce()` - the single call a program load and a state recall
+share, because the recall is the case a reader would miss: a project written before this id
+existed carries no tap, and a default left in the parameter would be read as a tap by the first
+block, discarding the baseline the next change compares against. The block's "already applied"
+value starts from the parameter rather than a second copy of the default, so a changed default
+cannot make a fresh instance resolve one way and report another.
+
+`HostCheck` proves the whole path on the binary a host loads: a playhead at 90 bpm - a third
+tempo, not 2.1's 65 and 120 - loads program 2 and settles at its 83.33 ms eighth, then a 250 ms
+tap repeats at 31.00 ms and a 500 ms tap at 62.00 ms against the law's 31.25 and 62.50, inside
+the same two-millisecond bar 2.1 uses, with the host's copy reading 90.00 bpm and then 120.00.
+Dropping the block's capture leaves both repeats at the host's 83.00 and fails the line;
+dropping the write-back leaves the copy at 65.00 and fails it as well, and `ProgramCheck` loads
+a state with the tap removed and requires the parameter to come back as the saved 120 bpm,
+which fails on the same removal. The host is still the authority: its next change re-resolves
+the row, and that resolve is what writes the tap back out of the parameter.
 
 The host stays the authority: its next change resolves the row again, and a tap a line's owner
 moved is left alone by the same rule a tempo change follows. The first tap only starts the

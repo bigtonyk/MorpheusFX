@@ -649,6 +649,44 @@ int main()
                   "a state without resolvedBpm re-resolves its lines on the next tempo change");
         }
 
+        // The tap is a parameter, so a project written before it existed carries no value
+        // for it. The host's copy has to come back as the tempo the lines were resolved at,
+        // not as this instance's default: the block compares that parameter, so a default
+        // left in it would be read as a tap and resolve the row at 65 bpm on the first block
+        // after the load, discarding the baseline the next tempo change compares against.
+        {
+            PluginProcessor source;
+            source.setHostTempo(120.0);
+            source.setCurrentProgram(2);
+            juce::MemoryBlock current;
+            source.getStateInformation(current);
+            std::unique_ptr<juce::XmlElement> xml(juce::AudioProcessor::getXmlFromBinary(
+                current.getData(), static_cast<int>(current.getSize())));
+
+            float tapAfterLoad = 0.0f;
+            bool removed = false;
+            if (xml != nullptr)
+            {
+                // The state's root is the parameter tree itself, so the tap's PARAM is its child.
+                // It has to be found: a removal that silently matched nothing would leave the
+                // value in place and make this case pass without testing anything.
+                if (auto* tap = xml->getChildByAttribute(
+                        "id",
+                        PluginProcessor::parameterId(MorphFX::ParameterId::TapTempoBpm)))
+                {
+                    xml->removeChildElement(tap, true);
+                    removed = true;
+                }
+                juce::MemoryBlock aged;
+                juce::AudioProcessor::copyXmlToBinary(*xml, aged);
+                PluginProcessor restored;
+                restored.setStateInformation(aged.getData(), static_cast<int>(aged.getSize()));
+                tapAfterLoad = globalValue(restored, MorphFX::ParameterId::TapTempoBpm);
+            }
+            check(removed && sameValue(tapAfterLoad, 120.0f),
+                  "a state without the tap leaves it at the tempo the lines were resolved at");
+        }
+
         // Tapping the tempo (2.2). Two taps are a quarter note, so they are a tempo, and they
         // resolve through the path a host's tempo takes: the row's divisions still decide how
         // the lines relate and the tap only says how long the tap is. The first press starts

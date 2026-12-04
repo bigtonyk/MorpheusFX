@@ -546,6 +546,11 @@ private:
     /// the value a host reads is the tempo the divisions were resolved at.
     void publishTapTempo(double bpm);
 
+    /// The tempo the lines were resolved at, recorded beside its host copy. Every writer of
+    /// `m_resolvedBpm` goes through here, so a load or a recall cannot leave the parameter
+    /// reading a tempo the lines are not at - which the block would take for a tap.
+    void recordTempoInForce(double bpm);
+
     /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
     /// program without divisions keeps the milliseconds its row stores. With `isTempoChange`
     /// this is a tempo change rather than a load, and only the lines a change may claim are
@@ -716,9 +721,10 @@ private:
     /// the same hop the playhead's tempo takes.
     std::atomic<float>* m_tapTempoValue{nullptr};
 
-    /// The tap value the block last saw, so a resolve that writes the parameter back is not
-    /// read as a new tap. Block thread only.
-    double m_appliedTapBpm{65.0};
+    /// The tap value the block last saw, so a resolve that writes it back is not read as a new
+    /// tap. Set from the parameter in the constructor - the table's default is the only copy -
+    /// and written by the block alone.
+    double m_appliedTapBpm{0.0};
 
     /// The tempo to resolve at, handed from the block to the message thread: a playhead change
     /// or a tap, whichever wrote last. 0 means nothing is pending.

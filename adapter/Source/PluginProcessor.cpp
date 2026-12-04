@@ -787,6 +787,15 @@ PluginProcessor::PluginProcessor()
 
     m_tapTempoValue =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::TapTempoBpm));
+    jassert(m_tapTempoValue != nullptr);
+    // The block's "already applied" value comes from the parameter rather than a second copy of
+    // the default, so a fresh instance has nothing to resolve in its first block. The tap's
+    // default is the manual's own tempo too: a patch with no playhead and no tap stays at the
+    // 65 bpm the fallback has always been, and the two cannot drift apart unnoticed.
+    m_appliedTapBpm = static_cast<double>(m_tapTempoValue->load());
+    const float tapDefault =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::TapTempoBpm)->defaultValue;
+    jassert(std::abs(tapDefault - static_cast<float>(kManualBpm)) < 1.0e-3f);
 
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
@@ -1354,11 +1363,7 @@ void PluginProcessor::setCurrentProgram(int index)
     // divisions keeps the milliseconds it stores, which is the free mode D7 leaves open.
     const double bpm = m_hostBpm.load(std::memory_order_relaxed);
     writeDelayDivisions(program.divisions, bpm, false, 0.0);
-    m_resolvedBpm.store(bpm, std::memory_order_relaxed);
-    // The tempo in force is the host's again, so the host's copy of it says so: a tap left
-    // in the parameter would claim a tempo the row no longer plays, and would leave a host
-    // unable to tap that value again - nothing would look changed to the block.
-    publishTapTempo(bpm);
+    recordTempoInForce(bpm);
 
     // The row's two rates are the pair's morph timing: the duration and the curve the
     // controller reads, which nothing in the audio path writes. A row without rates sets no
@@ -1596,6 +1601,15 @@ void PluginProcessor::publishTapTempo(double bpm)
     {
         parameter->setValueNotifyingHost(value);
     }
+}
+
+void PluginProcessor::recordTempoInForce(double bpm)
+{
+    m_resolvedBpm.store(bpm, std::memory_order_relaxed);
+    // The tempo in force is written to its host copy in the same breath: a parameter left on
+    // the last tap would claim a tempo the row no longer plays, and would leave a host unable
+    // to tap that value again - nothing would look changed to the block.
+    publishTapTempo(bpm);
 }
 
 void PluginProcessor::resolveEchoesAt(double bpm)
@@ -2878,8 +2892,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // The tempo the restored delays were resolved at, so the next change compares against the
     // answer those values came from rather than against this instance's default. A state that
     // predates the attribute reads as 0: the first tempo change then rewrites every divided
-    // line, which is what that build did on every change anyway.
-    m_resolvedBpm.store(xml->getDoubleAttribute("resolvedBpm", 0.0), std::memory_order_relaxed);
+    // line, which is what that build did on every change anyway. A state that predates the tap
+    // carries no value for it, so the host's copy is written with the tempo: without that the
+    // first block would read this instance's default as a tap and lose the baseline.
+    recordTempoInForce(xml->getDoubleAttribute("resolvedBpm", 0.0));
 
     if (m_engine.isPrepared() || m_graphs.isPrepared())
     {
