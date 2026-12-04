@@ -360,17 +360,33 @@ int main()
         {
             constexpr int kValuesPerEnd =
                 static_cast<int>(PluginProcessor::kProgramParameterCount);
-            int compared = 0;
+            const int kEnds = 2 * (programCount - 2);
+            // Which end each line accounts for, so a repeated line cannot stand in for a
+            // missing one: the count alone would still total 32 comparisons.
+            std::vector<bool> covered(static_cast<std::size_t>(kEnds), false);
             int mismatched = 0;
             juce::String mismatchText;
             for (const GoldenEnd& end : ends)
             {
-                if (end.program < 2 || end.program >= programCount)
+                if (end.program < 2 || end.program >= programCount ||
+                    (end.side != 'a' && end.side != 'b'))
                 {
                     ++mismatched;
-                    mismatchText << " program " << end.program << " is not a row";
+                    mismatchText << " " << end.program << " " << end.side << " is not a row";
                     continue;
                 }
+
+                const auto slot = static_cast<std::size_t>(
+                    2 * (end.program - 2) + (end.side == 'a' ? 0 : 1));
+                if (covered[slot])
+                {
+                    ++mismatched;
+                    mismatchText << " " << processor.getProgramName(end.program) << " "
+                                 << end.side << " is repeated";
+                    continue;
+                }
+                covered[slot] = true;
+
                 if (static_cast<int>(end.values.size()) != kValuesPerEnd)
                 {
                     ++mismatched;
@@ -381,18 +397,16 @@ int main()
                 }
 
                 processor.setCurrentProgram(end.program);
+                const juce::String name = processor.getProgramName(end.program);
                 for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
                 {
-                    const juce::String& name = processor.getProgramName(end.program);
                     const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
                     const double wanted = end.values[i];
                     const double played =
                         static_cast<double>(parameterValue(processor, id, end.side));
-                    // The list stores six decimals, so a fifth of the smallest digit is
-                    // available; a thousandth of the value would hide the edit the pin exists
-                    // for.
+                    // The list stores six decimals, so a thousandth of a value this size would
+                    // be visible in the file and hidden by the comparison.
                     const double tolerance = 1.0e-5 * juce::jmax(1.0, std::abs(wanted));
-                    ++compared;
                     if (std::abs(played - wanted) > tolerance)
                     {
                         ++mismatched;
@@ -407,11 +421,12 @@ int main()
                 }
             }
 
-            goldenRows = ends.size() == 32 && compared == 32 * kValuesPerEnd &&
-                         mismatched == 0;
-            std::printf("program values: %d ends, %d values compared with %s,"
+            const int endsCovered =
+                static_cast<int>(std::count(covered.begin(), covered.end(), true));
+            goldenRows = endsCovered == kEnds && mismatched == 0;
+            std::printf("program values: %d ends, %d of %d covered with %s,"
                         " %d mismatched%s\n",
-                        static_cast<int>(ends.size()), compared,
+                        static_cast<int>(ends.size()), endsCovered, kEnds,
                         golden.getFileName().toRawUTF8(), mismatched,
                         mismatchText.toRawUTF8());
         }

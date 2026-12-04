@@ -1,0 +1,29 @@
+# The sixteen numbers the ends block measures, one per row: the difference
+# between an end played with its own seven name values and the same end with
+# the other version's written onto it, as a fraction of the response's
+# energy.
+#
+# MorphFXHostCheck compares each row against this table and fails if it moves
+# by more than 1e-3, so a change to the layer is a reviewable diff rather than
+# a number that merely stays above the audibility bar. Compared, never
+# regenerated.
+#
+# The value is a fraction of the response's energy - 0 means the layer writes
+# nothing - so it reads as shape rather than level, except that a pure gain
+# change counts too: the metric divides by the reference's energy.
+Reflexion 0.694867
+Atmosphere 0.516832
+Orbits 2.013231
+Centrifuge 2.212734
+Aerosol 0.508286
+Mosaic 2.168006
+Maze 0.461093
+Duo 0.784519
+Deja Vu 1.025864
+Choir 0.823977
+Shimmer 1.416293
+Sweep 1.064187
+Shadow 0.072948
+Cycloid 1.250158
+Bleen 0.940196
+Fractal 1.419826

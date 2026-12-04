@@ -83,6 +83,9 @@ target_sources(MorphFXHostCheck PRIVATE
 target_include_directories(MorphFXHostCheck PRIVATE Source)
 
 target_compile_definitions(MorphFXHostCheck PRIVATE
+    # The sixteen numbers the ends block measures, committed: the audibility bar alone cannot
+    # see the layer weaken, so the table is compared on every run.
+    MORPHFX_NAME_LAYER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/Tests/NameLayer.txt"
     JUCE_PLUGINHOST_VST3=1
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0

@@ -1549,15 +1549,18 @@ int main(int argc, char** argv)
     // The sixteen rows' name layer, heard rather than read. Comparing the two ends as loaded
     // would not do: the sheet states different values per side too - mix, levels, resonance,
     // even which modules the graph holds - so a flattened row still differed by 0.064. Each end
-    // is therefore played twice through one click, once with its own seven name values and once
+    // is therefore played through one click twice, once with its own seven name values and once
     // with the other end's written onto it, at the same position. Nothing else moves between
     // the two: same graph, same sheet, same matrix. What the audio does is the name layer's
-    // own change, and a row whose two entries agree writes nothing and reads 0. Every capture
-    // starts from a host reset, so the first is repeated and that repeat must read 0 - LFO
-    // phase or drift cannot stand in for a setting. The click makes each capture that end's
-    // impulse response, 176 blocks of it, 1.88 s, past Fractal's 900 ms echo.
+    // own change, and a row whose two entries agree writes nothing and reads 0. Each end is
+    // also played with its own values written back - a write that changes nothing, so it must
+    // read 0. That pair is the metric's zero point taken every run instead of once by hand,
+    // and it is the repeat the captures need: every capture starts from a host reset, so LFO
+    // phase or drift would show here rather than in a setting. The click makes each capture
+    // that end's impulse response, 176 blocks of it, 1.88 s, past Fractal's 900 ms echo.
     bool programEndsAudible = false;
     bool programRowsDistinct = false;
+    bool nameLayerPinned = false;
     if (mixPosition != nullptr)
     {
         constexpr int kImpulseBlocks = 176;
@@ -1657,33 +1660,32 @@ int main(int argc, char** argv)
         // as a shape one.
         constexpr float kRowsApartBar = kEndsApartBar;
         std::vector<std::vector<float>> rowResponses;
+        std::vector<float> rowMoved;
         juce::StringArray rowNames;
 
         int rowsHeard = 0;
         int quietRows = 0;
         float quietest = 1.0f;
-        float worstRepeat = 0.0f;
         float worstNull = 0.0f;
         juce::String rowText;
         juce::String quietNames;
         for (int program = 2; program < plugin->getNumPrograms(); ++program)
         {
-            std::vector<float> aOwn, aOther, aOwnWritten, aAgain, bOwn, bOther, bOwnWritten;
+            std::vector<float> aOwn, aOther, aOwnWritten, bOwn, bOther, bOwnWritten;
             response(program, 0.0f, Written::None, aOwn);
-            response(program, 0.0f, Written::OtherEnd, aOther);
             response(program, 0.0f, Written::Own, aOwnWritten);
-            response(program, 0.0f, Written::None, aAgain);
+            response(program, 0.0f, Written::OtherEnd, aOther);
             response(program, 1.0f, Written::None, bOwn);
-            response(program, 1.0f, Written::OtherEnd, bOther);
             response(program, 1.0f, Written::Own, bOwnWritten);
+            response(program, 1.0f, Written::OtherEnd, bOther);
             const float moved = juce::jmax(waveformDifference(aOwn, aOther),
                                            waveformDifference(bOwn, bOther));
-            worstRepeat = juce::jmax(worstRepeat, waveformDifference(aOwn, aAgain));
             worstNull = juce::jmax(worstNull,
                                    waveformDifference(aOwn, aOwnWritten),
                                    waveformDifference(bOwn, bOwnWritten));
             quietest = juce::jmin(quietest, moved);
             rowResponses.push_back(aOwn);
+            rowMoved.push_back(moved);
             rowNames.add(plugin->getProgramName(program));
             ++rowsHeard;
             rowText << (rowText.isEmpty() ? "" : " ") << plugin->getProgramName(program)
@@ -1701,14 +1703,11 @@ int main(int argc, char** argv)
         {
             quietDetail = " under the bar: " + quietNames;
         }
-        std::printf("program ends audio: %d rows, quietest %.6f, repeat %.6f, %d quiet%s\n",
-                    rowsHeard, static_cast<double>(quietest), static_cast<double>(worstRepeat),
+        std::printf("program ends audio: %d rows, quietest %.6f, null %.6f, %d quiet%s\n",
+                    rowsHeard, static_cast<double>(quietest), static_cast<double>(worstNull),
                     quietRows, quietDetail.toRawUTF8());
         std::printf("program ends name layer: %s\n", rowText.toRawUTF8());
-        std::printf("program ends null: worst %.6f (own values written back)\n",
-                    static_cast<double>(worstNull));
-        programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstRepeat <= 1.0e-6f &&
-                             worstNull <= 1.0e-6f &&
+        programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstNull <= 1.0e-6f &&
                              nameParameters.size() == kNameSettings.size();
 
         int pairsCompared = 0;
@@ -1749,8 +1748,104 @@ int main(int argc, char** argv)
         std::printf("program rows apart: %d pairs, closest %s=%.6f, %d too close%s\n",
                     pairsCompared, closestText.toRawUTF8(), static_cast<double>(closest),
                     closePairs, closeDetail.toRawUTF8());
-        programRowsDistinct = rowResponses.size() == 16 && pairsCompared == 120 &&
-                              closePairs == 0;
+        programRowsDistinct = rowResponses.size() == 16 && closePairs == 0;
+
+        // The bar above only asks that each row's layer be audible; a change that halves it
+        // still clears 2e-2. The sixteen numbers are therefore committed and compared too, as
+        // the parameter ids and the row values are. The measurement is deterministic - the
+        // repeat reads 0 every run - so the tolerance covers float accumulation in one sum,
+        // not a real change, and 1e-3 is 0.2% of the quietest row.
+        constexpr float kPinnedTolerance = 1.0e-3f;
+        const juce::File golden{MORPHFX_NAME_LAYER_FILE};
+        if (golden.existsAsFile())
+        {
+            struct Pinned
+            {
+                juce::String name;
+                float value{0.0f};
+            };
+
+            std::vector<Pinned> pinned;
+            juce::String readError;
+            for (const auto& line : juce::StringArray::fromLines(golden.loadFileAsString()))
+            {
+                const juce::String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWithChar('#'))
+                {
+                    continue;
+                }
+
+                const int split = trimmed.lastIndexOfChar(' ');
+                if (split <= 0)
+                {
+                    readError = "a pinned row carries no value: " + trimmed;
+                    break;
+                }
+                Pinned entry;
+                entry.name = trimmed.substring(0, split).trim();
+                entry.value = trimmed.substring(split + 1).trim().getFloatValue();
+                pinned.push_back(entry);
+            }
+
+            // Which row each line accounts for, so a repeated line cannot stand in for a
+            // missing one: sixteen entries with one name twice would still read as sixteen.
+            std::vector<bool> covered(static_cast<std::size_t>(rowNames.size()), false);
+            int mismatched = 0;
+            juce::String mismatchText;
+            if (readError.isNotEmpty())
+            {
+                ++mismatched;
+                mismatchText << " " << readError;
+            }
+
+            for (const Pinned& entry : pinned)
+            {
+                const int index = rowNames.indexOf(entry.name);
+                if (index < 0)
+                {
+                    ++mismatched;
+                    mismatchText << " " << entry.name << " is not a row";
+                    continue;
+                }
+                if (covered[static_cast<std::size_t>(index)])
+                {
+                    ++mismatched;
+                    mismatchText << " " << entry.name << " is repeated";
+                    continue;
+                }
+                covered[static_cast<std::size_t>(index)] = true;
+
+                const float played = rowMoved[static_cast<std::size_t>(index)];
+                if (std::abs(played - entry.value) > kPinnedTolerance)
+                {
+                    ++mismatched;
+                    if (mismatched <= 5)
+                    {
+                        mismatchText << " " << entry.name << " pinned "
+                                     << juce::String(static_cast<double>(entry.value), 6)
+                                     << " plays "
+                                     << juce::String(static_cast<double>(played), 6);
+                    }
+                }
+            }
+
+            int rowsCovered = 0;
+            for (const bool row : covered)
+            {
+                rowsCovered += row ? 1 : 0;
+            }
+            nameLayerPinned = rowsCovered == rowNames.size() && mismatched == 0;
+            std::printf("program ends pinned: %d entries, %d of %d rows covered with %s,"
+                        " %d mismatched%s\n",
+                        static_cast<int>(pinned.size()), rowsCovered, rowNames.size(),
+                        golden.getFileName().toRawUTF8(), mismatched,
+                        mismatchText.toRawUTF8());
+        }
+        else
+        {
+            std::printf("no pinned name-layer table at %s\n",
+                        golden.getFullPathName().toRawUTF8());
+        }
 
         plugin->setCurrentProgram(0);
         mixPosition->setValueNotifyingHost(0.0f);
@@ -2117,7 +2212,7 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " ends=%s rows=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
+                " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s regstate=%s latency=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -2129,7 +2224,8 @@ int main(int argc, char** argv)
                 programsLoad ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED",
                 programEndsAudible ? "ok" : "FAILED",
-                programRowsDistinct ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
+                programRowsDistinct ? "ok" : "FAILED",
+                nameLayerPinned ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
@@ -2139,7 +2235,7 @@ int main(int argc, char** argv)
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
             programEnvelopeWorks && programEndsAudible && programRowsDistinct &&
-            recallsState &&
+            nameLayerPinned && recallsState &&
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && registerStatePaths && latencyPath)
