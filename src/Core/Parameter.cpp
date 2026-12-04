@@ -121,6 +121,13 @@ constexpr std::array<ParameterInfo,
     // values, which the engine ramps itself.
     {ParameterId::Preview, "preview", "", 0.0f, 2.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // The tap tempo (Phase 2.2), a quarter note as bpm: 60000 / the interval between two taps.
+    // Controller-owned like the preview - a global control, not an A/B program value, and a
+    // morph must not write it. Linear rather than logarithmic because the resolve reads the
+    // value itself, and the adapter reads it raw for the same reason the playhead's tempo is
+    // raw: a tap is a tempo, not a ramp.
+    {ParameterId::TapTempoBpm, "tapTempoBpm", "bpm", 60000.0f / 28000.0f, 1500.0f, 65.0f,
+     20.0f, InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -179,7 +186,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::Preview,
+static_assert(kParameterTable.back().id == ParameterId::TapTempoBpm,
               "the table must cover every ParameterId");
 
 } // namespace

@@ -82,7 +82,14 @@ enum class ParameterId : std::uint32_t {
     // off, 1 end A, 2 end B. A choice rather than a fraction, and an audition rather than the
     // patch, so the morph must not write it and a preset does not carry it.
     Preview = 34,
-    Count = 35
+    // Phase 2.2: the tap tempo, as a host reaches it. Two taps are a quarter note and this is
+    // that tempo, so a row's divisions resolve against it exactly as they resolve against the
+    // playhead's. A new id for the preview's reason (1.4): a hosted binary hands a check its own
+    // window, not this plugin's editor, so a control a host must reach has to be a parameter.
+    // The ends are the tap's own 40 ms and 28 s, inverted; 65 bpm is the manual's default tap,
+    // so a row that never taps renders what it rendered before this id existed.
+    TapTempoBpm = 35,
+    Count = 36
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

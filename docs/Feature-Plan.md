@@ -69,7 +69,7 @@ rather than the parameter - graph adoption, the editor's live-end mark and a cap
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 2.1 | Host-synced delay times | HostCheck: a tempo change moves the repeats | M |
-| 2.2 | Tap tempo | ProgramCheck: taps set the tap every division resolves against | S |
+| 2.2 | Tap tempo | ProgramCheck: taps set the tap every division resolves against; HostCheck: a tap moves the hosted repeat | S |
 | 2.3 | Morph duration in beats | HostCheck: a glide takes the same time at two tempos | S |
 
 The program rows already carry divisions at 65 bpm, so 2.1 is exposing a path the tempo code
@@ -214,8 +214,25 @@ set would be forgotten by the next load of that row and, until then, the row wou
 something other than the sheet value it carries. The source divides a tapped interval by the
 panel's numbers (`Phase-3-Control-Mapping.md`, D7: `tapMs / division`), and this build keeps
 that direction: the tap is a tempo and the row's divisions divide it. Nothing about the tap is
-project state for the same reason: it sets a tempo rather than a value, so what it did is in
-the delay lines it resolved, and the next load or host change is free to move them again.
+project state any more, and that is the one promise 2.2 gives up: a host can only reach a
+control as a parameter, so the tap is `ParameterId::TapTempoBpm` (35), and a parameter is saved.
+What it did is still in the delay lines, and the value a project saves is the tempo they were
+last resolved at - the same figure `resolvedBpm` records for the hand-edit rule.
+
+**The host's way in.** A hosted binary hands a check its own window, not this plugin's editor
+(1.4's lesson), so the tap is a parameter: the quarter note as a tempo, 2.14-1500 bpm - the
+tap's own 40 ms and 28 s inverted - with the manual's 65 as its default. The block reads it
+every block and hands a change to the message thread through the same pending tempo the
+playhead's change uses; `resolveEchoesAt()` writes the tempo in force back into it, so a host
+always reads what the divisions were resolved at, and a program load publishes too - without
+that a host could not tap a value the parameter already held. `HostCheck` proves the whole path
+on the binary a host loads: a playhead at 90 bpm - a third tempo, not 2.1's 65 and 120 - loads
+program 2 and settles at its 83.33 ms eighth, then a 250 ms tap repeats at 31.00 ms and a 500 ms
+tap at 62.00 ms against the law's 31.25 and 62.50, inside the same two-millisecond bar 2.1 uses,
+with the host's copy reading 90.00 bpm and then 120.00. Dropping the block's capture leaves both
+repeats at the host's 83.00 and fails the line; dropping the write-back leaves the copy at 65.00
+and fails it as well. The host is still the authority: its next change re-resolves the row, and
+that resolve is what writes the tap back out of the parameter.
 
 The host stays the authority: its next change resolves the row again, and a tap a line's owner
 moved is left alone by the same rule a tempo change follows. The first tap only starts the

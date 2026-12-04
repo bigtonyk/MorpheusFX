@@ -482,8 +482,8 @@ check count went from 41 to 46.
   re-resolves; a line a hand or a host moved is likewise left alone. A program load is
   unaffected: it clears the pairing and writes every line it divides.
 - **The tap is a control now (Phase 2.2).** It was the host's quarter note with 65 bpm as the
-  fallback; two taps set the tap by hand, through this same resolve, and the host's next tempo
-  change takes it back.
+  fallback; it is `ParameterId::TapTempoBpm` (35), which the `Tap` button writes through this
+  same resolve and a host can write directly, and the host's next tempo change takes it back.
 - **Nothing is listened to.** These are parameter reads, not renders.
 
 ## Morph timing (ids 10, 11)

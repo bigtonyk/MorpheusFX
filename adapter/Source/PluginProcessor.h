@@ -542,6 +542,10 @@ private:
     /// so a host change, a tap and a project's opening tempo cannot resolve differently.
     void resolveEchoesAt(double bpm);
 
+    /// Write the tempo in force into `ParameterId::TapTempoBpm`, the host's copy of the tap, so
+    /// the value a host reads is the tempo the divisions were resolved at.
+    void publishTapTempo(double bpm);
+
     /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
     /// program without divisions keeps the milliseconds its row stores. With `isTempoChange`
     /// this is a tempo change rather than a load, and only the lines a change may claim are
@@ -707,6 +711,18 @@ private:
 
     /// The last tap's clock, or -1 while no tap is pending. Message thread only.
     double m_lastTapMs{-1.0};
+
+    /// The host's copy of the tap (2.2), read every block so a host's write resolves through
+    /// the same hop the playhead's tempo takes.
+    std::atomic<float>* m_tapTempoValue{nullptr};
+
+    /// The tap value the block last saw, so a resolve that writes the parameter back is not
+    /// read as a new tap. Block thread only.
+    double m_appliedTapBpm{65.0};
+
+    /// The tempo to resolve at, handed from the block to the message thread: a playhead change
+    /// or a tap, whichever wrote last. 0 means nothing is pending.
+    std::atomic<double> m_pendingBpm{0.0};
 
     /// The host tempo, or the manual's 65 bpm default when the playhead reports none.
     /// Written from the block, read by the message-thread resolve.

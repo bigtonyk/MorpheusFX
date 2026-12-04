@@ -136,6 +136,9 @@ host tempo you want to ignore for a moment: press it twice at the interval you w
 echoes follow what you tapped - a 250 ms tap makes the eighth-note line 31 ms - until the host's
 next tempo change, which takes over again.
 
+A host sees the same control as **Tap Tempo** in its parameter list, in bpm, and reads it as the
+tempo in force: what you tapped, until the host's next change writes its own back.
+
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
 current end into the chosen slot; the slots you never stored keep the preset they shipped with.

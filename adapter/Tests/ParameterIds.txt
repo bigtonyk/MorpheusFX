@@ -13,6 +13,7 @@
 1632  Morph Curve Type
 1568  Morph Duration
 1633  Preview
+1634  Tap Tempo
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

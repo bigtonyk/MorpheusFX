@@ -785,6 +785,9 @@ PluginProcessor::PluginProcessor()
     m_durationValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphDurationMs));
     m_previewValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Preview));
 
+    m_tapTempoValue =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::TapTempoBpm));
+
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
         m_programParameters[0][i] =
@@ -849,6 +852,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::MorphCurveType: return "Morph Curve Type";
     case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
     case MorphFX::ParameterId::Preview: return "Preview";
+    case MorphFX::ParameterId::TapTempoBpm: return "Tap Tempo";
     case MorphFX::ParameterId::Mix: return "Mix";
     case MorphFX::ParameterId::ModFxLevel: return "Mod FX";
     case MorphFX::ParameterId::EchoFxLevel: return "Echo FX";
@@ -1094,6 +1098,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     // would be a sound only a person could prove.
     const MorphFX::ParameterId preview = MorphFX::ParameterId::Preview;
     add(parameterId(preview), parameterName(preview), preview, 0.0f);
+
+    // The tap tempo (Phase 2.2) sits beside them, for the same reason and with one more: it
+    // is the only way a host can tap, and resolveEchoesAt() writes it back, so the value a
+    // host reads is always the tempo the divisions were resolved at.
+    const MorphFX::ParameterId tapTempo = MorphFX::ParameterId::TapTempoBpm;
+    add(parameterId(tapTempo), parameterName(tapTempo), tapTempo,
+        MorphFX::getParameterInfo(tapTempo)->defaultValue);
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
@@ -1344,6 +1355,10 @@ void PluginProcessor::setCurrentProgram(int index)
     const double bpm = m_hostBpm.load(std::memory_order_relaxed);
     writeDelayDivisions(program.divisions, bpm, false, 0.0);
     m_resolvedBpm.store(bpm, std::memory_order_relaxed);
+    // The tempo in force is the host's again, so the host's copy of it says so: a tap left
+    // in the parameter would claim a tempo the row no longer plays, and would leave a host
+    // unable to tap that value again - nothing would look changed to the block.
+    publishTapTempo(bpm);
 
     // The row's two rates are the pair's morph timing: the duration and the curve the
     // controller reads, which nothing in the audio path writes. A row without rates sets no
@@ -1565,9 +1580,30 @@ void PluginProcessor::tapTempo(double timeMs)
     resolveEchoesAt(60000.0 / interval);
 }
 
+void PluginProcessor::publishTapTempo(double bpm)
+{
+    auto* const parameter =
+        m_state.getParameter(parameterId(MorphFX::ParameterId::TapTempoBpm));
+    if (parameter == nullptr || bpm <= 0.0)
+    {
+        return;
+    }
+    const float value = MorphFX::normaliseParameter(MorphFX::ParameterId::TapTempoBpm,
+                                                    static_cast<float>(bpm));
+    // A value the parameter already holds is not a change: writing it would make every
+    // resolve look like a host's tap to the block that compares this parameter.
+    if (std::abs(parameter->getValue() - value) > 1.0e-6f)
+    {
+        parameter->setValueNotifyingHost(value);
+    }
+}
+
 void PluginProcessor::resolveEchoesAt(double bpm)
 {
     const double previousBpm = m_resolvedBpm.exchange(bpm, std::memory_order_relaxed);
+    // The host's copy of the tempo in force, written before the early return so it is right
+    // even when nothing moved: a tap leaves its tempo here, a host's change takes it back.
+    publishTapTempo(bpm);
     if (previousBpm == bpm)
     {
         return;
@@ -1588,7 +1624,14 @@ void PluginProcessor::resolveEchoesAt(double bpm)
 
 void PluginProcessor::handleAsyncUpdate()
 {
-    refreshTempo();
+    // The tempo in force, if one was handed over since the last update: the playhead's
+    // change or a tap, whichever came last. A latency update arrives here too and leaves the
+    // tempo alone, which is what lets a tap outlive it.
+    const double pendingBpm = m_pendingBpm.exchange(0.0, std::memory_order_relaxed);
+    if (pendingBpm > 0.0)
+    {
+        resolveEchoesAt(pendingBpm);
+    }
 
     // The engine's latency figure, published from the thread the host expects it on: a block
     // late is the cost of not calling setLatencySamples() from processBlock(). It changes when
@@ -2262,9 +2305,28 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
                 if (*bpm > 0.0 &&
                     m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
                 {
+                    // A host's tempo and a tap are one decision - the tempo in force - so
+                    // they share a pending value, and the one that moved last wins.
+                    m_pendingBpm.store(*bpm, std::memory_order_relaxed);
                     triggerAsyncUpdate();
                 }
             }
+        }
+    }
+
+    // A tap arrives as a parameter, because that is how a host reaches anything (the
+    // preview's reason, 1.4). Reading it here rather than listening for it keeps every write
+    // that resolves on the message thread; the comparison is against the value this block
+    // last saw, so a resolve that writes the parameter back is not read as a new tap.
+    if (m_tapTempoValue != nullptr)
+    {
+        const double tapBpm =
+            static_cast<double>(m_tapTempoValue->load(std::memory_order_relaxed));
+        if (tapBpm > 0.0 && tapBpm != m_appliedTapBpm)
+        {
+            m_appliedTapBpm = tapBpm;
+            m_pendingBpm.store(tapBpm, std::memory_order_relaxed);
+            triggerAsyncUpdate();
         }
     }
 
