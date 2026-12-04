@@ -57,6 +57,11 @@ end can start from a finished sound rather than from Init. **Swap** exchanges th
 one press. Position and Duration describe the pair rather than one end, so neither moves
 them.
 
+**Capture** writes the blend at the current Position into both ends: the pair goes on playing
+what it played, and either end is now that sound, ready to be edited into the next patch. Both
+ends take it because the engine weighs the two delay paths by Position, so one end on its own
+would play only one path. Position does not move, so the sound stays where it was.
+
 ## Classic panel controls
 
 Each end has the same seventeen controls. Editing A or B is audible even when Position sits at

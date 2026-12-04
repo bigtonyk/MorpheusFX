@@ -300,6 +300,14 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_swapEnds.onClick = [this] { swapEnds(); };
     addAndMakeVisible(m_swapEnds);
 
+    // Capturing the blend: the one press that turns a sound found between the ends into the
+    // pair itself, so the next patch starts from it.
+    m_captureBlend.setComponentID("captureBlend");
+    m_captureBlend.setTooltip(
+        "Write the blend at the current Position into both ends, leaving it playing");
+    m_captureBlend.onClick = [this] { captureBlend(); };
+    addAndMakeVisible(m_captureBlend);
+
     // The output meter: the reading is whatever the block wrote, and anything rendered before
     // this window existed is not its to show.
     addAndMakeVisible(m_meter);
@@ -414,6 +422,12 @@ void PluginEditor::copyEnd(char from, char to)
 void PluginEditor::swapEnds()
 {
     m_processor.swapEnds();
+    refreshProgramSurfaces();
+}
+
+void PluginEditor::captureBlend()
+{
+    m_processor.captureBlend();
     refreshProgramSurfaces();
 }
 
@@ -865,6 +879,9 @@ void PluginEditor::resized()
     titleRow.removeFromRight(kRegisterGap);
     m_copyAToB.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
                              .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+    titleRow.removeFromRight(kRegisterGap);
+    m_captureBlend.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
+                                 .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
 
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));

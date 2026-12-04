@@ -1873,6 +1873,43 @@ void PluginProcessor::swapEnds()
     applyEnd('b', a);
 }
 
+void PluginProcessor::captureBlend()
+{
+    // The shape the controller publishes with, so a capture is the sound the blend is making
+    // rather than a second interpolation that roughly agrees with it. The position is the
+    // parameter's, like every other read in this class: it is what the control shows and what
+    // a state save records, and it is where the pair is heading even while a move runs.
+    const float position = m_positionValue->load(std::memory_order_relaxed);
+    const float curve = m_curveValue->load(std::memory_order_relaxed);
+    const MorphFX::MorphCurveFamily family =
+        MorphFX::morphCurveFamilyFromValue(m_curveTypeValue->load(std::memory_order_relaxed));
+    const float shaped = MorphFX::applyMorphCurve(position, curve, family);
+
+    const EndSnapshot a = snapshotEnd('a');
+    const EndSnapshot b = snapshotEnd('b');
+    EndSnapshot captured;
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        captured.classic[i] = MorphFX::interpolateParameter(kProgramParameters[i], a.classic[i],
+                                                            b.classic[i], shaped);
+    }
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        captured.modern[i] = MorphFX::interpolateParameter(kModernParameters[i], a.modern[i],
+                                                           b.modern[i], shaped);
+    }
+    captured.matrix = MorphFX::interpolateMatrices(a.matrix, b.matrix, shaped);
+    // A set is a choice rather than a value, so the capture takes the one the position names.
+    captured.modules = m_morph.topologyAt(position);
+
+    // Both ends, and Position untouched: the engine's output law is a crossfade of the two
+    // delay paths weighted by Position, so an end alone plays one path. Handing the same values
+    // to both ends leaves that crossfade exactly as it was, which is what makes the pair go on
+    // playing the blend instead of a copy of one of its sides.
+    applyEnd('a', captured);
+    applyEnd('b', captured);
+}
+
 PluginProcessor::EndSnapshot PluginProcessor::snapshotEnd(char side) const
 {
     const int which = sideIndex(side);

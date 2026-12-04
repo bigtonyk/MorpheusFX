@@ -47,16 +47,18 @@ The order below is by what a player notices first, then by what the tree can mea
 | --- | --- | --- | --- |
 | 1.1 | Copy one end onto the other | ProgramCheck: the copy renders as a hand-set end | S |
 | 1.2 | Swap both ends | ProgramCheck: each end renders what the other held | S |
-| 1.3 | Capture the blend into an end | HostCheck: a captured blend plays as an end | M |
+| 1.3 | Capture the blend into both ends | ProgramCheck: the captured pair plays the blend | M |
 | 1.4 | Preview an end while editing (#5) | HostCheck: the previewed end is what sounds | M |
 
 1.1 comes first because it is the smallest change that removes a step players take every time
 they build a morph, and because it crosses every category of program data at once - parameters,
 routing, module set - which makes it a test of the copy path rather than of one number.
 
-1.3 is the "print the morph" case: the pair at Position 0.4 becomes one end, so a sound found in
-the middle can be the start of the next patch. It needs the controller's interpolation, which is
-why it follows the two copies rather than leading the phase.
+1.3 is the "print the morph" case: the pair at Position 0.4 becomes both ends, so a sound found
+in the middle can be the start of the next patch. It needs the controller's interpolation, which
+is why it follows the two copies rather than leading the phase. Both ends take the values
+because the engine weighs the two delay paths by Position, so one end on its own plays one path
+and never the blend; that was measured before the shape was chosen, not after.
 
 1.4 is the follow-ups' item 5 and stays last in the phase: it changes what Position means while
 a button is held, and the checks that pin the ends have to be told about that.
@@ -146,3 +148,13 @@ renders the destination end and requires it to match a processor whose end was s
 renders exactly what a hand-written exchange produces, and that swapping twice restores
 the pair. The expected render is built from values written onto the end by `setSide` and
 the processor setters, so the check leans on neither `copyEnd` nor the swap path.
+
+1.3 is implemented as `PluginProcessor::captureBlend()`: it reads Position, shapes it with
+`applyMorphCurve` exactly as the controller publishes, interpolates the thirty parameters with
+`interpolateParameter` and the routing with `interpolateMatrices`, takes the module set
+`topologyAt()` names, and writes the result into both ends, leaving Position and the timing
+where they are. The editor offers it as `Capture` at the title row's right end. `ProgramCheck`
+renders the pair at 0.4, captures it, and requires a fresh captured pair to render what the
+blend rendered - agreement 6.1e-7 against a blend that differs from the A end by 0.433 - plus
+the values it must write (282 ms from 190 and 420, a cell from 40 to -40). Written into one
+end alone, the same capture measures 0.18 away, which is why the slice changed shape.

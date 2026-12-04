@@ -477,6 +477,15 @@ public:
     ///        Message thread only, like copyEnd().
     void swapEnds();
 
+    /// @brief Capture the blend at the current Morph Position into both ends: each end takes
+    ///        the pair's own interpolated values, the routing interpolated cell by cell, and
+    ///        the module set the position names. Position stays where it is, so the pair goes
+    ///        on playing what it played; both ends stop being a register or an imported pair.
+    ///        Both ends receive it because the engine crossfades two delay paths by Position:
+    ///        one end carries one path, which is never the blend.
+    ///        Message thread only, like copyEnd().
+    void captureBlend();
+
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 

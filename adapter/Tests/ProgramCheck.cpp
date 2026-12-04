@@ -1632,6 +1632,81 @@ int main()
               "swapping twice restores the pair");
     }
 
+    // Capturing the blend: the pair at 0.4 becomes both ends, so a sound found in the middle can
+    // start the next patch. The engine weighs two delay paths by Position, so one end alone plays
+    // one path and never the blend; both ends take the interpolated values and the pair goes on
+    // playing what it played. The ends share a module set, which is the case a capture can hold.
+    {
+        constexpr int kBlock = 256;
+        constexpr int kBlocks = 60;
+        constexpr float kPosition = 0.4f;
+
+        MorphFX::GraphTopology set;
+        set.add(MorphFX::ModuleType::DelayA);
+        set.add(MorphFX::ModuleType::DelayB);
+        set.add(MorphFX::ModuleType::Filter);
+
+        const auto configure = [&set](PluginProcessor& processor) {
+            processor.prepareToPlay(44100.0, kBlock);
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 190.0f);
+            setSide(processor, MorphFX::ParameterId::FeedbackA, 'a', 0.5f);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'a', 1500.0f);
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'b', 420.0f);
+            setSide(processor, MorphFX::ParameterId::FeedbackA, 'b', -0.35f);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'b', 480.0f);
+            for (const char side : {'a', 'b'})
+            {
+                setSide(processor, MorphFX::ParameterId::Mix, side, 0.6f);
+                setSide(processor, MorphFX::ParameterId::ModFxLevel, side, 0.9f);
+                setSide(processor, MorphFX::ParameterId::EchoFxLevel, side, 0.9f);
+                processor.setModuleSet(side, set);
+            }
+            processor.setMatrixCell('a', 1, 4, 40);
+            processor.setMatrixCell('b', 1, 4, -40);
+            setGlobal(processor, MorphFX::ParameterId::MorphPosition, kPosition);
+        };
+
+        auto blend = std::make_unique<PluginProcessor>();
+        configure(*blend);
+        const auto blendOut = renderEnd(*blend, kPosition, kBlock, kBlocks);
+
+        auto endA = std::make_unique<PluginProcessor>();
+        configure(*endA);
+        const auto endAOut = renderEnd(*endA, 0.0f, kBlock, kBlocks);
+
+        // A fresh pair, captured and then played: the blend processor above has already been
+        // through the engine's smoothing, so comparing its own second render would compare a
+        // settled engine against a starting one.
+        auto captured = std::make_unique<PluginProcessor>();
+        configure(*captured);
+        captured->captureBlend();
+        check(std::abs(globalValue(*captured, MorphFX::ParameterId::MorphPosition) - kPosition) <
+                  1.0e-6f,
+              "the capture leaves Position where it was");
+
+        // The value the capture must write, from the law the controller publishes with: 190 ms
+        // to 420 ms at the straight part of the curve is 190 + 230 * 0.4, and the cell moves
+        // 40 to -40 the same way. Both ends, or the pair would be a blend of the blend.
+        bool bothEnds = true;
+        for (const char side : {'a', 'b'})
+        {
+            bothEnds = bothEnds &&
+                       std::abs(parameterValue(*captured, MorphFX::ParameterId::DelayTimeAMs, side) -
+                                282.0f) < 0.05f &&
+                       captured->getMatrixCell(side, 1, 4) == 8;
+        }
+        check(bothEnds, "the capture writes the interpolated values into both ends");
+
+        const auto capturedOut = renderEnd(*captured, kPosition, kBlock, kBlocks);
+        const float fromEnd = largestDifference(blendOut, endAOut);
+        const float atBlend = largestDifference(capturedOut, blendOut);
+        std::printf("capture render: blend differs from the A end by %.3f, captured ends agree "
+                    "by %.9f\n",
+                    static_cast<double>(fromEnd), static_cast<double>(atBlend));
+        check(fromEnd > 0.05f, "the blend differs from the end it was taken from");
+        check(atBlend < 1.0e-5f, "the captured ends play what the blend played");
+    }
+
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),
