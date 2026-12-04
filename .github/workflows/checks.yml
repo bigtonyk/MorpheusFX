@@ -1,0 +1,61 @@
+name: checks
+
+# The checks are the only place several shipped things are measured: the program rows
+# against Programs.txt, the bank's 544 values against BankValues.txt and its audio, the
+# preset documents, and the built VST3 through JUCE's hosting. Each has been red on
+# master with nothing to catch it - the register check for four commits after the sheet
+# repair - because the only workflow runs on a tag. Every push and pull request now
+# builds and runs them, so the commit that breaks one is the commit that reports it.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer commit answers the same question, so an older run need not finish.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S adapter -B build/adapter -G "Visual Studio 17 2022" -A x64
+
+      - name: Build the plugin and the checks
+        run: >-
+          cmake --build build/adapter --config Debug
+          --target MorphFX_VST3 MorphFXHostCheck MorphFXParamCheck
+          MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck
+
+      - name: Check the register bank
+        shell: bash
+        run: "build/adapter/MorphFXRegisterCheck_artefacts/Debug/MorphFXRegisterCheck.exe"
+
+      - name: Check the program rows
+        shell: bash
+        run: "build/adapter/MorphFXProgramCheck_artefacts/Debug/MorphFXProgramCheck.exe"
+
+      - name: Check the presets
+        shell: bash
+        run: "build/adapter/MorphFXPresetCheck_artefacts/Debug/MorphFXPresetCheck.exe"
+
+      # The hosted paths need the bundle, so they run after it is built: a load through the
+      # VST3 wrapper answers questions the processor linked into a console binary cannot.
+      - name: Check the host surface reaches the audio
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXHostCheck_artefacts/Debug/MorphFXHostCheck.exe" "$bundle"
+
+      - name: Check the hosted parameters drive the sound
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXParamCheck_artefacts/Debug/MorphFXParamCheck.exe" "$bundle"

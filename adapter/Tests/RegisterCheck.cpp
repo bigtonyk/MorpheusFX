@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -269,6 +270,111 @@ int main()
         }
     }
     check(slotMismatches == 0, "every slot plays the effect it ships with");
+
+    // The bank as it ships, pinned. The comparison above is against the function that fills the
+    // slots, so it proves the transfer and not the numbers: a sheet edit moves the fill and the
+    // expectation together and stays green. Every slot's seventeen values are therefore
+    // committed and compared, as the program rows and the parameter ids are. Compared, never
+    // regenerated - a mismatch names the slot and the parameter.
+    bool bankPinned = false;
+    {
+        const juce::File golden{MORPHFX_BANK_VALUES_FILE};
+        std::vector<juce::StringArray> rows;
+        juce::String goldenError;
+        if (!golden.existsAsFile())
+        {
+            goldenError = "no golden bank list at " + golden.getFullPathName();
+        }
+        else
+        {
+            for (const auto& line : juce::StringArray::fromLines(golden.loadFileAsString()))
+            {
+                const juce::String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWithChar('#'))
+                {
+                    continue;
+                }
+                juce::StringArray fields;
+                fields.addTokens(trimmed, " ", "");
+                rows.push_back(fields);
+            }
+        }
+
+        constexpr int kSlots = static_cast<int>(PluginProcessor::kNumRegisters);
+        constexpr int kValuesPerSlot =
+            static_cast<int>(PluginProcessor::kProgramParameterCount);
+        // Which slot each line accounts for, so a repeated line cannot stand in for a missing
+        // one: the count alone would still total 544 comparisons.
+        std::vector<bool> covered(static_cast<std::size_t>(kSlots), false);
+        int mismatched = 0;
+        juce::String mismatchText;
+        if (goldenError.isNotEmpty())
+        {
+            ++mismatched;
+            mismatchText << " " << goldenError;
+        }
+        for (const juce::StringArray& fields : rows)
+        {
+            const int slot = fields[0].getIntValue();
+            if (fields.size() != kValuesPerSlot + 1 || slot < 0 || slot >= kSlots)
+            {
+                ++mismatched;
+                mismatchText << " " << fields[0] << " is not a slot with " << kValuesPerSlot
+                             << " values";
+                continue;
+            }
+            if (covered[static_cast<std::size_t>(slot)])
+            {
+                ++mismatched;
+                mismatchText << " slot " << slot + 1 << " is repeated";
+                continue;
+            }
+            covered[static_cast<std::size_t>(slot)] = true;
+
+            const PluginProcessor::Register played = slotAsPlayed(processor, 'a', slot);
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                const juce::String& cell = fields[static_cast<int>(i) + 1];
+                if (sameSlotValue(processor, i, played[i],
+                                  static_cast<float>(cell.getDoubleValue()), 'a'))
+                {
+                    continue;
+                }
+                ++mismatched;
+                if (mismatched <= 3)
+                {
+                    mismatchText << " slot " << slot + 1 << " "
+                                 << PluginProcessor::parameterName(
+                                        PluginProcessor::kProgramParameters[i])
+                                 << " golden " << cell << " plays "
+                                 << juce::String(played[i], 6);
+                }
+            }
+        }
+
+        int missing = 0;
+        juce::String missingText;
+        for (int slot = 0; slot < kSlots; ++slot)
+        {
+            if (covered[static_cast<std::size_t>(slot)])
+            {
+                continue;
+            }
+            ++missing;
+            if (missing <= 3)
+            {
+                missingText << (missing > 1 ? ", " : "") << slot + 1;
+            }
+        }
+        const juce::String missingDetail =
+            missingText.isEmpty() ? "" : " (" + missingText + ")";
+        const juce::String mismatchDetail =
+            mismatchText.isEmpty() ? "" : " -" + mismatchText;
+        std::printf("bank values: %d slots, %d missing%s, %d mismatched%s\n", kSlots, missing,
+                    missingDetail.toRawUTF8(), mismatched, mismatchDetail.toRawUTF8());
+        bankPinned = missing == 0 && mismatched == 0;
+    }
+    check(bankPinned, "the thirty-two slots hold the values the bank list commits");
 
     // The seeds fill the cells no reading covers, through the same linear transfers, so a slot
     // plays a whole preset rather than four empty controls. 1A's MIX is the exception: the

@@ -213,7 +213,10 @@ the other commands construct what they test. Each prints its lines and exits 0 o
   verified cells against the tempo at fill time (an un-stored slot follows a tempo change, a
   playing end's parameters are left as they play, a stored slot keeps the milliseconds it was
   stored with, and a seed's echo value never reaches a slot), and the state paths the writer
-  never produces: a missing element, an unknown version and a truncated slot.
+  never produces: a missing element, an unknown version and a truncated slot. Every slot's
+  seventeen values are also compared with the committed `BankValues.txt`, so a sheet edit is a
+  diff rather than a number the fill re-derives, and every slot is rendered into both ends to
+  check it plays: a silent end or one under -60 dB of its input fails the run.
 
 `MorphFXProgramCheck` compiles `PluginProcessor.cpp` and `PluginEditor.cpp` into its own
 console binary rather than loading the plugin, because a hosted VST3 can be loaded but has
