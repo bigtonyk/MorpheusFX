@@ -1,29 +1,46 @@
-# The sixteen numbers the ends block measures, one per row: the difference
-# between an end played with its own seven name values and the same end with
-# the other version's written onto it, as a fraction of the response's
-# energy.
+# The thirty-two numbers the ends block measures, one per end of the sixteen
+# rows: the difference between an end played with its own seven name values
+# and the same end with the other version's written onto it, as a fraction of
+# the response's energy.
 #
-# MorphFXHostCheck compares each row against this table and fails if it moves
+# MorphFXHostCheck compares every end against this table and fails if it moves
 # by more than 1e-3, so a change to the layer is a reviewable diff rather than
-# a number that merely stays above the audibility bar. Compared, never
-# regenerated.
+# a number that merely stays above the audibility bar. Both halves of a row are
+# recorded because the larger one cannot stand for the other: Orbits' B end
+# rendered silence while its A end pinned 2.013. Compared, never regenerated.
 #
 # The value is a fraction of the response's energy - 0 means the layer writes
 # nothing - so it reads as shape rather than level, except that a pure gain
 # change counts too: the metric divides by the reference's energy.
-Reflexion 0.694867
-Atmosphere 0.516832
-Orbits 2.013231
-Centrifuge 2.212734
-Aerosol 0.508286
-Mosaic 2.168006
-Maze 0.461093
-Duo 0.784519
-Deja Vu 1.025864
-Choir 0.823977
-Shimmer 1.416293
-Sweep 1.064187
-Shadow 0.072948
-Cycloid 1.250158
-Bleen 0.940196
-Fractal 1.419826
+Reflexion a 0.694867
+Reflexion b 0.044693
+Atmosphere a 0.501865
+Atmosphere b 0.516832
+Orbits a 2.013231
+Orbits b 1.967842
+Centrifuge a 2.212734
+Centrifuge b 1.746387
+Aerosol a 0.508286
+Aerosol b 0.128573
+Mosaic a 1.900440
+Mosaic b 2.168006
+Maze a 0.276379
+Maze b 0.461093
+Duo a 0.464811
+Duo b 0.784519
+Deja Vu a 0.320752
+Deja Vu b 1.025864
+Choir a 0.823977
+Choir b 0.043073
+Shimmer a 1.416293
+Shimmer b 0.628127
+Sweep a 1.064187
+Sweep b 0.212411
+Shadow a 0.072948
+Shadow b 0.070469
+Cycloid a 1.250158
+Cycloid b 0.468337
+Bleen a 0.940196
+Bleen b 0.598639
+Fractal a 1.232478
+Fractal b 1.419826

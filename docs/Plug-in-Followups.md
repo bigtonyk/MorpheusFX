@@ -199,7 +199,14 @@ sample and the echo collapses into a comb. Measured at the B end, echo level by 
 `MorphFXHostCheck` now fails such an end by name rather than letting it pass as "unchanged",
 since `waveformDifference()` divides by its reference's energy and returns 0 for a silent one.
 It prints `program ends silent: 1 end - Orbits B (mix 1.00, echo 0.00)` and `ends=FAILED`, and
-an end zeroed in the harness is caught the same way. The values stay as the sheet states them:
-choosing a level and a depth for 03B would invent two cells with no source behind them. The
-repair, when a source or an owner decision arrives, is to state both - an echo level above the
-floor and a depth the end's delay can carry - and let `Programs.txt` record the result.
+an end zeroed in the harness is caught the same way. The end was then repaired in the sheet
+rather than excused: `03B`'s `Echo FX Level` moves from 1 to 8 and its `Depth 2` from 56 to
+48, the two cells its own A end states, so the level sits above the floor and the 161.7 ms
+modulation inside the end's 260 ms delay. Two more ends were starved the same way - Reflexion
+B measured 0.013 and Choir B 0.004, their name layer barely audible at their own echo level -
+so those move to 18 (the pair's A end) and 48. The ends then measure Reflexion 0.0447, Orbits
+1.9678 and Choir 0.0431, the quietest end in the table is 0.0431 against the 0.02 bar, and
+`ends` passes with no silent end. `Programs.txt` and the preset CSV were regenerated from the
+running plugin. `NameLayer.txt` now pins both ends of every row, thirty-two numbers, because
+the pair's larger end hid the other: Orbits' B end was covered by its A end's 2.013 while it
+rendered nothing.

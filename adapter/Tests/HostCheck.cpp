@@ -1672,6 +1672,8 @@ int main(int argc, char** argv)
         constexpr float kRowsApartBar = kEndsApartBar;
         std::vector<std::vector<float>> rowResponses;
         std::vector<float> rowMoved;
+        std::vector<float> rowMovedA;
+        std::vector<float> rowMovedB;
         juce::StringArray rowNames;
         // Each row's own A delay, as the instance holds it: what a direct pick must be holding
         // before the next row is selected.
@@ -1736,6 +1738,8 @@ int main(int argc, char** argv)
                                    waveformDifference(bOwn, bOwnWritten));
             rowResponses.push_back(aOwn);
             rowMoved.push_back(moved);
+            rowMovedA.push_back(movedA);
+            rowMovedB.push_back(movedB);
             rowNames.add(plugin->getProgramName(program));
             ++rowsHeard;
             rowText << (rowText.isEmpty() ? "" : " ") << plugin->getProgramName(program)
@@ -1888,11 +1892,13 @@ int main(int argc, char** argv)
                     closePairs, closeDetail.toRawUTF8());
         programRowsDistinct = rowResponses.size() == 16 && closePairs == 0;
 
-        // The bar above only asks that each row's layer be audible; a change that halves it
-        // still clears 2e-2. The sixteen numbers are therefore committed and compared too, as
-        // the parameter ids and the row values are. The measurement is deterministic - the
-        // repeat reads 0 every run - so the tolerance covers float accumulation in one sum,
-        // not a real change, and 1e-3 is 0.2% of the quietest row.
+        // The bar above only asks that each row's layer be audible, and pinning the pair's
+        // larger end hid the other half: Orbits' B end was covered by its A end's 2.013 while
+        // it rendered nothing, so a regression in either half would not have appeared here as
+        // a diff at all. Both ends of every row are committed and compared, as the parameter
+        // ids and the row values are. The measurement is deterministic - the repeat reads 0
+        // every run - so the tolerance covers float accumulation in one sum, not a real change,
+        // and 1e-3 is 0.2% of the quietest end in the table.
         constexpr float kPinnedTolerance = 1.0e-3f;
         const juce::File golden{MORPHFX_NAME_LAYER_FILE};
         if (golden.existsAsFile())
@@ -1900,6 +1906,7 @@ int main(int argc, char** argv)
             struct Pinned
             {
                 juce::String name;
+                char side{'a'};
                 float value{0.0f};
             };
 
@@ -1913,21 +1920,38 @@ int main(int argc, char** argv)
                     continue;
                 }
 
+                // A line is "<row> <end> <value>": the value comes last and the end is the
+                // token before it, so a row name carrying a space would still parse.
                 const int split = trimmed.lastIndexOfChar(' ');
                 if (split <= 0)
                 {
-                    readError = "a pinned row carries no value: " + trimmed;
+                    readError = "a pinned line carries no value: " + trimmed;
+                    break;
+                }
+                const juce::String heading = trimmed.substring(0, split).trim();
+                const int endSplit = heading.lastIndexOfChar(' ');
+                if (endSplit <= 0)
+                {
+                    readError = "a pinned line names no end: " + trimmed;
+                    break;
+                }
+                const juce::String end = heading.substring(endSplit + 1).trim();
+                if (end != "a" && end != "b")
+                {
+                    readError = "a pinned line's end is not a or b: " + trimmed;
                     break;
                 }
                 Pinned entry;
-                entry.name = trimmed.substring(0, split).trim();
+                entry.name = heading.substring(0, endSplit).trim();
+                entry.side = static_cast<char>(end[0]);
                 entry.value = trimmed.substring(split + 1).trim().getFloatValue();
                 pinned.push_back(entry);
             }
 
-            // Which row each line accounts for, so a repeated line cannot stand in for a
-            // missing one: sixteen entries with one name twice would still read as sixteen.
-            std::vector<bool> covered(static_cast<std::size_t>(rowNames.size()), false);
+            // Which end each line accounts for, so a repeated line cannot stand in for a
+            // missing one and one half of a row cannot cover the other: 32 entries with one
+            // end twice would still read as 32.
+            std::vector<bool> covered(static_cast<std::size_t>(rowNames.size()) * 2, false);
             int mismatched = 0;
             juce::String mismatchText;
             if (readError.isNotEmpty())
@@ -1945,21 +1969,25 @@ int main(int argc, char** argv)
                     mismatchText << " " << entry.name << " is not a row";
                     continue;
                 }
-                if (covered[static_cast<std::size_t>(index)])
+                const std::size_t slot =
+                    static_cast<std::size_t>(index) * 2 + (entry.side == 'b' ? 1 : 0);
+                if (covered[slot])
                 {
                     ++mismatched;
-                    mismatchText << " " << entry.name << " is repeated";
+                    mismatchText << " " << entry.name << " " << entry.side << " is repeated";
                     continue;
                 }
-                covered[static_cast<std::size_t>(index)] = true;
+                covered[slot] = true;
 
-                const float played = rowMoved[static_cast<std::size_t>(index)];
+                const std::vector<float>& movedEnds =
+                    entry.side == 'b' ? rowMovedB : rowMovedA;
+                const float played = movedEnds[static_cast<std::size_t>(index)];
                 if (std::abs(played - entry.value) > kPinnedTolerance)
                 {
                     ++mismatched;
                     if (mismatched <= 5)
                     {
-                        mismatchText << " " << entry.name << " pinned "
+                        mismatchText << " " << entry.name << " " << entry.side << " pinned "
                                      << juce::String(static_cast<double>(entry.value), 6)
                                      << " plays "
                                      << juce::String(static_cast<double>(played), 6);
@@ -1967,17 +1995,31 @@ int main(int argc, char** argv)
                 }
             }
 
-            int rowsCovered = 0;
-            for (const bool row : covered)
+            int endsCovered = 0;
+            juce::String missingText;
+            for (std::size_t slot = 0; slot < covered.size(); ++slot)
             {
-                rowsCovered += row ? 1 : 0;
+                if (covered[slot])
+                {
+                    ++endsCovered;
+                    continue;
+                }
+                missingText << (missingText.isEmpty() ? "" : " ")
+                            << rowNames[static_cast<int>(slot / 2)] << " "
+                            << (slot % 2 == 0 ? "a" : "b");
             }
-            nameLayerPinned = rowsCovered == rowNames.size() && mismatched == 0;
-            std::printf("program ends pinned: %d entries, %d of %d rows covered with %s,"
-                        " %d mismatched%s\n",
-                        static_cast<int>(pinned.size()), rowsCovered, rowNames.size(),
-                        golden.getFileName().toRawUTF8(), mismatched,
-                        mismatchText.toRawUTF8());
+            juce::String missingDetail;
+            if (!missingText.isEmpty())
+            {
+                missingDetail = " - missing " + missingText;
+            }
+            nameLayerPinned =
+                endsCovered == static_cast<int>(covered.size()) && mismatched == 0;
+            std::printf("program ends pinned: %d entries, %d of %d ends covered with %s,"
+                        " %d mismatched%s%s\n",
+                        static_cast<int>(pinned.size()), endsCovered,
+                        static_cast<int>(covered.size()), golden.getFileName().toRawUTF8(),
+                        mismatched, mismatchText.toRawUTF8(), missingDetail.toRawUTF8());
         }
         else
         {
