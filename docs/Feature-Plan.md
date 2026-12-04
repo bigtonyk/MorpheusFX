@@ -1,0 +1,141 @@
+# Feature plan: the plugin after the check suite
+
+Written 2026-12-04, after the checks moved to every push. It plans the work in
+`docs/Plug-in-Followups.md` and the ideas that document does not carry yet, in phases small
+enough that each slice lands with a check that fails without it. Nothing here ships by being
+written: a slice is done when a measurement in `adapter/Tests/` proves it.
+
+## Where the plugin is
+
+Two complete ends per patch, 66 host parameters, 32 register slots, 18 programs, a per-end
+matrix of three modulation sources over eight destinations, eight modules per end that can be
+left out of the engine, presets versioned at 9, and both a VST3 and a standalone. Five console
+checks run on every push: register, program, preset, host and parameter. The core's own
+`DelayTest` is not in that gate yet; that is a fix in `docs/Plug-in-Followups.md`'s spirit and
+is not owned by this plan.
+
+The order below is by what a player notices first, then by what the tree can measure cheaply.
+
+## Principles
+
+- **A slice is a sound, not a control.** Each changes what a player hears or can reach, and
+  arrives with an assertion that would fail without it.
+- **The parameters stay the single copy.** A new setting is a parameter where it has to be
+  automatable and morphable; program data stays behind the processor's setters, as the matrix
+  and the module set already do.
+- **No new parameter ids when a field will do.** Ids are the host contract (`ParameterIds.txt`
+  and section 3 of the follow-ups): a new id goes at the end of its list, and the pinned list
+  is extended in the same commit.
+- **Program data tells the host.** Anything outside the parameters calls
+  `updateHostDisplay(...withNonParameterStateChanged(true))` or a save loses it.
+
+## Phases
+
+| Phase | Theme | Why here |
+| --- | --- | --- |
+| 1 | Editing an end | The morph is only as good as how fast a second end can be built. |
+| 2 | Musical time | A delay without host sync is a lab instrument. |
+| 3 | The morph as the instrument | Where the product is not yet unlike anything else. |
+| 4 | Engine colour | Sound-design range on machinery the engine already has. |
+| 5 | Library and sessions | What a player needs once they have more than one patch. |
+| 6 | Surface and performance | What the window says while the hands are busy. |
+| 7 | Delivery | The gate and the package a release needs. |
+
+### Phase 1: editing an end
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 1.1 | Copy one end onto the other | ProgramCheck: the copy renders as a hand-set end | S |
+| 1.2 | Swap both ends | ProgramCheck: the two renders exchange | S |
+| 1.3 | Capture the blend into an end | HostCheck: a captured blend plays as an end | M |
+| 1.4 | Preview an end while editing (#5) | HostCheck: the previewed end is what sounds | M |
+
+1.1 comes first because it is the smallest change that removes a step players take every time
+they build a morph, and because it crosses every category of program data at once - parameters,
+routing, module set - which makes it a test of the copy path rather than of one number.
+
+1.3 is the "print the morph" case: the pair at Position 0.4 becomes one end, so a sound found in
+the middle can be the start of the next patch. It needs the controller's interpolation, which is
+why it follows the two copies rather than leading the phase.
+
+1.4 is the follow-ups' item 5 and stays last in the phase: it changes what Position means while
+a button is held, and the checks that pin the ends have to be told about that.
+
+### Phase 2: musical time
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 2.1 | Host-synced delay times | HostCheck: a tempo change moves the repeats | M |
+| 2.2 | Tap tempo | ProgramCheck: taps set the division the tempo path resolves | S |
+| 2.3 | Morph duration in beats | HostCheck: a glide takes the same time at two tempos | S |
+
+The program rows already carry divisions at 65 bpm, so 2.1 is exposing a path the tempo code
+has, not inventing one. 2.2 and 2.3 are small because 2.1 leaves them a division to write.
+
+### Phase 3: the morph as the instrument
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 3.1 | Load a preset into one end only | PresetCheck: an .mfxp reaches one end only | M |
+| 3.2 | Glide to a program | HostCheck: a program change arrives over Duration | M |
+| 3.3 | Morph sequencer | HostCheck: the position follows the pattern at a stated tempo | M |
+
+3.1 needs a schema step (10) for the one-end document and its version gate. 3.2 reuses the
+morph-to-end path the buttons already take. 3.3 is the phase's payoff: Position becomes
+something the instrument plays, not only something a host or a hand writes.
+
+### Phase 4: engine colour
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 4.1 | Freeze per end | HostCheck: a frozen end's render is stationary | M |
+| 4.2 | Ducking | ParamCheck: input presence lowers the wet | S |
+| 4.3 | Random source and Scramble | DelayTest + HostCheck: a scramble is valid | S |
+| 4.4 | Routing modes per end | HostCheck: ping-pong exchanges the channels | S |
+| 4.5 | End trim | HostCheck: two ends render at one level | S |
+
+4.2 uses the envelope follower the engine already runs. 4.3 exposes the constrained
+randomization Phase 4 added to the core and never surfaced.
+
+### Phase 5: library and sessions
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 5.1 | Bank file for the 32 slots | RegisterCheck: a written bank reads back | S |
+| 5.2 | Slot housekeeping | RegisterCheck: a moved slot keeps its values | S |
+| 5.3 | Preset browser (#7) | PresetCheck: the browser lists the folder | M |
+| 5.4 | Undo and A/B compare (#8) | ProgramCheck: undo restores the value | M |
+
+### Phase 6: surface and performance
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 6.1 | Morph lane display | ProgramCheck: the lane follows Position and Curve | S |
+| 6.2 | Fit a 1366x768 laptop (#6) | ProgramCheck: the window is at most 768 tall | S |
+| 6.3 | Accessibility and keyboard control (#9) | audit, then names and focus order | M |
+| 6.4 | MIDI input and learn | HostCheck: a CC moves Position | L |
+
+6.4 changes `NEEDS_MIDI_INPUT` and what a host may send, so it is a host-surface change rather
+than a dialog, and it comes after the window work rather than instead of it.
+
+### Phase 7: delivery
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 7.1 | Sweep render from the standalone | RenderCheck: a sweep matches its own reference | M |
+| 7.2 | A licensed DAW in the release gate (follow-ups #10) | manual, blocked on a licence | L |
+| 7.3 | Installer layout and dependencies | manual, design work | M |
+
+## Sequencing
+
+Phases 1 and 2 are independent and could swap; they are ordered by cost, not by dependency.
+Phase 3 depends on 1.1's copy path for loading a document into one end. Phase 4's freeze and
+routing modes touch what the engine builds, so they follow 3.1's schema step rather than racing
+it. Phase 6.4 is the only slice that changes a declaration a host reads.
+
+## Phase 1 progress
+
+1.1 is implemented: `PluginProcessor::copyEnd()` writes the thirty parameters of an end through
+the parameters, copies that end's routing grid and module set, and clears the destination's
+register pairing; the editor offers it as two buttons at the title row's right; `ProgramCheck`
+renders the destination end and requires it to match a processor whose end was set by hand.

@@ -32,6 +32,7 @@ constexpr int kRegisterChoiceWidth = 190;
 constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
 constexpr int kRegisterStoreHeight = 20;
+constexpr int kCopyButtonWidth = 58;
 
 constexpr int kMeterWidth = 196;
 constexpr int kMeterHeight = 16;
@@ -281,6 +282,17 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_importPreset.onClick = [this] { importPreset(); };
     addAndMakeVisible(m_importPreset);
 
+    // Copying one end onto the other: a second end starts from a setting rather than from
+    // Init. The morph controls belong to the pair, so a copy leaves Position and the timing.
+    m_copyAToB.setComponentID("copyAToB");
+    m_copyAToB.setTooltip("Copy every setting of end A onto end B");
+    m_copyAToB.onClick = [this] { copyEnd('a', 'b'); };
+    addAndMakeVisible(m_copyAToB);
+    m_copyBToA.setComponentID("copyBToA");
+    m_copyBToA.setTooltip("Copy every setting of end B onto end A");
+    m_copyBToA.onClick = [this] { copyEnd('b', 'a'); };
+    addAndMakeVisible(m_copyBToA);
+
     // The output meter: the reading is whatever the block wrote, and anything rendered before
     // this window existed is not its to show.
     addAndMakeVisible(m_meter);
@@ -382,6 +394,21 @@ void PluginEditor::importPreset()
                                                        "Preset import failed", error);
             }
         });
+}
+
+void PluginEditor::copyEnd(char from, char to)
+{
+    if (!m_processor.copyEnd(from, to))
+    {
+        return;
+    }
+
+    // The pages and the headings are drawn from program data, not from a parameter, so nothing
+    // repaints them for the copy: the destination is no longer the register it named, and its
+    // routing and module set are the source's now.
+    refreshMatrixPage();
+    refreshModuleChooser();
+    refreshPanelHeadings();
 }
 
 void PluginEditor::rebuildProgramList()
@@ -812,6 +839,13 @@ void PluginEditor::resized()
     auto titleRow = area.removeFromTop(24); // title, drawn in paint
     m_meter.setBounds(titleRow.removeFromRight(kMeterWidth)
                           .withSizeKeepingCentre(kMeterWidth, kMeterHeight));
+    // The two copies sit beside the meter: the controls that build a second end belong on the
+    // row a player looks at before reaching for a panel.
+    m_copyBToA.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
+                             .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+    titleRow.removeFromRight(kRegisterGap);
+    m_copyAToB.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
+                             .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
 
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));

@@ -462,6 +462,15 @@ public:
     /// @return false for a side other than 'a'/'b' or a slot outside the bank.
     bool storeRegister(char side, int index);
 
+    /// @brief Copy one end's whole setting onto the other: its seventeen Classic values, its
+    ///        thirteen Modern values, its routing grid and its module set. The morph controls
+    ///        are the pair's rather than a side's, so Position and the timing stay where they
+    ///        are. The destination is the source's effect now, not the register or imported
+    ///        pair it named, so its pairing is cleared as a program load clears both. Message
+    ///        thread only, like selectRegister().
+    /// @return false for a side other than 'a'/'b', or for a copy onto its own side.
+    bool copyEnd(char from, char to);
+
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 

@@ -51,6 +51,11 @@ hand, by the host or by automation is adopted on the next block rather than glid
 takes Duration when one of the two buttons starts it. Both panels are live, so the usual shape
 is Position at 0 while editing end A, then Position at 1 while editing end B.
 
+The **A to B** and **B to A** buttons at the title row's right end copy one end's whole setting
+onto the other: its Classic values, its Modern values, its routing and its module set. A second
+end can start from a finished sound rather than from Init. Position and Duration describe the
+pair rather than one end, so a copy leaves them where they are.
+
 ## Classic panel controls
 
 Each end has the same seventeen controls. Editing A or B is audible even when Position sits at

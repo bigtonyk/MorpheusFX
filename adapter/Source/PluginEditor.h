@@ -58,6 +58,10 @@ private:
     void exportPreset();
     void importPreset();
 
+    /// @brief Copy one end's whole setting onto the other, then redraw the surfaces that are
+    ///        drawn from program data rather than from a parameter.
+    void copyEnd(char from, char to);
+
     /// One labelled rotary bound to a parameter.
     struct Control
     {
@@ -231,6 +235,9 @@ private:
     std::unique_ptr<juce::FileChooser> m_presetChooser;
     juce::TextButton m_exportPreset{"Export"};
     juce::TextButton m_importPreset{"Import"};
+    /// The shortest way to a second end: the whole setting, routing and module set included.
+    juce::TextButton m_copyAToB{"A to B"};
+    juce::TextButton m_copyBToA{"B to A"};
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};

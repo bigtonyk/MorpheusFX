@@ -1850,6 +1850,68 @@ bool PluginProcessor::storeRegister(char side, int index)
     return true;
 }
 
+bool PluginProcessor::copyEnd(char from, char to)
+{
+    const int source = sideIndex(from);
+    const int target = sideIndex(to);
+    if (source < 0 || target < 0 || source == target)
+    {
+        return false;
+    }
+
+    // Written through the destination's parameters, so automation, the editor and a host's
+    // save see one edit each rather than a second copy of the state drifting beside them.
+    const char targetSide = target == 0 ? 'a' : 'b';
+    const auto write = [this, targetSide](MorphFX::ParameterId id, float value) {
+        if (auto* parameter = m_state.getParameter(programParameterId(id, targetSide)))
+        {
+            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+        }
+    };
+
+    const auto& classic = source == 0 ? m_programA : m_programB;
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        write(kProgramParameters[i], classic[i]->load(std::memory_order_relaxed));
+    }
+
+    const auto& modern = source == 0 ? m_modernA : m_modernB;
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        write(kModernParameters[i], modern[i]->load(std::memory_order_relaxed));
+    }
+
+    // Routing and the module set are program data, so they take the processor's path rather
+    // than a parameter: one host notification below covers both, which is what makes a project
+    // save carry them.
+    if (target == 0)
+    {
+        m_matrixA = m_matrixB;
+    }
+    else
+    {
+        m_matrixB = m_matrixA;
+    }
+    pushMatrixIntoConfigurations();
+
+    const MorphFX::GraphTopology set =
+        source == 0 ? m_morph.getTopologyA() : m_morph.getTopologyB();
+    if (target == 0)
+    {
+        m_morph.setTopologyA(set);
+    }
+    else
+    {
+        m_morph.setTopologyB(set);
+    }
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+
+    m_registerForSide[static_cast<std::size_t>(target)].store(-1, std::memory_order_relaxed);
+    m_importedEnd[static_cast<std::size_t>(target)] = false;
+    return true;
+}
+
 void PluginProcessor::syncProgramsFromParameters()
 {
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)

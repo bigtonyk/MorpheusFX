@@ -1321,6 +1321,154 @@ int main()
         matrix.removeListener(&watcher);
     }
 
+    // Copying an end onto the other carries the whole setting, not only the dials: the thirty
+    // parameters, the routing grid and the module set. The proof is the sound: the copy is
+    // rendered at the destination end and compared, sample for sample, with a processor whose
+    // destination was written by hand from the same source values. A copy that moved the
+    // rotaries but not the routing, or wrote a raw value where the parameter normalises, fails
+    // here and not in a list of numbers. Both processors and the editor are heap objects:
+    // main's frame already holds the suite's locals and two processors beside it overflow it.
+    {
+        constexpr int kBlock = 256;
+        constexpr int kBlocks = 60;
+        constexpr int kFrames = kBlock * kBlocks;
+
+        MorphFX::GraphTopology aSet;
+        aSet.add(MorphFX::ModuleType::DelayA);
+        aSet.add(MorphFX::ModuleType::Filter);
+        aSet.add(MorphFX::ModuleType::Reverb);
+
+        auto copied = std::make_unique<PluginProcessor>();
+        copied->prepareToPlay(44100.0, kBlock);
+        setSide(*copied, MorphFX::ParameterId::DelayTimeAMs, 'a', 210.0f);
+        setSide(*copied, MorphFX::ParameterId::FeedbackA, 'a', 0.55f);
+        setSide(*copied, MorphFX::ParameterId::FilterCutoffHz, 'a', 1200.0f);
+        setSide(*copied, MorphFX::ParameterId::FilterType, 'a', 1.0f);
+        setSide(*copied, MorphFX::ParameterId::ReverbLevel, 'a', 0.4f);
+        copied->setMatrixCell('a', 0, 6, 65);
+        copied->setModuleSet('a', aSet);
+
+        // B starts somewhere else in every category the copy has to carry.
+        MorphFX::GraphTopology bSet;
+        bSet.add(MorphFX::ModuleType::DelayB);
+        setSide(*copied, MorphFX::ParameterId::DelayTimeAMs, 'b', 55.0f);
+        setSide(*copied, MorphFX::ParameterId::FeedbackA, 'b', -0.2f);
+        setSide(*copied, MorphFX::ParameterId::FilterType, 'b', 2.0f);
+        setSide(*copied, MorphFX::ParameterId::ReverbLevel, 'b', 0.0f);
+        copied->setMatrixCell('b', 0, 6, -30);
+        copied->setModuleSet('b', bSet);
+
+        auto copyEditor = std::make_unique<PluginEditor>(*copied);
+        check(copyEditor->findChildWithID("copyAToB") != nullptr &&
+                  copyEditor->findChildWithID("copyBToA") != nullptr,
+              "the editor offers both copies");
+
+        check(copied->copyEnd('a', 'b'), "an end copies onto the other");
+        check(!copied->copyEnd('a', 'a') && !copied->copyEnd('c', 'b'),
+              "a copy onto itself or from a side that is not one is refused");
+
+        bool sameValues = true;
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+            sameValues = sameValues && sameValue(parameterValue(*copied, id, 'a'),
+                                                 parameterValue(*copied, id, 'b'));
+        }
+        for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
+            sameValues = sameValues && sameValue(parameterValue(*copied, id, 'a'),
+                                                 parameterValue(*copied, id, 'b'));
+        }
+        check(sameValues, "the copied end holds the same thirty values as its source");
+
+        bool sameRouting = true;
+        for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount; ++source)
+        {
+            for (std::uint32_t destination = 1;
+                 destination <= MorphFX::kMatrixDestinationCount; ++destination)
+            {
+                sameRouting = sameRouting && copied->getMatrixCell('a', source, destination) ==
+                                                 copied->getMatrixCell('b', source, destination);
+            }
+        }
+        check(sameRouting, "the copy carries the routing grid");
+        check(copied->getMorphController().getTopologyB() == aSet,
+              "the copy carries the module set");
+
+        // The reference is the same effect written by hand into both ends, so the two
+        // processors differ only in how the destination got its values.
+        auto reference = std::make_unique<PluginProcessor>();
+        reference->prepareToPlay(44100.0, kBlock);
+        for (const char side : {'a', 'b'})
+        {
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+                setSide(*reference, id, side, parameterValue(*copied, id, 'a'));
+            }
+            for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+            {
+                const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
+                setSide(*reference, id, side, parameterValue(*copied, id, 'a'));
+            }
+            reference->setMatrixCell(side, 0, 6, 65);
+            reference->setModuleSet(side, aSet);
+        }
+
+        const auto renderEnd = [](PluginProcessor& processor, float position) {
+            if (auto* parameter = processor.getValueTreeState().getParameter(
+                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
+            {
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, position));
+            }
+
+            juce::AudioBuffer<float> out(2, kFrames);
+            juce::AudioBuffer<float> block(2, kBlock);
+            juce::MidiBuffer midi;
+            for (int start = 0; start < kFrames; start += kBlock)
+            {
+                for (int channel = 0; channel < 2; ++channel)
+                {
+                    auto* samples = block.getWritePointer(channel);
+                    for (int i = 0; i < kBlock; ++i)
+                    {
+                        const double seconds = static_cast<double>(start + i) / 44100.0;
+                        samples[i] = static_cast<float>(0.5 * std::sin(
+                            juce::MathConstants<double>::twoPi * 220.0 * seconds));
+                    }
+                }
+                processor.processBlock(block, midi);
+                for (int channel = 0; channel < 2; ++channel)
+                {
+                    out.copyFrom(channel, start, block, channel, 0, kBlock);
+                }
+            }
+            return out;
+        };
+
+        const juce::AudioBuffer<float> copiedOut = renderEnd(*copied, 1.0f);
+        const juce::AudioBuffer<float> referenceOut = renderEnd(*reference, 1.0f);
+        float largest = 0.0f;
+        float loudest = 0.0f;
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            for (int i = 0; i < kFrames; ++i)
+            {
+                largest = std::max(largest, std::abs(copiedOut.getSample(channel, i) -
+                                                     referenceOut.getSample(channel, i)));
+                loudest = std::max(loudest, std::abs(referenceOut.getSample(channel, i)));
+            }
+        }
+        check(loudest > 0.01f,
+              "the hand-set reference reaches the destination end with signal");
+        std::printf("copy render: largest difference %.9f against a peak of %.3f\n",
+                    static_cast<double>(largest), static_cast<double>(loudest));
+        check(largest < 1.0e-6f,
+              "the destination end renders as the same effect set by hand");
+    }
+
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),
