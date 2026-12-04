@@ -133,6 +133,55 @@ juce::Component* findOnModernPage(juce::Component& editor, const juce::String& i
     return page != nullptr ? page->findChildWithID(id) : nullptr;
 }
 
+/// One end of one row, as the committed list states it.
+struct GoldenEnd
+{
+    int program{0};
+    char side{'a'};
+    std::vector<double> values;
+};
+
+/// @brief Reads the committed rows. Each line is the program index, the side, then the
+///        seventeen values in kProgramParameters order; '#' lines are commentary, as in the
+///        golden parameter-id list.
+bool readGoldenPrograms(const juce::File& file, std::vector<GoldenEnd>& ends,
+                        juce::String& error)
+{
+    if (!file.existsAsFile())
+    {
+        error = "no golden program list at " + file.getFullPathName();
+        return false;
+    }
+
+    ends.clear();
+    for (const auto& line : juce::StringArray::fromLines(file.loadFileAsString()))
+    {
+        const juce::String trimmed = line.trim();
+        if (trimmed.isEmpty() || trimmed.startsWithChar('#'))
+        {
+            continue;
+        }
+
+        juce::StringArray fields;
+        fields.addTokens(trimmed, " ", "");
+        if (fields.size() < 3)
+        {
+            error = "a golden row carries no values: " + trimmed;
+            return false;
+        }
+
+        GoldenEnd end;
+        end.program = fields[0].getIntValue();
+        end.side = static_cast<char>(fields[1].toLowerCase()[0]);
+        for (int field = 2; field < fields.size(); ++field)
+        {
+            end.values.push_back(fields[field].getDoubleValue());
+        }
+        ends.push_back(end);
+    }
+    return true;
+}
+
 } // namespace
 
 int main()
@@ -291,6 +340,84 @@ int main()
               "all four name-chosen settings differ somewhere in the table");
         processor.setCurrentProgram(0);
     }
+
+    // The rows as they ship, pinned. The assertion above compares each row with the table
+    // that wrote it, so it proves the transfer and not the numbers: a regenerated sheet or an
+    // edited entry would change what ships with every assertion still green. The values are
+    // therefore also committed and compared, as the parameter ids are. Compared, never
+    // regenerated - a mismatch is the change the reviewer needs to see, so it names the row,
+    // the end and the parameter.
+    bool goldenRows = false;
+    {
+        const juce::File golden{MORPHFX_PROGRAMS_FILE};
+        std::vector<GoldenEnd> ends;
+        juce::String goldenError;
+        if (!readGoldenPrograms(golden, ends, goldenError))
+        {
+            std::printf("%s\n", goldenError.toRawUTF8());
+        }
+        else
+        {
+            constexpr int kValuesPerEnd =
+                static_cast<int>(PluginProcessor::kProgramParameterCount);
+            int compared = 0;
+            int mismatched = 0;
+            juce::String mismatchText;
+            for (const GoldenEnd& end : ends)
+            {
+                if (end.program < 2 || end.program >= programCount)
+                {
+                    ++mismatched;
+                    mismatchText << " program " << end.program << " is not a row";
+                    continue;
+                }
+                if (static_cast<int>(end.values.size()) != kValuesPerEnd)
+                {
+                    ++mismatched;
+                    mismatchText << " " << processor.getProgramName(end.program) << " "
+                                 << end.side << " carries "
+                                 << static_cast<int>(end.values.size()) << " values";
+                    continue;
+                }
+
+                processor.setCurrentProgram(end.program);
+                for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+                {
+                    const juce::String& name = processor.getProgramName(end.program);
+                    const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+                    const double wanted = end.values[i];
+                    const double played =
+                        static_cast<double>(parameterValue(processor, id, end.side));
+                    // The list stores six decimals, so a fifth of the smallest digit is
+                    // available; a thousandth of the value would hide the edit the pin exists
+                    // for.
+                    const double tolerance = 1.0e-5 * juce::jmax(1.0, std::abs(wanted));
+                    ++compared;
+                    if (std::abs(played - wanted) > tolerance)
+                    {
+                        ++mismatched;
+                        if (mismatched <= 5)
+                        {
+                            mismatchText << " " << name << " " << end.side << " "
+                                         << PluginProcessor::parameterName(id) << " golden "
+                                         << juce::String(wanted, 6) << " plays "
+                                         << juce::String(played, 6);
+                        }
+                    }
+                }
+            }
+
+            goldenRows = ends.size() == 32 && compared == 32 * kValuesPerEnd &&
+                         mismatched == 0;
+            std::printf("program values: %d ends, %d values compared with %s,"
+                        " %d mismatched%s\n",
+                        static_cast<int>(ends.size()), compared,
+                        golden.getFileName().toRawUTF8(), mismatched,
+                        mismatchText.toRawUTF8());
+        }
+        processor.setCurrentProgram(0);
+    }
+    check(goldenRows, "the sixteen rows hold the values committed in the golden list");
 
     // A program's echo divisions resolve against the tempo in force when it loads, and a
     // tempo change re-resolves them. Pair 1 carries working divisions of 8 and 4 on both

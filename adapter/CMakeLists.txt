@@ -123,6 +123,9 @@ target_sources(MorphFXProgramCheck PRIVATE
     Source/PresetSchema.cpp)
 
 target_compile_definitions(MorphFXProgramCheck PRIVATE
+    # The sixteen rows as they ship, committed: the fill assertion compares each row against
+    # the table that wrote it, so only a golden list can see a row's numbers change.
+    MORPHFX_PROGRAMS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Programs.txt"
     # The editor section pumps the message loop: a parameter change reaches the control
     # through an AsyncUpdater, not on the call that made it.
     JUCE_MODAL_LOOPS_PERMITTED=1
