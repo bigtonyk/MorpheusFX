@@ -280,6 +280,9 @@ private:
     /// end can be heard without giving up the blend in between.
     juce::TextButton m_hearA{"Hear A"};
     juce::TextButton m_hearB{"Hear B"};
+    /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
+    /// against the tapped quarter note until the host's next tempo change.
+    juce::TextButton m_tap{"Tap"};
 
     static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;
     /// A's controls first, then B's, in kProgramParameters order. The envelope

@@ -481,7 +481,9 @@ check count went from 41 to 46.
   milliseconds, so the paired end is left exactly as the user selected it while the other end
   re-resolves; a line a hand or a host moved is likewise left alone. A program load is
   unaffected: it clears the pairing and writes every line it divides.
-- **No tap-tempo control.** The tap is the host's quarter note; 65 bpm is the fallback.
+- **The tap is a control now (Phase 2.2).** It was the host's quarter note with 65 bpm as the
+  fallback; two taps set the tap by hand, through this same resolve, and the host's next tempo
+  change takes it back.
 - **Nothing is listened to.** These are parameter reads, not renders.
 
 ## Morph timing (ids 10, 11)

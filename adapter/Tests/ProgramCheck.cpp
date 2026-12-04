@@ -649,6 +649,55 @@ int main()
                   "a state without resolvedBpm re-resolves its lines on the next tempo change");
         }
 
+        // Tapping the tempo (2.2). Two taps are a quarter note, so they are a tempo, and they
+        // resolve through the path a host's tempo takes: the row's divisions still decide how
+        // the lines relate and the tap only says how long the tap is. The first press starts
+        // the count, and a gap too short to be a tap or past the source's 28 s tap starts a new
+        // one rather than resolving.
+        processor.setHostTempo(120.0);
+        processor.setCurrentProgram(2);
+        const float loadedA =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        processor.tapTempo(1000.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        loadedA),
+              "a first tap only starts the count");
+        processor.tapTempo(1250.0);  // a 250 ms quarter note, 240 bpm
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        250.0f / 8.0f) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'a'),
+                            250.0f / 4.0f) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            250.0f / 8.0f) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            250.0f / 4.0f),
+              "two taps set the tap the row's divisions resolve against");
+
+        // The host is still the authority: its next tempo change resolves the row again, so a
+        // tap is a tempo until the host says otherwise, not a lock.
+        processor.setHostTempo(60.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        divisionMs(60.0, 8)) &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            divisionMs(60.0, 4)),
+              "the host's next tempo change replaces the tap");
+
+        // Guards: a double click and a pause past 28 s both start a new count, and neither
+        // moves the row.
+        processor.setHostTempo(120.0);
+        processor.setCurrentProgram(2);
+        processor.tapTempo(5000.0);  // far from the last tap, so this press starts a count
+        const float beforeGuards =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        processor.tapTempo(5020.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        beforeGuards),
+              "a double click starts a new count rather than a tempo");
+        processor.tapTempo(5020.0 + 28001.0);
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        beforeGuards),
+              "a pause past the source's 28 s tap starts a new count");
+
         // Leave the instance the editor block expects: Init, at the default tempo.
         processor.setCurrentProgram(0);
         processor.setHostTempo(65.0);
@@ -1919,6 +1968,33 @@ int main()
             hearB->onClick();
             check(pair->previewedEnd() == 0 && !hearB->getToggleState(),
                   "pressing it again returns the pair");
+        }
+    }
+
+    // Tapping from the window (2.2): the press is the only surface the taps have, so two
+    // presses have to reach the processor and move the row's divided lines. The button reads
+    // the real clock, so the assertion is the band a hand's interval lands in rather than a
+    // figure the check could name in advance.
+    {
+        auto tapper = std::make_unique<PluginProcessor>();
+        tapper->setHostTempo(120.0);
+        tapper->setCurrentProgram(2);
+        auto editor = std::make_unique<PluginEditor>(*tapper);
+        auto* tap = dynamic_cast<juce::TextButton*>(editor->findChildWithID("tapTempo"));
+        check(tap != nullptr, "the editor offers tapping the tempo");
+        if (tap != nullptr)
+        {
+            const float before = parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a');
+            tap->onClick();
+            check(sameValue(parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            before),
+                  "one press only starts the count");
+            juce::Thread::sleep(120);
+            tap->onClick();
+            const float tapped =
+                parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a');
+            check(tapped < before && tapped > 8.0f && tapped < 30.0f,
+                  "the second press sets the echoes to the tapped tempo");
         }
     }
 

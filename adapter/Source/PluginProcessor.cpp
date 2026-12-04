@@ -116,6 +116,11 @@ constexpr MorphFX::EnvelopeDestination kNoDestination = MorphFX::EnvelopeDestina
 /// engine's own default before a playhead is seen.
 constexpr double kManualBpm = 65.0;
 
+// The taps a tap tempo accepts (2.2): below 40 ms is a double click rather than a tempo, and
+// the source's own tap reaches 28 s, so a pause longer than that starts a new count.
+constexpr double kMinTapMs = 40.0;
+constexpr double kMaxTapMs = 28000.0;
+
 /// The seven sides the source matrix actually names, and no others. What this table is not:
 /// a guess at a stored value. The manual names a destination and never a magnitude, so every
 /// amount here is full travel, the sign is the one the manual states where it states one
@@ -1529,7 +1534,39 @@ void PluginProcessor::setHostTempo(double bpm)
 
 void PluginProcessor::refreshTempo()
 {
-    const double bpm = m_hostBpm.load(std::memory_order_relaxed);
+    resolveEchoesAt(m_hostBpm.load(std::memory_order_relaxed));
+}
+
+void PluginProcessor::tapTempo()
+{
+    tapTempo(juce::Time::getMillisecondCounterHiRes());
+}
+
+void PluginProcessor::tapTempo(double timeMs)
+{
+    const double previous = m_lastTapMs;
+    m_lastTapMs = timeMs;
+    if (previous < 0.0)
+    {
+        // The first tap starts the count; nothing is resolved from one press.
+        return;
+    }
+
+    const double interval = timeMs - previous;
+    if (interval < kMinTapMs || interval > kMaxTapMs)
+    {
+        // A double click, or a pause past the source's longest tap: this press is the first
+        // of a new count rather than half of a tempo.
+        return;
+    }
+
+    // A tap pair is a quarter note, so it is a tempo, and it resolves through the path a
+    // host's tempo takes: the row's divisions still decide the lines' relationship.
+    resolveEchoesAt(60000.0 / interval);
+}
+
+void PluginProcessor::resolveEchoesAt(double bpm)
+{
     const double previousBpm = m_resolvedBpm.exchange(bpm, std::memory_order_relaxed);
     if (previousBpm == bpm)
     {

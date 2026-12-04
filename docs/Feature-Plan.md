@@ -196,3 +196,17 @@ the second repeat at 115.00 ms and fails the line, so the check measures the tem
 not just that a program loaded. Nothing in the adapter changed: the path was D7's, and 2.1 is
 its first measurement through the VST3, which is what "exposing a path the tempo code has"
 meant. The guide gains the rule in the player's terms, under Programs and registers.
+
+2.2 is implemented as `PluginProcessor::tapTempo()`, the control `Phase-3-Engine-Wiring.md`
+recorded as missing: two taps are a quarter note - 60000 / the interval - and they take the same
+resolve a host tempo change takes (`resolveEchoesAt()`), so a row's divisions still decide how
+its lines relate and the tap only says how long the tap is. The host stays the authority: its
+next change resolves the row again, and a tap a line's owner moved is left alone by the same
+rule a tempo change follows. The first tap only starts the count; a gap under 40 ms (a double
+click) or past the source's 28 s tap starts a new one. The editor offers it as `Tap` beside the
+copy buttons, and `ProgramCheck` proves both ends: tapping program 2 at 120 bpm with a 250 ms
+interval puts all four lines at the tapped division - 31.25 ms for the 8s and 62.5 for the 4s,
+both ends - a 60 bpm host change replaces them, a double click and a 28 s pause leave the row
+where it was, and two presses of the window's button move the line into the band their interval
+lands in. Dropping the resolve call from the tap leaves the tapped line unmoved and fails both
+tap checks; 2.1's 65 and 120 bpm HostCheck line is unchanged and still reads 115.00 and 62.00 ms.

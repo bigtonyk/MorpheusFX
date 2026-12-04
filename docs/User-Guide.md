@@ -131,6 +131,11 @@ eighth-note line is 115 ms at 65 bpm and 62 ms at 120, and a tempo change in the
 repeats while the row plays. A delay you move by hand stops following the row's division until
 you load the row again, which writes every line it divides.
 
+**Tap** in the title row sets that quarter note by hand, for a patch with no host tempo or a
+host tempo you want to ignore for a moment: press it twice at the interval you want and the
+echoes follow what you tapped - a 250 ms tap makes the eighth-note line 31 ms - until the host's
+next tempo change, which takes over again.
+
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
 current end into the chosen slot; the slots you never stored keep the preset they shipped with.

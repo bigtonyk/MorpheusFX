@@ -239,6 +239,15 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     setUpHear(m_hearB, 'b', "previewB", "Hear end B alone; press again for the pair");
     refreshPreviewButtons();
 
+    // Tapping the echoes' tempo (2.2): the press is the surface the tempo path needs, because a
+    // player without a host tempo has no other way to say how long a quarter note is. Two
+    // presses make the tempo; the first only starts the count.
+    m_tap.setComponentID("tapTempo");
+    m_tap.setTooltip("Tap twice to set the echoes' tempo; the host's next tempo change takes "
+                     "over");
+    m_tap.onClick = [this] { m_processor.tapTempo(); };
+    addAndMakeVisible(m_tap);
+
     // The program list belongs to the host; the editor shows the same list so a program
     // can be chosen in the standalone, which has no host list to offer.
     m_programLabel.setText("Program", juce::dontSendNotification);
@@ -909,6 +918,9 @@ void PluginEditor::resized()
     titleRow.removeFromRight(kRegisterGap);
     m_captureBlend.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
                                  .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+    titleRow.removeFromRight(kRegisterGap);
+    m_tap.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
+                        .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
 
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));

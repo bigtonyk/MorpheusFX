@@ -387,6 +387,23 @@ public:
     ///        because a console check has no playhead to drive.
     void setHostTempo(double bpm);
 
+    /// @brief One tap of the tap tempo (2.2): two taps set the tap the current row's divisions
+    ///        resolve against, so a hand can find the tempo a host would otherwise supply.
+    ///
+    ///        A tap pair is a tempo - 60000 / the interval - and it takes the same path a host
+    ///        tempo change takes, so the row's divisions still decide how the lines relate and
+    ///        the tap only says how long a quarter note is. The host stays the authority: its
+    ///        next change resolves the row again. The first tap starts the count; an interval
+    ///        shorter than 40 ms (a double click) or longer than the source's 28 s tap starts a
+    ///        new one instead of resolving. Message thread only, for the same reason as
+    ///        `setHostTempo()`: it writes parameters.
+    void tapTempo();
+
+    /// @brief The same tap with the caller's clock, so a console check can tap without
+    ///        waiting. `timeMs` is any monotonic figure in milliseconds; only differences are
+    ///        read.
+    void tapTempo(double timeMs);
+
     /// @brief This pair as a portable preset document (`docs/Preset-Schema.md`): both ends'
     ///        seventeen values in engine units and the three morph controls, under the
     ///        document's version. No host state, no program or register name and nothing from
@@ -519,6 +536,11 @@ private:
     /// Rewrite the current program's delay parameters if the tempo moved since the last
     /// resolve. Message thread only: it calls setValueNotifyingHost().
     void refreshTempo();
+
+    /// Write the current row's divided lines - and the bank's readings - against `bpm`, leaving
+    /// the lines a tempo change may not claim alone. The one place a tempo becomes delay times,
+    /// so a host change, a tap and a project's opening tempo cannot resolve differently.
+    void resolveEchoesAt(double bpm);
 
     /// Write the four delay lines a program's divisions name, leaving a line at 0 alone so a
     /// program without divisions keeps the milliseconds its row stores. With `isTempoChange`
@@ -682,6 +704,9 @@ private:
     /// longer describes it, so both the write of the delays and the state's record of this
     /// flag are needed. Plain bools: written from the message thread, like the bank.
     std::array<bool, 2> m_importedEnd{};
+
+    /// The last tap's clock, or -1 while no tap is pending. Message thread only.
+    double m_lastTapMs{-1.0};
 
     /// The host tempo, or the manual's 65 bpm default when the playhead reports none.
     /// Written from the block, read by the message-thread resolve.
