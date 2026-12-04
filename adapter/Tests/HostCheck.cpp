@@ -1596,6 +1596,11 @@ int main(int argc, char** argv)
             }
         }
 
+        // The A delay is the value the pre-pick is checked against: Init holds 0 ms and every
+        // row holds something else, so a pre-pick that did not land shows here.
+        juce::AudioProcessorParameter* const delayProbe =
+            nameParameters.empty() ? nullptr : nameParameters.front().a;
+
         // A hosted program change and each host parameter write are queued for the next block,
         // so one silent block after the selection and one after the writes delivers them in
         // order.
@@ -1610,12 +1615,17 @@ int main(int argc, char** argv)
         // check measures). Own-versus-own is the metric's zero point, taken every run instead
         // of once by hand: flattening a row was only ever evidence for one row, on one build.
         enum class Written { None, Own, OtherEnd };
-        const auto response = [&](int program, float position, Written written,
+        // `before` is the row the capture starts from. It is 0 - Init - for every measurement
+        // above, because a hosted program change is delivered only when the index moves, so a
+        // row reselected without it would keep the previous capture's values. The direct pass
+        // at the end of this block names another row there instead, and reads the A delay the
+        // instance holds once that pre-pick has landed: a bypassed pre-pick would leave Init's
+        // 0 ms and be visible.
+        const auto response = [&](int before, int program, float position, Written written,
                                   std::vector<float>& into) {
-            // Through Init first: a program change is delivered only when the index changes, so
-            // selecting the row twice would keep the previous capture's written values.
-            plugin->setCurrentProgram(0);
+            plugin->setCurrentProgram(before);
             deliver();
+            const float heldDelay = delayProbe != nullptr ? delayProbe->getValue() : 0.0f;
             plugin->setCurrentProgram(program);
             deliver();
             if (written != Written::None)
@@ -1648,6 +1658,7 @@ int main(int argc, char** argv)
                          static_cast<std::size_t>(frame)] = samples[frame];
                 }
             }
+            return heldDelay;
         };
 
         // Rows collapsing together is the defect this table exists to fix, and the two checks
@@ -1662,52 +1673,179 @@ int main(int argc, char** argv)
         std::vector<std::vector<float>> rowResponses;
         std::vector<float> rowMoved;
         juce::StringArray rowNames;
+        // Each row's own A delay, as the instance holds it: what a direct pick must be holding
+        // before the next row is selected.
+        std::vector<float> rowDelayA(static_cast<std::size_t>(plugin->getNumPrograms()), 0.0f);
 
         int rowsHeard = 0;
-        int quietRows = 0;
-        float quietest = 1.0f;
+        int quietEnds = 0;
+        float worstA = 1.0f;
+        float worstB = 1.0f;
         float worstNull = 0.0f;
+        float worstMiddle = 1.0f;
+        int collapsedRows = 0;
+        juce::String collapsedNames;
         juce::String rowText;
         juce::String quietNames;
+        int silentEnds = 0;
+        juce::String silentNames;
+        auto* const rowMixA = findParameter(*plugin, "A: Mix", "A: Mix");
+        auto* const rowMixB = findParameter(*plugin, "B: Mix", "B: Mix");
+        auto* const rowEchoA = findParameter(*plugin, "A: Echo FX", "A: Echo FX");
+        auto* const rowEchoB = findParameter(*plugin, "B: Echo FX", "B: Echo FX");
         for (int program = 2; program < plugin->getNumPrograms(); ++program)
         {
             std::vector<float> aOwn, aOther, aOwnWritten, bOwn, bOther, bOwnWritten;
-            response(program, 0.0f, Written::None, aOwn);
-            response(program, 0.0f, Written::Own, aOwnWritten);
-            response(program, 0.0f, Written::OtherEnd, aOther);
-            response(program, 1.0f, Written::None, bOwn);
-            response(program, 1.0f, Written::Own, bOwnWritten);
-            response(program, 1.0f, Written::OtherEnd, bOther);
-            const float moved = juce::jmax(waveformDifference(aOwn, aOther),
-                                           waveformDifference(bOwn, bOther));
+            response(0, program, 0.0f, Written::None, aOwn);
+            rowDelayA[static_cast<std::size_t>(program)] =
+                delayProbe != nullptr ? delayProbe->getValue() : 0.0f;
+            response(0, program, 0.0f, Written::Own, aOwnWritten);
+            response(0, program, 0.0f, Written::OtherEnd, aOther);
+            response(0, program, 1.0f, Written::None, bOwn);
+            response(0, program, 1.0f, Written::Own, bOwnWritten);
+            response(0, program, 1.0f, Written::OtherEnd, bOther);
+            // The middle of the row's own morph: a pair that meets in the middle - or a
+            // position that snaps to an end - leaves the travel the name layer exists for with
+            // nothing to hear. It must differ from both ends, so the nearer end is the one
+            // measured, at the same bar as the ends themselves. The middle is the reference for
+            // both differences on purpose: waveformDifference() divides by its first argument's
+            // energy, so an end that renders silence would read 0 - "identical" - from the
+            // other side, while a silent middle reads 0 this way round, which is a collapse.
+            std::vector<float> middle;
+            response(0, program, 0.5f, Written::None, middle);
+            const float middleNearest = juce::jmin(waveformDifference(middle, aOwn),
+                                                   waveformDifference(middle, bOwn));
+            worstMiddle = juce::jmin(worstMiddle, middleNearest);
+            if (!(middleNearest >= kEndsApartBar))
+            {
+                ++collapsedRows;
+                collapsedNames << (collapsedNames.isEmpty() ? "" : " ")
+                               << plugin->getProgramName(program);
+            }
+            // Each end is measured on its own. The row's number was the larger of the two, so
+            // an end whose name values changed nothing hid behind the other: Orbits' B end is
+            // silent and stays silent, and two more sat below a fifth of the bar. The bar is
+            // the one the ends already used, and it is not lowered for them.
+            const float movedA = waveformDifference(aOwn, aOther);
+            const float movedB = waveformDifference(bOwn, bOther);
+            const float moved = juce::jmax(movedA, movedB);
+            worstA = juce::jmin(worstA, movedA);
+            worstB = juce::jmin(worstB, movedB);
             worstNull = juce::jmax(worstNull,
                                    waveformDifference(aOwn, aOwnWritten),
                                    waveformDifference(bOwn, bOwnWritten));
-            quietest = juce::jmin(quietest, moved);
             rowResponses.push_back(aOwn);
             rowMoved.push_back(moved);
             rowNames.add(plugin->getProgramName(program));
             ++rowsHeard;
             rowText << (rowText.isEmpty() ? "" : " ") << plugin->getProgramName(program)
                     << "=" << juce::String(static_cast<double>(moved), 3);
-            if (!(moved >= kEndsApartBar))
+            if (!(movedA >= kEndsApartBar))
             {
-                ++quietRows;
+                ++quietEnds;
                 quietNames << (quietNames.isEmpty() ? "" : " ")
-                           << plugin->getProgramName(program);
+                           << plugin->getProgramName(program) << " A="
+                           << juce::String(static_cast<double>(movedA), 3);
+            }
+            if (!(movedB >= kEndsApartBar))
+            {
+                ++quietEnds;
+                quietNames << (quietNames.isEmpty() ? "" : " ")
+                           << plugin->getProgramName(program) << " B="
+                           << juce::String(static_cast<double>(movedB), 3);
+            }
+            // A silent end passes every difference above for free: waveformDifference()
+            // divides by its reference's energy and answers 0 for a silent one, so no
+            // difference can tell a dead end from an unchanged one. Energy can. Orbits' B
+            // end is the case: its sheet states Echo FX 1, which the level law takes to 0.0
+            // under a fully wet mix, and the engine's morph multiplies the echo path by
+            // exactly that level.
+            const auto sumSquares = [](const std::vector<float>& samples) {
+                double total = 0.0;
+                for (const float sample : samples)
+                {
+                    total += static_cast<double>(sample) * sample;
+                }
+                return total;
+            };
+            const auto readingOf = [](juce::AudioProcessorParameter* parameter) {
+                return parameter != nullptr
+                           ? parameter->getText(parameter->getValue(), 6)
+                           : juce::String("?");
+            };
+            if (sumSquares(aOwn) <= 0.0)
+            {
+                ++silentEnds;
+                silentNames << (silentNames.isEmpty() ? "" : " ")
+                            << plugin->getProgramName(program) << " A (mix "
+                            << readingOf(rowMixA) << ", echo " << readingOf(rowEchoA)
+                            << ")";
+            }
+            if (sumSquares(bOwn) <= 0.0)
+            {
+                ++silentEnds;
+                silentNames << (silentNames.isEmpty() ? "" : " ")
+                            << plugin->getProgramName(program) << " B (mix "
+                            << readingOf(rowMixB) << ", echo " << readingOf(rowEchoB)
+                            << ")";
             }
         }
+
+        // A host's program list picks a row while another is loaded, and every capture above
+        // starts from Init instead. Each row is therefore picked straight from a different row,
+        // after checking that the pre-pick landed by the A delay the instance then holds. The
+        // direct pick must play the same impulse response as the Init-first one: a program row
+        // is absolute, and a host selecting a row should not depend on what was loaded before.
+        float worstDirect = 0.0f;
+        bool directStartedElsewhere = true;
+        for (int program = 2; program < plugin->getNumPrograms(); ++program)
+        {
+            const int before = program == 2 ? plugin->getNumPrograms() - 1 : program - 1;
+            std::vector<float> direct;
+            const float held =
+                response(before, program, 0.0f, Written::None, direct);
+            const std::size_t row = static_cast<std::size_t>(program - 2);
+            worstDirect = juce::jmax(worstDirect,
+                                     waveformDifference(rowResponses[row], direct));
+            if (std::abs(held - rowDelayA[static_cast<std::size_t>(before)]) > 1.0e-6f)
+            {
+                directStartedElsewhere = false;
+            }
+        }
+        std::printf("program ends direct: worst %.6f, pre-pick %s (a row picked while another"
+                    " was loaded)\n",
+                    static_cast<double>(worstDirect),
+                    directStartedElsewhere ? "held" : "missed");
 
         juce::String quietDetail;
         if (!quietNames.isEmpty())
         {
-            quietDetail = " under the bar: " + quietNames;
+            quietDetail = " - " + quietNames;
         }
-        std::printf("program ends audio: %d rows, quietest %.6f, null %.6f, %d quiet%s\n",
-                    rowsHeard, static_cast<double>(quietest), static_cast<double>(worstNull),
-                    quietRows, quietDetail.toRawUTF8());
+        std::printf("program ends audio: %d rows, A quietest %.6f, B quietest %.6f,"
+                    " null %.6f, %d ends under the bar%s\n",
+                    rowsHeard, static_cast<double>(worstA), static_cast<double>(worstB),
+                    static_cast<double>(worstNull), quietEnds, quietDetail.toRawUTF8());
+        juce::String silentDetail;
+        if (!silentNames.isEmpty())
+        {
+            silentDetail = " - " + silentNames;
+        }
+        std::printf("program ends silent: %d end%s%s\n", silentEnds,
+                    silentEnds == 1 ? "" : "s", silentDetail.toRawUTF8());
         std::printf("program ends name layer: %s\n", rowText.toRawUTF8());
-        programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstNull <= 1.0e-6f &&
+        juce::String collapsedDetail;
+        if (!collapsedNames.isEmpty())
+        {
+            collapsedDetail = " below it: " + collapsedNames;
+        }
+        std::printf("program ends middle: worst %.6f, %d below the bar%s\n",
+                    static_cast<double>(worstMiddle), collapsedRows,
+                    collapsedDetail.toRawUTF8());
+        programEndsAudible = rowsHeard == 16 && quietEnds == 0 && silentEnds == 0 &&
+                             worstNull <= 1.0e-6f &&
+                             worstDirect <= 1.0e-6f && directStartedElsewhere &&
+                             worstMiddle >= kEndsApartBar &&
                              nameParameters.size() == kNameSettings.size();
 
         int pairsCompared = 0;

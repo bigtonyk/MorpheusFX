@@ -174,3 +174,32 @@ The release notes' host evidence is a harness plus a manual REAPER session, and 
 half is blocked by an unlicensed evaluation dialog. A licensed host on a machine that can run
 unattended would let the parameter-driven renders happen inside a DAW, which is the last honest
 gap in what the notes claim.
+
+## 11. Orbits' B end is silent
+
+Program 4 (Orbits) plays nothing at its B end: `MorphFXHostCheck` measures that end's response
+energy as exactly 0 while its A end measures 2.013 against the name-layer metric. The sheet
+states `Echo FX Level: 1` for 03B, the level law takes panel 1 to 0.0, and the end's mix is
+fully wet, so the engine's morph (`output = levelA + (levelB - levelA) * morph`, with
+`levelB = outB * echoLevel`) multiplies the whole echo path by zero. Nothing else is needed to
+explain the silence, and no source states a different level: the whole sheet is a provisional
+estimate.
+
+One value is not enough to repair the end. Writing a level back leaves it 300 times quieter
+than its A end, because the same row's `Depth 2` panel value of 56 is a 568.7 ms modulation
+against a 260 ms delay: the read pointer is pushed past the write position, clamps to one
+sample and the echo collapses into a comb. Measured at the B end, echo level by LFO 2 depth:
+
+| echo level | 568.7 ms | 20 ms |
+| --- | --- | --- |
+| 1.0 | 0.000218 | 0.104253 |
+| 0.111 | 0.000003 | 0.001287 |
+| 0.0 | 0.000000 | 0.000000 |
+
+`MorphFXHostCheck` now fails such an end by name rather than letting it pass as "unchanged",
+since `waveformDifference()` divides by its reference's energy and returns 0 for a silent one.
+It prints `program ends silent: 1 end - Orbits B (mix 1.00, echo 0.00)` and `ends=FAILED`, and
+an end zeroed in the harness is caught the same way. The values stay as the sheet states them:
+choosing a level and a depth for 03B would invent two cells with no source behind them. The
+repair, when a source or an owner decision arrives, is to state both - an echo level above the
+floor and a depth the end's delay can carry - and let `Programs.txt` record the result.
