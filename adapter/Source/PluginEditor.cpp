@@ -58,34 +58,6 @@ float meterFraction(float level)
     return juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f);
 }
 
-/// The chooser's name for a module: moduleName() is the document's spelling (`crossFeedback`),
-/// which is an id rather than text a button should show.
-juce::String moduleLabel(MorphFX::ModuleType module)
-{
-    switch (module)
-    {
-        case MorphFX::ModuleType::DelayA:
-            return "Delay A";
-        case MorphFX::ModuleType::DelayB:
-            return "Delay B";
-        case MorphFX::ModuleType::CrossFeedback:
-            return "Cross feedback";
-        case MorphFX::ModuleType::Lfo:
-            return "LFO";
-        case MorphFX::ModuleType::Filter:
-            return "Filter";
-        case MorphFX::ModuleType::TapDelay:
-            return "Tap delay";
-        case MorphFX::ModuleType::Reverb:
-            return "Reverb";
-        case MorphFX::ModuleType::Pitch:
-            return "Pitch";
-        case MorphFX::ModuleType::Count:
-            break;
-    }
-    return {};
-}
-
 /// Where a parameter sits in kProgramParameters, so the layout can name the two controls
 /// it has to treat differently instead of counting cells.
 constexpr std::size_t programIndex(MorphFX::ParameterId id)
@@ -304,7 +276,8 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // pair itself, so the next patch starts from it.
     m_captureBlend.setComponentID("captureBlend");
     m_captureBlend.setTooltip(
-        "Write the blend at the current Position into both ends, leaving it playing");
+        "Write the blend at the current Position into both ends, leaving it playing. Both ends "
+        "must build the same modules");
     m_captureBlend.onClick = [this] { captureBlend(); };
     addAndMakeVisible(m_captureBlend);
 
@@ -427,7 +400,15 @@ void PluginEditor::swapEnds()
 
 void PluginEditor::captureBlend()
 {
-    m_processor.captureBlend();
+    juce::String refusal;
+    if (!m_processor.captureBlend(refusal))
+    {
+        // The press did nothing, so it has to say why: the pair still plays what it played, and
+        // the reason names the mismatch the Modern page's chooser can fix.
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Capture did nothing", refusal);
+        return;
+    }
     refreshProgramSurfaces();
 }
 
@@ -1223,7 +1204,7 @@ void PluginEditor::buildModuleChooser()
         {
             const auto module = static_cast<MorphFX::ModuleType>(i);
             juce::ToggleButton& toggle = m_moduleToggles[side][i];
-            toggle.setButtonText(moduleLabel(module));
+            toggle.setButtonText(PluginProcessor::moduleLabel(module));
             // The id is the document's spelling, so a check names a module the way a preset
             // does while the button says what the module is.
             toggle.setComponentID(juce::String("module") + (side == 0 ? 'A' : 'B') + "_" +

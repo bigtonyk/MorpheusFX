@@ -939,6 +939,23 @@ juce::String PluginProcessor::morphCurveFamilyName(int family)
     return "Power";
 }
 
+juce::String PluginProcessor::moduleLabel(MorphFX::ModuleType module)
+{
+    switch (module)
+    {
+    case MorphFX::ModuleType::DelayA: return "Delay A";
+    case MorphFX::ModuleType::DelayB: return "Delay B";
+    case MorphFX::ModuleType::CrossFeedback: return "Cross feedback";
+    case MorphFX::ModuleType::Lfo: return "LFO";
+    case MorphFX::ModuleType::Filter: return "Filter";
+    case MorphFX::ModuleType::TapDelay: return "Tap delay";
+    case MorphFX::ModuleType::Reverb: return "Reverb";
+    case MorphFX::ModuleType::Pitch: return "Pitch";
+    case MorphFX::ModuleType::Count: break;
+    }
+    return {};
+}
+
 juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value)
 {
     if (id == MorphFX::ParameterId::EnvelopeDestination)
@@ -1873,8 +1890,40 @@ void PluginProcessor::swapEnds()
     applyEnd('b', a);
 }
 
-void PluginProcessor::captureBlend()
+bool PluginProcessor::captureBlend(juce::String& refusal)
 {
+    refusal.clear();
+
+    // One set goes into both ends, so a pair whose ends build different ones has no capture:
+    // either end's set would drop the other graph, and the sound would change with no control
+    // moved. Refused before anything is read or written, so the pair is left exactly as it was.
+    const MorphFX::GraphTopology& modulesA = m_morph.getTopologyA();
+    const MorphFX::GraphTopology& modulesB = m_morph.getTopologyB();
+    if (modulesA != modulesB)
+    {
+        const auto names = [](const MorphFX::GraphTopology& set) {
+            juce::String list;
+            for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+            {
+                const auto module = static_cast<MorphFX::ModuleType>(i);
+                if (!set.has(module))
+                {
+                    continue;
+                }
+                if (list.isNotEmpty())
+                {
+                    list << ", ";
+                }
+                list << moduleLabel(module);
+            }
+            return list;
+        };
+        refusal = "Capture writes one set into both ends. A builds " + names(modulesA) +
+                  ", B builds " + names(modulesB) +
+                  ". Make the sets match on the Modern page, then capture again.";
+        return false;
+    }
+
     // The shape the controller publishes with, so a capture is the sound the blend is making
     // rather than a second interpolation that roughly agrees with it. The position is the
     // parameter's, like every other read in this class: it is what the control shows and what
@@ -1908,6 +1957,7 @@ void PluginProcessor::captureBlend()
     // playing the blend instead of a copy of one of its sides.
     applyEnd('a', captured);
     applyEnd('b', captured);
+    return true;
 }
 
 PluginProcessor::EndSnapshot PluginProcessor::snapshotEnd(char side) const

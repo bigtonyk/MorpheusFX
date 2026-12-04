@@ -134,6 +134,12 @@ public:
     ///        value outside the two names is power, which is what the core clamps to.
     static juce::String morphCurveFamilyName(int family);
 
+    /// @brief The editor's name for one module: "Delay A", "Cross feedback". `moduleName()`
+    ///        is the document's spelling (`delayA`), an id rather than text a button or a
+    ///        message should show. The chooser's toggles and a refused capture both read this,
+    ///        so a module cannot be called one thing in the page and another in the reason.
+    static juce::String moduleLabel(MorphFX::ModuleType module);
+
     /// @brief Text for a value, as a host and the editor display it. Most parameters show
     ///        two decimals; the envelope destination shows the destination's name, because
     ///        "6.00" says nothing about what is being chosen.
@@ -483,8 +489,14 @@ public:
     ///        on playing what it played; both ends stop being a register or an imported pair.
     ///        Both ends receive it because the engine crossfades two delay paths by Position:
     ///        one end carries one path, which is never the blend.
+    ///
+    ///        A pair whose ends build different module sets is refused: one set goes into both
+    ///        ends, so either end's would drop the other graph and the sound would change with
+    ///        no control moved. Nothing is written on a refusal, so the pair goes on playing
+    ///        what it played.
     ///        Message thread only, like copyEnd().
-    void captureBlend();
+    /// @return false and fills `refusal` with the reason when the pair was not captured
+    bool captureBlend(juce::String& refusal);
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;

@@ -157,4 +157,8 @@ where they are. The editor offers it as `Capture` at the title row's right end. 
 renders the pair at 0.4, captures it, and requires a fresh captured pair to render what the
 blend rendered - agreement 6.1e-7 against a blend that differs from the A end by 0.433 - plus
 the values it must write (282 ms from 190 and 420, a cell from 40 to -40). Written into one
-end alone, the same capture measures 0.18 away, which is why the slice changed shape.
+end alone, the same capture measures 0.18 away, which is why the slice changed shape. A pair
+whose ends build different module sets is refused with the two sets named and nothing written,
+because one set goes into both ends and either end's would drop the other graph; the editor
+reports the refusal when the button is pressed. `ProgramCheck` requires the refusal, unchanged
+values, routing and sets on such a pair, and the same pair to capture once its sets match.

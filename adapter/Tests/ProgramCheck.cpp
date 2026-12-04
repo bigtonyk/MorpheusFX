@@ -1679,7 +1679,8 @@ int main()
         // settled engine against a starting one.
         auto captured = std::make_unique<PluginProcessor>();
         configure(*captured);
-        captured->captureBlend();
+        juce::String why;
+        check(captured->captureBlend(why), "a pair whose ends share a set captures");
         check(std::abs(globalValue(*captured, MorphFX::ParameterId::MorphPosition) - kPosition) <
                   1.0e-6f,
               "the capture leaves Position where it was");
@@ -1705,6 +1706,64 @@ int main()
                     static_cast<double>(fromEnd), static_cast<double>(atBlend));
         check(fromEnd > 0.05f, "the blend differs from the end it was taken from");
         check(atBlend < 1.0e-5f, "the captured ends play what the blend played");
+    }
+
+    // A capture refuses a pair whose ends build different module sets: one set goes into both
+    // ends, so either end's would drop the other graph and the sound would change with no
+    // control moved. Nothing is written, so the values, the routing and the two sets stay as
+    // they were - and the same pair captures once the sets match, which makes the refusal about
+    // the mismatch rather than about capture.
+    {
+        constexpr float kPosition = 0.3f;
+
+        MorphFX::GraphTopology aSet;
+        aSet.add(MorphFX::ModuleType::DelayA);
+        aSet.add(MorphFX::ModuleType::DelayB);
+        MorphFX::GraphTopology bSet = aSet;
+        bSet.add(MorphFX::ModuleType::Reverb);
+
+        auto differing = std::make_unique<PluginProcessor>();
+        differing->prepareToPlay(44100.0, 256);
+        differing->setModuleSet('a', aSet);
+        differing->setModuleSet('b', bSet);
+        setSide(*differing, MorphFX::ParameterId::DelayTimeAMs, 'a', 190.0f);
+        setSide(*differing, MorphFX::ParameterId::DelayTimeAMs, 'b', 420.0f);
+        for (const char side : {'a', 'b'})
+        {
+            setSide(*differing, MorphFX::ParameterId::Mix, side, 0.6f);
+            setSide(*differing, MorphFX::ParameterId::ModFxLevel, side, 0.9f);
+            setSide(*differing, MorphFX::ParameterId::EchoFxLevel, side, 0.9f);
+        }
+        differing->setMatrixCell('a', 1, 4, 40);
+        differing->setMatrixCell('b', 1, 4, -40);
+        setGlobal(*differing, MorphFX::ParameterId::MorphPosition, kPosition);
+
+        juce::String refusal;
+        check(!differing->captureBlend(refusal),
+              "the capture refuses a pair whose ends build different module sets");
+        check(refusal.containsIgnoreCase("A builds") && refusal.containsIgnoreCase("B builds") &&
+                  refusal.contains("Delay A") && refusal.contains("Reverb"),
+              "the refusal names the two sets in the panel's own words");
+
+        const float delayA =
+            parameterValue(*differing, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const float delayB =
+            parameterValue(*differing, MorphFX::ParameterId::DelayTimeAMs, 'b');
+        const float position = globalValue(*differing, MorphFX::ParameterId::MorphPosition);
+        check(std::abs(delayA - 190.0f) < 1.0e-4f && std::abs(delayB - 420.0f) < 1.0e-4f &&
+                  std::abs(position - kPosition) < 1.0e-6f,
+              "the refusal writes no parameter");
+        check(differing->getMatrixCell('a', 1, 4) == 40 &&
+                  differing->getMatrixCell('b', 1, 4) == -40,
+              "the refusal leaves the routing alone");
+        check(differing->getMorphController().getTopologyA() == aSet &&
+                  differing->getMorphController().getTopologyB() == bSet,
+              "the refusal leaves each end's modules alone");
+
+        // The same pair with the sets matched: the guard is the mismatch, not capture itself.
+        differing->setModuleSet('b', aSet);
+        juce::String matched;
+        check(differing->captureBlend(matched), "the refusal ends when the sets match");
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "

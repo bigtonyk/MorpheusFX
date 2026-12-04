@@ -62,6 +62,10 @@ what it played, and either end is now that sound, ready to be edited into the ne
 ends take it because the engine weighs the two delay paths by Position, so one end on its own
 would play only one path. Position does not move, so the sound stays where it was.
 
+Both ends must build the same modules, because one set is written into both: if A and B differ,
+the press is refused, a message names the two sets, and nothing changes - the pair goes on
+playing what it played. Make the two sets match on the Modern page, then capture again.
+
 ## Classic panel controls
 
 Each end has the same seventeen controls. Editing A or B is audible even when Position sits at
