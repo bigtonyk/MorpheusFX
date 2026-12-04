@@ -7,7 +7,11 @@
 // fails if a slot is written but the selection cannot play it. The slots ship holding the 32
 // presets, filled only where a source states a value; every slot is compared with the effect
 // it ships with, so a row transcribed into the preset sheet cannot invalidate the check.
+//
+// The last reading is the audio: every slot is also played at both ends, because a slot whose
+// values read back correctly and whose effect renders silence passes every comparison above.
 
+#include "CheckSupport.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -221,6 +225,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
 
     int failures = 0;
+    bool bankAudible = false;
     const auto check = [&failures](bool condition, const juce::String& what) {
         std::printf("[%s] %s\n", condition ? "PASS" : "FAIL", what.toRawUTF8());
         if (!condition)
@@ -344,13 +349,15 @@ int main()
     }
 
     // The same precedence on the manual's quote: 10B MIX is 17 where the handoff's is 42, so
-    // the slot must play 16/63 while the rest of its row stays seeded.
+    // the slot must play 16/63 while the rest of its row stays seeded. Its ECHO FX LVL is 48
+    // since the sheet repair (it was 16), the value the patch of its own A end needed, so the
+    // seeded reading here is 47/63 rather than 15/63.
     (void) processor.selectRegister('b', 25);
     check(sameValue(parameterValue(processor, MorphFX::ParameterId::Mix, 'b'), 16.0f / 63.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::ModFxLevel, 'b'),
                         49.0f / 63.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::EchoFxLevel, 'b'),
-                        15.0f / 63.0f) &&
+                        47.0f / 63.0f) &&
               sameValue(parameterValue(processor, MorphFX::ParameterId::Envelope, 'b'),
                         55.0f / 63.0f),
           "a reading wins over the seed of the same cell (10B MIX 17, not 42)");
@@ -927,6 +934,135 @@ int main()
               "a stored slot keeps the effect it was stored with when the tempo moves");
     }
 
+    // The bank heard, not only read. Every assertion above compares values, so a slot whose
+    // values add up but whose effect is silent would pass all of them: 3B was exactly that,
+    // its ECHO FX LVL of 1 taking the fully wet mix to 0. Each of the 32 slots is therefore
+    // selected into each end and played through a quarter second of tone, and the render's
+    // level is compared with the input's. A tone rather than a click because a modulated delay
+    // smears one sample across its sweep and a click would read as quietness: throughput is
+    // what "audible" means here. The bar is a ratio, so it does not depend on the input, and
+    // -60 dB is far below the quietest slot that ships while far above a zeroed path.
+    {
+        constexpr int kBlockSize = 512;
+        // The whole render is measured, so it runs past the burst: a slot that only answers
+        // late is still counted.
+        constexpr int kBlocks = 176;  // 1.88 s at 48 kHz
+        constexpr double kRate = 48000.0;
+        constexpr double kAudibleRatio = 1.0e-3;  // -60 dB of the input, in amplitude
+
+        juce::AudioBuffer<float> input(2, kBlockSize * kBlocks);
+        input.clear();
+        const int burst = static_cast<int>(0.25 * kRate);
+        for (int frame = 0; frame < burst; ++frame)
+        {
+            const float sample = static_cast<float>(
+                0.25 * std::sin(2.0 * juce::MathConstants<double>::pi * 1000.0 * frame /
+                                kRate));
+            for (int channel = 0; channel < input.getNumChannels(); ++channel)
+            {
+                input.setSample(channel, frame, sample);
+            }
+        }
+        const double inputRms = MorphFXChecks::levelsOf(input).rms;
+
+        PluginProcessor bank;
+        bank.prepareToPlay(kRate, kBlockSize);
+
+        // The three levels that explain a failure, in the message rather than in the sheet.
+        const auto readings = [&bank](char side) {
+            const auto of = [&bank, side](MorphFX::ParameterId id) {
+                return juce::String(parameterValue(bank, id, side), 3);
+            };
+            return " (mix " + of(MorphFX::ParameterId::Mix) + ", mod " +
+                   of(MorphFX::ParameterId::ModFxLevel) + ", echo " +
+                   of(MorphFX::ParameterId::EchoFxLevel) + ")";
+        };
+
+        int belowBar = 0;
+        double quietest = 1.0e9;
+        juce::String quietestText;
+        juce::String offenderText;
+
+        for (int slot = 0; slot < static_cast<int>(PluginProcessor::kNumRegisters); ++slot)
+        {
+            // The sheet's own label: slots 1-16 are the A versions, 17-32 the B ones.
+            const juce::String label =
+                juce::String(slot < 16 ? slot + 1 : slot - 15).paddedLeft('0', 2) +
+                (slot < 16 ? "A" : "B");
+            for (const char side : {'a', 'b'})
+            {
+                // Both the slot and the side are inside the bank, so this cannot be refused;
+                // the refusals the API does owe are pinned above.
+                (void) bank.selectRegister(side, slot);
+
+                // Only the selected end is audible: the morph sits at the end it was selected
+                // into, so the other end's values cannot cover for it. The silent blocks let
+                // it reach that position before the tone starts.
+                setGlobal(bank, MorphFX::ParameterId::MorphPosition,
+                          side == 'a' ? 0.0f : 1.0f);
+                juce::AudioBuffer<float> settle(2, kBlockSize);
+                juce::MidiBuffer midi;
+                for (int block = 0; block < 8; ++block)
+                {
+                    settle.clear();
+                    bank.processBlock(settle, midi);
+                }
+                bank.reset();
+
+                juce::AudioBuffer<float> output(input);
+                for (int offset = 0; offset < output.getNumSamples(); offset += kBlockSize)
+                {
+                    juce::AudioBuffer<float> frame(output.getArrayOfWritePointers(),
+                                                   output.getNumChannels(), offset,
+                                                   kBlockSize);
+                    bank.processBlock(frame, midi);
+                }
+
+                const MorphFXChecks::Levels levels = MorphFXChecks::levelsOf(output);
+                const double ratio = inputRms > 0.0 ? levels.rms / inputRms : 0.0;
+                const juce::String where = "slot " + label + " at " +
+                                           (side == 'a' ? "A" : "B");
+                if (ratio >= kAudibleRatio)
+                {
+                    if (ratio < quietest)
+                    {
+                        quietest = ratio;
+                        quietestText = where;
+                    }
+                    continue;
+                }
+
+                ++belowBar;
+                // The engine sanitises every output sample - non-finite to 0, then a clamp - so
+                // the only cases here are a zeroed path and a live one below the bar.
+                juce::String levelText;
+                if (levels.rms <= 0.0)
+                {
+                    levelText = " is silent";
+                }
+                else
+                {
+                    levelText = " at " + juce::String(20.0 * std::log10(ratio), 1) + " dB";
+                }
+                offenderText << (offenderText.isEmpty() ? "" : " ") << where << levelText
+                             << readings(side);
+            }
+        }
+
+        juce::String detail;
+        if (!offenderText.isEmpty())
+        {
+            detail = " - " + offenderText;
+        }
+        std::printf("bank audio: %d renders, quietest %s at %.1f dB, %d under -60 dB%s\n",
+                    2 * static_cast<int>(PluginProcessor::kNumRegisters),
+                    quietestText.toRawUTF8(),
+                    quietest < 1.0e9 ? 20.0 * std::log10(quietest) : -200.0, belowBar,
+                    detail.toRawUTF8());
+        bankAudible = belowBar == 0;
+        check(bankAudible, "every slot plays sound at both ends");
+    }
+
     // The editor's per-side chooser and store.
     {
         PluginProcessor uiProcessor;
@@ -1029,6 +1165,10 @@ int main()
     std::printf("register bytes: %d with no stored slot, %d with %d stored slots\n",
                 static_cast<int>(freshState.getSize()), static_cast<int>(state.getSize()),
                 bankRows(state));
-    std::printf("RESULT %s\n", failures == 0 ? "registers=ok" : "registers=FAILED");
+    // One failure belongs to the audio pass, so the value field counts the rest: without this
+    // a silent slot would report the register checks as failed too.
+    const int registerFailures = failures - (bankAudible ? 0 : 1);
+    std::printf("RESULT registers=%s audio=%s\n", registerFailures == 0 ? "ok" : "FAILED",
+                bankAudible ? "ok" : "FAILED");
     return failures == 0 ? 0 : 1;
 }
