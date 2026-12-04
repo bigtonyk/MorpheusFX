@@ -209,4 +209,5 @@ interval puts all four lines at the tapped division - 31.25 ms for the 8s and 62
 both ends - a 60 bpm host change replaces them, a double click and a 28 s pause leave the row
 where it was, and two presses of the window's button move the line into the band their interval
 lands in. Dropping the resolve call from the tap leaves the tapped line unmoved and fails both
-tap checks; 2.1's 65 and 120 bpm HostCheck line is unchanged and still reads 115.00 and 62.00 ms.
+tap checks; 2.1's 65 and 120 bpm HostCheck line is unchanged and still reads 115.00 and
+62.00 ms.

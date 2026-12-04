@@ -1984,7 +1984,8 @@ int main()
         check(tap != nullptr, "the editor offers tapping the tempo");
         if (tap != nullptr)
         {
-            const float before = parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a');
+            const float before =
+                parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a');
             tap->onClick();
             check(sameValue(parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                             before),
