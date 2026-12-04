@@ -100,11 +100,14 @@ repository or the relevant files, plus permission to inspect them.**
   The credits text now exists as `Distribution-Credits.txt`, beside the AGPLv3 and GPLv3
   texts it names, `LICENSE-AGPL-3.0.txt` and `LICENSE-GPL-3.0.txt`: it carries the SDK's
   BSD notice, the trademark sentence and the JUCE notice.
-  The source offer stays generic: on 2026-12-03 the remote answered 404 to anonymous web and
-  API requests and 401 to an anonymous fetch, while an authenticated fetch succeeded, so the
-  repository is private and its URL would be a dead link in the credits. Distribution has to
-  offer the source another way - a source archive with the release, or the repository made
-  public first.
+  The source offer names the repository, made public on 2026-12-04. On 2026-12-03 it was
+  private: the remote answered 404 to anonymous web and API requests and 401 to an anonymous
+  fetch, while an authenticated fetch succeeded, so its URL would have been a dead link in the
+  credits and distribution had to offer the source another way - a source archive with the
+  release, or the repository made public first. Made public, it needs neither: an anonymous
+  fetch of the page, the API and a raw file each answer 200, and the credits already name
+  `https://github.com/bigtonyk/MorpheusFX` as the complete corresponding source, with
+  `Source-Offer.txt` beside them naming the tag the build was made from.
   The remote's default branch is now `master`; it was `main`, one orphan commit, "Initial
   commit" of 2026-11-25, sharing no ancestor with `master`, so a public view and every clone
   that named no branch opened on that empty commit instead of the project. The switch was made
@@ -118,8 +121,11 @@ repository or the relevant files, plus permission to inspect them.**
   `main` is now gone, remote and local, and the repository has only `master`. Before deleting
   it, nothing was found to depend on it: no pull requests in any state, no releases or tags, no
   forks, no Pages site, no Actions workflows and no `.github` directory, and no branch
-  protection or rulesets, which the API refuses on a private repository without Pro. Its tree
-  at `5ab17ea` held `README.md`, reading `# MorpheusFX`, and the standard Visual Studio
+  protection or rulesets, which the API refused while the repository was private without Pro.
+  Public since 2026-12-04, that refusal is gone: the protection endpoint answers "Branch not
+  protected" for `master` and the rulesets list is empty, so a rule can now be added, and until
+  one is the checks workflow reports rather than gates. The deleted branch's tree at `5ab17ea`
+  held `README.md`, reading `# MorpheusFX`, and the standard Visual Studio
   `.gitignore` that `master` already carries; `master` had no `README.md`, so a full one was
   added before the deletion left the landing page without one. The remote branch went with
   `git push origin --delete main`, the local branch with `git branch -D main`, and the local
