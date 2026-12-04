@@ -46,7 +46,7 @@ The order below is by what a player notices first, then by what the tree can mea
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 1.1 | Copy one end onto the other | ProgramCheck: the copy renders as a hand-set end | S |
-| 1.2 | Swap both ends | ProgramCheck: the two renders exchange | S |
+| 1.2 | Swap both ends | ProgramCheck: each end renders what the other held | S |
 | 1.3 | Capture the blend into an end | HostCheck: a captured blend plays as an end | M |
 | 1.4 | Preview an end while editing (#5) | HostCheck: the previewed end is what sounds | M |
 
@@ -139,3 +139,10 @@ it. Phase 6.4 is the only slice that changes a declaration a host reads.
 the parameters, copies that end's routing grid and module set, and clears the destination's
 register pairing; the editor offers it as two buttons at the title row's right; `ProgramCheck`
 renders the destination end and requires it to match a processor whose end was set by hand.
+
+1.2 is implemented on that path: `copyEnd()` and `swapEnds()` both run through one
+`EndSnapshot` and one `applyEnd()`, the editor offers `A to B`, `B to A` and `Swap`, and
+`ProgramCheck` measures that the ends start out different, that each end after the swap
+renders exactly what a hand-written exchange produces, and that swapping twice restores
+the pair. The expected render is built from values written onto the end by `setSide` and
+the processor setters, so the check leans on neither `copyEnd` nor the swap path.

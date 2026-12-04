@@ -62,6 +62,13 @@ private:
     ///        drawn from program data rather than from a parameter.
     void copyEnd(char from, char to);
 
+    /// @brief Swap the two ends, then redraw the surfaces drawn from program data.
+    void swapEnds();
+
+    /// @brief Redraw what a copy or a swap changes outside the parameters: the routing page,
+    ///        the module chooser and the panel headings, which name the slot an end plays.
+    void refreshProgramSurfaces();
+
     /// One labelled rotary bound to a parameter.
     struct Control
     {
@@ -238,6 +245,8 @@ private:
     /// The shortest way to a second end: the whole setting, routing and module set included.
     juce::TextButton m_copyAToB{"A to B"};
     juce::TextButton m_copyBToA{"B to A"};
+    /// Both ends exchanged: the same two copies, through one snapshot.
+    juce::TextButton m_swapEnds{"Swap"};
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};

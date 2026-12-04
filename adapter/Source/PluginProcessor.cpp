@@ -1859,57 +1859,95 @@ bool PluginProcessor::copyEnd(char from, char to)
         return false;
     }
 
+    applyEnd(to, snapshotEnd(from));
+    return true;
+}
+
+void PluginProcessor::swapEnds()
+{
+    // Both ends are read before either is written: a copy in each direction through one
+    // snapshot, so the second write cannot read what the first already replaced.
+    const EndSnapshot a = snapshotEnd('a');
+    const EndSnapshot b = snapshotEnd('b');
+    applyEnd('a', b);
+    applyEnd('b', a);
+}
+
+PluginProcessor::EndSnapshot PluginProcessor::snapshotEnd(char side) const
+{
+    const int which = sideIndex(side);
+    EndSnapshot snapshot;
+    if (which < 0)
+    {
+        return snapshot;
+    }
+
+    const auto& classic = which == 0 ? m_programA : m_programB;
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        snapshot.classic[i] = classic[i]->load(std::memory_order_relaxed);
+    }
+    const auto& modern = which == 0 ? m_modernA : m_modernB;
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        snapshot.modern[i] = modern[i]->load(std::memory_order_relaxed);
+    }
+    snapshot.matrix = which == 0 ? m_matrixA : m_matrixB;
+    snapshot.modules = which == 0 ? m_morph.getTopologyA() : m_morph.getTopologyB();
+    return snapshot;
+}
+
+void PluginProcessor::applyEnd(char side, const EndSnapshot& snapshot)
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return;
+    }
+
     // Written through the destination's parameters, so automation, the editor and a host's
     // save see one edit each rather than a second copy of the state drifting beside them.
-    const char targetSide = target == 0 ? 'a' : 'b';
-    const auto write = [this, targetSide](MorphFX::ParameterId id, float value) {
-        if (auto* parameter = m_state.getParameter(programParameterId(id, targetSide)))
+    const auto write = [this, side](MorphFX::ParameterId id, float value) {
+        if (auto* parameter = m_state.getParameter(programParameterId(id, side)))
         {
             parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
         }
     };
-
-    const auto& classic = source == 0 ? m_programA : m_programB;
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
-        write(kProgramParameters[i], classic[i]->load(std::memory_order_relaxed));
+        write(kProgramParameters[i], snapshot.classic[i]);
     }
-
-    const auto& modern = source == 0 ? m_modernA : m_modernB;
     for (std::size_t i = 0; i < kModernParameterCount; ++i)
     {
-        write(kModernParameters[i], modern[i]->load(std::memory_order_relaxed));
+        write(kModernParameters[i], snapshot.modern[i]);
     }
 
     // Routing and the module set are program data, so they take the processor's path rather
     // than a parameter: one host notification below covers both, which is what makes a project
     // save carry them.
-    if (target == 0)
+    if (which == 0)
     {
-        m_matrixA = m_matrixB;
+        m_matrixA = snapshot.matrix;
     }
     else
     {
-        m_matrixB = m_matrixA;
+        m_matrixB = snapshot.matrix;
     }
     pushMatrixIntoConfigurations();
 
-    const MorphFX::GraphTopology set =
-        source == 0 ? m_morph.getTopologyA() : m_morph.getTopologyB();
-    if (target == 0)
+    if (which == 0)
     {
-        m_morph.setTopologyA(set);
+        m_morph.setTopologyA(snapshot.modules);
     }
     else
     {
-        m_morph.setTopologyB(set);
+        m_morph.setTopologyB(snapshot.modules);
     }
     updateHostDisplay(
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 
-    m_registerForSide[static_cast<std::size_t>(target)].store(-1, std::memory_order_relaxed);
-    m_importedEnd[static_cast<std::size_t>(target)] = false;
-    return true;
+    m_registerForSide[static_cast<std::size_t>(which)].store(-1, std::memory_order_relaxed);
+    m_importedEnd[static_cast<std::size_t>(which)] = false;
 }
 
 void PluginProcessor::syncProgramsFromParameters()

@@ -471,6 +471,12 @@ public:
     /// @return false for a side other than 'a'/'b', or for a copy onto its own side.
     bool copyEnd(char from, char to);
 
+    /// @brief Swap the two ends: each plays the other's whole setting. Two copies through one
+    ///        snapshot, so neither end is lost, and both ends lose the register or imported
+    ///        pairing they named. Position and the morph timing belong to the pair and stay.
+    ///        Message thread only, like copyEnd().
+    void swapEnds();
+
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
@@ -504,6 +510,26 @@ private:
     void syncProgramsFromParameters();
     /// @brief Copy the matrix into the two configurations the controller publishes from.
     void pushMatrixIntoConfigurations();
+
+    /// One end's program data: the thirty values in engine units, the routing grid and the
+    /// module set. A copy and a swap move exactly this, in one place so neither can miss a
+    /// category.
+    struct EndSnapshot
+    {
+        std::array<float, kProgramParameterCount> classic{};
+        std::array<float, kModernParameterCount> modern{};
+        MorphFX::MatrixGrid matrix;
+        MorphFX::GraphTopology modules;
+    };
+
+    /// @return one end's program data, read from the parameters and the bank-free sources the
+    ///         host and the DSP share. A side that is not 'a'/'b' answers an empty snapshot.
+    EndSnapshot snapshotEnd(char side) const;
+
+    /// @brief Write a snapshot into one end: the parameters through their own parameters, the
+    ///        routing and the module set through the processor's paths, one host notification
+    ///        for both, and the end no longer paired to a register or an imported pair.
+    void applyEnd(char side, const EndSnapshot& snapshot);
 
     /// 0 for 'a', 1 for 'b', -1 for anything else.
     static int sideIndex(char side);

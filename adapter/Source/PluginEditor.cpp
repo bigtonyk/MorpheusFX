@@ -293,6 +293,13 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_copyBToA.onClick = [this] { copyEnd('b', 'a'); };
     addAndMakeVisible(m_copyBToA);
 
+    // The swap beside them: both ends exchanged, which one copy in each direction cannot do
+    // without losing one of them in between.
+    m_swapEnds.setComponentID("swapEnds");
+    m_swapEnds.setTooltip("Swap the two ends' settings");
+    m_swapEnds.onClick = [this] { swapEnds(); };
+    addAndMakeVisible(m_swapEnds);
+
     // The output meter: the reading is whatever the block wrote, and anything rendered before
     // this window existed is not its to show.
     addAndMakeVisible(m_meter);
@@ -398,14 +405,23 @@ void PluginEditor::importPreset()
 
 void PluginEditor::copyEnd(char from, char to)
 {
-    if (!m_processor.copyEnd(from, to))
+    if (m_processor.copyEnd(from, to))
     {
-        return;
+        refreshProgramSurfaces();
     }
+}
 
+void PluginEditor::swapEnds()
+{
+    m_processor.swapEnds();
+    refreshProgramSurfaces();
+}
+
+void PluginEditor::refreshProgramSurfaces()
+{
     // The pages and the headings are drawn from program data, not from a parameter, so nothing
-    // repaints them for the copy: the destination is no longer the register it named, and its
-    // routing and module set are the source's now.
+    // repaints them for a copy or a swap: an end is no longer the register it named, and its
+    // routing and module set belong to the other end now.
     refreshMatrixPage();
     refreshModuleChooser();
     refreshPanelHeadings();
@@ -841,6 +857,9 @@ void PluginEditor::resized()
                           .withSizeKeepingCentre(kMeterWidth, kMeterHeight));
     // The two copies sit beside the meter: the controls that build a second end belong on the
     // row a player looks at before reaching for a panel.
+    m_swapEnds.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
+                             .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+    titleRow.removeFromRight(kRegisterGap);
     m_copyBToA.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
                              .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
     titleRow.removeFromRight(kRegisterGap);

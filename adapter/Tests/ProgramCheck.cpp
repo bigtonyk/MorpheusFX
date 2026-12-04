@@ -62,6 +62,61 @@ void setSide(PluginProcessor& processor, MorphFX::ParameterId id, char side, flo
     }
 }
 
+/// Render one morph end of a processor: a 220 Hz tone through it at a pinned position, block
+/// by block. The input and the block size are the same for every end, so two renders differ
+/// only by what the processor does with the signal.
+juce::AudioBuffer<float> renderEnd(PluginProcessor& processor, float position, int blockSize,
+                                   int blockCount)
+{
+    if (auto* parameter = processor.getValueTreeState().getParameter(
+            PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
+    {
+        parameter->setValueNotifyingHost(
+            MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, position));
+    }
+
+    const int frames = blockSize * blockCount;
+    juce::AudioBuffer<float> out(2, frames);
+    juce::AudioBuffer<float> block(2, blockSize);
+    juce::MidiBuffer midi;
+    for (int start = 0; start < frames; start += blockSize)
+    {
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            auto* samples = block.getWritePointer(channel);
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const double seconds = static_cast<double>(start + i) / 44100.0;
+                samples[i] = static_cast<float>(
+                    0.5 * std::sin(juce::MathConstants<double>::twoPi * 220.0 * seconds));
+            }
+        }
+        processor.processBlock(block, midi);
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            out.copyFrom(channel, start, block, channel, 0, blockSize);
+        }
+    }
+    return out;
+}
+
+/// The largest sample difference between two renders of the same length.
+float largestDifference(const juce::AudioBuffer<float>& first,
+                        const juce::AudioBuffer<float>& second)
+{
+    float largest = 0.0f;
+    for (int channel = 0; channel < first.getNumChannels(); ++channel)
+    {
+        for (int i = 0; i < first.getNumSamples(); ++i)
+        {
+            largest = std::max(
+                largest,
+                std::abs(first.getSample(channel, i) - second.getSample(channel, i)));
+        }
+    }
+    return largest;
+}
+
 /// Goertzel: the power at one frequency, one multiply-add a sample and no trig in the loop, so a
 /// search over a band costs about what one correlation would.
 double powerAt(const std::vector<float>& buffer, int fromFrame, int toFrame, int sampleRate,
@@ -1335,6 +1390,7 @@ int main()
 
         MorphFX::GraphTopology aSet;
         aSet.add(MorphFX::ModuleType::DelayA);
+        aSet.add(MorphFX::ModuleType::DelayB);
         aSet.add(MorphFX::ModuleType::Filter);
         aSet.add(MorphFX::ModuleType::Reverb);
 
@@ -1416,40 +1472,8 @@ int main()
             reference->setModuleSet(side, aSet);
         }
 
-        const auto renderEnd = [](PluginProcessor& processor, float position) {
-            if (auto* parameter = processor.getValueTreeState().getParameter(
-                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
-            {
-                parameter->setValueNotifyingHost(
-                    MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, position));
-            }
-
-            juce::AudioBuffer<float> out(2, kFrames);
-            juce::AudioBuffer<float> block(2, kBlock);
-            juce::MidiBuffer midi;
-            for (int start = 0; start < kFrames; start += kBlock)
-            {
-                for (int channel = 0; channel < 2; ++channel)
-                {
-                    auto* samples = block.getWritePointer(channel);
-                    for (int i = 0; i < kBlock; ++i)
-                    {
-                        const double seconds = static_cast<double>(start + i) / 44100.0;
-                        samples[i] = static_cast<float>(0.5 * std::sin(
-                            juce::MathConstants<double>::twoPi * 220.0 * seconds));
-                    }
-                }
-                processor.processBlock(block, midi);
-                for (int channel = 0; channel < 2; ++channel)
-                {
-                    out.copyFrom(channel, start, block, channel, 0, kBlock);
-                }
-            }
-            return out;
-        };
-
-        const juce::AudioBuffer<float> copiedOut = renderEnd(*copied, 1.0f);
-        const juce::AudioBuffer<float> referenceOut = renderEnd(*reference, 1.0f);
+        const juce::AudioBuffer<float> copiedOut = renderEnd(*copied, 1.0f, kBlock, kBlocks);
+        const juce::AudioBuffer<float> referenceOut = renderEnd(*reference, 1.0f, kBlock, kBlocks);
         float largest = 0.0f;
         float loudest = 0.0f;
         for (int channel = 0; channel < 2; ++channel)
@@ -1467,6 +1491,145 @@ int main()
                     static_cast<double>(largest), static_cast<double>(loudest));
         check(largest < 1.0e-6f,
               "the destination end renders as the same effect set by hand");
+    }
+
+    // A swap is two copies through one snapshot, and the proof is that each end renders the
+    // setting the other held. The expected sound is built by hand - the other end's thirty
+    // values written onto this end, its routing cell and its module set written the way an edit
+    // writes them - so the comparison leans on neither copyEnd nor the swap's own path. The two
+    // ends are also required to differ first: two identical ends would pass any exchange.
+    {
+        constexpr int kBlock = 256;
+        constexpr int kBlocks = 60;
+
+        // Both ends keep both delay lines, so each has a chain to render; the extra module is
+        // what differs between the sets.
+        MorphFX::GraphTopology aSet;
+        aSet.add(MorphFX::ModuleType::DelayA);
+        aSet.add(MorphFX::ModuleType::DelayB);
+        aSet.add(MorphFX::ModuleType::Filter);
+        MorphFX::GraphTopology bSet;
+        bSet.add(MorphFX::ModuleType::DelayA);
+        bSet.add(MorphFX::ModuleType::DelayB);
+        bSet.add(MorphFX::ModuleType::Reverb);
+
+        const auto configure = [&aSet, &bSet](PluginProcessor& processor) {
+            processor.prepareToPlay(44100.0, kBlock);
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 190.0f);
+            setSide(processor, MorphFX::ParameterId::FeedbackA, 'a', 0.5f);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'a', 1500.0f);
+            setSide(processor, MorphFX::ParameterId::ReverbLevel, 'a', 0.35f);
+            setSide(processor, MorphFX::ParameterId::Mix, 'a', 0.6f);
+            setSide(processor, MorphFX::ParameterId::ModFxLevel, 'a', 0.9f);
+            setSide(processor, MorphFX::ParameterId::EchoFxLevel, 'a', 0.9f);
+            processor.setMatrixCell('a', 1, 4, 50);
+            processor.setModuleSet('a', aSet);
+
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'b', 420.0f);
+            setSide(processor, MorphFX::ParameterId::FeedbackA, 'b', -0.35f);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'b', 480.0f);
+            setSide(processor, MorphFX::ParameterId::ReverbLevel, 'b', 0.0f);
+            setSide(processor, MorphFX::ParameterId::Mix, 'b', 0.6f);
+            setSide(processor, MorphFX::ParameterId::ModFxLevel, 'b', 0.9f);
+            setSide(processor, MorphFX::ParameterId::EchoFxLevel, 'b', 0.9f);
+            processor.setMatrixCell('b', 1, 4, -60);
+            processor.setModuleSet('b', bSet);
+        };
+
+        // One processor per render: a second render on the same processor would begin with the
+        // first one's tails still in the delay lines.
+        auto beforeA = std::make_unique<PluginProcessor>();
+        configure(*beforeA);
+        const juce::AudioBuffer<float> aBefore = renderEnd(*beforeA, 0.0f, kBlock, kBlocks);
+
+        auto beforeB = std::make_unique<PluginProcessor>();
+        configure(*beforeB);
+        const juce::AudioBuffer<float> bBefore = renderEnd(*beforeB, 1.0f, kBlock, kBlocks);
+
+        // The configured settings, read once so the references are written from numbers rather
+        // than from another call into the code the swap uses.
+        std::array<float, PluginProcessor::kProgramParameterCount> classic[2];
+        std::array<float, PluginProcessor::kModernParameterCount> modern[2];
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            classic[0][i] = parameterValue(*beforeB, PluginProcessor::kProgramParameters[i], 'a');
+            classic[1][i] = parameterValue(*beforeB, PluginProcessor::kProgramParameters[i], 'b');
+        }
+        for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+        {
+            modern[0][i] = parameterValue(*beforeB, PluginProcessor::kModernParameters[i], 'a');
+            modern[1][i] = parameterValue(*beforeB, PluginProcessor::kModernParameters[i], 'b');
+        }
+
+        // What each end must play after the swap: the other end's setting, written onto it by
+        // hand, with that setting's routing cell and module set.
+        const auto writeByHand = [&classic, &modern](PluginProcessor& processor, char side,
+                                                     std::size_t from, int cell,
+                                                     const MorphFX::GraphTopology& set) {
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                setSide(processor, PluginProcessor::kProgramParameters[i], side, classic[from][i]);
+            }
+            for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+            {
+                setSide(processor, PluginProcessor::kModernParameters[i], side, modern[from][i]);
+            }
+            processor.setMatrixCell(side, 1, 4, cell);
+            processor.setModuleSet(side, set);
+        };
+
+        auto referenceA = std::make_unique<PluginProcessor>();
+        configure(*referenceA);
+        writeByHand(*referenceA, 'a', 1, -60, bSet);
+        const auto aExpected = renderEnd(*referenceA, 0.0f, kBlock, kBlocks);
+
+        auto referenceB = std::make_unique<PluginProcessor>();
+        configure(*referenceB);
+        writeByHand(*referenceB, 'b', 0, 50, aSet);
+        const auto bExpected = renderEnd(*referenceB, 1.0f, kBlock, kBlocks);
+
+        auto afterA = std::make_unique<PluginProcessor>();
+        configure(*afterA);
+        afterA->swapEnds();
+        const juce::AudioBuffer<float> aAfter = renderEnd(*afterA, 0.0f, kBlock, kBlocks);
+
+        auto afterB = std::make_unique<PluginProcessor>();
+        configure(*afterB);
+        afterB->swapEnds();
+        const juce::AudioBuffer<float> bAfter = renderEnd(*afterB, 1.0f, kBlock, kBlocks);
+
+        auto twice = std::make_unique<PluginProcessor>();
+        configure(*twice);
+        twice->swapEnds();
+        twice->swapEnds();
+        const juce::AudioBuffer<float> aTwice = renderEnd(*twice, 0.0f, kBlock, kBlocks);
+
+        auto swapEditor = std::make_unique<PluginEditor>(*afterA);
+        check(swapEditor->findChildWithID("swapEnds") != nullptr,
+              "the editor offers the swap");
+
+        check(sameValue(parameterValue(*afterA, MorphFX::ParameterId::DelayTimeAMs, 'a'), 420.0f) &&
+                  sameValue(parameterValue(*afterA, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            190.0f),
+              "the swap exchanges the two ends' values");
+        check(afterA->getMatrixCell('a', 1, 4) == -60 && afterA->getMatrixCell('b', 1, 4) == 50,
+              "the swap exchanges the routing");
+        check(afterA->getMorphController().getTopologyA() == bSet &&
+                  afterA->getMorphController().getTopologyB() == aSet,
+              "the swap exchanges the module sets");
+
+        const float endsDiffer = largestDifference(aBefore, bBefore);
+        const float atA = largestDifference(aAfter, aExpected);
+        const float atB = largestDifference(bAfter, bExpected);
+        std::printf("swap render: ends differ by %.3f, exchange agrees by %.9f at A and "
+                    "%.9f at B\n",
+                    static_cast<double>(endsDiffer), static_cast<double>(atA),
+                    static_cast<double>(atB));
+        check(endsDiffer > 0.05f, "the two ends start out audibly different");
+        check(atA < 1.0e-6f && atB < 1.0e-6f,
+              "each end renders the setting the other held");
+        check(largestDifference(aTwice, aBefore) < 1.0e-6f,
+              "swapping twice restores the pair");
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
