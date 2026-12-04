@@ -1662,15 +1662,19 @@ int main(int argc, char** argv)
         };
 
         // Rows collapsing together is the defect this table exists to fix, and the two checks
-        // above only ask within a row. Each row's A-end response is therefore kept and compared
-        // with every other row's, reusing the captures the loop already makes. The bar is the
-        // ends' own: the same metric over the same patch, asking the same question - are
-        // these two settings far enough apart to be heard as different sounds? A pair must
-        // clear it in both orderings, the lower being the conservative reading, because the
-        // metric divides by the reference's energy and so counts a level difference as well
-        // as a shape one.
+        // above only ask within a row. Each row's two ends are therefore kept and compared
+        // with every other row's, reusing the captures the loop already makes: sixteen rows
+        // with sixteen different A ends and one shared B end would still put the same sound
+        // behind every morph's B travel, and a listener picking rows by their far end would
+        // hear one preset. The pair's larger end cannot stand for the other here any more than
+        // it could in the pin below. The bar is the ends' own: the same metric over the same
+        // patch, asking the same question - are these two settings far enough apart to be
+        // heard as different sounds? A pair must clear it in both orderings, the lower being
+        // the conservative reading, because the metric divides by the reference's energy and
+        // so counts a level difference as well as a shape one.
         constexpr float kRowsApartBar = kEndsApartBar;
         std::vector<std::vector<float>> rowResponses;
+        std::vector<std::vector<float>> rowResponsesB;
         std::vector<float> rowMoved;
         std::vector<float> rowMovedA;
         std::vector<float> rowMovedB;
@@ -1737,6 +1741,7 @@ int main(int argc, char** argv)
                                    waveformDifference(aOwn, aOwnWritten),
                                    waveformDifference(bOwn, bOwnWritten));
             rowResponses.push_back(aOwn);
+            rowResponsesB.push_back(bOwn);
             rowMoved.push_back(moved);
             rowMovedA.push_back(movedA);
             rowMovedB.push_back(movedB);
@@ -1852,45 +1857,59 @@ int main(int argc, char** argv)
                              worstMiddle >= kEndsApartBar &&
                              nameParameters.size() == kNameSettings.size();
 
-        int pairsCompared = 0;
-        int closePairs = 0;
-        float closest = 1.0e9f;
-        juce::String closestText;
-        juce::String closeText;
-        for (std::size_t first = 0; first < rowResponses.size(); ++first)
-        {
-            for (std::size_t second = first + 1; second < rowResponses.size(); ++second)
+        // One end's rows against each other: every pair in both orderings, the lower kept so a
+        // level difference cannot hide a pair that one direction reads as identical. A passing
+        // end's line is the evidence - its closest pair and how far apart that is - and the
+        // answer is whether every pair cleared the bar.
+        const auto rowsApart = [&rowNames, &waveformDifference](
+                                   const char* end,
+                                   const std::vector<std::vector<float>>& responses) {
+            const std::size_t rows = responses.size();
+            float closest = 1.0e9f;
+            juce::String closestText;
+            int closePairs = 0;
+            juce::String closeText;
+            for (std::size_t first = 0; first < rows; ++first)
             {
-                const float apart =
-                    juce::jmin(waveformDifference(rowResponses[first], rowResponses[second]),
-                               waveformDifference(rowResponses[second], rowResponses[first]));
-                ++pairsCompared;
-                if (apart < closest)
+                for (std::size_t second = first + 1; second < rows; ++second)
                 {
-                    closest = apart;
-                    closestText = rowNames[static_cast<int>(first)] + " / " +
-                                  rowNames[static_cast<int>(second)];
-                }
-                if (!(apart >= kRowsApartBar))
-                {
-                    ++closePairs;
-                    closeText << (closeText.isEmpty() ? "" : " ")
-                              << rowNames[static_cast<int>(first)] << "/"
-                              << rowNames[static_cast<int>(second)] << "="
-                              << juce::String(static_cast<double>(apart), 3);
+                    const float apart = juce::jmin(
+                        waveformDifference(responses[first], responses[second]),
+                        waveformDifference(responses[second], responses[first]));
+                    if (apart < closest)
+                    {
+                        closest = apart;
+                        closestText = rowNames[static_cast<int>(first)] + " / " +
+                                      rowNames[static_cast<int>(second)];
+                    }
+                    if (!(apart >= kRowsApartBar))
+                    {
+                        ++closePairs;
+                        closeText << (closeText.isEmpty() ? "" : " ")
+                                  << rowNames[static_cast<int>(first)] << "/"
+                                  << rowNames[static_cast<int>(second)] << "="
+                                  << juce::String(static_cast<double>(apart), 3);
+                    }
                 }
             }
-        }
 
-        juce::String closeDetail;
-        if (!closeText.isEmpty())
-        {
-            closeDetail = " under the bar: " + closeText;
-        }
-        std::printf("program rows apart: %d pairs, closest %s=%.6f, %d too close%s\n",
-                    pairsCompared, closestText.toRawUTF8(), static_cast<double>(closest),
-                    closePairs, closeDetail.toRawUTF8());
-        programRowsDistinct = rowResponses.size() == 16 && closePairs == 0;
+            juce::String detail;
+            if (!closeText.isEmpty())
+            {
+                detail = " under the bar: " + closeText;
+            }
+            std::printf("program rows apart %s: %d pairs, closest %s=%.6f,"
+                        " %d too close%s\n",
+                        end, static_cast<int>(rows * (rows - 1) / 2),
+                        closestText.toRawUTF8(), static_cast<double>(closest), closePairs,
+                        detail.toRawUTF8());
+            return closePairs == 0;
+        };
+
+        const bool apartA = rowsApart("A", rowResponses);
+        const bool apartB = rowsApart("B", rowResponsesB);
+        programRowsDistinct = rowResponses.size() == 16 && rowResponsesB.size() == 16 &&
+                              apartA && apartB;
 
         // The bar above only asks that each row's layer be audible, and pinning the pair's
         // larger end hid the other half: Orbits' B end was covered by its A end's 2.013 while
