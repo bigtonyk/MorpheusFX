@@ -130,6 +130,11 @@ public:
     ///        what the engine clamps to.
     static juce::String filterTypeName(int type);
 
+    /// @brief Display name of one `ParameterId::Preview` value: 0 "Off", 1 "A", 2 "B". A value
+    ///        outside the three reads as Off, which is the value the parameter ships at and the
+    ///        one that changes no sound.
+    static juce::String previewEndName(int value);
+
     /// @brief Name of one curve family, in `MorphCurveFamily` order: 0 power, 1 smooth. A
     ///        value outside the two names is power, which is what the core clamps to.
     static juce::String morphCurveFamilyName(int family);
@@ -498,6 +503,13 @@ public:
     /// @return false and fills `refusal` with the reason when the pair was not captured
     bool captureBlend(juce::String& refusal);
 
+    /// @brief The end `ParameterId::Preview` names: 'a', 'b', or 0 for the pair.
+    ///
+    /// A preview is an audition rather than a setting the processor keeps: the value lives in
+    /// the parameter, so the editor's buttons and a host's automation write the same thing and
+    /// the sound cannot be one end while the control says another.
+    char previewedEnd() const;
+
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
@@ -598,6 +610,9 @@ private:
     std::atomic<float>* m_curveValue{nullptr};
     std::atomic<float>* m_curveTypeValue{nullptr};
     std::atomic<float>* m_durationValue{nullptr};
+    /// The end a preview holds, or off: read every block, so the controller sounds the end the
+    /// parameter names without the pair's position ever being written.
+    std::atomic<float>* m_previewValue{nullptr};
 
     // The A/B configurations the controller publishes from, kept here so host
     // automation of a program parameter can be folded in without allocating.

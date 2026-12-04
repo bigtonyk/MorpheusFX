@@ -45,6 +45,7 @@ plugin is passing nothing - see Troubleshooting.
 | Curve | 0 to 1 | How the blend is distributed from one end to the other. |
 | Curve Type | Power, Smooth | Power skews towards one end; Smooth is slow-fast-slow. |
 | Duration | 1 to 30000 ms | Travel time used by the two morph buttons. |
+| Preview | Off, A, B | Holds one end's sound while Position keeps its value. |
 
 **Morph to A** and **Morph to B** glide Position to that end over Duration. Position written by
 hand, by the host or by automation is adopted on the next block rather than glided: a move only
@@ -65,6 +66,13 @@ would play only one path. Position does not move, so the sound stays where it wa
 Both ends must build the same modules, because one set is written into both: if A and B differ,
 the press is refused, a message names the two sets, and nothing changes - the pair goes on
 playing what it played. Make the two sets match on the Modern page, then capture again.
+
+**Hear A** and **Hear B**, under the morph buttons, hold that end's sound while Position keeps
+its value: the pair is not disturbed, so an end can be shaped and heard on its own wherever
+Position sits, and Position still reads where the blend is while you listen. Press the lit
+button again to return to the pair. The preview is the host's **Preview** parameter too (Off, A
+or B), so a host can automate it and a saved project carries it; a preset does not, because a
+preset is the pair rather than what is being auditioned.
 
 ## Classic panel controls
 

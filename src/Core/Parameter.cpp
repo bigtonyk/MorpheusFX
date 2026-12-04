@@ -113,6 +113,14 @@ constexpr std::array<ParameterInfo,
     // morphCurveFamilyFromValue() rounds it and clamps it into the two families.
     {ParameterId::MorphCurveType, "morphCurveType", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // The preview (Phase 1.4): which end's sound is held while the pair's own position stays
+    // where it is. Controller-owned like the curve family, and 0 - off - is the default, so a
+    // patch that never previews renders what it rendered before the row existed. The choice is
+    // whole (the adapter rounds it, 1 being A and 2 B). Its 20 ms ramp is the table's rule for
+    // a host jump rather than a claim about the sound: what changes is already A's or B's
+    // values, which the engine ramps itself.
+    {ParameterId::Preview, "preview", "", 0.0f, 2.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -171,7 +179,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::MorphCurveType,
+static_assert(kParameterTable.back().id == ParameterId::Preview,
               "the table must cover every ParameterId");
 
 } // namespace

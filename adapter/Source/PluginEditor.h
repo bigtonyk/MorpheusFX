@@ -68,6 +68,19 @@ private:
     /// @brief Capture the blend at the current Position into both ends, then redraw.
     void captureBlend();
 
+    /// @brief Hear one end on its own while the pair's Position keeps its value, or stop when
+    ///        that end is the one already held. Writes the Preview parameter, so the button is
+    ///        a latch over host state rather than a second copy of it, and a state save and an
+    ///        automation lane see the same value.
+    void previewEnd(char side);
+
+    /// @brief Write the Preview parameter: 0 off, 1 end A, 2 end B.
+    void setPreview(int value);
+
+    /// @brief Put the two preview buttons in step with the parameter: automation can set it,
+    ///        a restored project can carry it, and pressing one has to clear the other.
+    void refreshPreviewButtons();
+
     /// @brief Redraw what a copy or a swap changes outside the parameters: the routing page,
     ///        the module chooser and the panel headings, which name the slot an end plays.
     void refreshProgramSurfaces();
@@ -263,6 +276,10 @@ private:
 
     juce::TextButton m_morphToA{"A"};
     juce::TextButton m_morphToB{"B"};
+    /// Hearing either end on its own: the pair's Position is untouched, so an edit made at one
+    /// end can be heard without giving up the blend in between.
+    juce::TextButton m_hearA{"Hear A"};
+    juce::TextButton m_hearB{"Hear B"};
 
     static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;
     /// A's controls first, then B's, in kProgramParameters order. The envelope

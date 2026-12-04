@@ -7,7 +7,7 @@ written: a slice is done when a measurement in `adapter/Tests/` proves it.
 
 ## Where the plugin is
 
-Two complete ends per patch, 66 host parameters, 32 register slots, 18 programs, a per-end
+Two complete ends per patch, 67 host parameters, 32 register slots, 18 programs, a per-end
 matrix of three modulation sources over eight destinations, eight modules per end that can be
 left out of the engine, presets versioned at 9, and both a VST3 and a standalone. Five console
 checks run on every push: register, program, preset, host and parameter. The core's own
@@ -61,7 +61,8 @@ because the engine weighs the two delay paths by Position, so one end on its own
 and never the blend; that was measured before the shape was chosen, not after.
 
 1.4 is the follow-ups' item 5 and stays last in the phase: it changes what Position means while
-a button is held, and the checks that pin the ends have to be told about that.
+a preview is held, so every place that decides what sounds has to read the position that sounds
+rather than the parameter - graph adoption, the editor's live-end mark and a capture.
 
 ### Phase 2: musical time
 
@@ -162,3 +163,16 @@ whose ends build different module sets is refused with the two sets named and no
 because one set goes into both ends and either end's would drop the other graph; the editor
 reports the refusal when the button is pressed. `ProgramCheck` requires the refusal, unchanged
 values, routing and sets on such a pair, and the same pair to capture once its sets match.
+
+1.4 is implemented as a host parameter rather than a window-only latch: a hosted VST3 hands a
+console check its own window, not the plugin's editor, so the preview had to be reachable the
+way a host reaches anything. `ParameterId::Preview` (appended at 34) is Off, A or B;
+`MorphController::setPreviewPosition()` makes `publish()` write that end's values and the
+engine's crossfade at that end while the pair's own position keeps its value and its timed
+moves, so releasing the preview puts the sound back without anything having to be remembered.
+The editor adds `Hear A` and `Hear B` under the glide buttons, writing that same parameter, and
+a glide clears the preview so the two cannot fight over what sounds. `HostCheck` renders the
+pair at 0.4, sets Preview to B and requires that render to match a second instance the host
+itself set to B, sets it to A and requires A's, then sets it back to Off and requires the
+blend again - with Position read back at 0.4 while the preview is held. The host's list grows
+to 67 ids, pinned in `ParameterIds.txt`.

@@ -212,13 +212,32 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // Timed moves go through the controller, which reads the duration and curve
     // parameters from the engine: one copy of the state, automated by the host.
     m_morphToA.onClick = [this] {
+        // A glide is the pair's move, not an audition: it ends a preview first, so the two
+        // controls cannot be fighting over what sounds.
+        setPreview(0);
         m_processor.getMorphController().morphToA(m_processor.getEngine());
     };
     m_morphToB.onClick = [this] {
+        setPreview(0);
         m_processor.getMorphController().morphToB(m_processor.getEngine());
     };
     addAndMakeVisible(m_morphToA);
     addAndMakeVisible(m_morphToB);
+
+    // Hearing an end while its panel is edited: a latch rather than a hold, because the hand
+    // that presses it is the hand that then turns the panel's controls. The pair's Position is
+    // not written, so the blend that was found is still there when the latch is released.
+    const auto setUpHear = [this](juce::TextButton& button, char side, const juce::String& id,
+                                  const juce::String& tip) {
+        button.setComponentID(id);
+        button.setTooltip(tip);
+        button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2f6f4f));
+        button.onClick = [this, side] { previewEnd(side); };
+        addAndMakeVisible(button);
+    };
+    setUpHear(m_hearA, 'a', "previewA", "Hear end A alone; press again for the pair");
+    setUpHear(m_hearB, 'b', "previewB", "Hear end B alone; press again for the pair");
+    refreshPreviewButtons();
 
     // The program list belongs to the host; the editor shows the same list so a program
     // can be chosen in the standalone, which has no host list to offer.
@@ -398,6 +417,29 @@ void PluginEditor::swapEnds()
     refreshProgramSurfaces();
 }
 
+void PluginEditor::setPreview(int value)
+{
+    if (auto* parameter = m_processor.getValueTreeState().getParameter(
+            PluginProcessor::parameterId(MorphFX::ParameterId::Preview)))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
+            MorphFX::ParameterId::Preview, static_cast<float>(value)));
+    }
+    refreshPreviewButtons();
+}
+
+void PluginEditor::previewEnd(char side)
+{
+    setPreview(m_processor.previewedEnd() == side ? 0 : (side == 'a' ? 1 : 2));
+}
+
+void PluginEditor::refreshPreviewButtons()
+{
+    const char previewed = m_processor.previewedEnd();
+    m_hearA.setToggleState(previewed == 'a', juce::dontSendNotification);
+    m_hearB.setToggleState(previewed == 'b', juce::dontSendNotification);
+}
+
 void PluginEditor::captureBlend()
 {
     juce::String refusal;
@@ -470,6 +512,10 @@ void PluginEditor::timerCallback()
     }
 
     refreshPanelHeadings();
+
+    // The preview is a parameter, so a host's automation or a restored project can set it while
+    // the window is open: the buttons read it back rather than remembering a press.
+    refreshPreviewButtons();
 
     // The block's peak, not a paint's: the meter shows the window since the last poll, and
     // the clip hold measures from now.
@@ -888,13 +934,22 @@ void PluginEditor::resized()
     }
     area.removeFromTop(kRowGap);
 
+    // The morph row's right end holds four buttons, two cells wide and two tall: the glides on
+    // top, hearing either end under them. The row is already two button-heights tall, so the
+    // pair of previews costs width rather than height. They take the wider button, because
+    // "Hear A" is four times the width of "A".
     auto morphRow = area.removeFromTop(kCellHeight);
-    auto buttons = morphRow.removeFromRight(kButtonWidth);
-    buttons = buttons.withSizeKeepingCentre(buttons.getWidth(),
-                                            2 * kButtonHeight + kButtonGap);
-    m_morphToA.setBounds(buttons.removeFromTop(kButtonHeight));
+    const int buttonColumn = 2 * kRegisterStoreWidth + kRegisterGap;
+    auto buttons = morphRow.removeFromRight(buttonColumn);
+    buttons = buttons.withSizeKeepingCentre(buttonColumn, 2 * kButtonHeight + kButtonGap);
+    auto glideRow = buttons.removeFromTop(kButtonHeight);
     buttons.removeFromTop(kButtonGap);
-    m_morphToB.setBounds(buttons.removeFromTop(kButtonHeight));
+    m_morphToA.setBounds(glideRow.removeFromLeft(kRegisterStoreWidth));
+    glideRow.removeFromLeft(kRegisterGap);
+    m_morphToB.setBounds(glideRow.removeFromLeft(kRegisterStoreWidth));
+    m_hearA.setBounds(buttons.removeFromLeft(kRegisterStoreWidth));
+    buttons.removeFromLeft(kRegisterGap);
+    m_hearB.setBounds(buttons.removeFromLeft(kRegisterStoreWidth));
 
     // The family chooser sits beside the curve it refines, so the fourth cell is a chooser
     // rather than a dial and the row keeps its height.
@@ -1336,7 +1391,8 @@ void PluginEditor::refreshModuleChooser()
 void PluginEditor::refreshLiveEnd()
 {
     const MorphFX::MorphController& morph = m_processor.getMorphController();
-    const MorphFX::GraphTopology at = morph.topologyAt(morph.getPosition());
+    // The end the sound is at: the previewed one while a latch is held, else the pair's own.
+    const MorphFX::GraphTopology at = morph.topologyAt(morph.soundingPosition());
     const bool sameSets = morph.getTopologyA() == morph.getTopologyB();
 
     // In flight covers the whole episode a set edit is: the set the position names differs

@@ -778,6 +778,7 @@ PluginProcessor::PluginProcessor()
     m_curveTypeValue =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurveType));
     m_durationValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphDurationMs));
+    m_previewValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Preview));
 
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
@@ -842,6 +843,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::MorphCurve: return "Morph Curve";
     case MorphFX::ParameterId::MorphCurveType: return "Morph Curve Type";
     case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
+    case MorphFX::ParameterId::Preview: return "Preview";
     case MorphFX::ParameterId::Mix: return "Mix";
     case MorphFX::ParameterId::ModFxLevel: return "Mod FX";
     case MorphFX::ParameterId::EchoFxLevel: return "Echo FX";
@@ -927,6 +929,19 @@ juce::String PluginProcessor::filterTypeName(int type)
     return "Low-pass";
 }
 
+juce::String PluginProcessor::previewEndName(int value)
+{
+    switch (value)
+    {
+    case 1: return "A";
+    case 2: return "B";
+    default: break;
+    }
+    // Off is the value the parameter ships at: anything else reads as the pair, which is what
+    // the block publishes when the parameter names no end.
+    return "Off";
+}
+
 juce::String PluginProcessor::morphCurveFamilyName(int family)
 {
     switch (static_cast<MorphFX::MorphCurveFamily>(family))
@@ -970,6 +985,10 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
     {
         return morphCurveFamilyName(static_cast<int>(std::lround(value)));
     }
+    if (id == MorphFX::ParameterId::Preview)
+    {
+        return previewEndName(static_cast<int>(std::lround(value)));
+    }
     return parameterText(value);
 }
 
@@ -1000,6 +1019,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         for (int i = 0; i < static_cast<int>(MorphFX::MorphCurveFamily::Count); ++i)
         {
             if (text.trim().equalsIgnoreCase(morphCurveFamilyName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::Preview)
+    {
+        for (int i = 0; i <= 2; ++i)
+        {
+            if (text.trim().equalsIgnoreCase(previewEndName(i)))
             {
                 return static_cast<float>(i);
             }
@@ -1054,6 +1083,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
         add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
     }
 
+    // The preview (Phase 1.4) sits beside the morph controls in the host's list, because it
+    // answers the same question - where the sound is - and a host has to be able to reach it:
+    // a hosted binary hands a check its own window, not this plugin's editor, so a button alone
+    // would be a sound only a person could prove.
+    const MorphFX::ParameterId preview = MorphFX::ParameterId::Preview;
+    add(parameterId(preview), parameterName(preview), preview, 0.0f);
+
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
     // other parameter, and only kProgramParameters defines a Classic program row.
@@ -1090,7 +1126,16 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // honoured before the first block. A refused format or set leaves the engine as it was,
     // and the host has already chosen the rate, so the log line is the only place a refusal
     // can be reported.
-    const float preparedPosition = m_positionValue->load(std::memory_order_relaxed);
+    // The set the sound names rather than only the one Position names: a project that opens
+    // with an end previewed has to prepare that end's set, or the first block would fade into
+    // it. The parameter is read here rather than the controller's position, which is stale
+    // until the first block.
+    const char preview = previewedEnd();
+    m_morph.setPreviewPosition(preview == 'a' ? 0.0f : preview == 'b' ? 1.0f : -1.0f);
+    const float preparedPosition =
+        preview == 'a' ? 0.0f
+        : preview == 'b' ? 1.0f
+                         : m_positionValue->load(std::memory_order_relaxed);
     const MorphFX::GraphTopology preparedSet = m_morph.topologyAt(preparedPosition);
     const bool twoSets = m_morph.getTopologyA() != m_morph.getTopologyB();
     m_refusedSetLogged = false;
@@ -1924,11 +1969,16 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
         return false;
     }
 
-    // The shape the controller publishes with, so a capture is the sound the blend is making
-    // rather than a second interpolation that roughly agrees with it. The position is the
-    // parameter's, like every other read in this class: it is what the control shows and what
-    // a state save records, and it is where the pair is heading even while a move runs.
-    const float position = m_positionValue->load(std::memory_order_relaxed);
+    // The shape the controller publishes with, so a capture is the sound the mix is making
+    // rather than a second interpolation that roughly agrees with it. The position is the one
+    // that sounds: an end while one is previewed, so a capture keeps what was heard; otherwise
+    // the parameter, which is what the control shows, what a state save records, and where the
+    // pair is heading even while a move runs. The parameter rather than the controller's
+    // position, which is stale until the first block.
+    const char preview = previewedEnd();
+    const float position = preview == 'a' ? 0.0f
+                          : preview == 'b' ? 1.0f
+                                           : m_positionValue->load(std::memory_order_relaxed);
     const float curve = m_curveValue->load(std::memory_order_relaxed);
     const MorphFX::MorphCurveFamily family =
         MorphFX::morphCurveFamilyFromValue(m_curveTypeValue->load(std::memory_order_relaxed));
@@ -1958,6 +2008,13 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
     applyEnd('a', captured);
     applyEnd('b', captured);
     return true;
+}
+
+char PluginProcessor::previewedEnd() const
+{
+    const int value =
+        static_cast<int>(std::lround(m_previewValue->load(std::memory_order_relaxed)));
+    return value == 1 ? 'a' : value == 2 ? 'b' : 0;
 }
 
 PluginProcessor::EndSnapshot PluginProcessor::snapshotEnd(char side) const
@@ -2198,6 +2255,12 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // Taken before adoption on purpose: on the block that adopts a published graph, the
     // controller still has to read the position it published into the graph it was driving,
     // not the incoming graph's own configuration value.
+    // The preview names an end to hold without touching Position: the controller publishes that
+    // end's values and the crossfade at that end, while the pair's own position keeps its value
+    // and any timed move goes on.
+    const char preview = previewedEnd();
+    m_morph.setPreviewPosition(preview == 'a' ? 0.0f : preview == 'b' ? 1.0f : -1.0f);
+
     MorphFX::CoreEngine& engine = renderEngine();
     if (m_graphs.isPrepared())
     {
@@ -2209,7 +2272,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         // change before any value is published. A fade owns the output, so the values stay
         // where the fade started until it lands (S12b).
         m_morph.advancePosition(engine, frames);
-        adoptGraphFor(m_morph.getPosition());
+        adoptGraphFor(m_morph.soundingPosition());
         if (!m_graphs.isTransitioning())
         {
             m_morph.apply(renderEngine());

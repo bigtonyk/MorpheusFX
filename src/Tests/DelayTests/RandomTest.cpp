@@ -18,14 +18,15 @@ using namespace MorphFX;
 
 namespace {
 
-/// The ids the morph controller owns: the three D7 names, plus the curve family S9 appended.
-/// The generator skips them through the table's policy; this list exists so the checks can name
-/// the requirement and confirm the two agree.
+/// The ids the morph controller owns: the three D7 names, plus the curve family S9 and the
+/// preview 1.4 appended. The generator skips them through the table's policy; this list exists
+/// so the checks can name the requirement and confirm the two agree.
 constexpr ParameterId kControllerOwned[] = {
     ParameterId::MorphPosition,
     ParameterId::MorphCurve,
     ParameterId::MorphDurationMs,
     ParameterId::MorphCurveType,
+    ParameterId::Preview,
 };
 
 bool isControllerOwned(ParameterId id) {

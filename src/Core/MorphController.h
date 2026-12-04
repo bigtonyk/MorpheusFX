@@ -84,6 +84,20 @@ public:
         return position < 0.5f ? m_configA : m_configB;
     }
 
+    /// @brief Hold one end's sound while the pair's own position keeps its value (Phase 1.4).
+    ///
+    /// @param position 0 for end A, 1 for end B, or -1 to stop the preview.
+    ///
+    /// A preview is an audition, not a position: advance() goes on tracking the pair's
+    /// position and its timed moves, while publish() writes the previewed end's values and
+    /// reports that end as the position the sound is at. Nothing is remembered, because the
+    /// pair's position was never overwritten - stopping the preview puts the sound back.
+    void setPreviewPosition(float position);
+    bool isPreviewing() const { return m_previewPosition >= 0.0f; }
+    /// @brief The position the sound is at: the previewed end's while one is held, else the
+    ///        pair's own position.
+    float soundingPosition() const { return isPreviewing() ? m_previewPosition : m_position; }
+
     /// Current position in 0..1 (0 = A, 1 = B).
     float getPosition() const { return m_position; }
     /// Position the controller is heading for; equals getPosition() when idle.
@@ -143,6 +157,8 @@ private:
     // Last position written to the engine, so an external write can be told
     // apart from our own publishing.
     float m_publishedPosition{0.0f};
+    // The end a preview holds, or -1 when the pair's own position is what sounds.
+    float m_previewPosition{-1.0f};
 };
 
 } // namespace MorphFX

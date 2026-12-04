@@ -1766,6 +1766,31 @@ int main()
         check(differing->captureBlend(matched), "the refusal ends when the sets match");
     }
 
+    // The editor's preview buttons (1.4): what sounds is the host parameter's, so the check for
+    // the sound is HostCheck's; these two lines are the reach - the press has to write the same
+    // value, and pressing the lit button has to put the pair back without moving Position.
+    {
+        auto pair = std::make_unique<PluginProcessor>();
+        pair->prepareToPlay(44100.0, 256);
+        setGlobal(*pair, MorphFX::ParameterId::MorphPosition, 0.35f);
+        auto editor = std::make_unique<PluginEditor>(*pair);
+        auto* hearA = dynamic_cast<juce::TextButton*>(editor->findChildWithID("previewA"));
+        auto* hearB = dynamic_cast<juce::TextButton*>(editor->findChildWithID("previewB"));
+        check(hearA != nullptr && hearB != nullptr, "the editor offers hearing either end");
+        if (hearB != nullptr)
+        {
+            hearB->onClick();
+            check(pair->previewedEnd() == 'b' && hearB->getToggleState(),
+                  "pressing Hear B holds end B");
+            check(std::abs(globalValue(*pair, MorphFX::ParameterId::MorphPosition) - 0.35f) <
+                      1.0e-6f,
+                  "the press leaves Position alone");
+            hearB->onClick();
+            check(pair->previewedEnd() == 0 && !hearB->getToggleState(),
+                  "pressing it again returns the pair");
+        }
+    }
+
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),

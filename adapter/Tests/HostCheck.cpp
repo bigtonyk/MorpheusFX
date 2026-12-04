@@ -238,13 +238,13 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    // 3 morph controls plus the curve family, 17 program parameters twice, the 13 Modern ids
-    // twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's
-    // two pitch ids), plus the wrapper's Bypass and Program: 4 + 34 + 26 + 2 = 66. A Modern id
-    // is exposed to the host like any other A/B parameter; only the editor and the preset
-    // document keep it out of the Classic surface. The curve family is the one control added
-    // once rather than per end, because it shapes a transition.
-    constexpr int kExpectedParameterCount = 66;
+    // 3 morph controls plus the curve family and the preview, 17 program parameters twice, the
+    // 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb
+    // ids and S6's two pitch ids), plus the wrapper's Bypass and Program: 5 + 34 + 26 + 2 = 67.
+    // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
+    // preset document keep it out of the Classic surface. The curve family and the preview are
+    // added once rather than per end: one shapes a transition, the other says which end sounds.
+    constexpr int kExpectedParameterCount = 67;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -2407,12 +2407,110 @@ int main(int argc, char** argv)
                 ratedFamilyText.toRawUTF8(), unratedFamilyText.toRawUTF8(),
                 curveFamilyWorks ? "" : " MISMATCH");
 
+    // Hearing an end without giving up the pair's position (1.4). The preview is a host
+    // parameter rather than a window-only latch, because this is the binary a host loads: the
+    // check drives the parameter the way a host does and measures the render. Every render is
+    // its own instance reset, and the reference for "the B end" is a second instance the host
+    // itself set to 1, so a comparison never leans on the first instance's own history.
+    bool previewWorks = false;
+    {
+        constexpr int kPreviewBlocks = 94;  // about a second at 48 kHz
+        constexpr float kPreviewPosition = 0.4f;
+
+        const auto renderTone = [](juce::AudioPluginInstance& host) {
+            juce::AudioBuffer<float> audio(2, kPreviewBlocks * kBlockSize);
+            for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            {
+                auto* samples = audio.getWritePointer(channel);
+                for (int frame = 0; frame < audio.getNumSamples(); ++frame)
+                {
+                    const double seconds = static_cast<double>(frame) / kSampleRate;
+                    samples[frame] = static_cast<float>(
+                        0.25 * std::sin(juce::MathConstants<double>::twoPi * 220.0 * seconds));
+                }
+            }
+            // reset() before every render: what is measured is the patch, not the tail the
+            // render before it left in the delay lines.
+            host.reset();
+            processAll(host, audio);
+            return audio;
+        };
+
+        juce::String previewError;
+        std::unique_ptr<juce::AudioPluginInstance> pair =
+            instantiate(formats, bundle, previewError);
+        std::unique_ptr<juce::AudioPluginInstance> reference =
+            instantiate(formats, bundle, previewError);
+        juce::AudioProcessorParameter* morphPosition = nullptr;
+        juce::AudioProcessorParameter* preview = nullptr;
+        if (pair != nullptr && reference != nullptr)
+        {
+            pair->enableAllBuses();
+            pair->prepareToPlay(kSampleRate, kBlockSize);
+            reference->enableAllBuses();
+            reference->prepareToPlay(kSampleRate, kBlockSize);
+            morphPosition = findParameter(*pair, "9", "Morph Position");
+            preview = findParameter(*pair, "34", "Preview");
+        }
+
+        if (morphPosition != nullptr && preview != nullptr)
+        {
+            juce::AudioProcessorParameter* const referencePosition =
+                findParameter(*reference, "9", "Morph Position");
+            // Off, A and B are 0, 1 and 2 of the parameter's 0..2 travel.
+            const auto previewValue = [](int end) { return static_cast<float>(end) / 2.0f; };
+
+            morphPosition->setValueNotifyingHost(kPreviewPosition);
+            const juce::AudioBuffer<float> blend = renderTone(*pair);
+
+            preview->setValueNotifyingHost(previewValue(1));
+            const float positionWhilePreviewing = morphPosition->getValue();
+            const juce::AudioBuffer<float> atA = renderTone(*pair);
+
+            preview->setValueNotifyingHost(previewValue(2));
+            const juce::AudioBuffer<float> atB = renderTone(*pair);
+
+            // The two ends as the host itself sets them: the reference the preview must match.
+            std::array<juce::AudioBuffer<float>, 2> ends;
+            for (int end = 0; end < 2; ++end)
+            {
+                referencePosition->setValueNotifyingHost(static_cast<float>(end));
+                ends[static_cast<std::size_t>(end)] = renderTone(*reference);
+            }
+
+            preview->setValueNotifyingHost(previewValue(0));
+            const juce::AudioBuffer<float> released = renderTone(*pair);
+
+            const double differsFromBlend = MorphFXChecks::levelsOf(atB, &blend).peak;
+            const double aDifference = MorphFXChecks::levelsOf(atA, &ends[0]).peak;
+            const double bDifference = MorphFXChecks::levelsOf(atB, &ends[1]).peak;
+            const double releaseDifference = MorphFXChecks::levelsOf(released, &blend).peak;
+            // The preview is an audition, so the pair's own Position has to be exactly where
+            // the host left it while one end is being heard.
+            const bool positionHeld =
+                std::abs(positionWhilePreviewing - kPreviewPosition) < 1.0e-5f;
+
+            previewWorks = positionHeld && differsFromBlend > 1.0e-3 && aDifference < 1.0e-5 &&
+                           bDifference < 1.0e-5 && releaseDifference < 1.0e-5;
+            std::printf("preview: position held=%s B-vs-blend=%.6f A=%.6f B=%.6f "
+                        "released-vs-blend=%.6f%s\n",
+                        positionHeld ? "yes" : "no", differsFromBlend, aDifference, bDifference,
+                        releaseDifference, previewWorks ? "" : " MISMATCH");
+        }
+        else
+        {
+            std::printf("preview: %s\n", previewError.isNotEmpty()
+                                             ? previewError.toRawUTF8()
+                                             : "Morph Position or Preview not found");
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
-                " curvefamily=%s regstate=%s latency=%s\n",
+                " curvefamily=%s preview=%s regstate=%s latency=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -2428,7 +2526,7 @@ int main(int argc, char** argv)
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
-                curveFamilyWorks ? "ok" : "FAILED",
+                curveFamilyWorks ? "ok" : "FAILED", previewWorks ? "ok" : "FAILED",
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
@@ -2437,7 +2535,7 @@ int main(int argc, char** argv)
             nameLayerPinned && recallsState &&
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
-            curveFamilyWorks && registerStatePaths && latencyPath)
+            curveFamilyWorks && previewWorks && registerStatePaths && latencyPath)
                ? 0
                : 1;
 }

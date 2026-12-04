@@ -78,7 +78,11 @@ enum class ParameterId : std::uint32_t {
     // choice, not a fraction, and it shapes a transition rather than an end, so it is
     // controller-owned: a morph must not write it.
     MorphCurveType = 33,
-    Count = 34
+    // Phase 1.4: the end a preview holds while the pair's own position stays where it is. 0 is
+    // off, 1 end A, 2 end B. A choice rather than a fraction, and an audition rather than the
+    // patch, so the morph must not write it and a preset does not carry it.
+    Preview = 34,
+    Count = 35
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

@@ -84,7 +84,10 @@ void MorphController::publish(CoreEngine& engine) {
     const float curve = engine.getParameter(ParameterId::MorphCurve);
     const MorphCurveFamily family = morphCurveFamilyFromValue(
         engine.getParameter(ParameterId::MorphCurveType));
-    const float shaped = applyMorphCurve(m_position, curve, family);
+    // What sounds is the previewed end while one is held, and the pair's position otherwise:
+    // the preview is published, never written back, so releasing it needs no memory.
+    const float sounding = soundingPosition();
+    const float shaped = applyMorphCurve(sounding, curve, family);
 
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterId id = static_cast<ParameterId>(i);
@@ -111,8 +114,12 @@ void MorphController::publish(CoreEngine& engine) {
     // The controller owns the position; it is published so hosts, meters and
     // state save can read where the morph actually is. Recording what we wrote
     // is what makes the next external write detectable.
-    engine.setParameter(ParameterId::MorphPosition, m_position);
-    m_publishedPosition = m_position;
+    engine.setParameter(ParameterId::MorphPosition, sounding);
+    m_publishedPosition = sounding;
+}
+
+void MorphController::setPreviewPosition(float position) {
+    m_previewPosition = position < 0.0f ? -1.0f : std::clamp(position, 0.0f, 1.0f);
 }
 
 void MorphController::setPosition(CoreEngine& engine, float position) {
