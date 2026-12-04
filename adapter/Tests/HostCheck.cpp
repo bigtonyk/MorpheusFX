@@ -1557,6 +1557,7 @@ int main(int argc, char** argv)
     // phase or drift cannot stand in for a setting. The click makes each capture that end's
     // impulse response, 176 blocks of it, 1.88 s, past Fractal's 900 ms echo.
     bool programEndsAudible = false;
+    bool programRowsDistinct = false;
     if (mixPosition != nullptr)
     {
         constexpr int kImpulseBlocks = 176;
@@ -1600,7 +1601,13 @@ int main(int argc, char** argv)
             buffer.clear();
             plugin->processBlock(buffer, midi);
         };
-        const auto response = [&](int program, float position, bool otherEndsValues,
+        // Which seven values a capture writes onto the end it plays, after the row is loaded:
+        // none, that end's own (a write that changes nothing, so anything it reads is the write
+        // path itself), or the other end's (the name layer's own change, which is what the
+        // check measures). Own-versus-own is the metric's zero point, taken every run instead
+        // of once by hand: flattening a row was only ever evidence for one row, on one build.
+        enum class Written { None, Own, OtherEnd };
+        const auto response = [&](int program, float position, Written written,
                                   std::vector<float>& into) {
             // Through Init first: a program change is delivered only when the index changes, so
             // selecting the row twice would keep the previous capture's written values.
@@ -1608,18 +1615,15 @@ int main(int argc, char** argv)
             deliver();
             plugin->setCurrentProgram(program);
             deliver();
-            if (otherEndsValues)
+            if (written != Written::None)
             {
                 for (const NamePair& pair : nameParameters)
                 {
-                    if (position < 0.5f)
-                    {
-                        pair.a->setValueNotifyingHost(pair.b->getValue());
-                    }
-                    else
-                    {
-                        pair.b->setValueNotifyingHost(pair.a->getValue());
-                    }
+                    juce::AudioProcessorParameter* const active =
+                        position < 0.5f ? pair.a : pair.b;
+                    juce::AudioProcessorParameter* const source =
+                        written == Written::Own ? active : (position < 0.5f ? pair.b : pair.a);
+                    active->setValueNotifyingHost(source->getValue());
                 }
             }
             mixPosition->setValueNotifyingHost(position);
@@ -1643,24 +1647,44 @@ int main(int argc, char** argv)
             }
         };
 
+        // Rows collapsing together is the defect this table exists to fix, and the two checks
+        // above only ask within a row. Each row's A-end response is therefore kept and compared
+        // with every other row's, reusing the captures the loop already makes. The bar is the
+        // ends' own: the same metric over the same patch, asking the same question - are
+        // these two settings far enough apart to be heard as different sounds? A pair must
+        // clear it in both orderings, the lower being the conservative reading, because the
+        // metric divides by the reference's energy and so counts a level difference as well
+        // as a shape one.
+        constexpr float kRowsApartBar = kEndsApartBar;
+        std::vector<std::vector<float>> rowResponses;
+        juce::StringArray rowNames;
+
         int rowsHeard = 0;
         int quietRows = 0;
         float quietest = 1.0f;
         float worstRepeat = 0.0f;
+        float worstNull = 0.0f;
         juce::String rowText;
         juce::String quietNames;
         for (int program = 2; program < plugin->getNumPrograms(); ++program)
         {
-            std::vector<float> aOwn, aOther, aAgain, bOwn, bOther;
-            response(program, 0.0f, false, aOwn);
-            response(program, 0.0f, true, aOther);
-            response(program, 0.0f, false, aAgain);
-            response(program, 1.0f, false, bOwn);
-            response(program, 1.0f, true, bOther);
+            std::vector<float> aOwn, aOther, aOwnWritten, aAgain, bOwn, bOther, bOwnWritten;
+            response(program, 0.0f, Written::None, aOwn);
+            response(program, 0.0f, Written::OtherEnd, aOther);
+            response(program, 0.0f, Written::Own, aOwnWritten);
+            response(program, 0.0f, Written::None, aAgain);
+            response(program, 1.0f, Written::None, bOwn);
+            response(program, 1.0f, Written::OtherEnd, bOther);
+            response(program, 1.0f, Written::Own, bOwnWritten);
             const float moved = juce::jmax(waveformDifference(aOwn, aOther),
                                            waveformDifference(bOwn, bOther));
             worstRepeat = juce::jmax(worstRepeat, waveformDifference(aOwn, aAgain));
+            worstNull = juce::jmax(worstNull,
+                                   waveformDifference(aOwn, aOwnWritten),
+                                   waveformDifference(bOwn, bOwnWritten));
             quietest = juce::jmin(quietest, moved);
+            rowResponses.push_back(aOwn);
+            rowNames.add(plugin->getProgramName(program));
             ++rowsHeard;
             rowText << (rowText.isEmpty() ? "" : " ") << plugin->getProgramName(program)
                     << "=" << juce::String(static_cast<double>(moved), 3);
@@ -1681,8 +1705,52 @@ int main(int argc, char** argv)
                     rowsHeard, static_cast<double>(quietest), static_cast<double>(worstRepeat),
                     quietRows, quietDetail.toRawUTF8());
         std::printf("program ends name layer: %s\n", rowText.toRawUTF8());
+        std::printf("program ends null: worst %.6f (own values written back)\n",
+                    static_cast<double>(worstNull));
         programEndsAudible = rowsHeard == 16 && quietRows == 0 && worstRepeat <= 1.0e-6f &&
+                             worstNull <= 1.0e-6f &&
                              nameParameters.size() == kNameSettings.size();
+
+        int pairsCompared = 0;
+        int closePairs = 0;
+        float closest = 1.0e9f;
+        juce::String closestText;
+        juce::String closeText;
+        for (std::size_t first = 0; first < rowResponses.size(); ++first)
+        {
+            for (std::size_t second = first + 1; second < rowResponses.size(); ++second)
+            {
+                const float apart =
+                    juce::jmin(waveformDifference(rowResponses[first], rowResponses[second]),
+                               waveformDifference(rowResponses[second], rowResponses[first]));
+                ++pairsCompared;
+                if (apart < closest)
+                {
+                    closest = apart;
+                    closestText = rowNames[static_cast<int>(first)] + " / " +
+                                  rowNames[static_cast<int>(second)];
+                }
+                if (!(apart >= kRowsApartBar))
+                {
+                    ++closePairs;
+                    closeText << (closeText.isEmpty() ? "" : " ")
+                              << rowNames[static_cast<int>(first)] << "/"
+                              << rowNames[static_cast<int>(second)] << "="
+                              << juce::String(static_cast<double>(apart), 3);
+                }
+            }
+        }
+
+        juce::String closeDetail;
+        if (!closeText.isEmpty())
+        {
+            closeDetail = " under the bar: " + closeText;
+        }
+        std::printf("program rows apart: %d pairs, closest %s=%.6f, %d too close%s\n",
+                    pairsCompared, closestText.toRawUTF8(), static_cast<double>(closest),
+                    closePairs, closeDetail.toRawUTF8());
+        programRowsDistinct = rowResponses.size() == 16 && pairsCompared == 120 &&
+                              closePairs == 0;
 
         plugin->setCurrentProgram(0);
         mixPosition->setValueNotifyingHost(0.0f);
@@ -2049,8 +2117,8 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
-                " ends=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s curvefamily=%s"
-                " regstate=%s latency=%s\n",
+                " ends=%s rows=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
+                " curvefamily=%s regstate=%s latency=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -2060,7 +2128,8 @@ int main(int argc, char** argv)
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED",
-                programEndsAudible ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
+                programEndsAudible ? "ok" : "FAILED",
+                programRowsDistinct ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 programIndexSurvives ? "ok" : "FAILED",
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
@@ -2069,7 +2138,8 @@ int main(int argc, char** argv)
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
-            programEnvelopeWorks && programEndsAudible && recallsState &&
+            programEnvelopeWorks && programEndsAudible && programRowsDistinct &&
+            recallsState &&
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && registerStatePaths && latencyPath)
