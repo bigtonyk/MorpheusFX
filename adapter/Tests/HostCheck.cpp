@@ -2732,17 +2732,53 @@ int main(int argc, char** argv)
                 const bool showsTapped =
                     std::abs(shown - MorphFX::normaliseParameter(
                                         MorphFX::ParameterId::TapTempoBpm, 120.0f)) < 1.0e-4f;
+                // The write-back's real purpose. A resolve publishes the tempo it used, so the
+                // parameter never sits on a tempo the row is not playing - which is what leaves
+                // a host able to tap the tempo it moved away from. Here the tapped 240 bpm is
+                // on the row, the host moves to 120, and 240 is tapped again: a parameter left
+                // reading 240 would take that write for no change, and the row would stay at
+                // the host's 62.50 ms.
+                const double retapBefore = tapAndMeasure(250.0);  // 240 bpm, row at 31.25
+                playHead.bpm = 120.0;
+                settle.clear();
+                processAll(*tapped, settle);
+                const float wanted120 = MorphFX::normaliseParameter(
+                    MorphFX::ParameterId::DelayTimeAMs,
+                    static_cast<float>(divisionMs(120.0)));
+                for (int attempt = 0; attempt < 100; ++attempt)
+                {
+                    if (std::abs(tapDelayA->getValue() - wanted120) < 1.0e-6f)
+                    {
+                        break;
+                    }
+                    pumpMessages();
+                }
+                const float copyAfterHost = tap->getValue();
+                const double hostMs = repeatMs(renderImpulse(*tapped));
+                const double retappedMs = tapAndMeasure(250.0);  // the abandoned tempo
+                const bool copyFollowedHost =
+                    std::abs(copyAfterHost -
+                             MorphFX::normaliseParameter(MorphFX::ParameterId::TapTempoBpm,
+                                                         120.0f)) < 1.0e-4f;
+                const bool retapMoved = std::abs(retapBefore - 250.0 / kSyncDivision) <= 2.0 &&
+                                        std::abs(hostMs - divisionMs(120.0)) <= 2.0 &&
+                                        std::abs(retappedMs - 250.0 / kSyncDivision) <= 2.0 &&
+                                        retappedMs < hostMs - 20.0;
+
                 tapTempoWorks = std::abs(quarterMs - 250.0 / kSyncDivision) <= 2.0 &&
                                 std::abs(halfMs - 500.0 / kSyncDivision) <= 2.0 &&
-                                halfMs > quarterMs + 20.0 && hostShownRight && showsTapped;
+                                halfMs > quarterMs + 20.0 && hostShownRight && showsTapped &&
+                                copyFollowedHost && retapMoved;
                 std::printf("tap: 90 bpm host, 250 ms tap repeats at %.2f ms (want %.2f),"
                             " 500 ms tap at %.2f ms (want %.2f), the host's copy %.2f"
-                            " bpm then %.2f bpm%s\n",
+                            " bpm then %.2f bpm; host at 120 repeats at %.2f ms (want %.2f),"
+                            " the same 240 tapped again at %.2f ms (want %.2f)%s\n",
                             quarterMs, 250.0 / kSyncDivision, halfMs, 500.0 / kSyncDivision,
                             static_cast<double>(MorphFX::denormaliseParameter(
                                 MorphFX::ParameterId::TapTempoBpm, hostShown)),
                             static_cast<double>(MorphFX::denormaliseParameter(
                                 MorphFX::ParameterId::TapTempoBpm, shown)),
+                            hostMs, divisionMs(120.0), retappedMs, 250.0 / kSyncDivision,
                             tapTempoWorks ? "" : " MISMATCH");
             }
             else
