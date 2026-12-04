@@ -179,3 +179,20 @@ to 67 ids, pinned in `ParameterIds.txt`. `ProgramCheck` covers the other half, t
 ends build different sets: previewing B swaps the graph mid-render, so it plays the pair at 0.4
 (A's set), previews B, and requires the settled tail to be a pair whose set and position are
 B's - 0.000000000 against 0.1563 for the same values through A's set.
+
+## Phase 2 progress
+
+2.1 is measured. The repeats already followed the host's tempo through D7's divisions - a
+program carries them, the adapter resolves them against the tempo the playhead reports, and a
+tempo change re-resolves them - but that was only proved against the parameters, one block at
+a time. `HostCheck` now proves it as a sound, on the binary a host loads: it loads program 2
+(the row whose A line divides the tap by 8), sets A fully wet with no feedback or modulation,
+gives the instance a playhead reporting 65 bpm, and plays an impulse. The repeat arrives at
+115.00 ms, the 923.08 / 8 the law states. The host then moves its tempo to 120 on the same
+instance, the next block carries it, the row re-resolves, and the same impulse's repeat
+arrives at 62.00 ms against the 62.5 the law states - a repeat that moved with the host, within
+the measurement window's own millisecond. Dropping the async trigger in `processBlock` leaves
+the second repeat at 115.00 ms and fails the line, so the check measures the tempo path and
+not just that a program loaded. Nothing in the adapter changed: the path was D7's, and 2.1 is
+its first measurement through the VST3, which is what "exposing a path the tempo code has"
+meant. The guide gains the rule in the player's terms, under Programs and registers.

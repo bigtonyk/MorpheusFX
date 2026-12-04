@@ -201,6 +201,25 @@ void processAll(juce::AudioProcessor& plugin, juce::AudioBuffer<float>& buffer)
     }
 }
 
+/// A playhead the check can move, the way a host moves one: the tempo is what the adapter
+/// reads, and a project time travels with it, because JUCE's VST3 host asserts one is there
+/// and every DAW supplies one.
+class TempoPlayHead final : public juce::AudioPlayHead
+{
+public:
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm(bpm);
+        info.setTimeInSamples(timeInSamples);
+        info.setIsPlaying(true);
+        return info;
+    }
+
+    double bpm = 65.0;
+    juce::int64 timeInSamples = 0;
+};
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -2505,12 +2524,154 @@ int main(int argc, char** argv)
         }
     }
 
+    // Host-synced delay times (2.1). The repeats follow the host's tempo: a program carries
+    // divisions, the adapter resolves them against the tempo the playhead reports, and a tempo
+    // change re-resolves them. The resolution was measured against the parameters, one block at
+    // a time; this is the sound through the binary a host loads - a playhead set on the
+    // instance, a loaded program, an impulse in, and the repeat's arrival at two tempos.
+    bool tempoSyncWorks = false;
+    {
+        constexpr int kSyncLeadIn = 4800;  // 100 ms, past the parameter smoothing
+        constexpr int kSyncTail = 25000;   // room for a 115 ms repeat and its filter's ring
+        constexpr int kDivision = 8;   // program 2's A line, the row that carries divisions
+
+        // The tap is a quarter note, so the same division is half as long at twice the tempo.
+        const auto divisionMs = [](double bpm) { return 60000.0 / bpm / kDivision; };
+
+        TempoPlayHead playHead;
+        playHead.bpm = 65.0;
+        juce::String tempoError;
+        std::unique_ptr<juce::AudioPluginInstance> synced =
+            instantiate(formats, bundle, tempoError);
+        if (synced != nullptr)
+        {
+            synced->enableAllBuses();
+            synced->prepareToPlay(kSampleRate, kBlockSize);
+            synced->setPlayHead(&playHead);
+            synced->setCurrentProgram(2);
+
+            // One repeat per impulse: the wet path only, no feedback and no modulation, at A,
+            // so the row's A division is the only time in the render.
+            const auto setSideValue = [&synced](const juce::String& prefix,
+                                                const juce::String& name,
+                                                MorphFX::ParameterId id, float value) {
+                if (auto* parameter = findParameter(*synced, prefix, name))
+                {
+                    parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+                }
+            };
+            for (const char side : {'a', 'b'})
+            {
+                const juce::String prefix(side == 'a' ? "A: " : "B: ");
+                setSideValue(prefix, prefix + "Mix", MorphFX::ParameterId::Mix, 1.0f);
+                setSideValue(prefix, prefix + "Echo FX", MorphFX::ParameterId::EchoFxLevel,
+                             1.0f);
+                setSideValue(prefix, prefix + "Mod FX", MorphFX::ParameterId::ModFxLevel, 1.0f);
+                setSideValue(prefix, prefix + "Feedback A", MorphFX::ParameterId::FeedbackA,
+                             0.0f);
+                setSideValue(prefix, prefix + "Feedback B", MorphFX::ParameterId::FeedbackB,
+                             0.0f);
+                setSideValue(prefix, prefix + "Cross Feedback",
+                             MorphFX::ParameterId::CrossFeedback, 0.0f);
+                setSideValue(prefix, prefix + "LFO Depth", MorphFX::ParameterId::LfoDepthMs,
+                             0.0f);
+                setSideValue(prefix, prefix + "LFO 2 Depth", MorphFX::ParameterId::Lfo2DepthMs,
+                             0.0f);
+            }
+            if (auto* morphParameter = findParameter(*synced, "9", "Morph Position"))
+            {
+                morphParameter->setValueNotifyingHost(0.0f);
+            }
+
+            const auto renderImpulse = [](juce::AudioPluginInstance& host) {
+                juce::AudioBuffer<float> audio(2, kSyncLeadIn + kSyncTail);
+                audio.clear();
+                for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+                {
+                    audio.setSample(channel, kSyncLeadIn, 0.5f);
+                }
+                // reset() before every render: what is measured is the tap at the tempo in
+                // force, not what the render before it left in the delay lines.
+                host.reset();
+                processAll(host, audio);
+                return audio;
+            };
+
+            // The repeat's arrival: the 4 ms window after the lead-in with the most energy,
+            // reported at its centre. One repeat, so the loudest window is the tap.
+            const auto repeatMs = [](const juce::AudioBuffer<float>& audio) {
+                constexpr int kWindow = 192;  // 4 ms at 48 kHz
+                double best = 0.0;
+                int bestStart = kSyncLeadIn;
+                for (int start = kSyncLeadIn; start + kWindow <= audio.getNumSamples();
+                     start += 48)
+                {
+                    const double energy = energyIn(audio, start, kWindow);
+                    if (energy > best)
+                    {
+                        best = energy;
+                        bestStart = start;
+                    }
+                }
+                const double fromImpulse =
+                    static_cast<double>(bestStart - kSyncLeadIn) + kWindow / 2.0;
+                return 1000.0 * fromImpulse / kSampleRate;
+            };
+
+            // A silent block first: the playhead's tempo is captured in processBlock and the
+            // row's division has resolved at load, and the wet path has started settling.
+            juce::AudioBuffer<float> settle(2, kBlockSize * 4);
+            settle.clear();
+            processAll(*synced, settle);
+            pumpMessages();
+
+            const double slowMs = repeatMs(renderImpulse(*synced));
+
+            // The host moves its tempo, the instant way a host does: the next block carries it.
+            playHead.bpm = 120.0;
+            settle.clear();
+            processAll(*synced, settle);
+            const float wanted120 = MorphFX::normaliseParameter(
+                MorphFX::ParameterId::DelayTimeAMs, static_cast<float>(divisionMs(120.0)));
+            for (int attempt = 0; attempt < 100; ++attempt)
+            {
+                if (auto* delay = findParameter(*synced, "a0", "A: Delay A"))
+                {
+                    if (std::abs(delay->getValue() - wanted120) < 1.0e-6f)
+                    {
+                        break;
+                    }
+                }
+                pumpMessages();
+            }
+
+            const double fastMs = repeatMs(renderImpulse(*synced));
+            const int latency = synced->getLatencySamples();
+            const bool slowIsRight = std::abs(slowMs - divisionMs(65.0)) <= 2.0;
+            const bool fastIsRight = std::abs(fastMs - divisionMs(120.0)) <= 2.0;
+            tempoSyncWorks = latency == 0 && slowIsRight && fastIsRight &&
+                             slowMs > fastMs + 20.0;
+            std::printf("tempo sync: 65 bpm repeat %.2f ms (want %.2f), 120 bpm repeat "
+                        "%.2f ms (want %.2f), latency %d%s\n",
+                        slowMs, divisionMs(65.0), fastMs, divisionMs(120.0), latency,
+                        tempoSyncWorks ? "" : " MISMATCH");
+
+            synced->setPlayHead(nullptr);
+            synced->releaseResources();
+        }
+        else
+        {
+            std::printf("tempo sync: an instance failed to load: %s\n",
+                        tempoError.toRawUTF8());
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
-                " curvefamily=%s preview=%s regstate=%s latency=%s\n",
+                " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -2527,7 +2688,8 @@ int main(int argc, char** argv)
                 cutoffIsLogarithmic ? "ok" : "FAILED", typedTextParses ? "ok" : "FAILED",
                 destinationTextWorks ? "ok" : "FAILED",
                 curveFamilyWorks ? "ok" : "FAILED", previewWorks ? "ok" : "FAILED",
-                registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED");
+                registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
+                tempoSyncWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -2535,7 +2697,8 @@ int main(int argc, char** argv)
             nameLayerPinned && recallsState &&
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
-            curveFamilyWorks && previewWorks && registerStatePaths && latencyPath)
+            curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
+            tempoSyncWorks)
                ? 0
                : 1;
 }

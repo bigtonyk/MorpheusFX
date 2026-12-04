@@ -125,6 +125,12 @@ verified reading in the sheet - Reflexion's fully dry A mix - stays with the reg
 it was read from, because a factory row that passed the input unchanged would look like a
 fault. Later readings will replace the rows and the bank.
 
+A row's echo times can be **divisions of a quarter note at the host's tempo** rather than fixed
+milliseconds: where a row carries a division, its echo is the tap divided by that number, so an
+eighth-note line is 115 ms at 65 bpm and 62 ms at 120, and a tempo change in the host moves the
+repeats while the row plays. A delay you move by hand stops following the row's division until
+you load the row again, which writes every line it divides.
+
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
 current end into the chosen slot; the slots you never stored keep the preset they shipped with.
