@@ -4,11 +4,15 @@ name: checks
 # against Programs.txt, the bank's 544 values against BankValues.txt and its audio, the
 # preset documents, and the built VST3 through JUCE's hosting. Each has been red on
 # master with nothing to catch it - the register check for four commits after the sheet
-# repair - because the only workflow runs on a tag. Every push and pull request now
-# builds and runs them, so the commit that breaks one is the commit that reports it.
+# repair - because the only workflow runs on a tag. Every push to master and every pull
+# request now builds and runs them, so the commit that breaks one is the commit that
+# reports it.
 
 on:
   push:
+    # A branch with an open pull request would otherwise build twice: the push and the
+    # pull request are different refs, so the concurrency group cannot cancel one.
+    branches: [master]
   pull_request:
 
 permissions:
@@ -22,6 +26,9 @@ concurrency:
 jobs:
   checks:
     runs-on: windows-2022
+    # A cold build of six targets plus the checks; a hung VST3 load would otherwise wait
+    # out the six-hour default.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
