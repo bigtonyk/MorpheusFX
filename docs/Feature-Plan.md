@@ -69,11 +69,11 @@ rather than the parameter - graph adoption, the editor's live-end mark and a cap
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 2.1 | Host-synced delay times | HostCheck: a tempo change moves the repeats | M |
-| 2.2 | Tap tempo | ProgramCheck: taps set the division the tempo path resolves | S |
+| 2.2 | Tap tempo | ProgramCheck: taps set the tap every division resolves against | S |
 | 2.3 | Morph duration in beats | HostCheck: a glide takes the same time at two tempos | S |
 
 The program rows already carry divisions at 65 bpm, so 2.1 is exposing a path the tempo code
-has, not inventing one. 2.2 and 2.3 are small because 2.1 leaves them a division to write.
+has, not inventing one. 2.2 and 2.3 are small because 2.1 leaves them a tempo path to build on.
 
 ### Phase 3: the morph as the instrument
 
@@ -200,14 +200,30 @@ meant. The guide gains the rule in the player's terms, under Programs and regist
 2.2 is implemented as `PluginProcessor::tapTempo()`, the control `Phase-3-Engine-Wiring.md`
 recorded as missing: two taps are a quarter note - 60000 / the interval - and they take the same
 resolve a host tempo change takes (`resolveEchoesAt()`), so a row's divisions still decide how
-its lines relate and the tap only says how long the tap is. The host stays the authority: its
-next change resolves the row again, and a tap a line's owner moved is left alone by the same
-rule a tempo change follows. The first tap only starts the count; a gap under 40 ms (a double
-click) or past the source's 28 s tap starts a new one. The editor offers it as `Tap` beside the
-copy buttons, and `ProgramCheck` proves both ends: tapping program 2 at 120 bpm with a 250 ms
-interval puts all four lines at the tapped division - 31.25 ms for the 8s and 62.5 for the 4s,
-both ends - a 60 bpm host change replaces them, a double click and a 28 s pause leave the row
-where it was, and two presses of the window's button move the line into the band their interval
-lands in. Dropping the resolve call from the tap leaves the tapped line unmoved and fails both
-tap checks; 2.1's 65 and 120 bpm HostCheck line is unchanged and still reads 115.00 and
-62.00 ms.
+its lines relate and the tap only says how long the tap is.
+
+**Which way round the tap and the divisions point.** The slice was planned as "taps set the
+division the tempo path resolves", which can be read as a tap choosing a division. It was built
+the other way round, and that is the reading the plan meant. A tap can only land on a division
+of the host's quarter note, so while a host reports a tempo the tapped interval is not what
+would sound: a 250 ms tap at 120 bpm is exactly division 2, but at the manual's 65 bpm there is
+no 250 ms - the nearest are 4 at 230.77 and 2 at 461.54 - so the tap would round itself onto
+the grid it was pressed to leave. It would also have to write program data: `programs()` is the
+built factory table and a row's divisions are read from it on every load, so a division a tap
+set would be forgotten by the next load of that row and, until then, the row would mean
+something other than the sheet value it carries. The source divides a tapped interval by the
+panel's numbers (`Phase-3-Control-Mapping.md`, D7: `tapMs / division`), and this build keeps
+that direction: the tap is a tempo and the row's divisions divide it. Nothing about the tap is
+project state for the same reason: it sets a tempo rather than a value, so what it did is in
+the delay lines it resolved, and the next load or host change is free to move them again.
+
+The host stays the authority: its next change resolves the row again, and a tap a line's owner
+moved is left alone by the same rule a tempo change follows. The first tap only starts the
+count; a gap under 40 ms (a double click) or past the source's 28 s tap starts a new one. The
+editor offers it as `Tap` beside the copy buttons, and `ProgramCheck` proves both ends: tapping
+program 2 at 120 bpm with a 250 ms interval puts all four lines at the tapped division - 31.25
+ms for the 8s and 62.5 for the 4s, both ends - a 60 bpm host change replaces them, a double
+click and a 28 s pause leave the row where it was, and two presses of the window's button move
+the line into the band their interval lands in. Dropping the resolve call from the tap leaves
+the tapped line unmoved and fails both tap checks; 2.1's 65 and 120 bpm HostCheck line is
+unchanged and still reads 115.00 and 62.00 ms.
