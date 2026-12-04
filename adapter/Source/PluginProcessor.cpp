@@ -1128,14 +1128,9 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // can be reported.
     // The set the sound names rather than only the one Position names: a project that opens
     // with an end previewed has to prepare that end's set, or the first block would fade into
-    // it. The parameter is read here rather than the controller's position, which is stale
-    // until the first block.
-    const char preview = previewedEnd();
-    m_morph.setPreviewPosition(preview == 'a' ? 0.0f : preview == 'b' ? 1.0f : -1.0f);
-    const float preparedPosition =
-        preview == 'a' ? 0.0f
-        : preview == 'b' ? 1.0f
-                         : m_positionValue->load(std::memory_order_relaxed);
+    // it.
+    const float preparedPosition = soundingPosition();
+    m_morph.setPreviewPosition(previewedEnd() != 0 ? preparedPosition : -1.0f);
     const MorphFX::GraphTopology preparedSet = m_morph.topologyAt(preparedPosition);
     const bool twoSets = m_morph.getTopologyA() != m_morph.getTopologyB();
     m_refusedSetLogged = false;
@@ -1971,14 +1966,9 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
 
     // The shape the controller publishes with, so a capture is the sound the mix is making
     // rather than a second interpolation that roughly agrees with it. The position is the one
-    // that sounds: an end while one is previewed, so a capture keeps what was heard; otherwise
-    // the parameter, which is what the control shows, what a state save records, and where the
-    // pair is heading even while a move runs. The parameter rather than the controller's
-    // position, which is stale until the first block.
-    const char preview = previewedEnd();
-    const float position = preview == 'a' ? 0.0f
-                          : preview == 'b' ? 1.0f
-                                           : m_positionValue->load(std::memory_order_relaxed);
+    // that sounds: the previewed end while one is held, so a capture keeps what was heard, and
+    // the pair's own otherwise.
+    const float position = soundingPosition();
     const float curve = m_curveValue->load(std::memory_order_relaxed);
     const MorphFX::MorphCurveFamily family =
         MorphFX::morphCurveFamilyFromValue(m_curveTypeValue->load(std::memory_order_relaxed));
@@ -2008,6 +1998,14 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
     applyEnd('a', captured);
     applyEnd('b', captured);
     return true;
+}
+
+float PluginProcessor::soundingPosition() const
+{
+    const char preview = previewedEnd();
+    return preview == 'a' ? 0.0f
+         : preview == 'b' ? 1.0f
+                          : m_positionValue->load(std::memory_order_relaxed);
 }
 
 char PluginProcessor::previewedEnd() const
@@ -2258,8 +2256,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // The preview names an end to hold without touching Position: the controller publishes that
     // end's values and the crossfade at that end, while the pair's own position keeps its value
     // and any timed move goes on.
-    const char preview = previewedEnd();
-    m_morph.setPreviewPosition(preview == 'a' ? 0.0f : preview == 'b' ? 1.0f : -1.0f);
+    m_morph.setPreviewPosition(previewedEnd() != 0 ? soundingPosition() : -1.0f);
 
     MorphFX::CoreEngine& engine = renderEngine();
     if (m_graphs.isPrepared())

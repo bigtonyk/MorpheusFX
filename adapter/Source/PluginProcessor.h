@@ -538,6 +538,16 @@ private:
     /// block: atomic stores, no allocation.
     void publishAutomatedParameters();
 
+    /// @brief The position the sound is at: the previewed end's (A 0, B 1) while one is held,
+    ///        otherwise the MorphPosition parameter. The one place the preview is turned into a
+    ///        position, so prepareToPlay, processBlock and a capture cannot map it differently.
+    ///
+    /// The parameter rather than the controller's position, which is stale until the first
+    /// block: preparing the patch, capturing before any render and the first block all have to
+    /// read the value the control shows and a state save records, and the position the pair is
+    /// heading for even while a move runs.
+    float soundingPosition() const;
+
     /// Pick up host automation of the A/B program parameters. Values that have not
     /// changed are left alone, so the common case is a compare per parameter.
     void syncProgramsFromParameters();
