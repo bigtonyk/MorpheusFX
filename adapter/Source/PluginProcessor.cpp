@@ -783,6 +783,9 @@ PluginProcessor::PluginProcessor()
     m_curveTypeValue =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurveType));
     m_durationValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphDurationMs));
+    m_durationBeatsValue =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphDurationBeats));
+    jassert(m_durationBeatsValue != nullptr);
     m_previewValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Preview));
 
     m_tapTempoValue =
@@ -860,6 +863,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::MorphCurve: return "Morph Curve";
     case MorphFX::ParameterId::MorphCurveType: return "Morph Curve Type";
     case MorphFX::ParameterId::MorphDurationMs: return "Morph Duration";
+    case MorphFX::ParameterId::MorphDurationBeats: return "Morph Beats";
     case MorphFX::ParameterId::Preview: return "Preview";
     case MorphFX::ParameterId::TapTempoBpm: return "Tap Tempo";
     case MorphFX::ParameterId::Mix: return "Mix";
@@ -1096,7 +1100,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     for (const MorphFX::ParameterId id : {MorphFX::ParameterId::MorphPosition,
                                           MorphFX::ParameterId::MorphCurve,
                                           MorphFX::ParameterId::MorphCurveType,
-                                          MorphFX::ParameterId::MorphDurationMs})
+                                          MorphFX::ParameterId::MorphDurationMs,
+                                          MorphFX::ParameterId::MorphDurationBeats})
     {
         add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
     }
@@ -1266,14 +1271,15 @@ void PluginProcessor::adoptGraphFor(float position)
     // A set the engine could build ends the episode, so a later refusal is a new trace rather
     // than silence for the rest of the session.
     m_refusedSetLogged = false;
-    // A timed move fades over the share of its duration the crossing has left; a jump fades
-    // over 20 ms, the shortest ramp any control uses, so a jump is a short fade rather than a
-    // click.
+    // A timed move fades over the share of its duration the crossing has left - the duration
+    // the move is taking, beats or milliseconds (2.3), so the fade and the glide agree; a jump
+    // fades over 20 ms, the shortest ramp any control uses, so a jump is a short fade rather
+    // than a click.
     float fadeMs = 20.0f;
-    if (m_morph.isMorphing() && m_durationValue != nullptr)
+    if (m_morph.isMorphing())
     {
         const float span = std::fabs(m_morph.getTarget() - m_morph.getPosition());
-        fadeMs = std::max(20.0f, m_durationValue->load(std::memory_order_relaxed) * span);
+        fadeMs = std::max(20.0f, renderEngine().morphDurationMs() * span);
     }
     m_graphs.startTransition(1.0f, fadeMs);
     // Not startTimer(): this runs on the audio thread when processBlock() publishes, and
@@ -1638,6 +1644,19 @@ void PluginProcessor::resolveEchoesAt(double bpm)
 
 void PluginProcessor::handleAsyncUpdate()
 {
+    // The position a timed move came to rest at: written here because this is the thread that
+    // may write a parameter, and because the block must not (2.3's glide path needs it too).
+    const float settledPosition = m_pendingPosition.exchange(-1.0f, std::memory_order_relaxed);
+    if (settledPosition >= 0.0f)
+    {
+        if (auto* parameter =
+                m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
+        {
+            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
+                MorphFX::ParameterId::MorphPosition, settledPosition));
+        }
+    }
+
     // The tempo in force, if one was handed over since the last update: the playhead's
     // change or a tap, whichever came last. A latency update arrives here too and leaves the
     // tempo alone, which is what lets a tap outlive it.
@@ -2297,10 +2316,20 @@ void PluginProcessor::pushMatrixIntoConfigurations()
 void PluginProcessor::publishAutomatedParameters()
 {
     MorphFX::CoreEngine& engine = renderEngine();
-    engine.setParameter(MorphFX::ParameterId::MorphPosition, m_positionValue->load());
+    // Position is not published here: the controller writes it, and a block that copied the
+    // parameter over it would look to the controller like a host write every block, ending the
+    // timed move it is in the middle of. processBlock() hands it a parameter that actually
+    // changed instead (see the adoption there).
     engine.setParameter(MorphFX::ParameterId::MorphCurve, m_curveValue->load());
     engine.setParameter(MorphFX::ParameterId::MorphCurveType, m_curveTypeValue->load());
     engine.setParameter(MorphFX::ParameterId::MorphDurationMs, m_durationValue->load());
+    // The beat length and the tempo in force are what make a duration in beats (2.3): the core
+    // resolves the pair, so it needs both, and the tempo it is told is the one the divisions
+    // were resolved at rather than the raw tap a host may be writing.
+    engine.setParameter(MorphFX::ParameterId::MorphDurationBeats,
+                        m_durationBeatsValue->load());
+    engine.setParameter(MorphFX::ParameterId::TapTempoBpm,
+                        static_cast<float>(m_resolvedBpm.load(std::memory_order_relaxed)));
 }
 
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -2363,6 +2392,21 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // edited program is audible without the position moving.
     syncProgramsFromParameters();
     publishAutomatedParameters();
+    // Position is the controller's while it moves and the host's when it writes one: a value
+    // that differs from the one the last block saw came from a hand, a host or automation, and
+    // it takes over from any timed move. A value the controller settled on itself is written
+    // back into the parameter, so it is not read as a host's and does not restart a move.
+    {
+        const float requested = m_positionValue->load(std::memory_order_relaxed);
+        if (requested != m_positionParameterSeen)
+        {
+            m_positionParameterSeen = requested;
+            if (requested != m_morph.getPosition())
+            {
+                m_morph.setPosition(renderEngine(), requested);
+            }
+        }
+    }
     // Taken before adoption on purpose: on the block that adopts a published graph, the
     // controller still has to read the position it published into the graph it was driving,
     // not the incoming graph's own configuration value.
@@ -2393,6 +2437,17 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         // The controller adopts a host-written MorphPosition as a manual position and
         // otherwise advances any timed morph, then publishes the program parameters.
         m_morph.advance(engine, frames);
+    }
+
+    // Where a move came to rest goes back into the parameter on the message thread, so the
+    // copy a host reads is the position the morph is at rather than the one it left. Only a
+    // settled position is written: mid-glide the audio thread is still moving, and a value it
+    // had already passed would arrive as a host's write and drag the move back.
+    if (!m_morph.isMorphing() &&
+        m_morph.getPosition() != m_positionValue->load(std::memory_order_relaxed))
+    {
+        m_pendingPosition.store(m_morph.getPosition(), std::memory_order_relaxed);
+        triggerAsyncUpdate();
     }
 
     for (int channel = 0; channel < channels; ++channel)

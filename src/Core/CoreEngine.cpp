@@ -861,6 +861,17 @@ float CoreEngine::getSmoothedParameter(ParameterId id) const {
     return m_smoothers[slot(id)].getCurrent();
 }
 
+float CoreEngine::morphDurationMs() const {
+    const float durationMs = getParameter(ParameterId::MorphDurationMs);
+    const float beats = getParameter(ParameterId::MorphDurationBeats);
+    const float bpm = getParameter(ParameterId::TapTempoBpm);
+    if (beats <= 0.0f || bpm <= 0.0f) {
+        return durationMs;
+    }
+    // A quarter note is 60000 / the tempo, so a beat length is that many of them.
+    return beats * 60000.0f / bpm;
+}
+
 bool CoreEngine::setMatrixCell(std::uint32_t source, std::uint32_t destination, int percent) {
     if (source >= kMatrixSourceCount || destination < 1 ||
         destination > kMatrixDestinationCount) {

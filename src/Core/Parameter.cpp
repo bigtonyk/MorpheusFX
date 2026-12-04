@@ -128,6 +128,12 @@ constexpr std::array<ParameterInfo,
     // raw: a tap is a tempo, not a ramp.
     {ParameterId::TapTempoBpm, "tapTempoBpm", "bpm", 60000.0f / 28000.0f, 1500.0f, 65.0f,
      20.0f, InterpolationPolicy::None, NormalisationCurve::Linear},
+    // Phase 2.3: the morph's duration in beats, 0 leaving MorphDurationMs as the duration. A
+    // beat is the tempo in force's quarter note, so a host automating this gets the same move
+    // at any tempo; 32 beats at the manual's 65 bpm is 29.5 s, and the millisecond duration
+    // still caps nothing when this is set - a beat length is the duration it names.
+    {ParameterId::MorphDurationBeats, "morphBeats", "beats", 0.0f, 32.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -186,7 +192,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::TapTempoBpm,
+static_assert(kParameterTable.back().id == ParameterId::MorphDurationBeats,
               "the table must cover every ParameterId");
 
 } // namespace

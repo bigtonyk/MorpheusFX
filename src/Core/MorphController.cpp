@@ -170,9 +170,10 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
 
     if (m_morphing && frames > 0) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
-        const float durationMs = engine.getParameter(ParameterId::MorphDurationMs);
+        // Milliseconds, or the beat length at the tempo in force (2.3). Resolved every block,
+        // so a host's tempo change carries a move that is already under way.
         const double durationSamples =
-            std::max(1.0, static_cast<double>(durationMs) * 0.001 * sampleRate);
+            std::max(1.0, static_cast<double>(engine.morphDurationMs()) * 0.001 * sampleRate);
         const float step = static_cast<float>(static_cast<double>(frames) / durationSamples);
 
         const float remaining = m_target - m_position;

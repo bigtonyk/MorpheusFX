@@ -741,6 +741,50 @@ int main()
         processor.setHostTempo(65.0);
     }
 
+    // The morph's duration as musical time (2.3). Duration is wall-clock; a beat length is the
+    // tempo in force's quarter note, so four beats are 4000 ms at 60 bpm and 2000 at 120 - the
+    // same four in milliseconds would take 4000 at both, which is what this measures without
+    // the slice. 0 beats leaves the millisecond duration alone at either tempo.
+    {
+        const auto glideMs = [](float beats, double bpm) {
+            PluginProcessor timed;
+            timed.setHostTempo(bpm);
+            setGlobal(timed, MorphFX::ParameterId::MorphDurationBeats, beats);
+            timed.prepareToPlay(48000.0, 512);
+            juce::AudioBuffer<float> audio(2, 512);
+            juce::MidiBuffer midi;
+            audio.clear();
+            // A silent block publishes the beat length and the tempo into the engine and
+            // settles the pair, so the move starts from what this set rather than a default.
+            timed.processBlock(audio, midi);
+            timed.getMorphController().morphToB(timed.getEngine());
+
+            constexpr double kBlockMs = 1000.0 * 512.0 / 48000.0;
+            double elapsed = 0.0;
+            for (int i = 0; i < 2000 && timed.getMorphController().isMorphing(); ++i)
+            {
+                audio.clear();
+                timed.processBlock(audio, midi);
+                elapsed += kBlockMs;
+            }
+            return elapsed;
+        };
+        const auto near = [](double value, double wanted, double tolerance) {
+            return std::abs(value - wanted) <= tolerance;
+        };
+        const double fourAt60 = glideMs(4.0f, 60.0);
+        const double fourAt120 = glideMs(4.0f, 120.0);
+        const double freeAt120 = glideMs(0.0f, 120.0);
+        // A block is 10.67 ms, and a move lands within the block that reaches it.
+        check(near(freeAt120, 1000.0, 25.0),
+              "a glide runs for its Duration, not for the block that starts it");
+        check(near(fourAt60, 4000.0, 25.0) && near(fourAt120, 2000.0, 25.0),
+              "four beats are the tempo's quarter notes: 4000 ms at 60 bpm, 2000 at 120");
+        std::printf("morph beats: 4 at 60 bpm %0.1f ms (want 4000), 4 at 120 bpm %0.1f ms "
+                    "(want 2000), 0 at 120 bpm %0.1f ms (want the 1000 ms duration)\n",
+                    fourAt60, fourAt120, freeAt120);
+    }
+
     // A program's two morph rates are its timing (D6). The law is pinned first, at the
     // panel's decades, at an asymmetry inside the curve's span and at both clamps, then the
     // load: Pair 1's working rates 22 and 32 are 1 s leaving A and 0.334 s arriving at B, so

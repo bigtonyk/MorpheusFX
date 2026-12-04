@@ -7,7 +7,7 @@ written: a slice is done when a measurement in `adapter/Tests/` proves it.
 
 ## Where the plugin is
 
-Two complete ends per patch, 67 host parameters, 32 register slots, 18 programs, a per-end
+Two complete ends per patch, 68 host parameters, 32 register slots, 18 programs, a per-end
 matrix of three modulation sources over eight destinations, eight modules per end that can be
 left out of the engine, presets versioned at 9, and both a VST3 and a standalone. Five console
 checks run on every push: register, program, preset, host and parameter. The core's own
@@ -70,7 +70,7 @@ rather than the parameter - graph adoption, the editor's live-end mark and a cap
 | --- | --- | --- | --- |
 | 2.1 | Host-synced delay times | HostCheck: a tempo change moves the repeats | M |
 | 2.2 | Tap tempo | ProgramCheck: taps set the tap every division resolves against; HostCheck: a tap moves the hosted repeat | S |
-| 2.3 | Morph duration in beats | HostCheck: a glide takes the same time at two tempos | S |
+| 2.3 | Morph duration in beats | ProgramCheck: a glide takes the same musical time at two tempos | S |
 
 The program rows already carry divisions at 65 bpm, so 2.1 is exposing a path the tempo code
 has, not inventing one. 2.2 and 2.3 are small because 2.1 leaves them a tempo path to build on.
@@ -256,3 +256,29 @@ click and a 28 s pause leave the row where it was, and two presses of the window
 the line into the band their interval lands in. Dropping the resolve call from the tap leaves
 the tapped line unmoved and fails both tap checks; 2.1's 65 and 120 bpm HostCheck line is
 unchanged and still reads 115.00 and 62.00 ms.
+
+2.3 is implemented as `ParameterId::MorphDurationBeats` (36): the core's
+`morphDurationMs()` answers the millisecond duration when it is 0 and `beats * 60000 / bpm`
+when it is not, `MorphController` asks it every block so a host's tempo change carries a move
+that is already under way, and the graph transition's fade reads the same figure so the fade
+and the glide agree. 0 is the default, so a patch that never sets a beat length glides for the
+time it always did. The adapter publishes the beat length and the tempo its divisions were
+resolved at, which is what makes the tempo a glide uses the host's rather than a raw tap.
+
+Measuring it found the glide did not run in the adapter at all. `publishAutomatedParameters()`
+copied MorphPosition from the parameter into the engine every block, and the controller reads a
+position that differs from the one it published as a host's write: its own move looked like
+one, so a glide stopped on its second block. The first measurement was 21.3 ms for every
+duration - 1000, 2000 and 4000 ms alike. The block now hands the controller only a parameter
+value that changed since the last block saw it, and a position the controller comes to rest on
+is written back into the parameter on the message thread, so a host reads the position the
+morph is at. The window's glides take their Duration for the first time; nothing else about
+them changed.
+
+`ProgramCheck` measures both halves. Four beats take 4010.7 ms at 60 bpm and 2005.3 ms at 120 -
+the law's 4000 and 2000 inside one block's 10.67 - and the same control at 0 beats takes
+1002.7 ms at either tempo, the default 1000 ms duration. Dropping the beat length from
+`morphDurationMs()` leaves the four-beat glides at 1002.7 ms and fails their line; copying the
+parameter into the engine again returns all three to 21.3 ms and fails the duration's. The
+host's list grows to 68 ids, pinned in `ParameterIds.txt`, and the guide says which of the two
+controls a glide obeys.

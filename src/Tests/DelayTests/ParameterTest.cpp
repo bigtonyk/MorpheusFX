@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 36);
+    CHECK(MorphFX::kParameterCount == 37);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);

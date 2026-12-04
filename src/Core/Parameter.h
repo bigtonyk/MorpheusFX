@@ -89,7 +89,13 @@ enum class ParameterId : std::uint32_t {
     // The ends are the tap's own 40 ms and 28 s, inverted; 65 bpm is the manual's default tap,
     // so a row that never taps renders what it rendered before this id existed.
     TapTempoBpm = 35,
-    Count = 36
+    // Phase 2.3: the morph's duration as musical time. 0 is off - MorphDurationMs is the
+    // duration - so a patch saved before this id glides for the time it always did; any beat
+    // length is that many of the tempo in force's quarter notes, so 4 beats at 60 bpm and 1 at
+    // 240 are the same move. Controller-owned like the duration it stands in for: a morph must
+    // not write it.
+    MorphDurationBeats = 36,
+    Count = 37
 };
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).

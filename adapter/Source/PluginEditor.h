@@ -273,6 +273,9 @@ private:
     Control m_curve;
     Choice m_curveFamily;
     Control m_duration;
+    /// The morph's duration in beats instead of milliseconds (2.3): 0 leaves Duration as the
+    /// duration, so a gesture on this control is the only thing that makes a glide musical.
+    Control m_durationBeats;
 
     juce::TextButton m_morphToA{"A"};
     juce::TextButton m_morphToB{"B"};

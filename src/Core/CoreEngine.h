@@ -102,6 +102,15 @@ public:
     /// @brief Value the audio thread is using right now (diagnostics/tests).
     float getSmoothedParameter(ParameterId id) const;
 
+    /// @brief The morph's duration in milliseconds: `MorphDurationMs`, or the beat length at
+    ///        the tempo in force when `MorphDurationBeats` is above zero (2.3).
+    ///
+    /// A beat is a quarter note, so 4 beats are 4000 ms at 60 bpm and 2000 at 120: a glide is
+    /// musical time. The tempo is `TapTempoBpm`, which the adapter keeps at the tempo its
+    /// divisions were resolved at. 0 beats is the millisecond duration, so a patch that never
+    /// sets one glides exactly as it did before the beat length existed.
+    float morphDurationMs() const;
+
     // Modulation matrix ------------------------------------------------------
 
     /// @brief Set one matrix cell from any thread while audio is running.

@@ -189,6 +189,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     prepareControl(m_duration,
                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphDurationMs),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphDurationMs));
+    prepareControl(m_durationBeats,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphDurationBeats),
+                   PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphDurationBeats));
 
     for (std::size_t side = 0; side < 2; ++side)
     {
@@ -963,13 +966,15 @@ void PluginEditor::resized()
     buttons.removeFromLeft(kRegisterGap);
     m_hearB.setBounds(buttons.removeFromLeft(kRegisterStoreWidth));
 
-    // The family chooser sits beside the curve it refines, so the fourth cell is a chooser
-    // rather than a dial and the row keeps its height.
-    const int morphWidth = morphRow.getWidth() / 4;
+    // The family chooser sits beside the curve it refines, so one cell is a chooser rather
+    // than a dial and the row keeps its height; the beat length sits beside the duration it
+    // stands in for (2.3), so the two ways of saying how long a glide takes are one glance.
+    const int morphWidth = morphRow.getWidth() / 5;
     placeControl(m_position, morphRow.removeFromLeft(morphWidth));
     placeControl(m_curve, morphRow.removeFromLeft(morphWidth));
     placeChoice(m_curveFamily, morphRow.removeFromLeft(morphWidth));
-    placeControl(m_duration, morphRow);
+    placeControl(m_duration, morphRow.removeFromLeft(morphWidth));
+    placeControl(m_durationBeats, morphRow);
 
     area.removeFromTop(kRowGap);
 

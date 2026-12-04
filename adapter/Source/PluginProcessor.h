@@ -648,9 +648,18 @@ private:
     juce::AudioProcessorValueTreeState m_state;
 
     std::atomic<float>* m_positionValue{nullptr};
+    /// The position the last block read from the parameter: a different one came from a hand,
+    /// a host or automation, where the controller's own publishing never writes it mid-move.
+    float m_positionParameterSeen{0.0f};
+    /// Where a move came to rest, waiting for the message thread to write it into the
+    /// parameter; -1 when nothing is waiting.
+    std::atomic<float> m_pendingPosition{-1.0f};
     std::atomic<float>* m_curveValue{nullptr};
     std::atomic<float>* m_curveTypeValue{nullptr};
     std::atomic<float>* m_durationValue{nullptr};
+    /// The morph's duration in beats, or 0 for the millisecond one (2.3). Published with the
+    /// duration and the tempo, because the core resolves the three into a duration.
+    std::atomic<float>* m_durationBeatsValue{nullptr};
     /// The end a preview holds, or off: read every block, so the controller sounds the end the
     /// parameter names without the pair's position ever being written.
     std::atomic<float>* m_previewValue{nullptr};

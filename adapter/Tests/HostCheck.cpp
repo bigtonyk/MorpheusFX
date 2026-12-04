@@ -257,15 +257,16 @@ int main(int argc, char** argv)
 
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
-    // 4 morph controls and the curve family, the preview and the tap tempo, 17 program
-    // parameters twice, the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter
-    // type, S5b's four reverb ids and S6's two pitch ids), plus the wrapper's Bypass and
-    // Program: 6 + 34 + 26 + 2 = 68.
+    // Four morph controls with the curve family, the duration in beats, the preview and the
+    // tap tempo, 17 program parameters twice, the 13 Modern ids twice (Phase 4 S1's damping,
+    // S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids), plus the
+    // wrapper's Bypass and Program: 7 + 34 + 26 + 2 = 69.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
-    // preset document keep it out of the Classic surface. The curve family, the preview and the
-    // tap tempo are added once rather than per end: one shapes a transition, one says which end
-    // sounds, and one is the tempo the echoes resolve at.
-    constexpr int kExpectedParameterCount = 68;
+    // preset document keep it out of the Classic surface. The beat length, the curve family,
+    // the preview and the tap tempo are added once rather than per end: one says how long a
+    // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
+    // echoes resolve at.
+    constexpr int kExpectedParameterCount = 69;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,

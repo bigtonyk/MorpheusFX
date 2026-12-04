@@ -45,12 +45,18 @@ plugin is passing nothing - see Troubleshooting.
 | Curve | 0 to 1 | How the blend is distributed from one end to the other. |
 | Curve Type | Power, Smooth | Power skews towards one end; Smooth is slow-fast-slow. |
 | Duration | 1 to 30000 ms | Travel time used by the two morph buttons. |
+| Beats | 0 to 32 beats | Duration as musical time: 0 uses the milliseconds, anything else is that many quarter notes of the tempo. |
 | Preview | Off, A, B | Holds one end's sound while Position keeps its value. |
 
 **Morph to A** and **Morph to B** glide Position to that end over Duration. Position written by
 hand, by the host or by automation is adopted on the next block rather than glided: a move only
 takes Duration when one of the two buttons starts it. Both panels are live, so the usual shape
 is Position at 0 while editing end A, then Position at 1 while editing end B.
+
+**Beats** changes what Duration means. At 0 a glide takes the Duration in milliseconds; at any
+other value it takes that many quarter notes of the tempo in force - the host's, or the one
+Tap set - so four beats are four seconds at 60 bpm and two at 120, and the same move sits in
+the bar wherever the tempo goes.
 
 The **A to B** and **B to A** buttons at the title row's right end copy one end's whole setting
 onto the other: its Classic values, its Modern values, its routing and its module set. A second
