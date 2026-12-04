@@ -175,4 +175,7 @@ a glide clears the preview so the two cannot fight over what sounds. `HostCheck`
 pair at 0.4, sets Preview to B and requires that render to match a second instance the host
 itself set to B, sets it to A and requires A's, then sets it back to Off and requires the
 blend again - with Position read back at 0.4 while the preview is held. The host's list grows
-to 67 ids, pinned in `ParameterIds.txt`.
+to 67 ids, pinned in `ParameterIds.txt`. `ProgramCheck` covers the other half, the pair whose
+ends build different sets: previewing B swaps the graph mid-render, so it plays the pair at 0.4
+(A's set), previews B, and requires the settled tail to be a pair whose set and position are
+B's - 0.000000000 against 0.1563 for the same values through A's set.

@@ -1766,6 +1766,137 @@ int main()
         check(differing->captureBlend(matched), "the refusal ends when the sets match");
     }
 
+    // Previewing across a set change (1.4): when the ends build different module sets a preview
+    // does not only move the position, it swaps the graph, so the engine that plays the
+    // previewed end starts mid-render. The check plays the pair at 0.4 (A's set, no filter),
+    // previews B, and requires the settled output to be what a pair whose set and position are
+    // B's plays - the same values through the filtered set as one graph the processor prepared
+    // that way. The same values without the filter are rendered too, so the measurement is of
+    // the set changing and not only of the values.
+    {
+        constexpr int kBlock = 256;
+        constexpr int kBlocks = 344;      // 2 s at 44.1 kHz: the swap at block 8, then a settle
+        constexpr int kPreviewBlock = 8;  // 46 ms into the render
+        constexpr int kTailBlocks = 40;   // the last 232 ms: past the swap and the delays
+
+        MorphFX::GraphTopology plain;
+        plain.add(MorphFX::ModuleType::DelayA);
+        plain.add(MorphFX::ModuleType::DelayB);
+        MorphFX::GraphTopology filtered = plain;
+        filtered.add(MorphFX::ModuleType::Filter);
+
+        // No feedback and no modulation: a delay line then holds exactly the last delay's worth
+        // of input, so a graph that starts mid-render reaches the state one that has played
+        // since the start reaches, and the settled tails can be compared sample for sample.
+        const auto voice = [](PluginProcessor& processor, char side, float delayA, float delayB,
+                              float cutoff) {
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, side, delayA);
+            setSide(processor, MorphFX::ParameterId::DelayTimeBMs, side, delayB);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, side, cutoff);
+            for (const MorphFX::ParameterId id : {MorphFX::ParameterId::FeedbackA,
+                                                  MorphFX::ParameterId::FeedbackB,
+                                                  MorphFX::ParameterId::CrossFeedback,
+                                                  MorphFX::ParameterId::LfoDepthMs,
+                                                  MorphFX::ParameterId::Lfo2DepthMs}) {
+                setSide(processor, id, side, 0.0f);
+            }
+            setSide(processor, MorphFX::ParameterId::Mix, side, 0.6f);
+            setSide(processor, MorphFX::ParameterId::ModFxLevel, side, 0.9f);
+            setSide(processor, MorphFX::ParameterId::EchoFxLevel, side, 0.9f);
+        };
+
+        // One render of the 220 Hz tone, whole, with the preview written at `previewBlock`: a
+        // block index past the end never writes it, which is the reference's render.
+        const auto render = [](PluginProcessor& processor, int previewBlock) {
+            juce::AudioBuffer<float> out(2, kBlocks * kBlock);
+            juce::AudioBuffer<float> block(2, kBlock);
+            juce::MidiBuffer midi;
+            for (int index = 0; index < kBlocks; ++index) {
+                if (index == previewBlock) {
+                    setGlobal(processor, MorphFX::ParameterId::Preview, 2.0f);
+                }
+                for (int channel = 0; channel < 2; ++channel) {
+                    auto* samples = block.getWritePointer(channel);
+                    for (int i = 0; i < kBlock; ++i) {
+                        const double seconds =
+                            static_cast<double>(index * kBlock + i) / 44100.0;
+                        const double phase =
+                            juce::MathConstants<double>::twoPi * 220.0 * seconds;
+                        samples[i] = static_cast<float>(0.5 * std::sin(phase));
+                    }
+                }
+                processor.processBlock(block, midi);
+                for (int channel = 0; channel < 2; ++channel) {
+                    out.copyFrom(channel, index * kBlock, block, channel, 0, kBlock);
+                }
+            }
+            return out;
+        };
+
+        // B's sound as one graph: both ends B's values through B's set, at position 1.
+        const auto oneGraph = [&voice](const MorphFX::GraphTopology& set) {
+            auto processor = std::make_unique<PluginProcessor>();
+            processor->setModuleSet('a', set);
+            processor->setModuleSet('b', set);
+            voice(*processor, 'a', 320.0f, 420.0f, 700.0f);
+            voice(*processor, 'b', 320.0f, 420.0f, 700.0f);
+            setGlobal(*processor, MorphFX::ParameterId::MorphPosition, 1.0f);
+            processor->prepareToPlay(44100.0, kBlock);
+            return processor;
+        };
+
+        // The pair: sets and values both differ between the ends, and the sets are written
+        // before prepareToPlay, which is what decides that this pair renders through the
+        // crossfade rather than one engine.
+        auto pair = std::make_unique<PluginProcessor>();
+        pair->setModuleSet('a', plain);
+        pair->setModuleSet('b', filtered);
+        voice(*pair, 'a', 190.0f, 300.0f, 1200.0f);
+        voice(*pair, 'b', 320.0f, 420.0f, 700.0f);
+        setGlobal(*pair, MorphFX::ParameterId::MorphPosition, 0.4f);
+        pair->prepareToPlay(44100.0, kBlock);
+
+        auto endB = oneGraph(filtered);
+        auto valuesWithoutFilter = oneGraph(plain);
+
+        const juce::AudioBuffer<float> previewed = render(*pair, kPreviewBlock);
+        const juce::AudioBuffer<float> atEndB = render(*endB, kBlocks);
+        const juce::AudioBuffer<float> plainAtB = render(*valuesWithoutFilter, kBlocks);
+
+        const int tailStart = (kBlocks - kTailBlocks) * kBlock;
+        const auto tailDifference = [tailStart](const juce::AudioBuffer<float>& first,
+                                                const juce::AudioBuffer<float>& second) {
+            float largest = 0.0f;
+            for (int channel = 0; channel < first.getNumChannels(); ++channel) {
+                for (int frame = tailStart; frame < first.getNumSamples(); ++frame) {
+                    largest = std::max(
+                        largest, std::abs(first.getSample(channel, frame) -
+                                          second.getSample(channel, frame)));
+                }
+            }
+            return largest;
+        };
+
+        float tailPeak = 0.0f;
+        for (int channel = 0; channel < previewed.getNumChannels(); ++channel) {
+            for (int frame = tailStart; frame < previewed.getNumSamples(); ++frame) {
+                tailPeak = std::max(tailPeak, std::abs(previewed.getSample(channel, frame)));
+            }
+        }
+
+        const float atEndBDifference = tailDifference(previewed, atEndB);
+        const float setDifference = tailDifference(atEndB, plainAtB);
+        std::printf("preview set swap: tail peak %.3f, previewed vs end B %.9f, end B vs the "
+                    "same values through A's set %.4f\n",
+                    static_cast<double>(tailPeak), static_cast<double>(atEndBDifference),
+                    static_cast<double>(setDifference));
+        check(tailPeak > 1.0e-3f, "the previewed pair still plays after the graph swap");
+        check(setDifference > 1.0e-2f,
+              "the two sets are far enough apart for the comparison to mean the set");
+        check(atEndBDifference < 1.0e-5f,
+              "a previewed end with its own set sounds as that end as one graph");
+    }
+
     // The editor's preview buttons (1.4): what sounds is the host parameter's, so the check for
     // the sound is HostCheck's; these two lines are the reach - the press has to write the same
     // value, and pressing the lit button has to put the pair back without moving Position.
