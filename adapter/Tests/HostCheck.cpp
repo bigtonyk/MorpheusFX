@@ -2702,19 +2702,10 @@ int main(int argc, char** argv)
                              MorphFX::normaliseParameter(MorphFX::ParameterId::TapTempoBpm,
                                                          90.0f)) < 1.0e-4f;
 
-                // A tap is an interval, and the parameter carries the tempo it names. The block
-                // notices the write and the message thread resolves, as the playhead's tempo
-                // does; the delay is waited for, so a resolve that never happened reads as a
-                // wrong repeat rather than as a render that measured nothing.
-                const auto tapAndMeasure = [&](double intervalMs) {
-                    tap->setValueNotifyingHost(
-                        MorphFX::normaliseParameter(MorphFX::ParameterId::TapTempoBpm,
-                                                    static_cast<float>(60000.0 / intervalMs)));
-                    settle.clear();
-                    processAll(*tapped, settle);
-                    const float wanted = MorphFX::normaliseParameter(
-                        MorphFX::ParameterId::DelayTimeAMs,
-                        static_cast<float>(intervalMs / kSyncDivision));
+                // A resolve lands on the message thread, so the row is waited for: a resolve
+                // that never happened reads as a wrong repeat rather than as a render that
+                // measured nothing.
+                const auto waitForDelayA = [&](float wanted) {
                     for (int attempt = 0; attempt < 100; ++attempt)
                     {
                         if (std::abs(tapDelayA->getValue() - wanted) < 1.0e-6f)
@@ -2723,6 +2714,20 @@ int main(int argc, char** argv)
                         }
                         pumpMessages();
                     }
+                };
+
+                // A tap is an interval, and the parameter carries the tempo it names. The block
+                // notices the write and the message thread resolves, as the playhead's tempo
+                // does.
+                const auto tapAndMeasure = [&](double intervalMs) {
+                    tap->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(MorphFX::ParameterId::TapTempoBpm,
+                                                    static_cast<float>(60000.0 / intervalMs)));
+                    settle.clear();
+                    processAll(*tapped, settle);
+                    waitForDelayA(MorphFX::normaliseParameter(
+                        MorphFX::ParameterId::DelayTimeAMs,
+                        static_cast<float>(intervalMs / kSyncDivision)));
                     return repeatMs(renderImpulse(*tapped));
                 };
 
@@ -2734,51 +2739,43 @@ int main(int argc, char** argv)
                                         MorphFX::ParameterId::TapTempoBpm, 120.0f)) < 1.0e-4f;
                 // The write-back's real purpose. A resolve publishes the tempo it used, so the
                 // parameter never sits on a tempo the row is not playing - which is what leaves
-                // a host able to tap the tempo it moved away from. Here the tapped 240 bpm is
-                // on the row, the host moves to 120, and 240 is tapped again: a parameter left
-                // reading 240 would take that write for no change, and the row would stay at
-                // the host's 62.50 ms.
-                const double retapBefore = tapAndMeasure(250.0);  // 240 bpm, row at 31.25
-                playHead.bpm = 120.0;
+                // a host able to tap the tempo it moved away from. The tapped 120 bpm is on the
+                // row and in the parameter; the host moves to 240, and 120 is tapped again. A
+                // parameter left reading 120 would take that write for no change, and the row
+                // would stay at the host's 31.25 ms.
+                playHead.bpm = 240.0;
                 settle.clear();
                 processAll(*tapped, settle);
-                const float wanted120 = MorphFX::normaliseParameter(
+                waitForDelayA(MorphFX::normaliseParameter(
                     MorphFX::ParameterId::DelayTimeAMs,
-                    static_cast<float>(divisionMs(120.0)));
-                for (int attempt = 0; attempt < 100; ++attempt)
-                {
-                    if (std::abs(tapDelayA->getValue() - wanted120) < 1.0e-6f)
-                    {
-                        break;
-                    }
-                    pumpMessages();
-                }
+                    static_cast<float>(divisionMs(240.0))));
                 const float copyAfterHost = tap->getValue();
                 const double hostMs = repeatMs(renderImpulse(*tapped));
-                const double retappedMs = tapAndMeasure(250.0);  // the abandoned tempo
+                const double retappedMs = tapAndMeasure(500.0);  // the abandoned tempo
                 const bool copyFollowedHost =
                     std::abs(copyAfterHost -
                              MorphFX::normaliseParameter(MorphFX::ParameterId::TapTempoBpm,
-                                                         120.0f)) < 1.0e-4f;
-                const bool retapMoved = std::abs(retapBefore - 250.0 / kSyncDivision) <= 2.0 &&
-                                        std::abs(hostMs - divisionMs(120.0)) <= 2.0 &&
-                                        std::abs(retappedMs - 250.0 / kSyncDivision) <= 2.0 &&
-                                        retappedMs < hostMs - 20.0;
+                                                         240.0f)) < 1.0e-4f;
+                const bool retapMoved = std::abs(hostMs - divisionMs(240.0)) <= 2.0 &&
+                                        std::abs(retappedMs - 500.0 / kSyncDivision) <= 2.0;
 
                 tapTempoWorks = std::abs(quarterMs - 250.0 / kSyncDivision) <= 2.0 &&
                                 std::abs(halfMs - 500.0 / kSyncDivision) <= 2.0 &&
                                 halfMs > quarterMs + 20.0 && hostShownRight && showsTapped &&
                                 copyFollowedHost && retapMoved;
-                std::printf("tap: 90 bpm host, 250 ms tap repeats at %.2f ms (want %.2f),"
-                            " 500 ms tap at %.2f ms (want %.2f), the host's copy %.2f"
-                            " bpm then %.2f bpm; host at 120 repeats at %.2f ms (want %.2f),"
-                            " the same 240 tapped again at %.2f ms (want %.2f)%s\n",
-                            quarterMs, 250.0 / kSyncDivision, halfMs, 500.0 / kSyncDivision,
+                std::printf("tap: 90 bpm host, the copy %.2f bpm; 250 ms tap at %.2f ms"
+                            " (want %.2f), 500 ms tap at %.2f ms (want %.2f), the copy"
+                            " %.2f bpm; host at 240 at %.2f ms (want %.2f), the copy"
+                            " %.2f bpm, the same 120 tapped again at %.2f ms (want %.2f)%s\n",
                             static_cast<double>(MorphFX::denormaliseParameter(
                                 MorphFX::ParameterId::TapTempoBpm, hostShown)),
+                            quarterMs, 250.0 / kSyncDivision, halfMs, 500.0 / kSyncDivision,
                             static_cast<double>(MorphFX::denormaliseParameter(
                                 MorphFX::ParameterId::TapTempoBpm, shown)),
-                            hostMs, divisionMs(120.0), retappedMs, 250.0 / kSyncDivision,
+                            hostMs, divisionMs(240.0),
+                            static_cast<double>(MorphFX::denormaliseParameter(
+                                MorphFX::ParameterId::TapTempoBpm, copyAfterHost)),
+                            retappedMs, 500.0 / kSyncDivision,
                             tapTempoWorks ? "" : " MISMATCH");
             }
             else

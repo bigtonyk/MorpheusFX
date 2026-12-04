@@ -234,15 +234,17 @@ cannot make a fresh instance resolve one way and report another.
 `HostCheck` proves the whole path on the binary a host loads: a playhead at 90 bpm - a third
 tempo, not 2.1's 65 and 120 - loads program 2 and settles at its 83.33 ms eighth, then a 250 ms
 tap repeats at 31.00 ms and a 500 ms tap at 62.00 ms against the law's 31.25 and 62.50, inside
-the same two-millisecond bar 2.1 uses, with the host's copy reading 90.00 bpm and then 120.00.
-Dropping the block's capture leaves both repeats at the host's 83.00 and fails the line.
-Dropping the write-back fails it twice: the copy reads 65.00, and the case that gives the
-write-back its purpose - the host moves from a tapped 240 bpm to 120, and 240 is tapped again -
-measures the repeat at the host's 62.00 instead of back at 31.00, because a parameter left
-reading 240 takes that tap for no change. `ProgramCheck` loads a state with the tap removed and
-requires the parameter to come back as the saved 120 bpm, which fails on the same removal. The
-host is still the authority: its next change re-resolves the row, and that resolve is what
-writes the tap back out of the parameter.
+the same two-millisecond bar 2.1 uses, with the host's copy reading 90.00 bpm and 120.00 after
+the tap. Dropping the block's capture leaves both repeats at the host's 83.00 and fails the
+line. Dropping the write-back fails it three ways: the copy reads 65.00 at load and 120.00
+after the host moves, and the case that gives the write-back its purpose - the tapped 120 bpm
+is on the row, the host moves to 240, and 120 is tapped again - measures the repeat at the
+host's 31.00 instead of back at 62.00, because a parameter left reading 120 takes that tap for
+no change. That last number stands on its own: with the copy checks masked, the line still
+fails on it. `ProgramCheck` loads a state with the tap removed and requires the parameter to
+come back as the saved 120 bpm, which fails on the same removal. The host is still the
+authority: its next change re-resolves the row, and that resolve is what writes the tap back
+out of the parameter.
 
 The host stays the authority: its next change resolves the row again, and a tap a line's owner
 moved is left alone by the same rule a tempo change follows. The first tap only starts the
