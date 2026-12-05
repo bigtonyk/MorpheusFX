@@ -176,12 +176,6 @@ public:
     /// until it lands (S12b).
     void advancePosition(CoreEngine& engine, int frames);
 
-    /// @brief Whether the sequencer owns Position right now (3.3).
-    ///
-    /// While it is on, a MorphPosition write is replaced in the same block: the pattern, not a
-    /// hand or a host, is what sounds. Turning it off leaves Position on the step it reached.
-    bool isSequencing() const { return m_sequenced; }
-
 private:
     void publish(CoreEngine& engine);
 
