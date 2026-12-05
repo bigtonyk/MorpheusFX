@@ -152,12 +152,12 @@ side's blocks and no `morph`.
   mode is refused rather than guessed at. The field stays because a document has always
   declared its mode, and a future Modern-only field would need a value to declare.
 - **`end`** (string) - What the document is: `pair` (both ends and the axis) or `a` / `b` (that
-  end alone, and the end an import writes). Required from version 11. A one-end document
-  requires only the named side's `parameters`, `modules` and `matrix`, carries no `morph`
-  block, and is applied to that end alone: the other end keeps its values, routing, module set
-  and register pairing, and the pair keeps its position and durations. It describes an end, so
-  its keys keep the source side's letter; a sound saved from B and wanted on A is imported and
-  then copied with **B to A**.
+  end alone). Required from version 11. A one-end document requires only the named side's
+  `parameters`, `modules` and `matrix`, carries no `morph` block, and is applied to one end
+  alone: the other end keeps its values, routing, module set and register pairing, and the pair
+  keeps its position and durations. `end` names the end the document was written from; the
+  importer chooses the end it is written to, so the keys keep the source side's letter and a
+  sound saved from B and wanted on A is imported into A directly, with no copy step.
 - **`morph.position`** (number) - The morph position, 0 (all A) to 1 (all B). A pair's only.
 - **`morph.curve`** (number) - The morph curve, 0 to 1, as the engine's curve control stores
   it.
@@ -295,12 +295,15 @@ one bad value cannot leave a half-imported pair.
   import takes, so a set or a grid cannot travel differently from a copy.
 - `PluginProcessor::applyPresetJson()` validates and writes them, then clears the register
   pairing: the ends now come from the document, not a slot. The program index is untouched,
-  because the host still needs one. A one-end document is written to the end it names, clears
-  that end's pairing only, and marks that end imported.
+  because the host still needs one. A one-end document is written to the end the importer
+  chooses - the one it names unless `applyPresetJson()`'s third argument names the other - and
+  clears only that end's pairing, marking that end imported.
 - `savePresetToFile()` / `loadPresetFromFile()` are the same document as UTF-8 text, extension
   `.mfxp`; `saveEndToFile()` writes one end. The editor's **Export** button offers the whole
   pair or one end, and **Import** takes either shape, both through an asynchronous file chooser,
-  so the message thread is never blocked; a refusal is shown with the validator's message.
+  so the message thread is never blocked; a refusal is shown with the validator's message. A
+  one-end file asks which end to import into before it is written, so the side it was saved
+  from is where it came from rather than where it has to go.
 - **Tempo after import.** A program row's divisions re-resolve when the host tempo changes. An
   imported pair has no divisions, so both imported ends are excluded from that write. The fact
   travels in the project state as `importedA` / `importedB` on the state root (missing reads as
@@ -395,9 +398,11 @@ rather than audio:
   without the field refused by name, and a count past 32 refused rather than clamped;
 - the one-end document (version 11): an end exporting as that end alone with no axis, an import
   writing the end it names while the other end keeps its values, routing, set and register
-  pairing and the pair keeps its position and timing, a B document loading into B, a pair still
-  loading both ends, and the gate refusing a current document with no `end`, an `end` that
-  names no side, and an end document missing the end it names;
+  pairing and the pair keeps its position and timing, a B document loading into B, an A document
+  written into B and a B document written into A when the importer asks for the other end, a
+  destination that names no end refused, a pair still loading both ends, and the gate refusing a
+  current document with no `end`, an `end` that names no side, and an end document missing the
+  end it names;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2

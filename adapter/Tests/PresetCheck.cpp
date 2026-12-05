@@ -425,6 +425,37 @@ int main()
                             bDelay),
               "a B-end document loads into B");
 
+        // Where a one-end document lands is the importer's choice, not the file's: `end`
+        // records the side it was written from, so an A end can be written into B and a B end
+        // into A without a copy step. The end the document does not name keeps everything.
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 611.0f);
+        processor.setMatrixCell('a', 0, 2, -7);
+        processor.setModuleSet('a', longSet);
+        juce::String crossReason;
+        check(processor.applyPresetJson(endText, crossReason, 'b') &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            exportedDelay) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::FeedbackB, 'b'),
+                            exportedFeedback) &&
+                  processor.getMatrixCell('b', 0, 2) == 45 &&
+                  processor.getMorphController().getTopologyB() == shortSet,
+              "an A-end document can be written into B with its routing and module set");
+        check(sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        611.0f) &&
+                  processor.getMatrixCell('a', 0, 2) == -7 &&
+                  processor.getMorphController().getTopologyA() == longSet,
+              "the end an A-end document does not name keeps its values, routing and set");
+
+        juce::String backReason;
+        check(processor.applyPresetJson(bText, backReason, 'a') &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            bDelay) &&
+                  processor.getMatrixCell('a', 0, 2) == -45 &&
+                  processor.getMorphController().getTopologyA() == longSet &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            exportedDelay),
+              "a B-end document can be written into A, and B keeps what it held");
+
         // The version gate: a current document states what it is. A document that names neither
         // the pair nor a side, or that omits the side it names, is refused by name.
         juce::var noEnd = documentFrom(processor.presetAsJson());
@@ -444,6 +475,11 @@ int main()
         check(!processor.applyPresetJson(textOf(missingSide), reason) &&
                   reason.contains("parameters.a"),
               "an end document without its end is refused by name");
+
+        juce::String badDestinationReason;
+        check(!processor.applyPresetJson(endText, badDestinationReason, 'c') &&
+                  badDestinationReason.contains("no end"),
+              "a destination that names no end is refused by name");
 
         // A document written before the field was always a pair, which is what its build played.
         juce::var older = documentFrom(processor.presetAsJson());

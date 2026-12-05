@@ -34,7 +34,8 @@ inline constexpr const char* kDocumentName = "morphfx-engine-preset";
 inline constexpr int kVersion = 11;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
-/// end, and a one-end document is applied to that end alone.
+/// end, and a one-end document is applied to one end alone - its own unless the importer asks
+/// for the other.
 inline constexpr int kEndVersion = 11;
 /// The version that added the module set per end (S12a). Earlier documents carried no sets, and
 /// an engine with every module is the graph they described.

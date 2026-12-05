@@ -417,17 +417,24 @@ public:
     ///        otherwise untouched. The two ends now hold an imported pair, so a later tempo
     ///        change does not re-resolve their delays from the program row that was playing.
     ///
-    ///        A one-end document (schema version 11) is applied to the end it names and only
-    ///        that end: its values, routing and module set are written through the copy path,
-    ///        while the other end, the position and the morph timing keep what they held, and
-    ///        the other end keeps the register pairing it had.
-    /// @return false and sets `error` for a document this build cannot reproduce exactly.
-    bool applyPresetJson(const juce::String& json, juce::String& error);
+    ///        A one-end document (schema version 11) is applied to one end and only that end:
+    ///        its values, routing and module set are written through the copy path, while the
+    ///        other end, the position and the morph timing keep what they held, and the other
+    ///        end keeps the register pairing it had. `end` says which end the document was
+    ///        written from; `into` says which end it is written to, so a B end saved for
+    ///        another patch can land on A without a copy step. A pair document writes both
+    ///        ends and has no destination for `into` to name, so it ignores it.
+    /// @param into 'a' or 'b' for a one-end document's destination; 0 (the default) writes
+    ///        the end the document names.
+    /// @return false and sets `error` for a document this build cannot reproduce exactly, or
+    ///         for an `into` that names no end.
+    bool applyPresetJson(const juce::String& json, juce::String& error, char into = 0);
 
     /// @brief One end as a document of its own (schema version 11): its seventeen Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
-    ///        durations belong to the pair. Importing it writes that end alone.
+    ///        durations belong to the pair. `end` records where it was written from; importing
+    ///        it writes one end alone, chosen at import time.
     juce::String endAsJson(char side) const;
 
     /// @brief Write one end to a file, as endAsJson() builds it.
@@ -435,9 +442,10 @@ public:
 
     /// @brief Write the current pair to a file, or apply a file written by this or another
     ///        build. The file is the document's UTF-8 JSON; reading validates it exactly as
-    ///        applyPresetJson() does. Both are message-thread calls, like the state hooks.
+    ///        applyPresetJson() does, including the chosen destination for a one-end document.
+    ///        Both are message-thread calls, like the state hooks.
     bool savePresetToFile(const juce::File& file, juce::String& error) const;
-    bool loadPresetFromFile(const juce::File& file, juce::String& error);
+    bool loadPresetFromFile(const juce::File& file, juce::String& error, char into = 0);
 
     /// @brief Set one cell of one end's routing.
     ///

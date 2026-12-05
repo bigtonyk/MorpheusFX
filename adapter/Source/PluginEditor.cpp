@@ -281,7 +281,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_exportPreset.onClick = [this] { exportPreset(); };
     addAndMakeVisible(m_exportPreset);
     m_importPreset.setComponentID("importPreset");
-    m_importPreset.setTooltip("Load an A/B pair from a preset file");
+    m_importPreset.setTooltip("Load a pair or one end from a preset file");
     m_importPreset.onClick = [this] { importPreset(); };
     addAndMakeVisible(m_importPreset);
 
@@ -417,6 +417,53 @@ void PluginEditor::exportPresetFile(char side)
         });
 }
 
+void PluginEditor::applyPresetText(const juce::String& text, char into)
+{
+    juce::String error;
+    if (!m_processor.applyPresetJson(text, error, into))
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Preset import failed", error);
+    }
+}
+
+void PluginEditor::importPresetFile(const juce::File& file)
+{
+    // Read and validate first, so a document this build refuses is reported before a menu asks
+    // a question that could not be answered anyway.
+    const juce::String text = file.loadFileAsString();
+    juce::String error;
+    const std::optional<MorphFX::PresetSchema::Preset> preset =
+        MorphFX::PresetSchema::fromJson(text, error);
+    if (!preset.has_value())
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Preset import failed", error);
+        return;
+    }
+
+    if (preset->scope == MorphFX::PresetSchema::Scope::pair)
+    {
+        applyPresetText(text, 0);
+        return;
+    }
+
+    // A one-end document names the side it was saved from, not the side it belongs on: a B end
+    // saved for another patch is often wanted on A. The importer chooses, so both are offered.
+    juce::PopupMenu menu;
+    menu.addItem(1, "Into End A");
+    menu.addItem(2, "Into End B");
+    const juce::Component::SafePointer<PluginEditor> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&m_importPreset),
+                       [safe, text](int result) {
+                           if (safe == nullptr || result == 0)
+                           {
+                               return;
+                           }
+                           safe->applyPresetText(text, result == 1 ? 'a' : 'b');
+                       });
+}
+
 void PluginEditor::importPreset()
 {
     m_presetChooser = std::make_unique<juce::FileChooser>(
@@ -432,12 +479,7 @@ void PluginEditor::importPreset()
                 return;
             }
 
-            juce::String error;
-            if (!safe->m_processor.loadPresetFromFile(file, error))
-            {
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                                                       "Preset import failed", error);
-            }
+            safe->importPresetFile(file);
         });
 }
 

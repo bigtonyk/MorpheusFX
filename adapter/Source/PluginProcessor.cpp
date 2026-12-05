@@ -2576,8 +2576,14 @@ juce::String PluginProcessor::presetAsJson() const
     return MorphFX::PresetSchema::toJson(preset);
 }
 
-bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& error)
+bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& error, char into)
 {
+    if (into != 0 && sideIndex(into) < 0)
+    {
+        error = "no end " + juce::String(into);
+        return false;
+    }
+
     // Parse and validate before touching anything: a document with one bad value must leave
     // the pair as it was rather than half-imported.
     const std::optional<MorphFX::PresetSchema::Preset> preset =
@@ -2592,16 +2598,19 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // axis and the other end are left exactly as they were.
     if (preset->scope != MorphFX::PresetSchema::Scope::pair)
     {
-        const bool isA = preset->scope == MorphFX::PresetSchema::Scope::a;
+        const bool savedA = preset->scope == MorphFX::PresetSchema::Scope::a;
+        // The document says which end it was written from; the importer says which end it goes
+        // to. With no destination the two agree, which is what a caller that never chose gets.
+        const bool writtenA = into == 0 ? savedA : into == 'a';
         EndSnapshot snapshot;
-        snapshot.classic = isA ? preset->a : preset->b;
-        snapshot.modern = isA ? preset->modernA : preset->modernB;
-        snapshot.matrix = isA ? preset->matrixA : preset->matrixB;
-        snapshot.modules = isA ? preset->modulesA : preset->modulesB;
-        applyEnd(isA ? 'a' : 'b', snapshot);
+        snapshot.classic = savedA ? preset->a : preset->b;
+        snapshot.modern = savedA ? preset->modernA : preset->modernB;
+        snapshot.matrix = savedA ? preset->matrixA : preset->matrixB;
+        snapshot.modules = savedA ? preset->modulesA : preset->modulesB;
+        applyEnd(writtenA ? 'a' : 'b', snapshot);
         // applyEnd clears the provenance a copy clears, and an import is not a copy: the delays
         // are the document's, so a later tempo change must not re-resolve them.
-        m_importedEnd[isA ? 0 : 1] = true;
+        m_importedEnd[writtenA ? 0 : 1] = true;
         return true;
     }
 
@@ -2728,14 +2737,14 @@ bool PluginProcessor::savePresetToFile(const juce::File& file, juce::String& err
     return true;
 }
 
-bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& error)
+bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& error, char into)
 {
     if (!file.existsAsFile())
     {
         error = "no file at " + file.getFullPathName();
         return false;
     }
-    return applyPresetJson(file.loadFileAsString(), error);
+    return applyPresetJson(file.loadFileAsString(), error, into);
 }
 
 void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)

@@ -59,6 +59,11 @@ private:
     /// The chosen shape: 'a' or 'b' for one end, 0 for the pair.
     void exportPresetFile(char side);
     void importPreset();
+    /// @brief Apply a chosen file: a pair lands whole, and a one-end document asks which end
+    ///        to write, because `end` records where it was saved rather than where it goes.
+    void importPresetFile(const juce::File& file);
+    /// @brief Apply a document, reporting a refusal with the validator's own message.
+    void applyPresetText(const juce::String& text, char into);
 
     /// @brief Copy one end's whole setting onto the other, then redraw the surfaces that are
     ///        drawn from program data rather than from a parameter.
