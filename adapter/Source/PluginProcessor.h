@@ -732,6 +732,12 @@ private:
     enum class ProgramGlide { none, start, cancel };
     std::atomic<ProgramGlide> m_programGlide{ProgramGlide::none};
 
+    /// Whether a block has rendered. A selection made before that is the patch the instance
+    /// starts with - there is no sound to glide from - so the first block lands the row
+    /// instead of sweeping in from the default pair. The end of a rendered block sets it, and
+    /// nothing clears it: a host that re-prepares has still played, so later selections glide.
+    std::atomic<bool> m_hasPlayed{false};
+
     /// The user bank. Fixed storage, like the program table it sits beside: a store on the
     /// message thread and a read from a block must not race on a reallocation.
     std::array<Register, kNumRegisters> m_registers{};

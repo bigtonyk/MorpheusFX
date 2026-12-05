@@ -348,4 +348,9 @@ passes. A second change half way through, to Cycloid's 100 ms, is measured by an
 change arriving at 188 ms - a restart from Slapback's 120 reads 114 - and by one after the new
 Duration at 100 ms. Removing the start from `processBlock()` reads 120 there and fails that
 line; every other suite is unchanged, and a host reset cancels a glide, which is what keeps the
-existing program measurements at their rows.
+existing program measurements at their rows. A selection made before the first block has run
+is the patch the instance starts with, not a move from the default pair: the adapter latches
+that a block has played and begins a glide only after one, so the first block lands the row.
+`HostCheck` prepares an instance, selects Slapback before processing anything and puts an
+impulse 50 ms in: at Position 1 the echo follows the B end's own line, so it reads Slapback's
+240 ms - a glide from Init's 500 reads 287 - and removing the latch fails that line alone.

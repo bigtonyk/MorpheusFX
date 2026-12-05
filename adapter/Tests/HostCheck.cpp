@@ -1449,6 +1449,55 @@ int main(int argc, char** argv)
                 retargetLandedMs = echoArrivalMs(afterChange, kAfterFrame, 30.0, 200.0);
             }
 
+            // A selection made before any block has run is the patch the instance starts
+            // with, not a move from the default pair. The probe sits at Position 1, where the
+            // echo follows the B end's own line: Init's 500 ms is what a glide would set out
+            // from, and an impulse 50 ms in must already find Slapback's 240.
+            bool freshLands = false;
+            {
+                juce::String freshError;
+                if (auto fresh = instantiate(formats, bundle, freshError))
+                {
+                    fresh->enableAllBuses();
+                    fresh->prepareToPlay(kSampleRate, kBlockSize);
+                    prepareWetPatch(*fresh);
+                    setGlobalParameter(*fresh, "9", "Morph Position",
+                                       MorphFX::ParameterId::MorphPosition, 1.0f);
+                    setGlobalParameter(*fresh, "11", "Morph Duration",
+                                       MorphFX::ParameterId::MorphDurationMs, 400.0f);
+                    setGlobalParameter(*fresh, "12", "Morph Beats",
+                                       MorphFX::ParameterId::MorphDurationBeats, 0.0f);
+                    fresh->setCurrentProgram(1);  // nothing has played: this lands
+                    for (const char side : {'a', 'b'})
+                    {
+                        setSideParameter(*fresh, side, MorphFX::ParameterId::FeedbackA,
+                                         0.0f);
+                        setSideParameter(*fresh, side, MorphFX::ParameterId::FeedbackB,
+                                         0.0f);
+                        setSideParameter(*fresh, side,
+                                         MorphFX::ParameterId::CrossFeedback, 0.0f);
+                    }
+
+                    constexpr int kFirstImpulse = 48 * 50;  // past the 20 ms smoothing
+                    juce::AudioBuffer<float> firstBlock(2, 48 * 550);
+                    firstBlock.clear();
+                    addImpulse(firstBlock, kFirstImpulse);
+                    processAll(*fresh, firstBlock);
+                    const double firstMs =
+                        echoArrivalMs(firstBlock, kFirstImpulse, 30.0, 400.0);
+                    freshLands = std::abs(firstMs - 240.0) <= 15.0;
+                    std::printf("program first block: a selection before audio echoes at"
+                                " %.1f ms (want 240; a glide from Init's 500 would read"
+                                " ~283)%s\n",
+                                firstMs, freshLands ? "" : " MISMATCH");
+                }
+                else
+                {
+                    std::printf("program first block: an instance failed to load: %s\n",
+                                freshError.toRawUTF8());
+                }
+            }
+
             const bool startedAt400 = std::abs(beforeMs - 400.0) <= 15.0;
             const bool travelled = duringMs > 150.0 && duringMs < 300.0 &&
                                    duringMs > afterMs + 40.0;
@@ -1458,7 +1507,8 @@ int main(int argc, char** argv)
             const bool retargetsFromReach = retargetMs > 145.0 && retargetMs < 210.0;
             const bool retargetLands = std::abs(retargetLandedMs - 100.0) <= 15.0;
             programGlides = startedAt400 && travelled && landed && shortLands &&
-                            longDurationArrival && retargetsFromReach && retargetLands;
+                            longDurationArrival && retargetsFromReach && retargetLands &&
+                            freshLands;
             std::printf("program glide: before %.1f ms (want 400), during %.1f ms (want ~240,"
                         " a step would be 120), after %.1f ms (want 120)%s\n",
                         beforeMs, duringMs, afterMs, programGlides ? "" : " MISMATCH");

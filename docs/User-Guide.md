@@ -121,6 +121,8 @@ replaces both ends at once - and it is heard over the morph **Duration** rather 
 the pair glides from the sound that was playing to the row's, with the curve and the curve
 family shaping the way, while Position keeps its value and goes on choosing between the new
 row's two ends. Changing program again mid-glide retargets from where the sound has reached.
+A selection made before any audio has played - what a host does when it loads a project - lands
+at once instead: there is no sound of the old pair to glide from.
 
 The sixteen preset rows are provisional: their values are the sheet's name-derived working
 seeds, not a dump from a Vortex, so they are a starting point to edit rather than a claim

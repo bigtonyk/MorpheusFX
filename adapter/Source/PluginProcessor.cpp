@@ -1347,7 +1347,8 @@ void PluginProcessor::setCurrentProgram(int index)
 
     // A program change is heard over the morph Duration rather than as a step (3.2). The
     // block that follows takes the pair that is playing as the glide's source before it folds
-    // this row into the configurations; a host that never runs a block hears nothing anyway.
+    // this row into the configurations; before any block has played there is no pair to glide
+    // from, so the first block lands this row instead.
     m_programGlide.store(ProgramGlide::start, std::memory_order_relaxed);
 
     // A program is written into the parameters, the same values automation writes, so
@@ -2404,9 +2405,16 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 
     // The glide a program change asked for begins here, before the new row is folded in: the
     // controller still holds the pair that was playing, which is what the glide starts from.
+    // A selection made before anything has played is the patch the instance starts with, not
+    // a move: there is no sound to glide from, so it lands on this block instead.
     switch (m_programGlide.exchange(ProgramGlide::none, std::memory_order_relaxed))
     {
-    case ProgramGlide::start: m_morph.beginPairGlide(renderEngine()); break;
+    case ProgramGlide::start:
+        if (m_hasPlayed.load(std::memory_order_relaxed))
+        {
+            m_morph.beginPairGlide(renderEngine());
+        }
+        break;
     case ProgramGlide::cancel: m_morph.cancelPairGlide(); break;
     case ProgramGlide::none: break;
     }
@@ -2544,6 +2552,9 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
             }
         }
     }
+
+    // From here a program change has a pair to move from.
+    m_hasPlayed.store(true, std::memory_order_relaxed);
 }
 
 PluginProcessor::OutputPeak PluginProcessor::takeOutputPeak()
