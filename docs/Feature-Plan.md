@@ -306,3 +306,5 @@ carries the value it would replace, and stands only while the parameter still re
 while the parameter still reads 0, and a host's 0.375 surviving the settle - and each fails on
 its own revert. The beat length keeps its shape: 0 is the millisecond duration, so a mode id
 would say what 0 already says, with a state in which the mode says beats and the length is 0.
+A preset carries it from schema version 10, so a pair's musical duration exports and imports
+with the pair; the tempo it resolves at is the session's and stays out of the document.

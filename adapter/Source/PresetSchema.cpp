@@ -97,6 +97,9 @@ juce::String toJson(const Preset& preset)
     morph->setProperty("durationMs", static_cast<double>(preset.durationMs));
     // A whole family value, because a family is a choice and not a fraction of one.
     morph->setProperty("curveFamily", preset.curveFamily);
+    // The beat length beside the millisecond duration, because a glide obeys the milliseconds
+    // only when the count is 0 or the session has no tempo to resolve it against (version 10).
+    morph->setProperty("beats", static_cast<double>(preset.beats));
     root->setProperty("morph", juce::var(morph));
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
@@ -274,6 +277,17 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                     " is not a curve family";
             return std::nullopt;
         }
+    }
+
+    // The beat length is the second way of saying how long a glide takes (version 10). A
+    // document older than it carried milliseconds alone, which is what a count of 0 means, so
+    // the default is that glide rather than a guess; a current document states the count, and a
+    // value outside the control's range is refused like every other.
+    if (version >= kBeatsVersion &&
+        !readRanged(morph, "beats", "morph.beats", ParameterId::MorphDurationBeats, preset.beats,
+                    error))
+    {
+        return std::nullopt;
     }
 
     const juce::var parameters = document.getProperty("parameters", {});

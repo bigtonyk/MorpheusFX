@@ -2544,6 +2544,10 @@ juce::String PluginProcessor::presetAsJson() const
     preset.position = m_positionValue->load(std::memory_order_relaxed);
     preset.curve = m_curveValue->load(std::memory_order_relaxed);
     preset.durationMs = m_durationValue->load(std::memory_order_relaxed);
+    preset.beats = m_durationBeatsValue->load(std::memory_order_relaxed);
+    // The beat length is the pair's other duration, and a preset is the pair (schema version
+    // 10), so it travels beside the milliseconds instead of staying with the project.
+
     // The curve family is a morph control like the curve, and the shape it names is part of the
     // sound a preset describes (schema version 8). The document gets the family the engine
     // plays - the choice, not a fractional automation value - so a file reopens as it exported.
@@ -2614,13 +2618,15 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     }
 
     // The family is written with the curve it refines, including for a document that predates
-    // it: such a document is Power, which is what its build played.
-    const std::array<MorphFX::ParameterId, 4> morphIds{
+    // it: such a document is Power, which is what its build played. The beat length comes with
+    // the millisecond duration it stands in for; a document that predates it says 0 there.
+    const std::array<MorphFX::ParameterId, 5> morphIds{
         MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
-        MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs};
-    const std::array<float, 4> morphValues{preset->position, preset->curve,
+        MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs,
+        MorphFX::ParameterId::MorphDurationBeats};
+    const std::array<float, 5> morphValues{preset->position, preset->curve,
                                            static_cast<float>(preset->curveFamily),
-                                           preset->durationMs};
+                                           preset->durationMs, preset->beats};
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {
         if (auto* parameter = m_state.getParameter(parameterId(morphIds[i])))

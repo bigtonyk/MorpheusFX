@@ -160,8 +160,9 @@ int main()
     const juce::var exportedMorph = exported.getProperty("morph", {});
     check(exportedMorph.isObject() && !exportedMorph.getProperty("position", {}).isVoid() &&
               !exportedMorph.getProperty("curve", {}).isVoid() &&
-              !exportedMorph.getProperty("durationMs", {}).isVoid(),
-          "the three morph controls are in the document");
+              !exportedMorph.getProperty("durationMs", {}).isVoid() &&
+              !exportedMorph.getProperty("beats", {}).isVoid(),
+          "the morph's numbers are in the document, both durations among them");
     check(exportedMorph.getProperty("curveFamily", {}).isInt() &&
               static_cast<int>(numberProperty(exportedMorph, "curveFamily")) == 0,
           "the document names the curve family, Power by default");
@@ -250,6 +251,68 @@ int main()
               "a version-8 document without a curve family is refused by name");
 
         writeMorph(processor, MorphFX::ParameterId::MorphCurveType, 0.0f);
+    }
+
+    // The beat length (schema version 10). A musical duration is the pair's, not the project's,
+    // so a preset carries it beside the milliseconds; and a glide obeys the milliseconds when
+    // the count is 0, which is what a document written before the control means.
+    {
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 4.0f);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 900.0f);
+        const float storedBeats = morphValue(processor, MorphFX::ParameterId::MorphDurationBeats);
+        const float storedMs = morphValue(processor, MorphFX::ParameterId::MorphDurationMs);
+        const juce::String beatsText = processor.presetAsJson();
+        const juce::var beatsDocument = documentFrom(beatsText);
+        const juce::var beatsMorph = beatsDocument.getProperty("morph", {});
+        check(!beatsMorph.getProperty("beats", {}).isVoid() &&
+                  sameValue(static_cast<float>(numberProperty(beatsMorph, "beats")),
+                            storedBeats) &&
+                  sameValue(static_cast<float>(numberProperty(beatsMorph, "durationMs")),
+                            storedMs),
+              "a pair with a beat length writes it beside the millisecond duration");
+
+        // Round trip: both durations come back, not only the one the pair names.
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 250.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(beatsText, reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationBeats),
+                            storedBeats) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationMs),
+                            storedMs),
+              "the beat length round trips through the document");
+
+        // A document written before the field is a millisecond glide: 0 is the count it had.
+        juce::var older = documentFrom(beatsText);
+        older.getDynamicObject()->setProperty("version", MorphFX::PresetSchema::kBeatsVersion - 1);
+        older.getProperty("morph", {}).getDynamicObject()->removeProperty(
+            juce::Identifier("beats"));
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 3.0f);
+        juce::String olderReason;
+        check(processor.applyPresetJson(textOf(older), olderReason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationBeats),
+                            0.0f) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationMs),
+                            storedMs),
+              "a version-9 document loads with the millisecond duration");
+
+        // From version 10 the field is required, like every other value in the morph block.
+        juce::var missing = documentFrom(beatsText);
+        missing.getProperty("morph", {}).getDynamicObject()->removeProperty(
+            juce::Identifier("beats"));
+        check(!processor.applyPresetJson(textOf(missing), olderReason) &&
+                  olderReason.contains("beats"),
+              "a version-10 document without a beat length is refused by name");
+
+        // Past the control's range there is no value to reopen, so it is refused, not clamped.
+        juce::var tooMany = documentFrom(beatsText);
+        tooMany.getProperty("morph", {}).getDynamicObject()->setProperty("beats", 64.0);
+        check(!processor.applyPresetJson(textOf(tooMany), olderReason) &&
+                  olderReason.contains("beats"),
+              "a beat length past the control's range is refused");
+
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 800.0f);
     }
 
     // The Modern ids (schema version 2): both ends' damping is part of the document. Without

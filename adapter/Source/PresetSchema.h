@@ -8,10 +8,11 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 9.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 10.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
-/// and the four morph controls, in engine units. It is not host state and not the user bank:
+/// and the morph's five values (position, curve, family, and the duration in milliseconds and
+/// in beats), in engine units. It is not host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
@@ -19,7 +20,8 @@
 /// Each version adds to the same document: version 2 the two feedback-damping ids, version 3
 /// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
 /// version 6 the reverb's four ids, version 7 the shifter's two, version 8 the morph curve
-/// family. An older document is still read, and its faithful translation is the ids and
+/// family, version 9 the module set per end, version 10 the morph's beat length. An older
+/// document is still read, and its faithful translation is the ids and
 /// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
 /// - because that is the sound the document described. The bump is deliberate: an older reader
@@ -28,7 +30,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 9;
+inline constexpr int kVersion = 10;
 /// The version that added the module set per end (S12a). Earlier documents carried no sets, and
 /// an engine with every module is the graph they described.
 inline constexpr int kModulesVersion = 9;
@@ -39,6 +41,10 @@ inline constexpr int kMatrixVersion = 4;
 /// they were written by a build whose only curve was the power law, and Power is what they
 /// translate to.
 inline constexpr int kCurveFamilyVersion = 8;
+/// The version that added the morph's beat length. Earlier documents carried the millisecond
+/// duration alone, and a glide was that duration - which is exactly what a beat length of 0
+/// means, so 0 is what they translate to.
+inline constexpr int kBeatsVersion = 10;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.
@@ -53,6 +59,10 @@ struct Preset
     float position{};
     float curve{};
     float durationMs{};
+    /// The morph's duration in beats, 0 for the millisecond one (schema version 10). The count
+    /// is the pair's musical duration; the tempo it resolves against belongs to the session, so
+    /// a document stores the count and keeps durationMs for the glide a tempo-less one plays.
+    float beats{};
     /// The family the morph plays through: 0 power, 1 smooth (schema version 8). A choice
     /// rather than a fraction, and the value the engine's control resolves to, so a document
     /// reopens as the shape it exported rather than as a rounding of the host's automation.
@@ -82,7 +92,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 9, translating what a version predates to its default.
+/// Accepts versions 1 to 10, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside
