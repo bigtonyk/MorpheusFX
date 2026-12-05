@@ -341,6 +341,11 @@ because those are explicit writes rather than a program change. `HostCheck` meas
 impulse's echo through the hosted binary: a wet 400 ms repeat at the A end before selecting
 Slapback, whose A delay is 120 ms and whose row carries no morph rates, reads 402 ms before the
 change, 239 ms in a 400 ms glide and 119 ms once it has landed - a step would read 120 in the
-middle measurement. Removing the start from `processBlock()` reads 120 there and fails that
+middle measurement. The same impulse with a 100 ms Duration has landed at 119 ms and with 800
+ms reads 300, so the Duration sets the length and not just the fact of a glide: a glide that
+took half the Duration reads 239 at 800 and fails that line while the 400 ms measurement still
+passes. A second change half way through, to Cycloid's 100 ms, is measured by an impulse at the
+change arriving at 188 ms - a restart from Slapback's 120 reads 114 - and by one after the new
+Duration at 100 ms. Removing the start from `processBlock()` reads 120 there and fails that
 line; every other suite is unchanged, and a host reset cancels a glide, which is what keeps the
 existing program measurements at their rows.

@@ -1225,10 +1225,13 @@ int main(int argc, char** argv)
 
     // A program change is heard over the morph Duration (3.2), not as a step: the pair glides
     // from the sound that was playing to the row's. The patch is a wet repeat at the A end of a
-    // fresh instance with no feedback or modulation, so an impulse's echo is the delay time
-    // itself - 400 ms before the change, and about 200 after 200 ms of a 400 ms glide, because
-    // the delay is still on its way to Slapback's 120. A jump would put the echo at 120 at
-    // once, and an impulse after the glide must find 120.
+    // fresh instance with no feedback or modulation, so an impulse's echo measures the delay in
+    // force: 400 ms before the change, about 240 after, because a delay that is still falling
+    // catches the impulse early. The same probe arrives later at 800 ms of Duration and at the
+    // landed 120 at 100, so a glide that took much less than the Duration - or ignored it -
+    // would read the same at every setting and fail. A second change half way through starts
+    // from the reach, not from either end, so an impulse at that change finds the delay then in
+    // force.
     bool programGlides = false;
     {
         juce::String glideError;
@@ -1281,30 +1284,55 @@ int main(int argc, char** argv)
                 return 1000.0 * fromImpulse / kSampleRate;
             };
 
-            gliding->setCurrentProgram(0);
-            for (const char side : {'a', 'b'})
-            {
-                setSide(*gliding, side, MorphFX::ParameterId::Mix, 1.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::ModFxLevel, 1.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::FeedbackA, 0.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::FeedbackB, 0.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
-            }
-            setSide(*gliding, 'a', MorphFX::ParameterId::DelayTimeAMs, 400.0f);
-            setGlobal(*gliding, "9", "Morph Position", MorphFX::ParameterId::MorphPosition,
-                      0.0f);
-            setGlobal(*gliding, "11", "Morph Duration", MorphFX::ParameterId::MorphDurationMs,
-                      400.0f);
-            setGlobal(*gliding, "12", "Morph Beats", MorphFX::ParameterId::MorphDurationBeats,
-                      0.0f);
+            // A clean wet echo at the A end, so an impulse's arrival measures the delay in
+            // force: the morph Duration then decides how long a program change takes. Selecting
+            // Init arms a glide of its own, so reset() abandons it and clears the lines: every
+            // scenario below starts from this patch and not from a pair on its way in.
+            const auto prepareGlider = [&](juce::AudioPluginInstance& host, float delayAMs,
+                                           float durationMs) {
+                host.setCurrentProgram(0);
+                for (const char side : {'a', 'b'})
+                {
+                    setSide(host, side, MorphFX::ParameterId::Mix, 1.0f);
+                    setSide(host, side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
+                    setSide(host, side, MorphFX::ParameterId::ModFxLevel, 1.0f);
+                    setSide(host, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                    setSide(host, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                    setSide(host, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+                    setSide(host, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
+                    setSide(host, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+                }
+                setSide(host, 'a', MorphFX::ParameterId::DelayTimeAMs, delayAMs);
+                setGlobal(host, "9", "Morph Position", MorphFX::ParameterId::MorphPosition,
+                          0.0f);
+                setGlobal(host, "11", "Morph Duration",
+                          MorphFX::ParameterId::MorphDurationMs, durationMs);
+                setGlobal(host, "12", "Morph Beats",
+                          MorphFX::ParameterId::MorphDurationBeats, 0.0f);
 
-            // A silent pair of blocks folds the patch into the controller before the change.
-            juce::AudioBuffer<float> settle(2, 2 * kBlockSize);
-            settle.clear();
-            processAll(*gliding, settle);
+                // A silent pair of blocks folds the patch into the controller before the
+                // change; reset then starts the measurement from a still engine.
+                juce::AudioBuffer<float> settle(2, 2 * kBlockSize);
+                settle.clear();
+                processAll(host, settle);
+                host.reset();
+            };
+            const auto freshGlider = [&](float delayAMs, float durationMs) {
+                juce::String instanceError;
+                std::unique_ptr<juce::AudioPluginInstance> instance =
+                    instantiate(formats, bundle, instanceError);
+                if (instance == nullptr)
+                {
+                    std::printf("program glide: an instance failed to load: %s\n",
+                                instanceError.toRawUTF8());
+                    return instance;
+                }
+                instance->enableAllBuses();
+                instance->prepareToPlay(kSampleRate, kBlockSize);
+                prepareGlider(*instance, delayAMs, durationMs);
+                return instance;
+            };
+            prepareGlider(*gliding, 400.0f, 400.0f);
 
             constexpr int kLead = 4800;  // 100 ms, past the delay's smoothing
             const auto impulseAt = [](juce::AudioBuffer<float>& audio, int frame) {
@@ -1321,23 +1349,105 @@ int main(int argc, char** argv)
             const double beforeMs = echoMs(before, kLead, 30.0, 600.0);
 
             gliding->setCurrentProgram(1);  // Slapback: A delay 120 ms, wet, no morph rates
+            // The row brings its own feedback; zeroed again so a repeat of the first echo
+            // cannot land in a later probe's window.
+            for (const char side : {'a', 'b'})
+            {
+                setSide(*gliding, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+            }
             constexpr int kLandedFrame = 48 * 900;  // an impulse after the glide has landed
             juce::AudioBuffer<float> glide(2, kLandedFrame + 48 * 300);
             glide.clear();
             impulseAt(glide, 0);
             impulseAt(glide, kLandedFrame);
             processAll(*gliding, glide);
-            const double duringMs = echoMs(glide, 0, 30.0, 800.0);
+            const double duringMs = echoMs(glide, 0, 30.0, 320.0);
             const double afterMs = echoMs(glide, kLandedFrame, 30.0, 300.0);
+
+            // The same impulse at the change, with the Duration halved and doubled. The fall
+            // holds the impulse 400 / (1 + 280 / Duration) ms - 296 at 800 - so a glide that
+            // took much less than the set Duration lands the impulse early even though the
+            // reading still grows with the setting; 100 has landed by 120.
+            const auto glideArrival = [&](float durationMs) {
+                double arrivalMs = 0.0;
+                if (auto instance = freshGlider(400.0f, durationMs))
+                {
+                    instance->setCurrentProgram(1);  // Slapback: A delay 120 ms
+                    for (const char side : {'a', 'b'})
+                    {
+                        setSide(*instance, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                        setSide(*instance, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                        setSide(*instance, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+                    }
+                    juce::AudioBuffer<float> run(2, 48 * 700);
+                    run.clear();
+                    impulseAt(run, 0);
+                    processAll(*instance, run);
+                    arrivalMs = echoMs(run, 0, 30.0, 600.0);
+                }
+                return arrivalMs;
+            };
+            const double shortMs = glideArrival(100.0f);
+            const double longMs = glideArrival(800.0f);
+
+            // A second program change half way through starts the new glide from where the
+            // sound has reached, not from the pair the first glide left (Slapback's 120) and
+            // not from where it set out (400). Cycloid's A end is 100 ms, so an impulse at the
+            // change finds the reach, and one after the new Duration finds the new target.
+            double retargetMs = 0.0;
+            double retargetLandedMs = 0.0;
+            if (auto retargeting = freshGlider(400.0f, 400.0f))
+            {
+                retargeting->setCurrentProgram(1);
+                juce::AudioBuffer<float> firstHalf(2, 48 * 200);
+                firstHalf.clear();
+                processAll(*retargeting, firstHalf);
+
+                retargeting->setCurrentProgram(15);  // Cycloid: A delay 100 ms
+                for (const char side : {'a', 'b'})
+                {
+                    setSide(*retargeting, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                    setSide(*retargeting, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                    setSide(*retargeting, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+                    setSide(*retargeting, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
+                    setSide(*retargeting, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+                }
+                juce::AudioBuffer<float> atChange(2, 48 * 300);
+                atChange.clear();
+                impulseAt(atChange, 0);
+                processAll(*retargeting, atChange);
+                retargetMs = echoMs(atChange, 0, 30.0, 400.0);
+
+                constexpr int kAfterFrame = 48 * 450;
+                juce::AudioBuffer<float> afterChange(2, kAfterFrame + 48 * 200);
+                afterChange.clear();
+                impulseAt(afterChange, kAfterFrame);
+                processAll(*retargeting, afterChange);
+                retargetLandedMs = echoMs(afterChange, kAfterFrame, 30.0, 200.0);
+            }
 
             const bool startedAt400 = std::abs(beforeMs - 400.0) <= 15.0;
             const bool travelled = duringMs > 150.0 && duringMs < 300.0 &&
                                    duringMs > afterMs + 40.0;
             const bool landed = std::abs(afterMs - 120.0) <= 15.0;
-            programGlides = startedAt400 && travelled && landed;
-            std::printf("program glide: before %.1f ms (want 400), during %.1f ms (want ~200,"
+            const bool shortLands = std::abs(shortMs - 120.0) <= 15.0;
+            const bool longDurationArrival = std::abs(longMs - 296.0) <= 30.0;
+            const bool retargetsFromReach = retargetMs > 145.0 && retargetMs < 210.0;
+            const bool retargetLands = std::abs(retargetLandedMs - 100.0) <= 15.0;
+            programGlides = startedAt400 && travelled && landed && shortLands &&
+                            longDurationArrival && retargetsFromReach && retargetLands;
+            std::printf("program glide: before %.1f ms (want 400), during %.1f ms (want ~240,"
                         " a step would be 120), after %.1f ms (want 120)%s\n",
                         beforeMs, duringMs, afterMs, programGlides ? "" : " MISMATCH");
+            std::printf("program glide duration: the same impulse arrives at %.1f ms for a"
+                        " 100 ms Duration (want 120) and %.1f ms for 800 (want ~296)%s\n",
+                        shortMs, longMs, shortLands && longDurationArrival ? "" : " MISMATCH");
+            std::printf("program glide retarget: %.1f ms at the change (want ~185, a restart"
+                        " would be ~115), %.1f ms after (want 100)%s\n",
+                        retargetMs, retargetLandedMs,
+                        retargetsFromReach && retargetLands ? "" : " MISMATCH");
         }
         else
         {
