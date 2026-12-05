@@ -10,8 +10,10 @@ and deployment, and verify JUCE/VST3 licensing. This records what was checked on
 `docs/Phase-4-Completion-Report.md` is the gate record. The checks pass at this tree:
 `MorphFXProgramCheck` 95, `MorphFXPresetCheck` 112, `MorphFXRegisterCheck` 109, `DelayTest`
 145, and `MorphFXHostCheck` exits 0 with `parameters: 66`, `state: 3095 bytes` and all 22
-`RESULT` fields ok. The report asks for approval; this instruction is read as approval to
-begin the preflight, not as approval of an ABI shape or of a HaloLoop change.
+`RESULT` fields ok. Those are the gate's own figures at `2280924`; the tree has since grown to
+69 parameters and a 3208-byte state (section 2). The report asks for approval; this
+instruction is read as approval to begin the preflight, not as approval of an ABI shape or of
+a HaloLoop change.
 
 ## 2. What the tree already provides
 
@@ -20,9 +22,9 @@ begin the preflight, not as approval of an ABI shape or of a HaloLoop change.
   `MorphFXHostCheck` loads the built VST3 the way a host does; the other checks link the
   processor sources directly. `MorphFXStandaloneCheck` drives the application's player path
   (`Phase-5-Standalone-Check.md`), but no check draws its window or opens a device.
-- **Parameters and state.** 66 host parameters and preset schema version 9
-  (`PresetSchema.h`). The host check reports the same 66 parameters and 3095-byte state the
-  completion report records.
+- **Parameters and state.** 69 host parameters (66 at the gate) and preset schema version 10
+  (`PresetSchema.h`), which adds the morph's beat length beside its millisecond duration. The
+  host check reports those 69 parameters and a 3208-byte state.
 - **Buses.** `isBusesLayoutSupported()` accepts mono or stereo and requires the input set to
   match the output set. No sidechain or multi-output layout is claimed.
 - **MIDI.** The plugin declares `NEEDS_MIDI_INPUT FALSE`, and `acceptsMidi()` and
@@ -161,10 +163,10 @@ repository or the relevant files, plus permission to inspect them.**
 
 ## 5. What this preflight settles
 
-- The VST3 and standalone both build, and 66 parameters, schema 9 and mono/stereo buses already
-  exist. Phase 5 task 1 is therefore not greenfield for parameters, automation and state, but
-  it is not closed either: MIDI is declared off, the standalone's window and device are
-  unexercised (`Phase-5-Standalone-Check.md` covers its player path), and the only DAW
+- The VST3 and standalone both build, and 69 parameters, schema 10 and mono/stereo buses
+  already exist. Phase 5 task 1 is therefore not greenfield for parameters, automation and
+  state, but it is not closed either: MIDI is declared off, the standalone's window and device
+  are unexercised (`Phase-5-Standalone-Check.md` covers its player path), and the only DAW
   verification on record is Phase 2's REAPER run, which predates the Phase 4 surface.
 - The host-free half of task 11 is built: `MorphFXRenderCheck` renders one fixed state
   through the built VST3 and measures another renderer's file against a stated tolerance

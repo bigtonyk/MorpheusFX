@@ -8,7 +8,9 @@ tolerance a candidate is measured against. It assumes nothing about HaloLoop's c
 buffers, block size, effect chain or interop, and it changes no engine or adapter code.
 
 Recorded 2026-12-03 on the tree at `f618ff2` with this check added, on the same Debug build as
-the other checks.
+the other checks. The state document has since moved to schema version 10, which adds
+`morph.beats`; the state's glide is the same in that document, since a beat count of 0 is the
+millisecond duration.
 
 ## 1. What was added
 
@@ -18,7 +20,7 @@ writes three files:
 
 | File | What it is |
 | --- | --- |
-| `morphfx-render-state.json` | the state, as a preset document (schema 9) |
+| `morphfx-render-state.json` | the state, as a preset document (schema 10, beats included) |
 | `morphfx-render-input.wav` | the input, float32, 48 kHz, stereo |
 | `morphfx-render-vst3.wav` | the reference output, the same format |
 
@@ -93,9 +95,12 @@ leaves the tap, the reverb and the shifter out of the signal path and the latenc
 
 The state engages both delay lines, self and cross feedback, the shared filter, the envelope
 aimed at the cutoff, both LFOs, and a morph between two different ends. The document also
-carries the matrix and the module sets, so a candidate needs nothing but the file. The adapter's
-project state also carries the user register bank and the program index; neither reaches the
-signal path for a pair that comes from no slot, so neither is part of this render.
+carries the matrix, the module sets and the morph's beat length, so a candidate needs nothing
+but the file. `morph.beats` is 0, the count that means the milliseconds, so the glide here is
+the 500 ms `morph.durationMs`; a candidate reading a version-9 document for this state gets the
+same glide, because that is what 0 translates to. The adapter's project state also carries the
+user register bank and the program index; neither reaches the signal path for a pair that comes
+from no slot, so neither is part of this render.
 
 ## 5. The tolerance
 
