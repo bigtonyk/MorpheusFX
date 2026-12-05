@@ -416,8 +416,22 @@ public:
     ///        the register pairing is cleared; the bank, the program index and the state are
     ///        otherwise untouched. The two ends now hold an imported pair, so a later tempo
     ///        change does not re-resolve their delays from the program row that was playing.
+    ///
+    ///        A one-end document (schema version 11) is applied to the end it names and only
+    ///        that end: its values, routing and module set are written through the copy path,
+    ///        while the other end, the position and the morph timing keep what they held, and
+    ///        the other end keeps the register pairing it had.
     /// @return false and sets `error` for a document this build cannot reproduce exactly.
     bool applyPresetJson(const juce::String& json, juce::String& error);
+
+    /// @brief One end as a document of its own (schema version 11): its seventeen Classic
+    ///        values, its thirteen Modern values, its routing and its module set, under
+    ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
+    ///        durations belong to the pair. Importing it writes that end alone.
+    juce::String endAsJson(char side) const;
+
+    /// @brief Write one end to a file, as endAsJson() builds it.
+    bool saveEndToFile(const juce::File& file, char side, juce::String& error) const;
 
     /// @brief Write the current pair to a file, or apply a file written by this or another
     ///        build. The file is the document's UTF-8 JSON; reading validates it exactly as

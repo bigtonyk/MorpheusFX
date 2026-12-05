@@ -167,8 +167,9 @@ into the slot removes the note.
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
 the whole pair, including the Modern controls, the matrix cells and both of the morph's
 durations - the milliseconds and the beat length - and it carries a version so older files still
-load. The format is documented in the source download, in
-`docs/Preset-Schema.md`.
+load. **Export** can also write one end on its own; importing that file replaces only that end,
+so the other end, the position and the two durations stay as they were. The format is documented
+in the source download, in `docs/Preset-Schema.md`.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.
 

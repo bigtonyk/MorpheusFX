@@ -2587,6 +2587,24 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         return false;
     }
 
+    // A one-end document is that end's program data and nothing else (version 11). It takes the
+    // copy path, so its routing and module set travel with it and the host is told; the pair's
+    // axis and the other end are left exactly as they were.
+    if (preset->scope != MorphFX::PresetSchema::Scope::pair)
+    {
+        const bool isA = preset->scope == MorphFX::PresetSchema::Scope::a;
+        EndSnapshot snapshot;
+        snapshot.classic = isA ? preset->a : preset->b;
+        snapshot.modern = isA ? preset->modernA : preset->modernB;
+        snapshot.matrix = isA ? preset->matrixA : preset->matrixB;
+        snapshot.modules = isA ? preset->modulesA : preset->modulesB;
+        applyEnd(isA ? 'a' : 'b', snapshot);
+        // applyEnd clears the provenance a copy clears, and an import is not a copy: the delays
+        // are the document's, so a later tempo change must not re-resolve them.
+        m_importedEnd[isA ? 0 : 1] = true;
+        return true;
+    }
+
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
         for (std::size_t side = 0; side < 2; ++side)
@@ -2653,6 +2671,50 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // the host reads is left alone, because the host still needs one.
     clearRegisterPairing();
     m_importedEnd = {true, true};
+    return true;
+}
+
+juce::String PluginProcessor::endAsJson(char side) const
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return {};
+    }
+
+    MorphFX::PresetSchema::Preset preset;
+    preset.scope = which == 0 ? MorphFX::PresetSchema::Scope::a : MorphFX::PresetSchema::Scope::b;
+    const EndSnapshot snapshot = snapshotEnd(side);
+    if (which == 0)
+    {
+        preset.a = snapshot.classic;
+        preset.modernA = snapshot.modern;
+        preset.matrixA = snapshot.matrix;
+        preset.modulesA = snapshot.modules;
+    }
+    else
+    {
+        preset.b = snapshot.classic;
+        preset.modernB = snapshot.modern;
+        preset.matrixB = snapshot.matrix;
+        preset.modulesB = snapshot.modules;
+    }
+    return MorphFX::PresetSchema::toJson(preset);
+}
+
+bool PluginProcessor::saveEndToFile(const juce::File& file, char side, juce::String& error) const
+{
+    const juce::String json = endAsJson(side);
+    if (json.isEmpty())
+    {
+        error = "no end " + juce::String(side);
+        return false;
+    }
+    if (!file.replaceWithText(json))
+    {
+        error = "could not write " + file.getFullPathName();
+        return false;
+    }
     return true;
 }
 

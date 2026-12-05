@@ -147,6 +147,8 @@ int main()
           "the document carries the reader's version");
     check(exported.getProperty("mode", {}).toString() == MorphFX::PresetSchema::kModeClassic,
           "the document names Classic mode");
+    check(exported.getProperty("end", {}).toString() == "pair",
+          "a pair document says it is a pair");
     const juce::var exportedA = sideOf(exported, 'a');
     const juce::var exportedB = sideOf(exported, 'b');
     check(exportedA.isObject() && exportedB.isObject() &&
@@ -313,6 +315,167 @@ int main()
 
         writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 0.0f);
         writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 800.0f);
+    }
+
+    // One end's own document (schema version 11). The axis and the other end are not the end's,
+    // so an end document carries that end alone, and importing it writes that end alone - its
+    // values, its routing and its module set - while the pair keeps its position and timing and
+    // the other end keeps everything, including the register pairing it had.
+    {
+        // The block leaves the pair as it found it, so the translation checks that follow read
+        // the values they wrote rather than this one's.
+        const std::array<float, kValueCount> beforeBlock = snapshot(processor);
+        std::array<float, PluginProcessor::kModernParameterCount> beforeModernA{};
+        std::array<float, PluginProcessor::kModernParameterCount> beforeModernB{};
+        for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+        {
+                        beforeModernA[i] =
+                modernValue(processor, PluginProcessor::kModernParameters[i], 'a');
+            beforeModernB[i] =
+                modernValue(processor, PluginProcessor::kModernParameters[i], 'b');
+        }
+        const float beforePosition = morphValue(processor, MorphFX::ParameterId::MorphPosition);
+        const float beforeCurve = morphValue(processor, MorphFX::ParameterId::MorphCurve);
+        const float beforeDuration =
+            morphValue(processor, MorphFX::ParameterId::MorphDurationMs);
+        const float beforeBeats =
+            morphValue(processor, MorphFX::ParameterId::MorphDurationBeats);
+        const float beforeFamily = morphValue(processor, MorphFX::ParameterId::MorphCurveType);
+
+        // Two ends that differ in every category the document carries: values, routing and set.
+        MorphFX::GraphTopology shortSet;
+        shortSet.add(MorphFX::ModuleType::DelayA);
+        MorphFX::GraphTopology longSet = shortSet;
+        longSet.add(MorphFX::ModuleType::Filter);
+
+        processor.selectRegister('a', 5);
+        processor.selectRegister('b', 6);
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 137.0f);
+        writeProgram(processor, MorphFX::ParameterId::FeedbackB, 'a', 0.10f);
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'b', 411.0f);
+        writeProgram(processor, MorphFX::ParameterId::FeedbackB, 'b', 0.60f);
+        processor.setMatrixCell('a', 0, 2, 45);
+        processor.setMatrixCell('b', 0, 2, -45);
+        processor.setModuleSet('a', shortSet);
+        processor.setModuleSet('b', longSet);
+
+        const float exportedDelay =
+            programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const float exportedFeedback =
+            programValue(processor, MorphFX::ParameterId::FeedbackB, 'a');
+        const juce::String endText = processor.endAsJson('a');
+        const juce::var endDocument = documentFrom(endText);
+        check(endDocument.getProperty("end", {}).toString() == "a" &&
+                  endDocument.getProperty("morph", {}).isVoid(),
+              "an end document names its end and carries no morph block");
+        check(!sideOf(endDocument, 'a').isVoid() && sideOf(endDocument, 'b').isVoid() &&
+                  endDocument.getProperty("modules", {}).getProperty("b", {}).isVoid() &&
+                  endDocument.getProperty("matrix", {}).getProperty("b", {}).isVoid(),
+              "an end document carries that end alone");
+
+        // The pair the end is loaded into: another A, a B that must not move, and a position
+        // and timing that belong to the pair rather than to the end.
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 900.0f);
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'b', 222.0f);
+        processor.setMatrixCell('a', 0, 2, -5);
+        processor.setModuleSet('a', longSet);
+        const float bDelay = programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b');
+        const float bFeedback = programValue(processor, MorphFX::ParameterId::FeedbackB, 'b');
+        writeMorph(processor, MorphFX::ParameterId::MorphPosition, 0.25f);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 700.0f);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 2.0f);
+        const float pairPosition = morphValue(processor, MorphFX::ParameterId::MorphPosition);
+        const float pairDuration = morphValue(processor, MorphFX::ParameterId::MorphDurationMs);
+        const float pairBeats = morphValue(processor, MorphFX::ParameterId::MorphDurationBeats);
+
+        juce::String reason;
+        check(processor.applyPresetJson(endText, reason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            exportedDelay) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::FeedbackB, 'a'),
+                            exportedFeedback),
+              "an end document loads into the end it names");
+        check(sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                        bDelay) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::FeedbackB, 'b'),
+                            bFeedback) &&
+                  processor.getMatrixCell('b', 0, 2) == -45 &&
+                  processor.getMorphController().getTopologyB() == longSet,
+              "the other end keeps its values, routing and set");
+        check(processor.getMatrixCell('a', 0, 2) == 45 &&
+                  processor.getMorphController().getTopologyA() == shortSet,
+              "the loaded end brings its routing and module set");
+        check(sameValue(morphValue(processor, MorphFX::ParameterId::MorphPosition), pairPosition) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationMs),
+                            pairDuration) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::MorphDurationBeats),
+                            pairBeats),
+              "the pair's position and timing are left where they were");
+        check(processor.getRegisterForSide('a') == -1 && processor.getRegisterForSide('b') == 6,
+              "the loaded end leaves its register pairing; the other end keeps its own");
+
+        // The same document naming B, and the B it lands on.
+        const juce::String bText = processor.endAsJson('b');
+        check(documentFrom(bText).getProperty("end", {}).toString() == "b",
+              "an end document can name B");
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'b', 41.0f);
+        juce::String bReason;
+        check(processor.applyPresetJson(bText, bReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                            bDelay),
+              "a B-end document loads into B");
+
+        // The version gate: a current document states what it is. A document that names neither
+        // the pair nor a side, or that omits the side it names, is refused by name.
+        juce::var noEnd = documentFrom(processor.presetAsJson());
+        noEnd.getDynamicObject()->removeProperty(juce::Identifier("end"));
+        check(!processor.applyPresetJson(textOf(noEnd), reason) && reason.contains("end"),
+              "a version-11 document without an end is refused by name");
+
+        juce::var badEnd = documentFrom(endText);
+        badEnd.getDynamicObject()->setProperty("end", "c");
+        check(!processor.applyPresetJson(textOf(badEnd), reason) && reason.contains("end"),
+              "an end that names no side is refused");
+
+        juce::var missingSide = documentFrom(endText);
+        missingSide.getProperty("parameters", {})
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier("a"));
+        check(!processor.applyPresetJson(textOf(missingSide), reason) &&
+                  reason.contains("parameters.a"),
+              "an end document without its end is refused by name");
+
+        // A document written before the field was always a pair, which is what its build played.
+        juce::var older = documentFrom(processor.presetAsJson());
+        older.getDynamicObject()->removeProperty(juce::Identifier("end"));
+        older.getDynamicObject()->setProperty("version", MorphFX::PresetSchema::kEndVersion - 1);
+        writeProgram(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 55.0f);
+        juce::String olderReason;
+        check(processor.applyPresetJson(textOf(older), olderReason) &&
+                  !sameValue(programValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                             55.0f),
+              "a version-10 document still loads as a pair");
+
+        processor.setMatrixCell('a', 0, 2, 0);
+        processor.setMatrixCell('b', 0, 2, 0);
+        processor.setModuleSet('a', MorphFX::GraphTopology::full());
+        processor.setModuleSet('b', MorphFX::GraphTopology::full());
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            writeProgram(processor, PluginProcessor::kProgramParameters[i], 'a', beforeBlock[i]);
+            writeProgram(processor, PluginProcessor::kProgramParameters[i], 'b',
+                         beforeBlock[PluginProcessor::kProgramParameterCount + i]);
+        }
+        for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+        {
+            writeProgram(processor, PluginProcessor::kModernParameters[i], 'a', beforeModernA[i]);
+            writeProgram(processor, PluginProcessor::kModernParameters[i], 'b', beforeModernB[i]);
+        }
+        writeMorph(processor, MorphFX::ParameterId::MorphPosition, beforePosition);
+        writeMorph(processor, MorphFX::ParameterId::MorphCurve, beforeCurve);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, beforeDuration);
+        writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, beforeBeats);
+        writeMorph(processor, MorphFX::ParameterId::MorphCurveType, beforeFamily);
     }
 
     // The Modern ids (schema version 2): both ends' damping is part of the document. Without

@@ -8,9 +8,9 @@ tolerance a candidate is measured against. It assumes nothing about HaloLoop's c
 buffers, block size, effect chain or interop, and it changes no engine or adapter code.
 
 Recorded 2026-12-03 on the tree at `f618ff2` with this check added, on the same Debug build as
-the other checks. The state document has since moved to schema version 10, which adds
-`morph.beats`; the state's glide is the same in that document, since a beat count of 0 is the
-millisecond duration.
+the other checks. The state document has since moved to schema version 11, which names its
+shape and carries the morph's beat length; the state's glide is the same in that document,
+since a beat count of 0 is the millisecond duration.
 
 ## 1. What was added
 
@@ -20,7 +20,7 @@ writes three files:
 
 | File | What it is |
 | --- | --- |
-| `morphfx-render-state.json` | the state, as a preset document (schema 10, beats included) |
+| `morphfx-render-state.json` | the state, as a preset document (schema 11, beats included) |
 | `morphfx-render-input.wav` | the input, float32, 48 kHz, stereo |
 | `morphfx-render-vst3.wav` | the reference output, the same format |
 

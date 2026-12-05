@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 10.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 11.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -8,17 +8,20 @@ Version 2 added the Modern feedback-damping ids (Phase 4 S1); version 3 the tap 
 four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4); version 5 the
 filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b); version 7 the
 shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10); version 9 the module
-set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3). Older files still
-load - see "Versioning" - and are written no longer.
+set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); version 11 the
+one-end document (Feature Plan 3.1). Older files still load - see "Versioning" - and are
+written no longer.
 
 ---
 
 ## What a preset is
 
-A preset is **one A/B pair**: both morph ends' seventeen Classic values, both ends' thirteen
-Modern values (feedback damping, the tap structure, the filter type, the reverb and the
-shifter), in engine units, plus the morph's five values: position, curve, curve family, and the
-duration in milliseconds and in beats. That is the whole sound of a pair, and nothing else:
+A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
+seventeen Classic values and thirteen Modern values (feedback damping, the tap structure, the
+filter type, the reverb and the shifter), in engine units, plus the morph's five values:
+position, curve, curve family, and the duration in milliseconds and in beats. An end is that
+end's seventeen and thirteen values, its routing and its module set, with no axis, because
+position and the two durations describe the pair. That is the whole sound, and nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
   and the provenance flags;
@@ -36,8 +39,9 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 10,
+    "version": 11,
     "mode": "classic",
+    "end": "pair",
     "modules": {
         "a": [
             "delayA", "delayB", "crossFeedback", "lfo",
@@ -132,21 +136,29 @@ never a display name, a widget position or a panel reading.
 ```
 
 The example is illustrative but valid: every value is inside its parameter's range. It is not
-a factory program and carries no name, because a preset describes a pair rather than a row from
-the table.
+a factory program and carries no name, because a preset describes a pair or one end rather than
+a row from the table. A one-end document is the same object with `"end": "a"` or `"b"`, one
+side's blocks and no `morph`.
 
 ### Fields
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `9` for documents this build writes; `1` to `8` are read and
+- **`version`** (integer) - `11` for documents this build writes; `1` to `10` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
   so a `modern` value would name nothing a reader could check; a document naming any other
   mode is refused rather than guessed at. The field stays because a document has always
   declared its mode, and a future Modern-only field would need a value to declare.
-- **`morph.position`** (number) - The morph position, 0 (all A) to 1 (all B).
+- **`end`** (string) - What the document is: `pair` (both ends and the axis) or `a` / `b` (that
+  end alone, and the end an import writes). Required from version 11. A one-end document
+  requires only the named side's `parameters`, `modules` and `matrix`, carries no `morph`
+  block, and is applied to that end alone: the other end keeps its values, routing, module set
+  and register pairing, and the pair keeps its position and durations. It describes an end, so
+  its keys keep the source side's letter; a sound saved from B and wanted on A is imported and
+  then copied with **B to A**.
+- **`morph.position`** (number) - The morph position, 0 (all A) to 1 (all B). A pair's only.
 - **`morph.curve`** (number) - The morph curve, 0 to 1, as the engine's curve control stores
   it.
 - **`morph.durationMs`** (number) - A timed move's duration in milliseconds, 1 to 30000. It
@@ -161,13 +173,15 @@ the table.
   tempo it resolves against is the session's and is not in the document, so a preset states
   both durations: the count is what a session with a tempo plays, and `durationMs` is what a
   tempo-less one plays. A value outside 0 to 32 is refused rather than clamped.
-- **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end.
+- **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
+  one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
   `delayA`, `delayB`, `crossFeedback`, `lfo`, `filter`, `tapDelay`, `reverb`, `pitch`.
   Required from version 9. The set is the graph the engine builds (Phase 4 S12a): an absent
   module is neither allocated nor processed, so the list is part of the sound rather than a
   routing hint. A document may name a different set at each end, and the adapter fades between
-  the two graphs when the position crosses (Phase 4 S12b).
+  the two graphs when the position crosses (Phase 4 S12b). A one-end document carries the named
+  side's set alone.
 - **`<side><id>`** (number) - One parameter's engine value. `<side>` is `a` or `b`; `<id>` is
   the numeric `MorphFX::ParameterId`.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
@@ -224,19 +238,21 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `10`, or `1` to `9` (not `10.0`, not a string);
-4. `mode` is `classic`;
+3. `version` is the integer `11`, or `1` to `10` (not `11.0`, not a string);
+4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1, and
    - from version 10 - a numeric `beats` in 0 to 32;
-6. `parameters.a` and `parameters.b` exist and each carries every `<side><id>` key listed above,
-   numeric, finite, inside that parameter's range. A version-1 document is exempt from all
+6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
+   names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
+   parameter's range. A version-1 document is exempt from all
    thirteen Modern keys; a version-2 document from the four tap keys; a version-3 or -4 document
    from the filter-type key; a version-5 document from the reverb's four keys; a version-6
    document from the shifter's two. Those are filled from their parameter defaults instead - the
    bypass, the silence, low-pass, a reverb at level 0 and no shift, which is what the older
    document described.
-7. `modules.a` and `modules.b` - required from version 9 - are arrays of module names, each
+7. `modules.a` and `modules.b` - required from version 9, and only the named side in a one-end
+   document - are arrays of module names, each
    name one this build knows, no name repeated, and each list a set `validateTopology()` accepts
    (something present, cross feedback only with both delays, modulation only with a delay). A
    version-8 document has no block and translates to `full()` at both ends, which is the engine
@@ -275,13 +291,16 @@ one bad value cannot leave a half-imported pair.
 
 - `PluginProcessor::presetAsJson()` captures the pair: the morph's five values and both ends'
   values read from the live parameter tree (the same atomics the host and the DSP read).
+  `endAsJson('a'/'b')` captures one end as a one-end document, and `applyEnd()` is the path its
+  import takes, so a set or a grid cannot travel differently from a copy.
 - `PluginProcessor::applyPresetJson()` validates and writes them, then clears the register
   pairing: the ends now come from the document, not a slot. The program index is untouched,
-  because the host still needs one.
+  because the host still needs one. A one-end document is written to the end it names, clears
+  that end's pairing only, and marks that end imported.
 - `savePresetToFile()` / `loadPresetFromFile()` are the same document as UTF-8 text, extension
-  `.mfxp`. The editor's **Export** and **Import** buttons sit in the program row and use an
-  asynchronous file chooser, so the message thread is never blocked; a refusal is shown with the
-  validator's message.
+  `.mfxp`; `saveEndToFile()` writes one end. The editor's **Export** button offers the whole
+  pair or one end, and **Import** takes either shape, both through an asynchronous file chooser,
+  so the message thread is never blocked; a refusal is shown with the validator's message.
 - **Tempo after import.** A program row's divisions re-resolve when the host tempo changes. An
   imported pair has no divisions, so both imported ends are excluded from that write. The fact
   travels in the project state as `importedA` / `importedB` on the state root (missing reads as
@@ -354,8 +373,12 @@ by a build whose glide was the millisecond duration, and a beat count of 0 means
 so it is read and translated with 0 beats and its `durationMs` untouched. The translated
 document is never written back; the next export writes the current version.
 
-The current implementation is one reader that accepts versions 1 to 10, and one writer at
-version 10.
+**Version 10 to 11.** The only difference is `end`. A version-10 document was written by a
+build that had one shape, the pair, so it reads as `"end": "pair"` with nothing else changed;
+the translated document is never written back, and the next export names the shape.
+
+The current implementation is one reader that accepts versions 1 to 11, and one writer at
+version 11.
 
 ## Verification
 
@@ -370,6 +393,11 @@ rather than audio:
 - the beat length: a pair with one writing it beside the milliseconds, both durations
   round-tripping, a version-9 document loading as the millisecond glide, a current document
   without the field refused by name, and a count past 32 refused rather than clamped;
+- the one-end document (version 11): an end exporting as that end alone with no axis, an import
+  writing the end it names while the other end keeps its values, routing, set and register
+  pairing and the pair keeps its position and timing, a B document loading into B, a pair still
+  loading both ends, and the gate refusing a current document with no `end`, an `end` that
+  names no side, and an end document missing the end it names;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2

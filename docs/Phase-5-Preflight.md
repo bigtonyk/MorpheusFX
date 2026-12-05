@@ -22,8 +22,8 @@ a HaloLoop change.
   `MorphFXHostCheck` loads the built VST3 the way a host does; the other checks link the
   processor sources directly. `MorphFXStandaloneCheck` drives the application's player path
   (`Phase-5-Standalone-Check.md`), but no check draws its window or opens a device.
-- **Parameters and state.** 69 host parameters (66 at the gate) and preset schema version 10
-  (`PresetSchema.h`), which adds the morph's beat length beside its millisecond duration. The
+- **Parameters and state.** 69 host parameters (66 at the gate) and preset schema version 11
+  (`PresetSchema.h`), which adds the one-end document to the beat length version 10 carried. The
   host check reports those 69 parameters and a 3208-byte state.
 - **Buses.** `isBusesLayoutSupported()` accepts mono or stereo and requires the input set to
   match the output set. No sidechain or multi-output layout is claimed.
@@ -163,7 +163,7 @@ repository or the relevant files, plus permission to inspect them.**
 
 ## 5. What this preflight settles
 
-- The VST3 and standalone both build, and 69 parameters, schema 10 and mono/stereo buses
+- The VST3 and standalone both build, and 69 parameters, schema 11 and mono/stereo buses
   already exist. Phase 5 task 1 is therefore not greenfield for parameters, automation and
   state, but it is not closed either: MIDI is declared off, the standalone's window and device
   are unexercised (`Phase-5-Standalone-Check.md` covers its player path), and the only DAW

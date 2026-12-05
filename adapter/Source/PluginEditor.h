@@ -56,6 +56,8 @@ private:
     ///        document API. The chooser is asynchronous so a plugin editor never blocks the
     ///        host's message loop; a refusal is reported with the validator's own message.
     void exportPreset();
+    /// The chosen shape: 'a' or 'b' for one end, 0 for the pair.
+    void exportPresetFile(char side);
     void importPreset();
 
     /// @brief Copy one end's whole setting onto the other, then redraw the surfaces that are

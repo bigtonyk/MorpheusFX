@@ -8,7 +8,7 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 10.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 11.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
 /// and the morph's five values (position, curve, family, and the duration in milliseconds and
@@ -20,7 +20,8 @@
 /// Each version adds to the same document: version 2 the two feedback-damping ids, version 3
 /// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
 /// version 6 the reverb's four ids, version 7 the shifter's two, version 8 the morph curve
-/// family, version 9 the module set per end, version 10 the morph's beat length. An older
+/// family, version 9 the module set per end, version 10 the morph's beat length, version 11 the
+/// one-end document. An older
 /// document is still read, and its faithful translation is the ids and
 /// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
@@ -30,7 +31,11 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 10;
+inline constexpr int kVersion = 11;
+/// The version that named what the document is. Earlier documents were always a pair, which is
+/// what they translate to; from version 11 a document says whether it carries a pair or one
+/// end, and a one-end document is applied to that end alone.
+inline constexpr int kEndVersion = 11;
 /// The version that added the module set per end (S12a). Earlier documents carried no sets, and
 /// an engine with every module is the graph they described.
 inline constexpr int kModulesVersion = 9;
@@ -54,8 +59,19 @@ inline constexpr const char* kModeClassic = "classic";
 /// preset copied out of a project or pasted into another tool still reads.
 inline constexpr const char* kFileExtension = "mfxp";
 
+/// What a document carries: the whole pair, or one end of one. A one-end document is an end's
+/// program data - its values, routing and module set - and nothing of the pair's axis, because
+/// position, curve and the two durations describe both ends rather than either.
+enum class Scope
+{
+    pair,
+    a,
+    b
+};
+
 struct Preset
 {
+    Scope scope{Scope::pair};
     float position{};
     float curve{};
     float durationMs{};
@@ -86,13 +102,14 @@ struct Preset
     GraphTopology modulesB{GraphTopology::full()};
 };
 
-/// @brief Serialise one pair. The writer emits every field the reader requires - both
-///        full ends, not a diff against anything - so a document is the whole sound.
+/// @brief Serialise a preset in the shape its scope names: a pair (both full ends, the axis,
+///        the module sets - not a diff against anything) or one end on its own (that end's
+///        values, set and routing, and no axis).
 juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 10, translating what a version predates to its default.
+/// Accepts versions 1 to 11, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside

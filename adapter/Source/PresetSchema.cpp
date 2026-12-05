@@ -82,6 +82,11 @@ bool readRanged(const juce::var& object, const juce::String& name, const juce::S
     }
     return true;
 }
+
+const char* scopeName(Scope scope)
+{
+    return scope == Scope::a ? "a" : scope == Scope::b ? "b" : "pair";
+}
 } // namespace
 
 juce::String toJson(const Preset& preset)
@@ -90,17 +95,26 @@ juce::String toJson(const Preset& preset)
     root->setProperty("schema", kDocumentName);
     root->setProperty("version", kVersion);
     root->setProperty("mode", kModeClassic);
+    root->setProperty("end", scopeName(preset.scope));
 
-    auto* const morph = new juce::DynamicObject();
-    morph->setProperty("position", static_cast<double>(preset.position));
-    morph->setProperty("curve", static_cast<double>(preset.curve));
-    morph->setProperty("durationMs", static_cast<double>(preset.durationMs));
-    // A whole family value, because a family is a choice and not a fraction of one.
-    morph->setProperty("curveFamily", preset.curveFamily);
-    // The beat length beside the millisecond duration, because a glide obeys the milliseconds
-    // only when the count is 0 or the session has no tempo to resolve it against (version 10).
-    morph->setProperty("beats", static_cast<double>(preset.beats));
-    root->setProperty("morph", juce::var(morph));
+
+    // A pair carries the axis; a one-end document does not, because position, curve and the two
+    // durations describe the pair rather than either end (version 11).
+    const bool pair = preset.scope == Scope::pair;
+    if (pair)
+    {
+        auto* const morph = new juce::DynamicObject();
+        morph->setProperty("position", static_cast<double>(preset.position));
+        morph->setProperty("curve", static_cast<double>(preset.curve));
+        morph->setProperty("durationMs", static_cast<double>(preset.durationMs));
+        // A whole family value, because a family is a choice and not a fraction of one.
+        morph->setProperty("curveFamily", preset.curveFamily);
+        // The beat length beside the millisecond duration, because a glide obeys the
+        // milliseconds only when the count is 0 or the session has no tempo to resolve it
+        // against (version 10).
+        morph->setProperty("beats", static_cast<double>(preset.beats));
+        root->setProperty("morph", juce::var(morph));
+    }
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
     // the values it stored rather than a rounded copy. Every field the reader requires is
@@ -124,8 +138,19 @@ juce::String toJson(const Preset& preset)
     };
 
     auto* const parameters = new juce::DynamicObject();
-    addSide(*parameters, 'a', preset.a, preset.modernA);
-    addSide(*parameters, 'b', preset.b, preset.modernB);
+    if (pair)
+    {
+        addSide(*parameters, 'a', preset.a, preset.modernA);
+        addSide(*parameters, 'b', preset.b, preset.modernB);
+    }
+    else if (preset.scope == Scope::a)
+    {
+        addSide(*parameters, 'a', preset.a, preset.modernA);
+    }
+    else
+    {
+        addSide(*parameters, 'b', preset.b, preset.modernB);
+    }
     root->setProperty("parameters", juce::var(parameters));
 
     // The module set per end (S12a), as names in ModuleType order: a document says which
@@ -142,8 +167,19 @@ juce::String toJson(const Preset& preset)
         }
         block.setProperty(side == 'a' ? "a" : "b", juce::var(names));
     };
-    addModules(*modules, 'a', preset.modulesA);
-    addModules(*modules, 'b', preset.modulesB);
+    if (pair)
+    {
+        addModules(*modules, 'a', preset.modulesA);
+        addModules(*modules, 'b', preset.modulesB);
+    }
+    else if (preset.scope == Scope::a)
+    {
+        addModules(*modules, 'a', preset.modulesA);
+    }
+    else
+    {
+        addModules(*modules, 'b', preset.modulesB);
+    }
     root->setProperty("modules", juce::var(modules));
 
     // The matrix is program data, so it is written as cells rather than keys: only the cells
@@ -167,8 +203,19 @@ juce::String toJson(const Preset& preset)
         }
         block.setProperty(side == 'a' ? "a" : "b", juce::var(cells));
     };
-    addGrid(*matrix, 'a', preset.matrixA);
-    addGrid(*matrix, 'b', preset.matrixB);
+    if (pair)
+    {
+        addGrid(*matrix, 'a', preset.matrixA);
+        addGrid(*matrix, 'b', preset.matrixB);
+    }
+    else if (preset.scope == Scope::a)
+    {
+        addGrid(*matrix, 'a', preset.matrixA);
+    }
+    else
+    {
+        addGrid(*matrix, 'b', preset.matrixB);
+    }
     root->setProperty("matrix", juce::var(matrix));
 
     return juce::JSON::toString(juce::var(root), false);
@@ -241,53 +288,90 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
         return std::nullopt;
     }
 
-    const juce::var morph = document.getProperty("morph", {});
-    if (!morph.isObject())
-    {
-        error = "morph is missing";
-        return std::nullopt;
-    }
-
+    // What the document is (version 11): a pair, or one end to load on its own. A document
+    // older than the field was always a pair, which is what it translates to; a document that
+    // names neither the pair nor a side is refused rather than guessed at.
     Preset preset;
-    if (!readRanged(morph, "position", "morph.position", ParameterId::MorphPosition,
-                    preset.position, error) ||
-        !readRanged(morph, "curve", "morph.curve", ParameterId::MorphCurve, preset.curve, error) ||
-        !readRanged(morph, "durationMs", "morph.durationMs", ParameterId::MorphDurationMs,
-                    preset.durationMs, error))
+    if (version >= kEndVersion)
     {
-        return std::nullopt;
-    }
-
-    // The curve family is a choice, not a fraction: a document stores the family its sound
-    // plays through, so only a whole family value is read, and one outside the enum is refused
-    // rather than clamped. A document older than the control is Power, the law every render
-    // before S9 used.
-    if (version >= kCurveFamilyVersion)
-    {
-        if (!readWhole(morph, "curveFamily", "morph.curveFamily", preset.curveFamily, error))
+        juce::String endName;
+        if (!readString("end", endName))
         {
             return std::nullopt;
         }
-        // A family is a member of the enum, not a number on the control's continuum: half of
-        // one names no shape.
-        if (preset.curveFamily < 0 ||
-            preset.curveFamily >= static_cast<int>(MorphCurveFamily::Count))
+        if (endName == "pair")
         {
-            error = "morph.curveFamily " + juce::String(preset.curveFamily) +
-                    " is not a curve family";
+            preset.scope = Scope::pair;
+        }
+        else if (endName == "a")
+        {
+            preset.scope = Scope::a;
+        }
+        else if (endName == "b")
+        {
+            preset.scope = Scope::b;
+        }
+        else
+        {
+            error = "end \"" + endName + "\" is not pair, a or b";
             return std::nullopt;
         }
     }
+    const bool pair = preset.scope == Scope::pair;
 
-    // The beat length is the second way of saying how long a glide takes (version 10). A
-    // document older than it carried milliseconds alone, which is what a count of 0 means, so
-    // the default is that glide rather than a guess; a current document states the count, and a
-    // value outside the control's range is refused like every other.
-    if (version >= kBeatsVersion &&
-        !readRanged(morph, "beats", "morph.beats", ParameterId::MorphDurationBeats, preset.beats,
-                    error))
+    // The axis belongs to the pair. A one-end document carries none, and a morph block an end
+    // document happens to hold is ignored like any other key this shape does not use.
+    if (pair)
     {
-        return std::nullopt;
+        const juce::var morph = document.getProperty("morph", {});
+        if (!morph.isObject())
+        {
+            error = "morph is missing";
+            return std::nullopt;
+        }
+
+        if (!readRanged(morph, "position", "morph.position", ParameterId::MorphPosition,
+                        preset.position, error) ||
+            !readRanged(morph, "curve", "morph.curve", ParameterId::MorphCurve, preset.curve,
+                        error) ||
+            !readRanged(morph, "durationMs", "morph.durationMs", ParameterId::MorphDurationMs,
+                        preset.durationMs, error))
+        {
+            return std::nullopt;
+        }
+
+        // The curve family is a choice, not a fraction: a document stores the family its sound
+        // plays through, so only a whole family value is read, and one outside the enum is
+        // refused rather than clamped. A document older than the control is Power, the law
+        // every render before S9 used.
+        if (version >= kCurveFamilyVersion)
+        {
+            if (!readWhole(morph, "curveFamily", "morph.curveFamily", preset.curveFamily,
+                           error))
+            {
+                return std::nullopt;
+            }
+            // A family is a member of the enum, not a number on the control's continuum: half
+            // of one names no shape.
+            if (preset.curveFamily < 0 ||
+                preset.curveFamily >= static_cast<int>(MorphCurveFamily::Count))
+            {
+                error = "morph.curveFamily " + juce::String(preset.curveFamily) +
+                        " is not a curve family";
+                return std::nullopt;
+            }
+        }
+
+        // The beat length is the second way of saying how long a glide takes (version 10). A
+        // document older than it carried milliseconds alone, which is what a count of 0 means,
+        // so the default is that glide rather than a guess; a current document states the
+        // count, and a value outside the control's range is refused like every other.
+        if (version >= kBeatsVersion &&
+            !readRanged(morph, "beats", "morph.beats", ParameterId::MorphDurationBeats,
+                        preset.beats, error))
+        {
+            return std::nullopt;
+        }
     }
 
     const juce::var parameters = document.getProperty("parameters", {});
@@ -297,7 +381,13 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
         return std::nullopt;
     }
 
-    for (std::size_t side = 0; side < 2; ++side)
+    // A pair document carries both ends, so both are required. A one-end document carries the
+    // side it names, and the other end is not read because the document is not applied to it.
+    const std::size_t firstSide =
+        preset.scope == Scope::pair ? 0 : (preset.scope == Scope::a ? 0 : 1);
+    const std::size_t sideCount = pair ? 2 : 1;
+
+    for (std::size_t side = firstSide; side < firstSide + sideCount; ++side)
     {
         const char letter = side == 0 ? 'a' : 'b';
         const juce::var block = parameters.getProperty(letter == 'a' ? "a" : "b", {});
@@ -353,7 +443,7 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             error = "modules is missing";
             return std::nullopt;
         }
-        for (std::size_t side = 0; side < 2; ++side)
+        for (std::size_t side = firstSide; side < firstSide + sideCount; ++side)
         {
             const char letter = side == 0 ? 'a' : 'b';
             const juce::var list = modules.getProperty(letter == 'a' ? "a" : "b", {});
@@ -408,7 +498,7 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                 error = "matrix is not an object";
                 return std::nullopt;
             }
-            for (std::size_t side = 0; side < 2; ++side) {
+            for (std::size_t side = firstSide; side < firstSide + sideCount; ++side) {
                 const char letter = side == 0 ? 'a' : 'b';
                 const juce::var cells = matrix.getProperty(letter == 'a' ? "a" : "b", {});
                 if (cells.isVoid()) {

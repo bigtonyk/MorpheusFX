@@ -277,7 +277,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // Import applies one whole. Both are file calls; the bank and the program rows are not
     // part of a preset, so neither button moves them.
     m_exportPreset.setComponentID("exportPreset");
-    m_exportPreset.setTooltip("Write this A/B pair to a preset file");
+    m_exportPreset.setTooltip("Write this A/B pair, or one end, to a preset file");
     m_exportPreset.onClick = [this] { exportPreset(); };
     addAndMakeVisible(m_exportPreset);
     m_importPreset.setComponentID("importPreset");
@@ -360,10 +360,33 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
 
 void PluginEditor::exportPreset()
 {
+    // A pair and an end are different things to save: the pair carries the axis, the end is the
+    // sound a player wants to put on A or B of another patch (schema version 11).
+    juce::PopupMenu menu;
+    menu.addItem(1, "Whole pair");
+    menu.addItem(2, "End A only");
+    menu.addItem(3, "End B only");
+
+    const juce::Component::SafePointer<PluginEditor> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&m_exportPreset),
+                       [safe](int result) {
+                           if (safe == nullptr || result == 0)
+                           {
+                               return;
+                           }
+                           safe->exportPresetFile(result == 2 ? 'a' : result == 3 ? 'b' : 0);
+                       });
+}
+
+void PluginEditor::exportPresetFile(char side)
+{
+    const char* const name = side == 'a' ? "MorphFX-A.mfxp"
+                              : side == 'b' ? "MorphFX-B.mfxp"
+                                            : "MorphFX.mfxp";
+
     m_presetChooser = std::make_unique<juce::FileChooser>(
-        "Export MorphFX preset",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-            .getChildFile("MorphFX.mfxp"),
+        side == 0 ? "Export MorphFX pair" : "Export MorphFX end",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(name),
         "*.mfxp");
     // The dialog can outlive this component when the host closes the editor while it is open,
     // so the callback holds a weak reference rather than a dangling editor.
@@ -371,7 +394,7 @@ void PluginEditor::exportPreset()
     m_presetChooser->launchAsync(
         juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
             juce::FileBrowserComponent::warnAboutOverwriting,
-        [safe](const juce::FileChooser& chooser) {
+        [safe, side](const juce::FileChooser& chooser) {
             juce::File file = chooser.getResult();
             if (safe == nullptr || file == juce::File())
             {
@@ -383,7 +406,10 @@ void PluginEditor::exportPreset()
             }
 
             juce::String error;
-            if (!safe->m_processor.savePresetToFile(file, error))
+            const bool written = side == 0
+                                     ? safe->m_processor.savePresetToFile(file, error)
+                                     : safe->m_processor.saveEndToFile(file, side, error);
+            if (!written)
             {
                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                        "Preset export failed", error);

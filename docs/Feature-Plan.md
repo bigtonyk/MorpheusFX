@@ -308,3 +308,19 @@ its own revert. The beat length keeps its shape: 0 is the millisecond duration, 
 would say what 0 already says, with a state in which the mode says beats and the length is 0.
 A preset carries it from schema version 10, so a pair's musical duration exports and imports
 with the pair; the tempo it resolves at is the session's and stays out of the document.
+
+## Phase 3 progress
+
+3.1 is implemented as a schema step rather than an import option. Version 11 says what the
+document is with `end` - `pair`, or `a`/`b` for one end - and a one-end document carries only
+that end's values, routing and module set, with no morph block, because position and the two
+durations belong to the pair. `endAsJson()` writes one and `applyPresetJson()` applies it
+through `applyEnd()`, the copy path, so a grid or a set cannot travel differently from a copy:
+the other end keeps its values, its routing, its set and its register pairing, and the pair
+keeps its position and timing. The editor's Export offers the three shapes. `PresetCheck`
+measures an end document carrying that end alone and no axis, an import changing only the end
+it names, a B document landing on B, and the gate refusing a version-11 document with no `end`,
+an `end` that names no side, and an end document missing its own end. Dropping the field from
+the writer refuses every document, because the reader requires it; dropping the one-end branch
+from `applyPresetJson()` writes both ends and fails the other end's, the position's and the
+pairing's lines.
