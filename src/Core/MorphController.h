@@ -136,6 +136,24 @@ public:
     /// continuous.
     void reverse(CoreEngine& engine);
 
+    /// @brief Glide the pair itself to the configurations the controller now holds (3.2).
+    ///
+    /// A program change replaces both ends at once, and without this the sound steps to the
+    /// new row. The pair that is publishing becomes the source, the configurations held here
+    /// the destination, and every published value travels between them over the morph
+    /// Duration - the same duration, curve and family a move of Position uses, resolved every
+    /// block, so a tempo change or a new beat length carries a glide that is under way. A
+    /// glide already in flight starts from where it is, so two program changes in a row are
+    /// one continuous move. The configurations are not touched: they are the destination.
+    ///
+    /// Position is independent: the glide moves what each end plays, and Position goes on
+    /// choosing between the two travelling ends.
+    void beginPairGlide(CoreEngine& engine);
+
+    /// @brief Abandon a pair glide, publishing the destination from the next block.
+    void cancelPairGlide();
+    bool isPairGliding() const { return m_pairGliding; }
+
     /// @brief Advance the morph by `frames` and publish the new parameters.
     ///
     /// Call once per audio block. Allocation-free.
@@ -167,6 +185,12 @@ private:
     float m_publishedPosition{0.0f};
     // The end a preview holds, or -1 when the pair's own position is what sounds.
     float m_previewPosition{-1.0f};
+    // A program glide's source pair and how far along it is. The configurations above are the
+    // destination; progress 1 with m_pairGliding false is the idle state.
+    MorphConfiguration m_glideFromA;
+    MorphConfiguration m_glideFromB;
+    float m_pairProgress{1.0f};
+    bool m_pairGliding{false};
 };
 
 } // namespace MorphFX

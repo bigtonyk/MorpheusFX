@@ -1223,6 +1223,129 @@ int main(int argc, char** argv)
                     programsLoad ? "" : " MISMATCH");
     }
 
+    // A program change is heard over the morph Duration (3.2), not as a step: the pair glides
+    // from the sound that was playing to the row's. The patch is a wet repeat at the A end of a
+    // fresh instance with no feedback or modulation, so an impulse's echo is the delay time
+    // itself - 400 ms before the change, and about 200 after 200 ms of a 400 ms glide, because
+    // the delay is still on its way to Slapback's 120. A jump would put the echo at 120 at
+    // once, and an impulse after the glide must find 120.
+    bool programGlides = false;
+    {
+        juce::String glideError;
+        std::unique_ptr<juce::AudioPluginInstance> gliding =
+            instantiate(formats, bundle, glideError);
+        if (gliding != nullptr)
+        {
+            gliding->enableAllBuses();
+            gliding->prepareToPlay(kSampleRate, kBlockSize);
+            const auto setSide = [](juce::AudioPluginInstance& host, char side,
+                                    MorphFX::ParameterId id, float value) {
+                const juce::String idText = PluginProcessor::programParameterId(id, side);
+                const juce::String name = juce::String(side == 'a' ? "A: " : "B: ") +
+                                          PluginProcessor::parameterName(id);
+                if (auto* parameter = findParameter(host, idText, name))
+                {
+                    parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+                }
+            };
+            const auto setGlobal = [](juce::AudioPluginInstance& host, const juce::String& id,
+                                      const juce::String& name, MorphFX::ParameterId parameter,
+                                      float value) {
+                if (auto* found = findParameter(host, id, name))
+                {
+                    found->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(parameter, value));
+                }
+            };
+            // The echo's arrival: the 4 ms window with the most energy, reported at its centre.
+            const auto echoMs = [](const juce::AudioBuffer<float>& audio, int impulseFrame,
+                                   double earliestMs, double latestMs) {
+                constexpr int kWindow = 192;  // 4 ms at 48 kHz
+                const int first = impulseFrame + static_cast<int>(earliestMs * 48.0);
+                const int last = impulseFrame + static_cast<int>(latestMs * 48.0);
+                double best = 0.0;
+                int bestStart = first;
+                for (int start = first;
+                     start + kWindow <= last && start + kWindow <= audio.getNumSamples();
+                     start += 48)
+                {
+                    const double energy = energyIn(audio, start, kWindow);
+                    if (energy > best)
+                    {
+                        best = energy;
+                        bestStart = start;
+                    }
+                }
+                const double fromImpulse =
+                    static_cast<double>(bestStart - impulseFrame) + kWindow / 2.0;
+                return 1000.0 * fromImpulse / kSampleRate;
+            };
+
+            gliding->setCurrentProgram(0);
+            for (const char side : {'a', 'b'})
+            {
+                setSide(*gliding, side, MorphFX::ParameterId::Mix, 1.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::ModFxLevel, 1.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
+                setSide(*gliding, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+            }
+            setSide(*gliding, 'a', MorphFX::ParameterId::DelayTimeAMs, 400.0f);
+            setGlobal(*gliding, "9", "Morph Position", MorphFX::ParameterId::MorphPosition,
+                      0.0f);
+            setGlobal(*gliding, "11", "Morph Duration", MorphFX::ParameterId::MorphDurationMs,
+                      400.0f);
+            setGlobal(*gliding, "12", "Morph Beats", MorphFX::ParameterId::MorphDurationBeats,
+                      0.0f);
+
+            // A silent pair of blocks folds the patch into the controller before the change.
+            juce::AudioBuffer<float> settle(2, 2 * kBlockSize);
+            settle.clear();
+            processAll(*gliding, settle);
+
+            constexpr int kLead = 4800;  // 100 ms, past the delay's smoothing
+            const auto impulseAt = [](juce::AudioBuffer<float>& audio, int frame) {
+                for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+                {
+                    audio.setSample(channel, frame, 0.5f);
+                }
+            };
+            juce::AudioBuffer<float> before(2, kLead + 20000);
+            before.clear();
+            impulseAt(before, kLead);
+            gliding->reset();
+            processAll(*gliding, before);
+            const double beforeMs = echoMs(before, kLead, 30.0, 600.0);
+
+            gliding->setCurrentProgram(1);  // Slapback: A delay 120 ms, wet, no morph rates
+            constexpr int kLandedFrame = 48 * 900;  // an impulse after the glide has landed
+            juce::AudioBuffer<float> glide(2, kLandedFrame + 48 * 300);
+            glide.clear();
+            impulseAt(glide, 0);
+            impulseAt(glide, kLandedFrame);
+            processAll(*gliding, glide);
+            const double duringMs = echoMs(glide, 0, 30.0, 800.0);
+            const double afterMs = echoMs(glide, kLandedFrame, 30.0, 300.0);
+
+            const bool startedAt400 = std::abs(beforeMs - 400.0) <= 15.0;
+            const bool travelled = duringMs > 150.0 && duringMs < 300.0 &&
+                                   duringMs > afterMs + 40.0;
+            const bool landed = std::abs(afterMs - 120.0) <= 15.0;
+            programGlides = startedAt400 && travelled && landed;
+            std::printf("program glide: before %.1f ms (want 400), during %.1f ms (want ~200,"
+                        " a step would be 120), after %.1f ms (want 120)%s\n",
+                        beforeMs, duringMs, afterMs, programGlides ? "" : " MISMATCH");
+        }
+        else
+        {
+            std::printf("program glide: an instance failed to load: %s\n",
+                        glideError.toRawUTF8());
+        }
+    }
+
     // State: every automated control that is set here - all three morph controls and
     // one program parameter - saved from this instance and restored into a fresh one.
     bool recallsState = false;
@@ -2798,7 +2921,7 @@ int main(int argc, char** argv)
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
-                " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progenv=%s"
+                " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
@@ -2809,6 +2932,7 @@ int main(int argc, char** argv)
                 resetClearsTail ? "ok" : "FAILED",
                 programsAffectAudio ? "ok" : "FAILED",
                 programsLoad ? "ok" : "FAILED",
+                programGlides ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED",
                 programEndsAudible ? "ok" : "FAILED",
                 programRowsDistinct ? "ok" : "FAILED",
@@ -2822,7 +2946,8 @@ int main(int argc, char** argv)
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
-            programEnvelopeWorks && programEndsAudible && programRowsDistinct &&
+            programGlides && programEnvelopeWorks && programEndsAudible &&
+            programRowsDistinct &&
             nameLayerPinned && recallsState &&
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&

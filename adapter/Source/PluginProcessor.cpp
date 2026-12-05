@@ -1204,6 +1204,7 @@ void PluginProcessor::reset()
     // smoothed parameters to their current targets so the next block does not glide from
     // the old state. Parameter values live in the tree above it and are untouched: reset
     // is about what the DSP has heard, not what the patch says.
+    m_programGlide.store(ProgramGlide::cancel, std::memory_order_relaxed);
     m_engine.reset();
     m_graphs.reset();
     // A locate is not a level: the meter starts its window empty rather than showing the peak
@@ -1343,6 +1344,11 @@ void PluginProcessor::setCurrentProgram(int index)
     {
         return;
     }
+
+    // A program change is heard over the morph Duration rather than as a step (3.2). The
+    // block that follows takes the pair that is playing as the glide's source before it folds
+    // this row into the configurations; a host that never runs a block hears nothing anyway.
+    m_programGlide.store(ProgramGlide::start, std::memory_order_relaxed);
 
     // A program is written into the parameters, the same values automation writes, so
     // the host, the editor and the DSP read one copy and there is nothing to keep in
@@ -2165,6 +2171,10 @@ void PluginProcessor::applyEnd(char side, const EndSnapshot& snapshot)
         return;
     }
 
+    // An explicit write is not a program change: a copy, a capture or an import lands at once,
+    // even while a program change's glide is still travelling.
+    m_programGlide.store(ProgramGlide::cancel, std::memory_order_relaxed);
+
     // Written through the destination's parameters, so automation, the editor and a host's
     // save see one edit each rather than a second copy of the state drifting beside them.
     const auto write = [this, side](MorphFX::ParameterId id, float value) {
@@ -2392,6 +2402,15 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         return;
     }
 
+    // The glide a program change asked for begins here, before the new row is folded in: the
+    // controller still holds the pair that was playing, which is what the glide starts from.
+    switch (m_programGlide.exchange(ProgramGlide::none, std::memory_order_relaxed))
+    {
+    case ProgramGlide::start: m_morph.beginPairGlide(renderEngine()); break;
+    case ProgramGlide::cancel: m_morph.cancelPairGlide(); break;
+    case ProgramGlide::none: break;
+    }
+
     // Host automation of a program parameter lands in the configuration it belongs
     // to; advance() then publishes the pair for the current morph position, so an
     // edited program is audible without the position moving.
@@ -2592,6 +2611,10 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     {
         return false;
     }
+
+    // A document is an explicit write, so it lands at once even while a program change's glide
+    // is still travelling; a refused document changes nothing, glide included.
+    m_programGlide.store(ProgramGlide::cancel, std::memory_order_relaxed);
 
     // A one-end document is that end's program data and nothing else (version 11). It takes the
     // copy path, so its routing and module set travel with it and the host is told; the pair's
@@ -2875,6 +2898,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         return;
     }
+
+    // A restored project is not a program change: the sound it names is there when the first
+    // block runs, rather than gliding in from whatever was playing (3.2).
+    m_programGlide.store(ProgramGlide::cancel, std::memory_order_relaxed);
 
     // The bank is lifted out of the tree below and starts as the unit ships, so a state
     // written before it existed - or by a version this build does not know - leaves every

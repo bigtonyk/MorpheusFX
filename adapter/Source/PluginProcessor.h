@@ -725,6 +725,13 @@ private:
     /// the VST3 wrapper's program-change parameter, which can arrive on any thread.
     std::atomic<int> m_currentProgram{0};
 
+    /// What the next block does with the controller's program glide (3.2). A program change
+    /// arms a start and an explicit write - an import, a copy, a state restore, a reset -
+    /// cancels one; the block performs either where the controller's configurations are read,
+    /// because those belong to the audio thread.
+    enum class ProgramGlide { none, start, cancel };
+    std::atomic<ProgramGlide> m_programGlide{ProgramGlide::none};
+
     /// The user bank. Fixed storage, like the program table it sits beside: a store on the
     /// message thread and a read from a block must not race on a reallocation.
     std::array<Register, kNumRegisters> m_registers{};

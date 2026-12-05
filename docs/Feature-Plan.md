@@ -328,3 +328,19 @@ that names no side, and an end document missing its own end. Dropping the field 
 refuses every document, because the reader requires it; dropping the one-end branch from
 `applyPresetJson()` writes both ends and fails the other end's, the position's and the pairing's
 lines; ignoring the chosen destination fails the cross-end lines.
+
+3.2 is that same duration applied to the pair itself. A program change replaces both
+configurations at once, so `MorphController::beginPairGlide()` keeps the pair that was
+publishing as the source and the row just loaded as the destination; `publish()` blends the two
+endpoints by the shaped progress and `advancePosition()` moves that progress at the per-block
+rate a Position move uses, so a beat length or a tempo change carries it too. The adapter arms
+the glide on the message thread and begins it in the block before
+`syncProgramsFromParameters()` folds the new row in, because the controller's configurations
+belong to the audio thread; an import, a copy, a capture, a reset and a state restore cancel it,
+because those are explicit writes rather than a program change. `HostCheck` measures an
+impulse's echo through the hosted binary: a wet 400 ms repeat at the A end before selecting
+Slapback, whose A delay is 120 ms and whose row carries no morph rates, reads 402 ms before the
+change, 239 ms in a 400 ms glide and 119 ms once it has landed - a step would read 120 in the
+middle measurement. Removing the start from `processBlock()` reads 120 there and fails that
+line; every other suite is unchanged, and a host reset cancels a glide, which is what keeps the
+existing program measurements at their rows.

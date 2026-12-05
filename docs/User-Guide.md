@@ -117,7 +117,10 @@ The program box at the top left holds **18 programs**: Init, the Slapback workin
 one row for each Lexicon Vortex preset - Reflexion, Atmosphere, Orbits, Centrifuge, Aerosol,
 Mosaic, Maze, Duo, Deja Vu, Choir, Shimmer, Sweep, Shadow, Cycloid, Bleen and Fractal - holding
 that preset's A and B versions. A program is one complete A/B pair, so choosing a program
-replaces both ends at once.
+replaces both ends at once - and it is heard over the morph **Duration** rather than as a step:
+the pair glides from the sound that was playing to the row's, with the curve and the curve
+family shaping the way, while Position keeps its value and goes on choosing between the new
+row's two ends. Changing program again mid-glide retargets from where the sound has reached.
 
 The sixteen preset rows are provisional: their values are the sheet's name-derived working
 seeds, not a dump from a Vortex, so they are a starting point to edit rather than a claim

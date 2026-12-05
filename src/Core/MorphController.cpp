@@ -53,6 +53,28 @@ MorphCurveFamily morphCurveFamilyFromValue(float value) {
     return static_cast<MorphCurveFamily>(std::clamp(index, 0, last));
 }
 
+namespace {
+
+/// One endpoint of a pair glide: `to`, with every value that takes part in the morph moved
+/// `amount` of the way from `from`. A parameter the engine does not interpolate keeps the
+/// destination's value, and the matrix travels like the values beside it.
+MorphConfiguration blendedConfig(const MorphConfiguration& from, const MorphConfiguration& to,
+                                 float amount) {
+    MorphConfiguration blended = to;
+    for (std::uint32_t i = 0; i < kParameterCount; ++i) {
+        const ParameterId id = static_cast<ParameterId>(i);
+        const ParameterInfo* info = getParameterInfo(id);
+        if (info == nullptr || info->interpolation == InterpolationPolicy::None) {
+            continue;
+        }
+        blended.values[i] = interpolateParameter(id, from.values[i], to.values[i], amount);
+    }
+    blended.matrix = interpolateMatrices(from.matrix, to.matrix, amount);
+    return blended;
+}
+
+} // namespace
+
 float applyMorphCurve(float t, float curve, MorphCurveFamily family) {
     if (family != MorphCurveFamily::Smooth) {
         return applyMorphCurve(t, curve);
@@ -89,6 +111,16 @@ void MorphController::publish(CoreEngine& engine) {
     const float sounding = soundingPosition();
     const float shaped = applyMorphCurve(sounding, curve, family);
 
+    // A pair glide moves the endpoints themselves: what they play travels from the pair that
+    // was sounding to the one now held, and Position is still what selects between them.
+    MorphConfiguration glideA = m_configA;
+    MorphConfiguration glideB = m_configB;
+    if (m_pairGliding) {
+        const float amount = applyMorphCurve(m_pairProgress, curve, family);
+        glideA = blendedConfig(m_glideFromA, m_configA, amount);
+        glideB = blendedConfig(m_glideFromB, m_configB, amount);
+    }
+
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterId id = static_cast<ParameterId>(i);
         const ParameterInfo* info = getParameterInfo(id);
@@ -96,14 +128,14 @@ void MorphController::publish(CoreEngine& engine) {
             continue;
         }
         engine.setParameter(
-            id, interpolateParameter(id, m_configA.values[i], m_configB.values[i], shaped));
+            id, interpolateParameter(id, glideA.values[i], glideB.values[i], shaped));
     }
 
     // The matrix travels the same way as the parameters: each cell's weight is interpolated
     // from the two ends, so a cell that exists only at B fades in over the transition rather
     // than switching on. Every cell is written, zeros included, which is what clears one the
     // morph has moved away from.
-    const MatrixGrid grid = interpolateMatrices(m_configA.matrix, m_configB.matrix, shaped);
+    const MatrixGrid grid = interpolateMatrices(glideA.matrix, glideB.matrix, shaped);
     for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
         for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount;
              ++destination) {
@@ -157,6 +189,29 @@ void MorphController::reverse(CoreEngine& engine) {
     apply(engine);
 }
 
+void MorphController::beginPairGlide(CoreEngine& engine) {
+    if (m_pairGliding) {
+        // A glide already under way: what is publishing now is the source of the new one, so
+        // the destination change is continuous rather than a step back to the pair it left.
+        const float curve = engine.getParameter(ParameterId::MorphCurve);
+        const MorphCurveFamily family =
+            morphCurveFamilyFromValue(engine.getParameter(ParameterId::MorphCurveType));
+        const float amount = applyMorphCurve(m_pairProgress, curve, family);
+        m_glideFromA = blendedConfig(m_glideFromA, m_configA, amount);
+        m_glideFromB = blendedConfig(m_glideFromB, m_configB, amount);
+    } else {
+        m_glideFromA = m_configA;
+        m_glideFromB = m_configB;
+    }
+    m_pairProgress = 0.0f;
+    m_pairGliding = true;
+}
+
+void MorphController::cancelPairGlide() {
+    m_pairGliding = false;
+    m_pairProgress = 1.0f;
+}
+
 void MorphController::advance(CoreEngine& engine, int frames) {
     advancePosition(engine, frames);
     publish(engine);
@@ -173,7 +228,7 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
         m_morphing = false;
     }
 
-    if (m_morphing && frames > 0) {
+    if (frames > 0 && (m_morphing || m_pairGliding)) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
         // Milliseconds, or the beat length at the tempo in force (2.3). Resolved every block,
         // so a host's tempo change carries a move that is already under way.
@@ -181,14 +236,25 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
             std::max(1.0, static_cast<double>(engine.morphDurationMs()) * 0.001 * sampleRate);
         const float step = static_cast<float>(static_cast<double>(frames) / durationSamples);
 
-        const float remaining = m_target - m_position;
-        if (std::fabs(remaining) <= step) {
-            m_position = m_target;
-            m_morphing = false;
-        } else {
-            m_position += (remaining > 0.0f) ? step : -step;
+        if (m_morphing) {
+            const float remaining = m_target - m_position;
+            if (std::fabs(remaining) <= step) {
+                m_position = m_target;
+                m_morphing = false;
+            } else {
+                m_position += (remaining > 0.0f) ? step : -step;
+            }
+            m_position = std::clamp(m_position, 0.0f, 1.0f);
         }
-        m_position = std::clamp(m_position, 0.0f, 1.0f);
+
+        // A program glide takes the same Duration and the same per-block resolution.
+        if (m_pairGliding) {
+            m_pairProgress += step;
+            if (m_pairProgress >= 1.0f) {
+                m_pairProgress = 1.0f;
+                m_pairGliding = false;
+            }
+        }
     }
 }
 
