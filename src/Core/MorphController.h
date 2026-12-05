@@ -111,6 +111,14 @@ public:
     /// advance(), which is the per-block entry point.
     void apply(CoreEngine& engine);
 
+    /// @brief Publish the position alone, and record it as the published one.
+    ///
+    /// The position is the pair's, not a graph's: an adopted graph is built from one end's
+    /// configuration, whose Position is that end's default, and a fade holds the values it
+    /// started with. Writing the axis into the graph the controller is about to read is what
+    /// keeps either case from looking like a host write. publish() calls this with the rest.
+    void publishPosition(CoreEngine& engine);
+
     /// @brief Manual mode: set the position directly and stop any timed move.
     void setPosition(CoreEngine& engine, float position);
 

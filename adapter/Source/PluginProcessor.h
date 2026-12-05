@@ -654,6 +654,9 @@ private:
     /// Where a move came to rest, waiting for the message thread to write it into the
     /// parameter; -1 when nothing is waiting.
     std::atomic<float> m_pendingPosition{-1.0f};
+    /// The parameter value that write would replace. The message thread writes only while the
+    /// parameter still reads it: a host that wrote in between has the newer value.
+    std::atomic<float> m_pendingPositionFrom{0.0f};
     std::atomic<float>* m_curveValue{nullptr};
     std::atomic<float>* m_curveTypeValue{nullptr};
     std::atomic<float>* m_durationValue{nullptr};

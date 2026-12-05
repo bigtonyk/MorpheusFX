@@ -894,6 +894,133 @@ int main()
         }
     }
 
+    // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is
+    // built from one end's configuration, and a configuration's Position is that end's default;
+    // read as the graph's own value, it looks like a host write and the move stops at the
+    // crossover. The pair publishes its axis into the graph it is about to read, so a move that
+    // changes set runs the same duration as one that does not.
+    {
+        constexpr double kBlockMs = 1000.0 * 256.0 / 44100.0;
+        MorphFX::GraphTopology aSet;
+        aSet.add(MorphFX::ModuleType::DelayA);
+        aSet.add(MorphFX::ModuleType::DelayB);
+        MorphFX::GraphTopology bSet = aSet;
+        bSet.add(MorphFX::ModuleType::Reverb);
+
+        auto crossing = std::make_unique<PluginProcessor>();
+        crossing->setModuleSet('a', aSet);
+        crossing->setModuleSet('b', bSet);
+        crossing->prepareToPlay(44100.0, 256);
+        setGlobal(*crossing, MorphFX::ParameterId::MorphDurationMs, 1000.0f);
+        crossing->getMorphController().morphToB(crossing->getEngine());
+
+        juce::AudioBuffer<float> audio(2, 256);
+        juce::MidiBuffer midi;
+        double elapsed = 0.0;
+        for (int block = 0; block < 4000 && crossing->getMorphController().isMorphing(); ++block)
+        {
+            audio.clear();
+            crossing->processBlock(audio, midi);
+            elapsed += kBlockMs;
+        }
+        const float reached = crossing->getMorphController().getPosition();
+        std::printf("crossing glide: %.1f ms to position %.3f (want 1000 ms to 1.000)\n",
+                    elapsed, static_cast<double>(reached));
+        check(std::abs(elapsed - 1000.0) <= 2.0 * kBlockMs,
+              "a glide that crosses a set change runs its duration");
+        check(reached > 0.99f, "a glide that crosses a set change reaches the end it names");
+    }
+
+    // A capture is taken at the position that sounds. The parameter trails a glide until it
+    // settles, so a capture that read the parameter would snapshot the blend the move left
+    // rather than the one being heard.
+    {
+        constexpr float kDelayA = 190.0f;
+        constexpr float kDelayB = 420.0f;
+
+        auto midGlide = std::make_unique<PluginProcessor>();
+        midGlide->prepareToPlay(44100.0, 256);
+        setSide(*midGlide, MorphFX::ParameterId::DelayTimeAMs, 'a', kDelayA);
+        setSide(*midGlide, MorphFX::ParameterId::DelayTimeAMs, 'b', kDelayB);
+        setGlobal(*midGlide, MorphFX::ParameterId::MorphDurationMs, 1000.0f);
+        midGlide->getMorphController().morphToB(midGlide->getEngine());
+
+        juce::AudioBuffer<float> audio(2, 256);
+        juce::MidiBuffer midi;
+        for (int block = 0; block < 30; ++block)
+        {
+            audio.clear();
+            midGlide->processBlock(audio, midi);
+        }
+
+        const float live = midGlide->getMorphController().getPosition();
+        const float parameter = globalValue(*midGlide, MorphFX::ParameterId::MorphPosition);
+        juce::String why;
+        check(midGlide->captureBlend(why), "a pair in the middle of a glide captures");
+        // The straight part of the curve: the capture must write the delay at the position the
+        // morph is at, which is what the render law says, not 190 whatever the move has done.
+        const float expected = kDelayA + (kDelayB - kDelayA) * live;
+        bool bothEnds = true;
+        for (const char side : {'a', 'b'})
+        {
+            bothEnds = bothEnds &&
+                       std::abs(parameterValue(*midGlide, MorphFX::ParameterId::DelayTimeAMs,
+                                               side) -
+                                expected) < 0.05f;
+        }
+        std::printf("capture mid-glide: position %.3f (parameter %.3f), delay %.2f ms "
+                    "(want %.2f)\n",
+                    static_cast<double>(live), static_cast<double>(parameter),
+                    static_cast<double>(parameterValue(*midGlide,
+                                                      MorphFX::ParameterId::DelayTimeAMs, 'a')),
+                    static_cast<double>(expected));
+        check(live > 0.02f && std::abs(parameter) < 1.0e-6f,
+              "the parameter trails the glide the capture has to follow");
+        check(bothEnds, "a capture mid-glide takes the blend that is sounding");
+    }
+
+    // The settled position goes into the parameter on the message thread, and only while the
+    // parameter still holds the value the move left: a host write that lands between the settle
+    // and that write is the newer value and stands.
+    {
+        const auto settle = [](PluginProcessor& processor) {
+            juce::AudioBuffer<float> audio(2, 256);
+            juce::MidiBuffer midi;
+            for (int block = 0; block < 4000 && processor.getMorphController().isMorphing();
+                 ++block)
+            {
+                audio.clear();
+                processor.processBlock(audio, midi);
+            }
+        };
+
+        auto written = std::make_unique<PluginProcessor>();
+        written->prepareToPlay(44100.0, 256);
+        setGlobal(*written, MorphFX::ParameterId::MorphDurationMs, 200.0f);
+        written->getMorphController().morphToB(written->getEngine());
+        settle(*written);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        const float afterSettle = globalValue(*written, MorphFX::ParameterId::MorphPosition);
+        std::printf("settled glide: parameter %.3f (want 1.000)\n",
+                    static_cast<double>(afterSettle));
+        check(std::abs(afterSettle - 1.0f) < 1.0e-6f,
+              "a settled move writes its position back into the parameter");
+
+        auto raced = std::make_unique<PluginProcessor>();
+        raced->prepareToPlay(44100.0, 256);
+        setGlobal(*raced, MorphFX::ParameterId::MorphDurationMs, 200.0f);
+        raced->getMorphController().morphToB(raced->getEngine());
+        settle(*raced);
+        // The host writes before the message thread runs: the write-back is now stale.
+        setGlobal(*raced, MorphFX::ParameterId::MorphPosition, 0.375f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        const float afterHost = globalValue(*raced, MorphFX::ParameterId::MorphPosition);
+        std::printf("settle and host write: parameter %.3f (want 0.375)\n",
+                    static_cast<double>(afterHost));
+        check(std::abs(afterHost - 0.375f) < 1.0e-6f,
+              "a host write that lands as a move settles is not overwritten");
+    }
+
     // 2.3 put a fifth control in the morph row, and the row shipped without anyone opening the
     // window. This is the glance it never had: the five cells are measured against the text they
     // have to draw, at the size the editor gives itself. A cell narrower than its label's shrink
@@ -1904,6 +2031,12 @@ int main()
             processor.setMatrixCell('a', 1, 4, 40);
             processor.setMatrixCell('b', 1, 4, -40);
             setGlobal(processor, MorphFX::ParameterId::MorphPosition, kPosition);
+            // The parameter names the position; a block is where the engine takes it, and a
+            // capture reads the position that sounds rather than the parameter's copy.
+            juce::AudioBuffer<float> positionBlock(2, kBlock);
+            juce::MidiBuffer positionMidi;
+            positionBlock.clear();
+            processor.processBlock(positionBlock, positionMidi);
         };
 
         auto blend = std::make_unique<PluginProcessor>();

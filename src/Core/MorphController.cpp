@@ -112,8 +112,13 @@ void MorphController::publish(CoreEngine& engine) {
     }
 
     // The controller owns the position; it is published so hosts, meters and
-    // state save can read where the morph actually is. Recording what we wrote
-    // is what makes the next external write detectable.
+    // state save can read where the morph actually is.
+    publishPosition(engine);
+}
+
+void MorphController::publishPosition(CoreEngine& engine) {
+    // Recording what we wrote is what makes the next external write detectable.
+    const float sounding = soundingPosition();
     engine.setParameter(ParameterId::MorphPosition, sounding);
     m_publishedPosition = sounding;
 }

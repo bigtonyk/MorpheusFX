@@ -70,7 +70,7 @@ rather than the parameter - graph adoption, the editor's live-end mark and a cap
 | --- | --- | --- | --- |
 | 2.1 | Host-synced delay times | HostCheck: a tempo change moves the repeats | M |
 | 2.2 | Tap tempo | ProgramCheck: taps set the tap every division resolves against; HostCheck: a tap moves the hosted repeat | S |
-| 2.3 | Morph duration in beats | ProgramCheck: a glide's musical time holds at two tempos, and the row's five cells fit | S |
+| 2.3 | Morph duration in beats | ProgramCheck: a glide's musical time holds at two tempos, crosses a set change, and the row's five cells fit | S |
 
 The program rows already carry divisions at 65 bpm, so 2.1 is exposing a path the tempo code
 has, not inventing one. 2.2 and 2.3 are small because 2.1 leaves them a tempo path to build on.
@@ -289,3 +289,20 @@ px, the widest name `Morph Duration (ms)` filling its cell at 1.00 of its font a
 shrink floor, and every cell at least as wide as the number its slider prints. A 300 px window
 squeezes the cells to 32 px and fails the fit line at 0.33; removing the Beats placement leaves
 its cell 0 px and fails all three lines, placement, fit and evenness.
+
+Reviewing 2.3 with fresh eyes found three holes its own checks could not see. A glide whose way
+crosses a module-set change died at the crossover: the adopted graph is built from one end's
+configuration, whose Position is that end's default, and with the block no longer publishing
+Position the controller read that 0 as a host write - 510.8 ms and position 0.000 for a 1000 ms
+glide. `MorphController::publishPosition()` now writes the pair's axis into the graph the
+controller is about to read, every block of the graphs path, which also keeps the axis right
+while a fade runs (a fade holds the values it started with, not the axis). A capture pressed
+mid-glide read the parameter, which trails a move until it settles, and took the blend the move
+started from - 190 ms where 230 was sounding; it reads the controller's sounding position
+instead. And the settled write-back was blind: a host write landing between the settle and the
+message thread was overwritten (a host's 0.375 read back as 1.000). The queued write now
+carries the value it would replace, and stands only while the parameter still reads it.
+`ProgramCheck` measures all three - 1004.3 ms across a set change, 230.05 ms captured at 0.174
+while the parameter still reads 0, and a host's 0.375 surviving the settle - and each fails on
+its own revert. The beat length keeps its shape: 0 is the millisecond duration, so a mode id
+would say what 0 already says, with a state in which the mode says beats and the length is 0.

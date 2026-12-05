@@ -1646,8 +1646,12 @@ void PluginProcessor::handleAsyncUpdate()
 {
     // The position a timed move came to rest at: written here because this is the thread that
     // may write a parameter, and because the block must not (2.3's glide path needs it too).
-    const float settledPosition = m_pendingPosition.exchange(-1.0f, std::memory_order_relaxed);
-    if (settledPosition >= 0.0f)
+    // Only while the parameter still holds the value the block was replacing: anything else is
+    // a host write that landed after the move settled, and it is the newer position.
+    const float settledPosition = m_pendingPosition.exchange(-1.0f, std::memory_order_acquire);
+    if (settledPosition >= 0.0f &&
+        m_positionValue->load(std::memory_order_relaxed) ==
+            m_pendingPositionFrom.load(std::memory_order_relaxed))
     {
         if (auto* parameter =
                 m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
@@ -2079,9 +2083,10 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
 
     // The shape the controller publishes with, so a capture is the sound the mix is making
     // rather than a second interpolation that roughly agrees with it. The position is the one
-    // that sounds: the previewed end while one is held, so a capture keeps what was heard, and
-    // the pair's own otherwise.
-    const float position = soundingPosition();
+    // that sounds - the previewed end while one is held, so a capture keeps what was heard, and
+    // the morph's own while it moves. Not the parameter: that trails a glide until it settles,
+    // so a capture pressed mid-move would take the blend the glide started from.
+    const float position = m_morph.soundingPosition();
     const float curve = m_curveValue->load(std::memory_order_relaxed);
     const MorphFX::MorphCurveFamily family =
         MorphFX::morphCurveFamilyFromValue(m_curveTypeValue->load(std::memory_order_relaxed));
@@ -2394,8 +2399,9 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     publishAutomatedParameters();
     // Position is the controller's while it moves and the host's when it writes one: a value
     // that differs from the one the last block saw came from a hand, a host or automation, and
-    // it takes over from any timed move. A value the controller settled on itself is written
-    // back into the parameter, so it is not read as a host's and does not restart a move.
+    // it takes over from any timed move. A value that names the position the move is already at
+    // has nothing to take over from - and that is also the settled copy coming back a block
+    // late, which must not stop a glide a button has just started.
     {
         const float requested = m_positionValue->load(std::memory_order_relaxed);
         if (requested != m_positionParameterSeen)
@@ -2407,9 +2413,6 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
             }
         }
     }
-    // Taken before adoption on purpose: on the block that adopts a published graph, the
-    // controller still has to read the position it published into the graph it was driving,
-    // not the incoming graph's own configuration value.
     // The preview names an end to hold without touching Position: the controller publishes that
     // end's values and the crossfade at that end, while the pair's own position keeps its value
     // and any timed move goes on.
@@ -2422,14 +2425,21 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         // graph the position names, and the call site below compares against what is
         // actually running.
         m_graphs.adoptPending();
+        MorphFX::CoreEngine& running = renderEngine();
+        // The position is the pair's, not a graph's: an adopted graph is built from one end's
+        // configuration, whose Position is that end's default, and a fade holds the values it
+        // started with. Writing the axis into the graph the controller is about to read is
+        // what keeps either from reading as a host write - without it a glide that crosses a
+        // set change stops on the block after the adoption and the blend jumps to A.
+        m_morph.publishPosition(running);
         // The set the position names is decided first: a crossing between the ends begins its
         // change before any value is published. A fade owns the output, so the values stay
         // where the fade started until it lands (S12b).
-        m_morph.advancePosition(engine, frames);
+        m_morph.advancePosition(running, frames);
         adoptGraphFor(m_morph.soundingPosition());
         if (!m_graphs.isTransitioning())
         {
-            m_morph.apply(renderEngine());
+            m_morph.apply(running);
         }
     }
     else
@@ -2443,11 +2453,18 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // copy a host reads is the position the morph is at rather than the one it left. Only a
     // settled position is written: mid-glide the audio thread is still moving, and a value it
     // had already passed would arrive as a host's write and drag the move back.
-    if (!m_morph.isMorphing() &&
-        m_morph.getPosition() != m_positionValue->load(std::memory_order_relaxed))
+    if (!m_morph.isMorphing())
     {
-        m_pendingPosition.store(m_morph.getPosition(), std::memory_order_relaxed);
-        triggerAsyncUpdate();
+        const float settled = m_morph.getPosition();
+        const float replaced = m_positionValue->load(std::memory_order_relaxed);
+        if (settled != replaced)
+        {
+            // The value the write would replace travels with it: a host that writes before the
+            // message thread gets there has written the newer value, and its own stands.
+            m_pendingPositionFrom.store(replaced, std::memory_order_relaxed);
+            m_pendingPosition.store(settled, std::memory_order_release);
+            triggerAsyncUpdate();
+        }
     }
 
     for (int channel = 0; channel < channels; ++channel)
