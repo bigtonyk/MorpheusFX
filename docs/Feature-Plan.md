@@ -354,3 +354,22 @@ that a block has played and begins a glide only after one, so the first block la
 `HostCheck` prepares an instance, selects Slapback before processing anything and puts an
 impulse 50 ms in: at Position 1 the echo follows the B end's own line, so it reads Slapback's
 240 ms - a glide from Init's 500 reads 287 - and removing the latch fails that line alone.
+
+3.3 is the sequencer: eight Positions, a step length in beats and a switch, all host parameters
+because a hosted binary hands a check its own window (1.4's reason). `MorphController` owns the
+clock - a sample phase resolved against the tempo the engine was given every block - so a tempo
+change carries a pattern that is already running, and arming starts at Step 1 with no phase.
+While it runs the pattern owns Position: a hand or host write is replaced in the block that
+would sound it, and disarming leaves Position on the step it reached. The pattern is the pair's
+like the axis, so a preset carries it from schema version 12 (the switch, the step length and
+the eight steps), and a document that predates it translates to off. The editor gives it a page
+of its own, because the morph row's five cells are measured and eight more would not fit; its
+controls are held on the heap, because a window with its rotaries inline is 166 KB and
+`ProgramCheck`'s main frame could no longer build one on the stack. `HostCheck` states 120 bpm,
+plays a pattern of distinct steps one beat each and reads Position in the middle of four steps -
+0.000, 0.125, 0.250, 0.375 - then halves the tempo and requires the step that started at 1.5 s
+to run to 2.5 s: 0.375 at 2.25 s (120 would have moved on), 0.500 at 2.75 and 0.625 at 3.75.
+Forcing the tempo to 120 fails the three 60 bpm readings and nothing else; pinning the step to
+the first one fails every reading after it. `PresetCheck` round trips the pattern, translates a
+version-11 document to off, and refuses a version-12 one without the block and a pattern of
+seven steps.

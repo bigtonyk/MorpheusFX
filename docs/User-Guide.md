@@ -25,12 +25,12 @@ The plug-in window is 620 x 918 pixels and not resizable.
 
 From the top down:
 
-1. **Program row** - the program box, Import and Export, and the three page buttons
-   (Classic, Matrix, Modern).
+1. **Program row** - the program box, Import and Export, and the four page buttons
+   (Classic, Matrix, Modern, Seq).
 2. **Morph row** - Position, Curve, Curve Type and Duration, with Morph to A and Morph to B.
 3. **The working area** - either the two Classic panels (A end on the left, B end on the right),
-   or the Matrix page, or the Modern page. One of the three is up at a time; the page buttons
-   switch between them, and pressing the button for the page already up returns to Classic.
+   or the Matrix, Modern or Seq page. One of the four is up at a time; the page buttons switch
+   between them, and pressing the button for the page already up returns to Classic.
 
 At the title row's right end sits the **output meter**: one bar per channel, the louder
 channel's peak in dBFS, and a CLIP lamp. The lamp lights when a sample reaches full scale,
@@ -167,12 +167,22 @@ The heading over each panel names its end and where that end sits on the morph a
 holds the seed values the build ships rather than verified readings; storing your own effect
 into the slot removes the note.
 
+## Sequencer page
+
+The **Seq** page plays Position from an eight-step pattern. **Sequencer On** starts at Step 1;
+each step is held for **Step Beats** quarter notes at the tempo in force - the host's, or the
+tap's when a host supplies none - and the pattern loops. The eight step rotaries are Positions
+from 0 (A) to 1 (B), and the default pattern is a ramp from one end to the other, so arming it
+is audible without editing it first. While the sequencer runs it owns Position: the Position
+control and a host's automation are replaced in the same block, and the pattern's steps are
+what sounds. Turning it off leaves Position on the step it reached.
+
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
-the whole pair, including the Modern controls, the matrix cells and both of the morph's
-durations - the milliseconds and the beat length - and it carries a version so older files still
-load. **Export** can also write one end on its own; importing that file asks which end to write
+the whole pair, including the Modern controls, the matrix cells, both of the morph's
+durations - the milliseconds and the beat length - and the sequencer's pattern, and it carries
+a version so older files still load. **Export** can also write one end on its own; importing that file asks which end to write
 it into, so a B end saved for another patch can become this patch's A without a copy, and only
 that end changes - the other end, the position and the two durations stay as they were. The
 format is documented in the source download, in `docs/Preset-Schema.md`.

@@ -134,6 +134,33 @@ constexpr std::array<ParameterInfo,
     // still caps nothing when this is set - a beat length is the duration it names.
     {ParameterId::MorphDurationBeats, "morphBeats", "beats", 0.0f, 32.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // The morph sequencer (3.3). A pattern is a row of Positions, so every id is
+    // controller-owned like the curve: a morph moves between ends and must not rewrite the
+    // pattern while it runs. On is 0 and the pattern's first step is 0, so an untouched patch
+    // plays what it played before the ids existed; the remaining steps ramp to B, which makes
+    // arming the sequencer audible without editing it first. A length is a count of quarter
+    // notes at the tempo in force, 0.125 (a thirty-second) to 8 (two bars of 4/4), so a step
+    // follows a tempo change the way a beat length does.
+    {ParameterId::SequencerOn, "sequencerOn", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerLengthBeats, "sequencerLength", "beats", 0.125f, 8.0f, 1.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep1, "sequencerStep1", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep2, "sequencerStep2", "", 0.0f, 1.0f, 1.0f / 7.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep3, "sequencerStep3", "", 0.0f, 1.0f, 2.0f / 7.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep4, "sequencerStep4", "", 0.0f, 1.0f, 3.0f / 7.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep5, "sequencerStep5", "", 0.0f, 1.0f, 4.0f / 7.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep6, "sequencerStep6", "", 0.0f, 1.0f, 5.0f / 7.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep7, "sequencerStep7", "", 0.0f, 1.0f, 6.0f / 7.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::SequencerStep8, "sequencerStep8", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -192,7 +219,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::MorphDurationBeats,
+static_assert(kParameterTable.back().id == ParameterId::SequencerStep8,
               "the table must cover every ParameterId");
 
 } // namespace

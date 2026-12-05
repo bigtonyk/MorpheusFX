@@ -74,6 +74,14 @@ MorphConfiguration blendedConfig(const MorphConfiguration& from, const MorphConf
     return blended;
 }
 
+/// One step of the pattern, clamped: the table already bounds it, and the clamp keeps a
+/// malformed engine value from putting Position outside the axis.
+float sequencerStepValue(CoreEngine& engine, int index) {
+    const std::uint32_t id = static_cast<std::uint32_t>(ParameterId::SequencerStep1) +
+                             static_cast<std::uint32_t>(index);
+    return std::clamp(engine.getParameter(static_cast<ParameterId>(id)), 0.0f, 1.0f);
+}
+
 } // namespace
 
 float applyMorphCurve(float t, float curve, MorphCurveFamily family) {
@@ -216,6 +224,48 @@ void MorphController::cancelPairGlide() {
     m_pairProgress = 1.0f;
 }
 
+void MorphController::advanceSequencer(CoreEngine& engine, int frames) {
+    if (engine.getParameter(ParameterId::SequencerOn) < 0.5f) {
+        // Off leaves Position on the step it reached. The parameter still holds that value on
+        // the block after the block that wrote it back, so nothing looks like a host write.
+        m_sequenced = false;
+        return;
+    }
+
+    if (!m_sequenced) {
+        // Arming starts the pattern at its first step, with no phase: the first step is heard
+        // at once rather than after a rest of unknown length.
+        m_sequenced = true;
+        m_sequencedStep = 0;
+        m_sequencePhase = 0.0;
+    } else if (frames > 0) {
+        const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
+        const double bpm = static_cast<double>(engine.getParameter(ParameterId::TapTempoBpm));
+        const double beats =
+            static_cast<double>(engine.getParameter(ParameterId::SequencerLengthBeats));
+        // A quarter note is 60000 / the tempo, so a length in beats is that many of them. A
+        // tempo of 0 names no beat; the tempo parameter never is, and the guard keeps a
+        // malformed one from dividing by it.
+        const double stepSamples =
+            bpm > 0.0 ? std::max(1.0, beats * 60.0 / bpm * sampleRate) : sampleRate;
+        m_sequencePhase += static_cast<double>(frames);
+        while (m_sequencePhase >= stepSamples) {
+            m_sequencePhase -= stepSamples;
+            m_sequencedStep =
+                (m_sequencedStep + 1) % static_cast<int>(kSequencerStepCount);
+        }
+    }
+
+    const float step = sequencerStepValue(engine, m_sequencedStep);
+    // While the pattern runs it owns Position: a host or hand write is replaced in the same
+    // block instead of sounding until the next boundary.
+    if (m_position != step) {
+        m_position = step;
+        m_target = step;
+        m_morphing = false;
+    }
+}
+
 void MorphController::advance(CoreEngine& engine, int frames) {
     advancePosition(engine, frames);
     publish(engine);
@@ -231,6 +281,10 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
         m_target = m_position;
         m_morphing = false;
     }
+
+    // The sequencer runs after the adoption, so a write that lands while it is on is replaced
+    // by the current step in the block that would otherwise sound it (3.3).
+    advanceSequencer(engine, frames);
 
     if (frames > 0 && (m_morphing || m_pairGliding)) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));

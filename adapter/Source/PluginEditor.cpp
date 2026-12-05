@@ -15,9 +15,9 @@ constexpr int kCellHeight = kLabelHeight + kSliderHeight + kTextBoxHeight + kRow
 constexpr int kPanelHeading = 18;
 constexpr int kColumns = 3;
 constexpr int kButtonWidth = 52;
-// The page selector's buttons: wider than the file pair, because "Classic" and "Modern" are
-// longer words than "Import" and the row has the space.
-constexpr int kPageButtonWidth = 60;
+// The page selector's buttons: four of them share the program row now, so each is the width
+// of the file pair rather than the wider one three buttons could afford. "Classic" still fits.
+constexpr int kPageButtonWidth = 52;
 constexpr int kButtonHeight = 26;
 constexpr int kButtonGap = 8;
 constexpr int kTextPadding = 6;
@@ -335,6 +335,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
 
     buildModernPage();
     buildMatrixPage();
+    buildSequencerPage();
     buildPageSelector();
 
     refreshPanelHeadings();
@@ -1056,6 +1057,7 @@ void PluginEditor::resized()
     // which page is up, so showPage() changes visibility and does not resize.
     placeMatrixPage(area);
     placeModernPage(area);
+    placeSequencerPage(area);
 
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
@@ -1096,13 +1098,16 @@ void PluginEditor::buildPageSelector()
     // Not a radio group: turning the other members of a group off dispatches their clicks, and
     // each of those clicks would swap the page straight back. showPage sets all three states,
     // so the buttons are exclusive by what was last shown rather than by JUCE's grouping.
-    static constexpr const char* kNames[] = {"Classic", "Matrix", "Modern"};
-    static constexpr const char* kIds[] = {"classicPage", "matrixPage", "modernPage"};
-    static constexpr const char* kTitles[] = {"Classic panels", "Matrix page", "Modern page"};
+    static constexpr const char* kNames[] = {"Classic", "Matrix", "Modern", "Seq"};
+    static constexpr const char* kIds[] = {"classicPage", "matrixPage", "modernPage",
+                                           "sequencerPage"};
+    static constexpr const char* kTitles[] = {"Classic panels", "Matrix page", "Modern page",
+                                              "Sequencer page"};
     static constexpr const char* kTooltips[] = {
         "The two ends' program controls and registers",
         "Edit the modulation matrix's routing",
-        "Damping, tap, filter, reverb, pitch and the module sets"};
+        "Damping, tap, filter, reverb, pitch and the module sets",
+        "Eight Position steps played at the tempo in force"};
     for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
     {
         juce::TextButton& button = m_pageButtons[i];
@@ -1337,6 +1342,92 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
     }
 
     placeModuleChooser(page);
+}
+
+void PluginEditor::buildSequencerPage()
+{
+    m_sequencerPage = std::make_unique<SequencerPage>();
+    SequencerPage& sequence = *m_sequencerPage;
+    sequence.page.setComponentID("sequencerPageArea");
+    addChildComponent(sequence.page);
+
+    sequence.heading.setText("Sequencer - eight Position steps at the tempo in force",
+                             juce::dontSendNotification);
+    sequence.heading.setFont(juce::FontOptions(12.0f));
+    sequence.heading.setJustificationType(juce::Justification::centredLeft);
+    sequence.heading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    sequence.heading.setComponentID("sequencerHeading");
+    sequence.page.addAndMakeVisible(sequence.heading);
+
+    // The switch is the parameter, not a copy of it: a host automating Sequencer On and this
+    // button are the same decision, and the block reads the one the other wrote.
+    const juce::String onId = PluginProcessor::parameterId(MorphFX::ParameterId::SequencerOn);
+    sequence.on.setButtonText("Sequencer On");
+    sequence.on.setComponentID(onId);
+    sequence.on.setTooltip("Play the eight steps in order; Position follows them");
+    sequence.onAttachment =
+        std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(), onId, sequence.on);
+    sequence.page.addAndMakeVisible(sequence.on);
+
+    prepareControl(sequence.length,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats),
+                   "Step Length (beats)");
+    // prepareControl() adds a control to the editor, where the Classic panels live; the page
+    // takes it over so showPage() hides it with the rest of the sequencer.
+    sequence.page.addAndMakeVisible(sequence.length.label);
+    sequence.page.addAndMakeVisible(sequence.length.slider);
+
+    for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
+    {
+        const auto id = static_cast<MorphFX::ParameterId>(
+            static_cast<std::uint32_t>(MorphFX::ParameterId::SequencerStep1) +
+            static_cast<std::uint32_t>(i));
+        prepareControl(sequence.steps[i], PluginProcessor::parameterId(id),
+                       PluginProcessor::parameterLabel(id));
+        sequence.page.addAndMakeVisible(sequence.steps[i].label);
+        sequence.page.addAndMakeVisible(sequence.steps[i].slider);
+    }
+
+    sequence.hint.setText("One step every N beats, looping; the tempo is the host's or the "
+                          "tap's. On starts at Step 1.",
+                          juce::dontSendNotification);
+    sequence.hint.setFont(juce::FontOptions(10.0f));
+    sequence.hint.setJustificationType(juce::Justification::centredLeft);
+    sequence.hint.setMinimumHorizontalScale(0.7f);
+    sequence.hint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    sequence.hint.setComponentID("sequencerHint");
+    sequence.page.addAndMakeVisible(sequence.hint);
+}
+
+void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
+{
+    SequencerPage& sequence = *m_sequencerPage;
+    sequence.page.setBounds(area);
+    auto page = sequence.page.getLocalBounds().reduced(8);
+
+    sequence.heading.setBounds(page.removeFromTop(kPanelHeading));
+    page.removeFromTop(kRowGap);
+
+    auto controls = page.removeFromTop(kCellHeight);
+    placeControl(sequence.length, controls.removeFromLeft(120));
+    controls.removeFromLeft(kRowGap);
+    sequence.on.setBounds(controls.removeFromLeft(120).withSizeKeepingCentre(120, 24));
+    controls.removeFromLeft(kRowGap);
+    sequence.hint.setBounds(controls);
+
+    page.removeFromTop(kRowGap);
+    auto steps = page.removeFromTop(kCellHeight);
+    const int cellWidth =
+        steps.getWidth() / static_cast<int>(PluginProcessor::kSequencerStepCount);
+    for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
+    {
+        // The last step takes the remainder, so rounding cannot leave a gap.
+        const juce::Rectangle<int> cell =
+            (i + 1 == PluginProcessor::kSequencerStepCount) ? steps
+                                                            : steps.removeFromLeft(cellWidth);
+        placeControl(sequence.steps[i], cell);
+    }
 }
 
 void PluginEditor::buildModuleChooser()
@@ -1630,6 +1721,7 @@ void PluginEditor::showPage(Page page)
     }
     m_matrixPage.setVisible(page == Page::matrix);
     m_modernPage.setVisible(page == Page::modern);
+    m_sequencerPage->page.setVisible(page == Page::sequencer);
     if (page == Page::modern)
     {
         refreshModuleChooser();

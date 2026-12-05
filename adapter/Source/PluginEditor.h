@@ -41,8 +41,8 @@ public:
     void refreshPanelHeadings();
 
 private:
-    /// Which surface the panels' area shows: one of the three at a time (S13).
-    enum class Page { classic, matrix, modern };
+    /// Which surface the panels' area shows: one of the four at a time (S13, 3.3).
+    enum class Page { classic, matrix, modern, sequencer };
 
     /// Keeps the program box in step with a program change made anywhere else, such as
     /// the host's program parameter.
@@ -107,6 +107,40 @@ private:
         juce::Label label;
         juce::ComboBox box;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
+    };
+
+    /// The sequencer page's controls, held on the heap rather than as members: a console check
+    /// builds an editor on its own stack, and eight more rotaries pushed ProgramCheck's main
+    /// frame past the stack it has. The page is one allocation the editor owns, so the check's
+    /// frame does not grow with the number of steps a page draws.
+    struct SequencerPage
+    {
+        juce::Component page;
+        juce::Label heading;
+        juce::Label hint;
+        juce::ToggleButton on;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+        Control length;
+        std::array<Control, PluginProcessor::kSequencerStepCount> steps;
+    };
+
+    /// A fixed-size array of controls held on the heap, indexed exactly like the std::array it
+    /// replaces. The rotaries are the editor's weight - a Control is 1.3 KB - and with them in
+    /// line a PluginEditor is 166 KB, which a console check cannot put on its 1 MB stack beside
+    /// everything else its main frame holds. The page's controls are still members of the
+    /// editor; only their storage is one allocation.
+    template <typename T, std::size_t Count>
+    class ControlArray
+    {
+    public:
+        ControlArray() : m_values(std::make_unique<std::array<T, Count>>()) {}
+
+        T& operator[](std::size_t index) { return (*m_values)[index]; }
+        const T& operator[](std::size_t index) const { return (*m_values)[index]; }
+        static constexpr std::size_t size() { return Count; }
+
+    private:
+        std::unique_ptr<std::array<T, Count>> m_values;
     };
 
     /// A chooser whose item texts are rebuilt just before the list is shown, so a slot's
@@ -182,6 +216,15 @@ private:
     ///        and filter-type chooser. Laid out whether or not it is showing, so a check can
     ///        measure a page the panels are currently hiding.
     void placeModernPage(juce::Rectangle<int> area);
+
+    /// @brief Build the sequencer page (3.3): the switch that runs the pattern, the length of
+    ///        a step in beats, and the eight Position steps, each bound to its own parameter so
+    ///        a host automates the pattern the page shows.
+    void buildSequencerPage();
+
+    /// @brief Lay the sequencer page out in the panels' space: a heading, a row holding the
+    ///        switch and the step length, then the eight steps.
+    void placeSequencerPage(juce::Rectangle<int> area);
 
     /// @brief Lay the chooser out in the rest of the Modern page: two rows of four toggles per
     ///        end (one row of eight gives each toggle too little width for "Cross feedback"),
@@ -297,9 +340,8 @@ private:
     static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;
     /// A's controls first, then B's, in kProgramParameters order. The envelope
     /// destination's slot stays unused: its control is a Choice, below.
-    std::array<Control, 2 * kProgramCount> m_programs{};
-    /// The envelope destination chooser, A then B. No brace initialiser: juce::ComboBox's
-    /// constructor is explicit, so value-initialising the aggregate does not compile.
+    ControlArray<Control, 2 * kProgramCount> m_programs;
+    /// The envelope destination chooser, A then B.
     std::array<Choice, 2> m_destinations;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
@@ -313,7 +355,7 @@ private:
     /// position, so appending the reverb's four ids (S5b) left the chooser where it was.
     static constexpr std::size_t kModernRotaryCount = kModernCount - 1;
     juce::Label m_modernHeading;
-    std::array<Control, 2 * kModernRotaryCount> m_modern{};
+    ControlArray<Control, 2 * kModernRotaryCount> m_modern;
     /// The filter-type choosers, A then B. No brace initialiser: juce::ComboBox's constructor
     /// is explicit.
     std::array<Choice, 2> m_filterTypes;
@@ -334,16 +376,20 @@ private:
     /// The page selector and the two pages that replace the panels. Each page is one child so
     /// showing it is one call, and m_classicControls is what the pages hide: the panels are
     /// drawn from the editor's own members rather than from a container of their own.
-    std::array<juce::TextButton, 3> m_pageButtons;
+    std::array<juce::TextButton, 4> m_pageButtons;
     juce::Component m_matrixPage;
     juce::Component m_modernPage;
+    /// The sequencer page (3.3): the pattern's own surface, so eight steps and their switch do
+    /// not crowd the morph row the position controls share. One heap allocation, for the reason
+    /// the struct beside Control gives.
+    std::unique_ptr<SequencerPage> m_sequencerPage;
     std::array<juce::Label, 2> m_matrixHeadings;
     /// Per end: the three source names, then the eight destination names.
     std::array<juce::Label,
                2 * (MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount)>
         m_matrixLabels;
     /// Per end: 3 sources by 8 destinations, indexed by MatrixGrid::index().
-    std::array<juce::Slider, 2 * MorphFX::kMatrixCellCount> m_matrixCells;
+    ControlArray<juce::Slider, 2 * MorphFX::kMatrixCellCount> m_matrixCells;
     juce::Label m_matrixHint;
     std::vector<juce::Component*> m_classicControls;
 

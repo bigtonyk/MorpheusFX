@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 11.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 12.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -9,8 +9,8 @@ four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4); ver
 filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b); version 7 the
 shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10); version 9 the module
 set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); version 11 the
-one-end document (Feature Plan 3.1). Older files still load - see "Versioning" - and are
-written no longer.
+one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3). Older
+files still load - see "Versioning" - and are written no longer.
 
 ---
 
@@ -19,7 +19,9 @@ written no longer.
 A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
 seventeen Classic values and thirteen Modern values (feedback damping, the tap structure, the
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
-position, curve, curve family, and the duration in milliseconds and in beats. An end is that
+position, curve, curve family, and the duration in milliseconds and in beats - and, from
+version 12, the sequencer's pattern: its switch, a step's length in beats and eight Positions.
+An end is that
 end's seventeen and thirteen values, its routing and its module set, with no axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
 
@@ -39,7 +41,7 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 11,
+    "version": 12,
     "mode": "classic",
     "end": "pair",
     "modules": {
@@ -54,7 +56,13 @@ never a display name, a widget position or a panel reading.
         "curve": 0.5,
         "durationMs": 1400.0,
         "curveFamily": 0,
-        "beats": 4.0
+        "beats": 4.0,
+        "sequencer": {
+            "on": 0,
+            "lengthBeats": 1.0,
+            "steps": [0.0, 0.142857, 0.285714, 0.428571,
+                      0.571429, 0.714286, 0.857143, 1.0]
+        }
     },
     "matrix": {
         "a": [
@@ -173,6 +181,11 @@ side's blocks and no `morph`.
   tempo it resolves against is the session's and is not in the document, so a preset states
   both durations: the count is what a session with a tempo plays, and `durationMs` is what a
   tempo-less one plays. A value outside 0 to 32 is refused rather than clamped.
+- **`morph.sequencer`** (object) - The sequencer's pattern, required from version 12: an
+  integer `on` (0 or 1), a numeric `lengthBeats` in 0.125 to 8, and `steps`, an array of exactly
+  eight numbers from 0 to 1 (the Positions, in playing order). A pattern belongs to the pair
+  like the axis, so a one-end document carries none; a document that predates the control played
+  no pattern and translates to `on` 0, a one-beat step and the ramp the controls ship with.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
   one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
@@ -238,11 +251,13 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `11`, or `1` to `10` (not `11.0`, not a string);
+3. `version` is the integer `12`, or `1` to `11` (not `12.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
-   inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1, and
-   - from version 10 - a numeric `beats` in 0 to 32;
+   inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
+   - from version 10 - a numeric `beats` in 0 to 32, and - from version 12 - a `sequencer`
+   object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 and `steps`,
+   an array of exactly eight numbers in 0 to 1;
 6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
    names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
    parameter's range. A version-1 document is exempt from all
@@ -380,8 +395,13 @@ document is never written back; the next export writes the current version.
 build that had one shape, the pair, so it reads as `"end": "pair"` with nothing else changed;
 the translated document is never written back, and the next export names the shape.
 
-The current implementation is one reader that accepts versions 1 to 11, and one writer at
-version 11.
+**Version 11 to 12.** The only addition is `morph.sequencer`. A version-11 document played no
+pattern, so it reads with the switch off, a one-beat step and the ramp the controls ship with -
+the state in which it played; the translated document is never written back, and the next
+export carries the pattern.
+
+The current implementation is one reader that accepts versions 1 to 12, and one writer at
+version 12.
 
 ## Verification
 
@@ -403,6 +423,10 @@ rather than audio:
   destination that names no end refused, a pair still loading both ends, and the gate refusing a
   current document with no `end`, an `end` that names no side, and an end document missing the
   end it names;
+- the sequencer (version 12): a pair writing the switch, the step length and all eight steps, a
+  round trip of the pattern and the length, a version-11 document loading with the sequencer off
+  and a one-beat step, and a current document refused when its `sequencer` block is missing or
+  its `steps` array does not name eight values;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2

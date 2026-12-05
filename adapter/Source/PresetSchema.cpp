@@ -113,6 +113,20 @@ juce::String toJson(const Preset& preset)
         // milliseconds only when the count is 0 or the session has no tempo to resolve it
         // against (version 10).
         morph->setProperty("beats", static_cast<double>(preset.beats));
+        // The sequencer's pattern (version 12): the switch, a step's length in beats and the
+        // eight Positions it plays. A pair's pattern, like the axis, so a one-end document
+        // carries none and an older reader ignores the field.
+        auto* const sequencer = new juce::DynamicObject();
+        sequencer->setProperty("on", preset.sequencerOn);
+        sequencer->setProperty("lengthBeats",
+                               static_cast<double>(preset.sequencerLengthBeats));
+        juce::Array<juce::var> steps;
+        for (const float step : preset.sequencerSteps)
+        {
+            steps.add(static_cast<double>(step));
+        }
+        sequencer->setProperty("steps", juce::var(steps));
+        morph->setProperty("sequencer", juce::var(sequencer));
         root->setProperty("morph", juce::var(morph));
     }
 
@@ -371,6 +385,85 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                         preset.beats, error))
         {
             return std::nullopt;
+        }
+
+        // The sequencer's pattern (version 12). An older document played none, so it
+        // translates to off, a one-beat step and the ramp the controls ship with: the pattern
+        // that would have been there if the sequencer had existed and stayed off. From version
+        // 12 the block is required, and a step count other than eight is refused rather than
+        // padded, because a pattern of another length is a different pattern.
+        preset.sequencerOn = 0;
+        preset.sequencerLengthBeats =
+            getParameterInfo(ParameterId::SequencerLengthBeats)->defaultValue;
+        for (std::uint32_t i = 0; i < kSequencerStepCount; ++i)
+        {
+            const auto id = static_cast<ParameterId>(
+                static_cast<std::uint32_t>(ParameterId::SequencerStep1) + i);
+            preset.sequencerSteps[i] = getParameterInfo(id)->defaultValue;
+        }
+        if (version >= kSequencerVersion)
+        {
+            const juce::var sequencer = morph.getProperty("sequencer", {});
+            if (!sequencer.isObject())
+            {
+                error = "morph.sequencer is missing";
+                return std::nullopt;
+            }
+
+            int on = 0;
+            if (!readWhole(sequencer, "on", "morph.sequencer.on", on, error))
+            {
+                return std::nullopt;
+            }
+            if (on < 0 || on > 1)
+            {
+                error = "morph.sequencer.on " + juce::String(on) + " is not 0 or 1";
+                return std::nullopt;
+            }
+            preset.sequencerOn = on;
+
+            if (!readRanged(sequencer, "lengthBeats", "morph.sequencer.lengthBeats",
+                            ParameterId::SequencerLengthBeats, preset.sequencerLengthBeats,
+                            error))
+            {
+                return std::nullopt;
+            }
+
+            const juce::var steps = sequencer.getProperty("steps", {});
+            const juce::Array<juce::var>* const list = steps.getArray();
+            if (list == nullptr || list->size() != static_cast<int>(kSequencerStepCount))
+            {
+                error = "morph.sequencer.steps is missing or does not name eight steps";
+                return std::nullopt;
+            }
+            for (std::uint32_t i = 0; i < kSequencerStepCount; ++i)
+            {
+                const auto id = static_cast<ParameterId>(
+                    static_cast<std::uint32_t>(ParameterId::SequencerStep1) + i);
+                const juce::var& value = list->getReference(static_cast<int>(i));
+                if (value.isVoid() ||
+                    (!value.isInt() && !value.isInt64() && !value.isDouble()))
+                {
+                    error = "morph.sequencer.steps[" + juce::String(static_cast<int>(i)) +
+                            "] is not a number";
+                    return std::nullopt;
+                }
+                const double number =
+                    value.isDouble()
+                        ? static_cast<double>(value)
+                        : static_cast<double>(static_cast<juce::int64>(value));
+                const MorphFX::ParameterInfo* const info = getParameterInfo(id);
+                if (!std::isfinite(number) || number < info->minValue ||
+                    number > info->maxValue)
+                {
+                    error = "morph.sequencer.steps[" + juce::String(static_cast<int>(i)) +
+                            "] " + juce::String(number) + " is outside " +
+                            juce::String(static_cast<double>(info->minValue)) + ".." +
+                            juce::String(static_cast<double>(info->maxValue));
+                    return std::nullopt;
+                }
+                preset.sequencerSteps[i] = static_cast<float>(number);
+            }
         }
     }
 

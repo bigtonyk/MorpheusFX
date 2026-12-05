@@ -104,6 +104,28 @@ public:
     static_assert(kModernParameters.back() == MorphFX::ParameterId::PitchLevel,
                   "the Modern list is appended to, never reordered");
 
+    /// @brief The morph sequencer's ten controls (3.3), beside the morph's own in the host's
+    ///        list: On, the step length in beats, then the eight steps. They are pair controls
+    ///        like the curve rather than one end's program values, so they are added once, and
+    ///        the block publishes them into the engine before the controller advances.
+    static constexpr std::size_t kSequencerStepCount =
+        static_cast<std::size_t>(MorphFX::kSequencerStepCount);
+    static constexpr std::size_t kSequencerParameterCount = kSequencerStepCount + 2;
+    static constexpr std::array<MorphFX::ParameterId, kSequencerParameterCount>
+        kSequencerParameters{
+            MorphFX::ParameterId::SequencerOn,
+            MorphFX::ParameterId::SequencerLengthBeats,
+            MorphFX::ParameterId::SequencerStep1,
+            MorphFX::ParameterId::SequencerStep2,
+            MorphFX::ParameterId::SequencerStep3,
+            MorphFX::ParameterId::SequencerStep4,
+            MorphFX::ParameterId::SequencerStep5,
+            MorphFX::ParameterId::SequencerStep6,
+            MorphFX::ParameterId::SequencerStep7,
+            MorphFX::ParameterId::SequencerStep8};
+    static_assert(kSequencerParameters.back() == MorphFX::ParameterId::SequencerStep8,
+                  "the sequencer list ends on the last step");
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     /// @brief Stable string id for a morph control: its numeric ParameterId.
@@ -705,6 +727,10 @@ private:
     /// ones: the block folds them into the morph configurations without building an id.
     std::array<std::atomic<float>*, kModernParameterCount> m_modernA{};
     std::array<std::atomic<float>*, kModernParameterCount> m_modernB{};
+
+    /// The sequencer's ten atomics in kSequencerParameters order, read every block so the
+    /// controller's step reads see host automation of the pattern without a state lookup.
+    std::array<std::atomic<float>*, kSequencerParameterCount> m_sequencer{};
 
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.

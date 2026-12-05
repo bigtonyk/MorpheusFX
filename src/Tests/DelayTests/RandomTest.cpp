@@ -19,10 +19,10 @@ using namespace MorphFX;
 namespace {
 
 /// The ids the morph controller owns - the three D7 names, the curve family S9, the preview
-/// 1.4 appended and the beat length 2.3 - and the tap tempo 2.2, which is a global control
-/// rather than a patch value: none of them is something a patch draws. The generator skips them
-/// through the table's policy; this list exists so the checks can name the requirement and
-/// confirm the two agree.
+/// 1.4 appended and the beat length 2.3 - the tap tempo 2.2, and the sequencer's ten 3.3,
+/// which are global controls rather than patch values: none of them is something a patch draws.
+/// The generator skips them through the table's policy; this list exists so the checks can
+/// name the requirement and confirm the two agree.
 constexpr ParameterId kControllerOwned[] = {
     ParameterId::MorphPosition,
     ParameterId::MorphCurve,
@@ -31,6 +31,16 @@ constexpr ParameterId kControllerOwned[] = {
     ParameterId::MorphCurveType,
     ParameterId::Preview,
     ParameterId::TapTempoBpm,
+    ParameterId::SequencerOn,
+    ParameterId::SequencerLengthBeats,
+    ParameterId::SequencerStep1,
+    ParameterId::SequencerStep2,
+    ParameterId::SequencerStep3,
+    ParameterId::SequencerStep4,
+    ParameterId::SequencerStep5,
+    ParameterId::SequencerStep6,
+    ParameterId::SequencerStep7,
+    ParameterId::SequencerStep8,
 };
 
 bool isControllerOwned(ParameterId id) {

@@ -57,6 +57,11 @@ float applyMorphCurve(float t, float curve, MorphCurveFamily family);
 /// advance() rewrites them from A, B and the position, so a direct host write to
 /// one of them is replaced on the next block. Position, curve, curve family and duration are
 /// the control surface; the program values are derived.
+///
+/// While SequencerOn is set (3.3), Position is the current step of an eight-step pattern
+/// rather than a value a hand or a host writes: a step is held for a length in beats at the
+/// tempo in force, and a write that lands while the pattern runs is replaced in the block that
+/// would sound it. Turning the sequencer off leaves Position on the step it reached.
 class MorphController {
 public:
     MorphController() = default;
@@ -169,8 +174,22 @@ public:
     /// until it lands (S12b).
     void advancePosition(CoreEngine& engine, int frames);
 
+    /// @brief Whether the sequencer owns Position right now (3.3).
+    ///
+    /// While it is on, a MorphPosition write is replaced in the same block: the pattern, not a
+    /// hand or a host, is what sounds. Turning it off leaves Position on the step it reached.
+    bool isSequencing() const { return m_sequenced; }
+
 private:
     void publish(CoreEngine& engine);
+
+    /// @brief Play the next step of the pattern when On, and make Position the current step.
+    ///
+    /// A step length is a count of quarter notes at the tempo the engine was given, and the
+    /// clock is a sample phase, so a tempo change carries a pattern that is already running.
+    /// Arming starts at step 1 with no phase, so the first step sounds at once rather than
+    /// after a rest of unknown length; disarming leaves Position where the last step put it.
+    void advanceSequencer(CoreEngine& engine, int frames);
 
     MorphConfiguration m_configA;
     MorphConfiguration m_configB;
@@ -190,6 +209,13 @@ private:
     MorphConfiguration m_glideFromB;
     float m_pairProgress{1.0f};
     bool m_pairGliding{false};
+    // The sequencer (3.3): whether On was set on the last advanced block, which step is
+    // sounding, and how many samples of the current step have passed. The phase is kept in
+    // samples rather than in beats, because it only has to be compared with a length the tempo
+    // resolves anew each block.
+    bool m_sequenced{false};
+    int m_sequencedStep{0};
+    double m_sequencePhase{0.0};
 };
 
 } // namespace MorphFX

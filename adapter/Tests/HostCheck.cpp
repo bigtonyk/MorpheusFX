@@ -335,15 +335,15 @@ int main(int argc, char** argv)
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // Four morph controls with the curve family, the duration in beats, the preview and the
-    // tap tempo, 17 program parameters twice, the 13 Modern ids twice (Phase 4 S1's damping,
-    // S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids), plus the
-    // wrapper's Bypass and Program: 7 + 34 + 26 + 2 = 69.
+    // tap tempo, the sequencer's ten (3.3), 17 program parameters twice, the 13 Modern ids twice
+    // (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two
+    // pitch ids), plus the wrapper's Bypass and Program: 17 + 34 + 26 + 2 = 79.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 69;
+    constexpr int kExpectedParameterCount = 79;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -3057,12 +3057,139 @@ int main(int argc, char** argv)
         }
     }
 
+    // The morph sequencer through the binary a host loads (3.3). The pattern is eight Positions
+    // of the host's Morph Position, held one beat each at the tempo in force: the check states
+    // 120 bpm, arms it and reads Position in the middle of four steps, then halves the tempo
+    // and requires the boundary to move to where 60 bpm puts it. The steps are distinct on
+    // purpose, so a sequencer stuck on one step fails the second sample, and the 2.25 s
+    // sample is the tempo proof: at 120 the pattern would have moved on, at 60 it has not.
+    bool sequencerWorks = false;
+    {
+        TempoPlayHead playHead;
+        playHead.bpm = 120.0;
+        juce::String sequenceError;
+        std::unique_ptr<juce::AudioPluginInstance> sequenced =
+            instantiate(formats, bundle, sequenceError);
+        if (sequenced != nullptr)
+        {
+            sequenced->enableAllBuses();
+            sequenced->prepareToPlay(kSampleRate, kBlockSize);
+            sequenced->setPlayHead(&playHead);
+            sequenced->setCurrentProgram(2);
+            prepareWetPatch(*sequenced);
+
+            auto* const position = findParameter(*sequenced, "9", "Morph Position");
+            bool complete = position != nullptr &&
+                            findParameter(*sequenced, "37", "Sequencer On") != nullptr &&
+                            findParameter(*sequenced, "38", "Step Beats") != nullptr;
+            constexpr float kPattern[MorphFX::kSequencerStepCount] = {
+                0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f};
+            for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
+            {
+                const auto id = static_cast<MorphFX::ParameterId>(
+                    static_cast<std::uint32_t>(MorphFX::ParameterId::SequencerStep1) +
+                    static_cast<std::uint32_t>(i));
+                complete = complete &&
+                           findParameter(*sequenced, juce::String(static_cast<int>(id)),
+                                         "Step " + juce::String(static_cast<int>(i) + 1)) !=
+                               nullptr;
+            }
+
+            if (complete)
+            {
+                for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
+                {
+                    const auto id = static_cast<MorphFX::ParameterId>(
+                        static_cast<std::uint32_t>(MorphFX::ParameterId::SequencerStep1) +
+                        static_cast<std::uint32_t>(i));
+                    setGlobalParameter(*sequenced, juce::String(static_cast<int>(id)),
+                                       "Step " + juce::String(static_cast<int>(i) + 1), id,
+                                       kPattern[i]);
+                }
+                setGlobalParameter(*sequenced, "38", "Step Beats",
+                                   MorphFX::ParameterId::SequencerLengthBeats, 1.0f);
+                setGlobalParameter(*sequenced, "37", "Sequencer On",
+                                   MorphFX::ParameterId::SequencerOn, 1.0f);
+
+                juce::AudioBuffer<float> block(2, kBlockSize);
+                int rendered = 0;
+                const auto positionNow = [position]() {
+                    return MorphFX::denormaliseParameter(MorphFX::ParameterId::MorphPosition,
+                                                         position->getValue());
+                };
+                const auto renderTo = [&](double seconds) {
+                    const int target = static_cast<int>(std::lround(seconds * kSampleRate));
+                    while (rendered < target)
+                    {
+                        block.clear();
+                        processAll(*sequenced, block);
+                        rendered += kBlockSize;
+                        pumpMessages();
+                    }
+                    return positionNow();
+                };
+
+                // One block carries the switch in and starts the pattern at Step 1.
+                block.clear();
+                processAll(*sequenced, block);
+                rendered += kBlockSize;
+                pumpMessages();
+                const float atArm = positionNow();
+
+                const float first = renderTo(0.25);
+                const float second = renderTo(0.75);
+                const float third = renderTo(1.25);
+                const float fourth = renderTo(1.75);
+
+                // The host halves its tempo: from here a beat is a second, so the step that
+                // started at 1.5 s runs to 2.5 s rather than turning over at 2.0 s.
+                playHead.bpm = 60.0;
+                const float held = renderTo(2.25);
+                const float next = renderTo(2.75);
+                const float after = renderTo(3.75);
+
+                const float measured[MorphFX::kSequencerStepCount] = {
+                    atArm, first, second, third, fourth, held, next, after};
+                const float wanted[MorphFX::kSequencerStepCount] = {
+                    0.0f, 0.0f, 0.125f, 0.25f, 0.375f, 0.375f, 0.5f, 0.625f};
+                bool follows = true;
+                for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
+                {
+                    follows = follows && std::abs(measured[i] - wanted[i]) < 0.01f;
+                }
+
+                sequencerWorks = follows;
+                std::printf("sequencer: 120 bpm at 0.25/0.75/1.25/1.75 s -> "
+                            "%.3f/%.3f/%.3f/%.3f, 60 bpm at 2.25/2.75/3.75 s -> "
+                            "%.3f/%.3f/%.3f (want %.3f/%.3f/%.3f/"
+                            "%.3f/%.3f/%.3f/%.3f)%s\n",
+                            first, second, third, fourth, held, next, after, wanted[1],
+                            wanted[2], wanted[3], wanted[4], wanted[5], wanted[6], wanted[7],
+                            sequencerWorks ? "" : " MISMATCH");
+            }
+            else
+            {
+                std::printf("sequencer: Morph Position, Sequencer On, Step Beats or a step not "
+                            "found\n");
+            }
+
+            sequenced->setPlayHead(nullptr);
+            sequenced->releaseResources();
+        }
+        else
+        {
+            std::printf("sequencer: an instance failed to load: %s\n",
+                        sequenceError.toRawUTF8());
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
-                " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s\n",
+                " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
+                " sequencer=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -3081,7 +3208,8 @@ int main(int argc, char** argv)
                 destinationTextWorks ? "ok" : "FAILED",
                 curveFamilyWorks ? "ok" : "FAILED", previewWorks ? "ok" : "FAILED",
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
-                tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED");
+                tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
+                sequencerWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -3091,7 +3219,7 @@ int main(int argc, char** argv)
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
-            tempoSyncWorks && tapTempoWorks)
+            tempoSyncWorks && tapTempoWorks && sequencerWorks)
                ? 0
                : 1;
 }

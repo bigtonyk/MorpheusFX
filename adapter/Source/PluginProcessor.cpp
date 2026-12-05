@@ -821,6 +821,12 @@ PluginProcessor::PluginProcessor()
         jassert(m_modernA[i] != nullptr && m_modernB[i] != nullptr);
     }
 
+    for (std::size_t i = 0; i < kSequencerParameterCount; ++i)
+    {
+        m_sequencer[i] = m_state.getRawParameterValue(parameterId(kSequencerParameters[i]));
+        jassert(m_sequencer[i] != nullptr);
+    }
+
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
@@ -894,6 +900,18 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // because Mix is the Classic surface's dry/wet control.
     case MorphFX::ParameterId::PitchSemitones: return "Pitch";
     case MorphFX::ParameterId::PitchLevel: return "Pitch Level";
+    // 3.3's pattern: the switch that runs it, the length of a step, then the steps in playing
+    // order. "Step Beats" says both what a step holds and what its length counts.
+    case MorphFX::ParameterId::SequencerOn: return "Sequencer On";
+    case MorphFX::ParameterId::SequencerLengthBeats: return "Step Beats";
+    case MorphFX::ParameterId::SequencerStep1: return "Step 1";
+    case MorphFX::ParameterId::SequencerStep2: return "Step 2";
+    case MorphFX::ParameterId::SequencerStep3: return "Step 3";
+    case MorphFX::ParameterId::SequencerStep4: return "Step 4";
+    case MorphFX::ParameterId::SequencerStep5: return "Step 5";
+    case MorphFX::ParameterId::SequencerStep6: return "Step 6";
+    case MorphFX::ParameterId::SequencerStep7: return "Step 7";
+    case MorphFX::ParameterId::SequencerStep8: return "Step 8";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -1011,6 +1029,12 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
     {
         return previewEndName(static_cast<int>(std::lround(value)));
     }
+    if (id == MorphFX::ParameterId::SequencerOn)
+    {
+        // A switch reads as a word: a host's value column showing "1.00" says nothing about
+        // whether the pattern is running.
+        return value >= 0.5f ? "On" : "Off";
+    }
     return parameterText(value);
 }
 
@@ -1054,6 +1078,17 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
             {
                 return static_cast<float>(i);
             }
+        }
+    }
+    if (id == MorphFX::ParameterId::SequencerOn)
+    {
+        if (text.trim().equalsIgnoreCase("On"))
+        {
+            return 1.0f;
+        }
+        if (text.trim().equalsIgnoreCase("Off"))
+        {
+            return 0.0f;
         }
     }
     // Everything else - and a destination entered as a number - is the plain float the
@@ -1119,6 +1154,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId tapTempo = MorphFX::ParameterId::TapTempoBpm;
     add(parameterId(tapTempo), parameterName(tapTempo), tapTempo,
         MorphFX::getParameterInfo(tapTempo)->defaultValue);
+
+    // The morph sequencer's ten controls (3.3) sit beside the morph controls they drive, so a
+    // host reaches the pattern the same way it reaches Position. They are pair controls, added
+    // once: a program parameter belongs to an end, a step of the pattern belongs to the pair.
+    for (const MorphFX::ParameterId id : kSequencerParameters)
+    {
+        add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
+    }
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
@@ -2346,6 +2389,14 @@ void PluginProcessor::publishAutomatedParameters()
                         m_durationBeatsValue->load());
     engine.setParameter(MorphFX::ParameterId::TapTempoBpm,
                         static_cast<float>(m_resolvedBpm.load(std::memory_order_relaxed)));
+    // The sequencer's pattern (3.3) travels with the block that plays it: the controller reads
+    // On, a step's length and the steps from the engine, so a host's automation of any of them
+    // is what the next step uses.
+    for (std::size_t i = 0; i < kSequencerParameterCount; ++i)
+    {
+        engine.setParameter(kSequencerParameters[i],
+                            m_sequencer[i]->load(std::memory_order_relaxed));
+    }
 }
 
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -2578,6 +2629,17 @@ juce::String PluginProcessor::presetAsJson() const
     // The beat length is the pair's other duration, and a preset is the pair (schema version
     // 10), so it travels beside the milliseconds instead of staying with the project.
 
+    // The sequencer's pattern (3.3) is the pair's like the axis, so a pair document carries it:
+    // the switch, a step's length and the eight Positions, read from the same atomics the
+    // controller plays. A one-end document carries none, because a pattern belongs to the pair.
+    preset.sequencerOn =
+        static_cast<int>(std::lround(m_sequencer[0]->load(std::memory_order_relaxed)));
+    preset.sequencerLengthBeats = m_sequencer[1]->load(std::memory_order_relaxed);
+    for (std::size_t i = 0; i < kSequencerStepCount; ++i)
+    {
+        preset.sequencerSteps[i] = m_sequencer[i + 2]->load(std::memory_order_relaxed);
+    }
+
     // The curve family is a morph control like the curve, and the shape it names is part of the
     // sound a preset describes (schema version 8). The document gets the family the engine
     // plays - the choice, not a fractional automation value - so a file reopens as it exported.
@@ -2681,13 +2743,31 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // The family is written with the curve it refines, including for a document that predates
     // it: such a document is Power, which is what its build played. The beat length comes with
     // the millisecond duration it stands in for; a document that predates it says 0 there.
-    const std::array<MorphFX::ParameterId, 5> morphIds{
+    // The pair's controls: the axis's five, then the sequencer's ten (version 12). A document
+    // that predates the sequencer has already been translated to off and the default pattern,
+    // so applying all fifteen is what makes an old file load as the sound it described.
+    constexpr std::size_t kPairControls = 5 + kSequencerParameterCount;
+    const std::array<MorphFX::ParameterId, kPairControls> morphIds{
         MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
         MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs,
-        MorphFX::ParameterId::MorphDurationBeats};
-    const std::array<float, 5> morphValues{preset->position, preset->curve,
-                                           static_cast<float>(preset->curveFamily),
-                                           preset->durationMs, preset->beats};
+        MorphFX::ParameterId::MorphDurationBeats, MorphFX::ParameterId::SequencerOn,
+        MorphFX::ParameterId::SequencerLengthBeats, MorphFX::ParameterId::SequencerStep1,
+        MorphFX::ParameterId::SequencerStep2, MorphFX::ParameterId::SequencerStep3,
+        MorphFX::ParameterId::SequencerStep4, MorphFX::ParameterId::SequencerStep5,
+        MorphFX::ParameterId::SequencerStep6, MorphFX::ParameterId::SequencerStep7,
+        MorphFX::ParameterId::SequencerStep8};
+    std::array<float, kPairControls> morphValues{};
+    morphValues[0] = preset->position;
+    morphValues[1] = preset->curve;
+    morphValues[2] = static_cast<float>(preset->curveFamily);
+    morphValues[3] = preset->durationMs;
+    morphValues[4] = preset->beats;
+    morphValues[5] = static_cast<float>(preset->sequencerOn);
+    morphValues[6] = preset->sequencerLengthBeats;
+    for (std::size_t i = 0; i < kSequencerStepCount; ++i)
+    {
+        morphValues[7 + i] = preset->sequencerSteps[i];
+    }
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {
         if (auto* parameter = m_state.getParameter(parameterId(morphIds[i])))

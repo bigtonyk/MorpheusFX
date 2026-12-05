@@ -168,6 +168,13 @@ int main()
     check(exportedMorph.getProperty("curveFamily", {}).isInt() &&
               static_cast<int>(numberProperty(exportedMorph, "curveFamily")) == 0,
           "the document names the curve family, Power by default");
+    const juce::var exportedSequencer = exportedMorph.getProperty("sequencer", {});
+    const juce::var exportedSteps = exportedSequencer.getProperty("steps", {});
+    check(exportedSequencer.isObject() && exportedSteps.isArray() &&
+              exportedSteps.getArray() != nullptr &&
+              exportedSteps.getArray()->size() ==
+                  static_cast<int>(PluginProcessor::kSequencerStepCount),
+          "the document carries the sequencer's eight-step pattern");
 
     // A spread of values, then a full round trip: every parameter, not only the ones this
     // test moved, because a writer that dropped one value would still pass a spot check.
@@ -315,6 +322,104 @@ int main()
 
         writeMorph(processor, MorphFX::ParameterId::MorphDurationBeats, 0.0f);
         writeMorph(processor, MorphFX::ParameterId::MorphDurationMs, 800.0f);
+    }
+
+    // The morph sequencer (schema version 12). A pattern is the pair's like the axis, so it
+    // travels in the pair document: the switch, the step length and the eight Positions all
+    // come back, and a document that predates the sequencer translates to off - the state in
+    // which it played.
+    {
+        const auto stepId = [](std::size_t i) {
+            return static_cast<MorphFX::ParameterId>(
+                static_cast<std::uint32_t>(MorphFX::ParameterId::SequencerStep1) +
+                static_cast<std::uint32_t>(i));
+        };
+
+        writeMorph(processor, MorphFX::ParameterId::SequencerOn, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::SequencerLengthBeats, 2.0f);
+        for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
+        {
+            writeMorph(processor, stepId(i), static_cast<float>(i) / 8.0f);
+        }
+
+        const juce::String sequencerText = processor.presetAsJson();
+        const juce::var sequencerMorph = documentFrom(sequencerText).getProperty("morph", {});
+        const juce::var sequencer = sequencerMorph.getProperty("sequencer", {});
+        const juce::Array<juce::var>* const steps =
+            sequencer.getProperty("steps", {}).getArray();
+        bool written = sequencer.isObject() &&
+                       static_cast<int>(numberProperty(sequencer, "on")) == 1 &&
+                       sameValue(static_cast<float>(numberProperty(sequencer, "lengthBeats")),
+                                 2.0f) &&
+                       steps != nullptr &&
+                       steps->size() == static_cast<int>(PluginProcessor::kSequencerStepCount);
+        const int stepCount = static_cast<int>(PluginProcessor::kSequencerStepCount);
+        for (int i = 0; written && i < stepCount; ++i)
+        {
+            written = sameValue(static_cast<float>(steps->getReference(i)),
+                                static_cast<float>(i) / 8.0f);
+        }
+        check(written, "a pair writes the sequencer's switch, step length and eight steps");
+
+        // Round trip from a pattern the pair is not playing: every step comes back, not only
+        // the first one the switch would play.
+        writeMorph(processor, MorphFX::ParameterId::SequencerOn, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::SequencerLengthBeats, 0.5f);
+        for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
+        {
+            writeMorph(processor, stepId(i), 1.0f - static_cast<float>(i) / 8.0f);
+        }
+        juce::String reason;
+        bool restored = processor.applyPresetJson(sequencerText, reason);
+        for (std::size_t i = 0; restored && i < PluginProcessor::kSequencerStepCount; ++i)
+        {
+            restored =
+                sameValue(morphValue(processor, stepId(i)), static_cast<float>(i) / 8.0f);
+        }
+        check(restored &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::SequencerOn), 1.0f) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::SequencerLengthBeats),
+                            2.0f),
+              "the sequencer's pattern round trips through the document");
+
+        // A version-11 document has no pattern, and off is the state it played in.
+        juce::var older = documentFrom(sequencerText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kSequencerVersion - 1);
+        older.getProperty("morph", {}).getDynamicObject()->removeProperty(
+            juce::Identifier("sequencer"));
+        writeMorph(processor, MorphFX::ParameterId::SequencerOn, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::SequencerLengthBeats, 4.0f);
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::SequencerOn), 0.0f) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::SequencerLengthBeats),
+                            1.0f),
+              "a version-11 document loads with the sequencer off and a one-beat step");
+
+        // From version 12 the block is required, so a current document without it is refused
+        // by name like every other required value.
+        juce::var missing = documentFrom(sequencerText);
+        missing.getProperty("morph", {}).getDynamicObject()->removeProperty(
+            juce::Identifier("sequencer"));
+        check(!processor.applyPresetJson(textOf(missing), reason) &&
+                  reason.contains("sequencer"),
+              "a version-12 document without a sequencer block is refused by name");
+
+        // Seven steps are a different pattern, not a shorter one: the reader refuses rather
+        // than padding the eighth with a value nobody wrote.
+        juce::var shortPattern = documentFrom(sequencerText);
+        shortPattern.getProperty("morph", {})
+            .getDynamicObject()
+            ->getProperty("sequencer")
+            .getDynamicObject()
+            ->getProperty("steps")
+            .getArray()
+            ->remove(static_cast<int>(PluginProcessor::kSequencerStepCount) - 1);
+        check(!processor.applyPresetJson(textOf(shortPattern), reason) &&
+                  reason.contains("steps"),
+              "a pattern that does not name eight steps is refused");
+
+        writeMorph(processor, MorphFX::ParameterId::SequencerOn, 0.0f);
     }
 
     // One end's own document (schema version 11). The axis and the other end are not the end's,

@@ -8,11 +8,12 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 11.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 12.
 ///
-/// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values
-/// and the morph's five values (position, curve, family, and the duration in milliseconds and
-/// in beats), in engine units. It is not host state and not the user bank:
+/// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values,
+/// the morph's five values (position, curve, family, and the duration in milliseconds and
+/// in beats), and - from version 12 - the sequencer's pattern, in engine units. It is not
+/// host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
@@ -21,7 +22,7 @@
 /// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
 /// version 6 the reverb's four ids, version 7 the shifter's two, version 8 the morph curve
 /// family, version 9 the module set per end, version 10 the morph's beat length, version 11 the
-/// one-end document. An older
+/// one-end document, version 12 the morph sequencer. An older
 /// document is still read, and its faithful translation is the ids and
 /// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
@@ -31,7 +32,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 11;
+inline constexpr int kVersion = 12;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
 /// end, and a one-end document is applied to one end alone - its own unless the importer asks
@@ -51,6 +52,10 @@ inline constexpr int kCurveFamilyVersion = 8;
 /// duration alone, and a glide was that duration - which is exactly what a beat length of 0
 /// means, so 0 is what they translate to.
 inline constexpr int kBeatsVersion = 10;
+/// The version that added the morph sequencer (3.3). Earlier documents played no pattern, so
+/// they translate to off - the switch's default - with the step length and the ramp the
+/// controls ship with; nothing they could have written is lost, because they had no pattern.
+inline constexpr int kSequencerVersion = 12;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.
@@ -62,7 +67,8 @@ inline constexpr const char* kFileExtension = "mfxp";
 
 /// What a document carries: the whole pair, or one end of one. A one-end document is an end's
 /// program data - its values, routing and module set - and nothing of the pair's axis, because
-/// position, curve and the two durations describe both ends rather than either.
+/// position, curve, the two durations and the sequencer's pattern describe both ends rather
+/// than either.
 enum class Scope
 {
     pair,
@@ -80,6 +86,13 @@ struct Preset
     /// is the pair's musical duration; the tempo it resolves against belongs to the session, so
     /// a document stores the count and keeps durationMs for the glide a tempo-less one plays.
     float beats{};
+    /// The morph sequencer's pattern (schema version 12): whether it runs, how long a step is
+    /// held in beats, and the eight Positions it plays. A pattern is the pair's, like the axis,
+    /// so a one-end document carries none; a document older than the control played no pattern,
+    /// and off is what it translates to.
+    int sequencerOn{};
+    float sequencerLengthBeats{};
+    std::array<float, PluginProcessor::kSequencerStepCount> sequencerSteps{};
     /// The family the morph plays through: 0 power, 1 smooth (schema version 8). A choice
     /// rather than a fraction, and the value the engine's control resolves to, so a document
     /// reopens as the shape it exported rather than as a rounding of the host's automation.

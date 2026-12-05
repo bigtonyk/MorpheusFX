@@ -15,6 +15,16 @@
 1635  Morph Beats
 1633  Preview
 1634  Tap Tempo
+1636  Sequencer On
+1637  Step Beats
+1638  Step 1
+1660  Step 2
+1661  Step 3
+1662  Step 4
+1663  Step 5
+1664  Step 6
+1665  Step 7
+1666  Step 8
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

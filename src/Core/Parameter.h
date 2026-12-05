@@ -95,8 +95,28 @@ enum class ParameterId : std::uint32_t {
     // 240 are the same move. Controller-owned like the duration it stands in for: a morph must
     // not write it.
     MorphDurationBeats = 36,
-    Count = 37
+    // The morph sequencer (Feature Plan 3.3): Position becomes something the instrument plays.
+    // Eight steps of Position, each held for a length in beats at the tempo in force, looping
+    // while On. All ten are controller-owned like the curve and the preview - they describe the
+    // pattern, not an end, so a morph must not write them - and 0 is the default, so a patch
+    // that never arms the sequencer plays exactly as it did before the ids existed. The default
+    // pattern is a ramp from A to B, seven steps of a seventh, so arming it is audible at once.
+    SequencerOn = 37,
+    SequencerLengthBeats = 38,
+    SequencerStep1 = 39,
+    SequencerStep2 = 40,
+    SequencerStep3 = 41,
+    SequencerStep4 = 42,
+    SequencerStep5 = 43,
+    SequencerStep6 = 44,
+    SequencerStep7 = 45,
+    SequencerStep8 = 46,
+    Count = 47
 };
+
+/// @brief The number of Position steps the sequencer plays (3.3). The ids run from
+///        SequencerStep1 to SequencerStep8 without a gap.
+inline constexpr std::uint32_t kSequencerStepCount = 8;
 
 /// @brief Number of addressable parameters (Count itself is not a parameter).
 inline constexpr std::uint32_t kParameterCount =
