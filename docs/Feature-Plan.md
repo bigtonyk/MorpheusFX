@@ -356,11 +356,14 @@ impulse 50 ms in: at Position 1 the echo follows the B end's own line, so it rea
 240 ms - a glide from Init's 500 reads 287 - and removing the latch fails that line alone.
 
 3.3 is the sequencer: eight Positions, a step length in beats and a switch, all host parameters
-because a hosted binary hands a check its own window (1.4's reason). `MorphController` owns the
-clock - a sample phase resolved against the tempo the engine was given every block - so a tempo
-change carries a pattern that is already running, and arming starts at Step 1 with no phase.
-While it runs the pattern owns Position: a hand or host write is replaced in the block that
-would sound it, and disarming leaves Position on the step it reached. The pattern is the pair's
+because a hosted binary hands a check its own window (1.4's reason). `MorphController` follows
+the host's musical position when the playhead reports one - playback from the top of the
+timeline sounds Step 1, and a locate sounds the step that position holds - and keeps a
+sample-phase clock, resolved against the tempo the engine was given every block, as the
+fallback when there is no playhead; a tempo change carries either clock. Without a playhead,
+arming starts at Step 1 with no phase. While it runs the pattern owns Position: a hand or host
+write is replaced in the block that would sound it, and disarming leaves Position on the step
+it reached. The pattern is the pair's
 like the axis, so a preset carries it from schema version 12 (the switch, the step length and
 the eight steps), and a document that predates it translates to off. The editor gives it a page
 of its own, because the morph row's five cells are measured and eight more would not fit; its

@@ -60,8 +60,10 @@ float applyMorphCurve(float t, float curve, MorphCurveFamily family);
 ///
 /// While SequencerOn is set (3.3), Position is the current step of an eight-step pattern
 /// rather than a value a hand or a host writes: a step is held for a length in beats at the
-/// tempo in force, and a write that lands while the pattern runs is replaced in the block that
-/// would sound it. Turning the sequencer off leaves Position on the step it reached.
+/// tempo in force, and the steps follow the host's musical position when its playhead reports
+/// one, with a sample clock as the fallback when it does not. A write that lands while the
+/// pattern runs is replaced in the block that would sound it. Turning the sequencer off
+/// leaves Position on the step it reached.
 class MorphController {
 public:
     MorphController() = default;
@@ -185,10 +187,13 @@ private:
 
     /// @brief Play the next step of the pattern when On, and make Position the current step.
     ///
-    /// A step length is a count of quarter notes at the tempo the engine was given, and the
-    /// clock is a sample phase, so a tempo change carries a pattern that is already running.
-    /// Arming starts at step 1 with no phase, so the first step sounds at once rather than
-    /// after a rest of unknown length; disarming leaves Position where the last step put it.
+    /// A step length is a count of quarter notes at the tempo the engine was given. The step
+    /// follows the host's musical position when the engine has one, so starting playback from
+    /// the top sounds step 1 and a locate sounds the step that position holds; otherwise a
+    /// sample phase, resolved against the tempo each block, is the clock, so a tempo change
+    /// carries a pattern that is already running. Without a playhead, arming starts at step 1
+    /// with no phase, so the first step sounds at once rather than after a rest of unknown
+    /// length; disarming leaves Position where the last step put it.
     void advanceSequencer(CoreEngine& engine, int frames);
 
     MorphConfiguration m_configA;

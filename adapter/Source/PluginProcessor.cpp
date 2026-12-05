@@ -2372,6 +2372,18 @@ void PluginProcessor::pushMatrixIntoConfigurations()
     m_morph.setConfigB(m_configB);
 }
 
+void PluginProcessor::applyTransport(MorphFX::CoreEngine& engine) noexcept
+{
+    if (m_hasHostPpq)
+    {
+        engine.setTransport(m_hostPpq, m_hostPlaying);
+    }
+    else
+    {
+        engine.clearTransport();
+    }
+}
+
 void PluginProcessor::publishAutomatedParameters()
 {
     MorphFX::CoreEngine& engine = renderEngine();
@@ -2403,13 +2415,21 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 {
     const juce::ScopedNoDenormals noDenormals;
 
-    // The playhead is only valid in a block, so the tempo is recorded here and the parameters
-    // it resolves are written on the message thread: setValueNotifyingHost() is not for the
-    // audio thread. triggerAsyncUpdate() coalesces, so a moving tempo costs one flag.
+    // The playhead is only valid in a block, so the tempo and the musical position are
+    // recorded here: the parameters the tempo resolves are written on the message thread
+    // (setValueNotifyingHost() is not for the audio thread), and the sequencer follows the
+    // position through the engine that renders this block.
     if (auto* const head = getPlayHead())
     {
         if (const auto position = head->getPosition())
         {
+            const auto ppq = position->getPpqPosition();
+            m_hasHostPpq = ppq.hasValue();
+            if (m_hasHostPpq)
+            {
+                m_hostPpq = *ppq;
+            }
+            m_hostPlaying = position->getIsPlaying();
             if (const auto bpm = position->getBpm())
             {
                 if (*bpm > 0.0 &&
@@ -2422,6 +2442,16 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
                 }
             }
         }
+        else
+        {
+            m_hasHostPpq = false;
+            m_hostPlaying = false;
+        }
+    }
+    else
+    {
+        m_hasHostPpq = false;
+        m_hostPlaying = false;
     }
 
     // A tap arrives as a parameter, because that is how a host reaches anything (the
@@ -2504,6 +2534,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         // actually running.
         m_graphs.adoptPending();
         MorphFX::CoreEngine& running = renderEngine();
+        applyTransport(running);
         // The position is the pair's, not a graph's: an adopted graph is built from one end's
         // configuration, whose Position is that end's default, and a fade holds the values it
         // started with. Writing the axis into the graph the controller is about to read is
@@ -2524,6 +2555,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     {
         // The controller adopts a host-written MorphPosition as a manual position and
         // otherwise advances any timed morph, then publishes the program parameters.
+        applyTransport(engine);
         m_morph.advance(engine, frames);
     }
 

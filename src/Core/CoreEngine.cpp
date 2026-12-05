@@ -872,6 +872,18 @@ float CoreEngine::morphDurationMs() const {
     return beats * 60000.0f / bpm;
 }
 
+void CoreEngine::setTransport(double ppqPosition, bool playing) {
+    m_transportPpq = std::isfinite(ppqPosition) ? ppqPosition : 0.0;
+    m_transportPlaying = playing;
+    m_hasTransport = true;
+}
+
+void CoreEngine::clearTransport() {
+    m_hasTransport = false;
+    m_transportPlaying = false;
+    m_transportPpq = 0.0;
+}
+
 bool CoreEngine::setMatrixCell(std::uint32_t source, std::uint32_t destination, int percent) {
     if (source >= kMatrixSourceCount || destination < 1 ||
         destination > kMatrixDestinationCount) {

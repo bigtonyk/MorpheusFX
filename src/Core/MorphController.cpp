@@ -232,22 +232,39 @@ void MorphController::advanceSequencer(CoreEngine& engine, int frames) {
         return;
     }
 
-    if (!m_sequenced) {
-        // Arming starts the pattern at its first step, with no phase: the first step is heard
-        // at once rather than after a rest of unknown length.
+    const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
+    const double bpm = static_cast<double>(engine.getParameter(ParameterId::TapTempoBpm));
+    const double beats =
+        std::max(static_cast<double>(engine.getParameter(ParameterId::SequencerLengthBeats)),
+                 1.0e-6);
+    // A quarter note is 60000 / the tempo, so a length in beats is that many of them. A
+    // tempo of 0 names no beat; the tempo parameter never is, and the guard keeps a
+    // malformed one from dividing by it.
+    const double stepSamples =
+        bpm > 0.0 ? std::max(1.0, beats * 60.0 / bpm * sampleRate) : sampleRate;
+
+    if (engine.hasTransport() && engine.isTransportPlaying()) {
+        // The host's timeline is the clock: playback that starts at the top sounds Step 1,
+        // and a locate sounds the step its position holds, so the pattern is never out of
+        // phase with the project. The phase within that step is kept, so a host that stops
+        // reporting a position resumes the fallback clock where the timeline had got to.
+        const double steps = engine.getTransportPpq() / beats;
+        const double whole = std::floor(steps);
+        const int count = static_cast<int>(kSequencerStepCount);
+        int index = static_cast<int>(std::fmod(whole, static_cast<double>(count)));
+        if (index < 0) {
+            index += count;
+        }
+        m_sequenced = true;
+        m_sequencedStep = index;
+        m_sequencePhase = (steps - whole) * stepSamples;
+    } else if (!m_sequenced) {
+        // No playhead to follow: arming starts the pattern at its first step, with no phase,
+        // so the first step is heard at once rather than after a rest of unknown length.
         m_sequenced = true;
         m_sequencedStep = 0;
         m_sequencePhase = 0.0;
     } else if (frames > 0) {
-        const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
-        const double bpm = static_cast<double>(engine.getParameter(ParameterId::TapTempoBpm));
-        const double beats =
-            static_cast<double>(engine.getParameter(ParameterId::SequencerLengthBeats));
-        // A quarter note is 60000 / the tempo, so a length in beats is that many of them. A
-        // tempo of 0 names no beat; the tempo parameter never is, and the guard keeps a
-        // malformed one from dividing by it.
-        const double stepSamples =
-            bpm > 0.0 ? std::max(1.0, beats * 60.0 / bpm * sampleRate) : sampleRate;
         m_sequencePhase += static_cast<double>(frames);
         while (m_sequencePhase >= stepSamples) {
             m_sequencePhase -= stepSamples;

@@ -169,9 +169,13 @@ into the slot removes the note.
 
 ## Sequencer page
 
-The **Seq** page plays Position from an eight-step pattern. **Sequencer On** starts at Step 1;
-each step is held for **Step Beats** quarter notes at the tempo in force - the host's, or the
-tap's when a host supplies none - and the pattern loops. The eight step rotaries are Positions
+The **Seq** page plays Position from an eight-step pattern. Each step is held for **Step
+Beats** quarter notes at the tempo in force - the host's, or the tap's when a host supplies
+none - and the pattern loops. What starts the pattern is the host's musical position: with a
+playhead that reports one, playback from the top of the timeline sounds Step 1, and a locate
+sounds the step that position holds, so the pattern stays with the project. Without a
+playhead, turning **Sequencer On** starts at Step 1 and the pattern runs from that moment.
+The eight step rotaries are Positions
 from 0 (A) to 1 (B), and the default pattern is a ramp from one end to the other, so arming it
 is audible without editing it first. While the sequencer runs it owns Position: the Position
 control and a host's automation are replaced in the same block, and the pattern's steps are

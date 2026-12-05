@@ -280,7 +280,8 @@ double echoArrivalMs(const juce::AudioBuffer<float>& audio, int impulseFrame, do
 
 /// A playhead the check can move, the way a host moves one: the tempo is what the adapter
 /// reads, and a project time travels with it, because JUCE's VST3 host asserts one is there
-/// and every DAW supplies one.
+/// and every DAW supplies one. `ppq` is set only where a musical position is the point;
+/// unset, the adapter has no position to give the sequencer and its sample clock runs.
 class TempoPlayHead final : public juce::AudioPlayHead
 {
 public:
@@ -290,11 +291,16 @@ public:
         info.setBpm(bpm);
         info.setTimeInSamples(timeInSamples);
         info.setIsPlaying(true);
+        if (ppq.hasValue())
+        {
+            info.setPpqPosition(*ppq);
+        }
         return info;
     }
 
     double bpm = 65.0;
     juce::int64 timeInSamples = 0;
+    juce::Optional<double> ppq;
 };
 
 } // namespace
@@ -3148,6 +3154,21 @@ int main(int argc, char** argv)
                 const float next = renderTo(2.75);
                 const float after = renderTo(3.75);
 
+                // A host that starts playback or locates mid-pattern: the timeline decides
+                // the step, not the clock. Position sits on Step 7 here; a transport at 0
+                // must sound Step 1 at once, a locate to beat 4 must sound Step 5, and one
+                // to beat 2 must sound Step 3.
+                playHead.bpm = 120.0;
+                playHead.ppq = 0.0;
+                const float started = renderTo(4.0);
+                playHead.ppq = 4.0;
+                const float located = renderTo(4.25);
+                playHead.ppq = 2.0;
+                const float locatedBack = renderTo(4.5);
+                const bool transportFollows = std::abs(started - kPattern[0]) < 0.01f &&
+                                              std::abs(located - kPattern[4]) < 0.01f &&
+                                              std::abs(locatedBack - kPattern[2]) < 0.01f;
+
                 const float measured[MorphFX::kSequencerStepCount] = {
                     atArm, first, second, third, fourth, held, next, after};
                 const float wanted[MorphFX::kSequencerStepCount] = {
@@ -3158,14 +3179,18 @@ int main(int argc, char** argv)
                     follows = follows && std::abs(measured[i] - wanted[i]) < 0.01f;
                 }
 
-                sequencerWorks = follows;
+                sequencerWorks = follows && transportFollows;
+                std::printf("sequencer: transport at 0 -> %.3f (want %.3f), locate to beat 4"
+                            " -> %.3f (want %.3f), locate to beat 2 -> %.3f (want %.3f)%s\n",
+                            started, kPattern[0], located, kPattern[4], locatedBack,
+                            kPattern[2], transportFollows ? "" : " MISMATCH");
                 std::printf("sequencer: 120 bpm at 0.25/0.75/1.25/1.75 s -> "
                             "%.3f/%.3f/%.3f/%.3f, 60 bpm at 2.25/2.75/3.75 s -> "
                             "%.3f/%.3f/%.3f (want %.3f/%.3f/%.3f/"
                             "%.3f/%.3f/%.3f/%.3f)%s\n",
                             first, second, third, fourth, held, next, after, wanted[1],
                             wanted[2], wanted[3], wanted[4], wanted[5], wanted[6], wanted[7],
-                            sequencerWorks ? "" : " MISMATCH");
+                            follows ? "" : " MISMATCH");
             }
             else
             {

@@ -613,6 +613,9 @@ private:
     /// block: atomic stores, no allocation.
     void publishAutomatedParameters();
 
+    /// @brief Hand the block's host position to the engine the sequencer reads (3.3).
+    void applyTransport(MorphFX::CoreEngine& engine) noexcept;
+
     /// @brief The position the sound is at: the previewed end's (A 0, B 1) while one is held,
     ///        otherwise the MorphPosition parameter. The one place the preview is turned into a
     ///        position, so prepareToPlay, processBlock and a capture cannot map it differently.
@@ -806,6 +809,13 @@ private:
     /// The host tempo, or the manual's 65 bpm default when the playhead reports none.
     /// Written from the block, read by the message-thread resolve.
     std::atomic<double> m_hostBpm{65.0};
+
+    /// The host's musical position this block, for the sequencer (3.3): quarter notes when
+    /// the playhead reports one, and whether the transport is rolling. Written by the block
+    /// and read later in the same block, so a plain double is enough.
+    double m_hostPpq{0.0};
+    bool m_hostPlaying{false};
+    bool m_hasHostPpq{false};
 
     /// The tempo the current program's delays were last resolved at, so a block that sees the
     /// same tempo does not queue work every time.

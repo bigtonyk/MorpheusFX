@@ -111,6 +111,29 @@ public:
     /// sets one glides exactly as it did before the beat length existed.
     float morphDurationMs() const;
 
+    // Host transport ---------------------------------------------------------
+
+    /// @brief Tell the engine where the host's transport is, for the sequencer (3.3).
+    ///
+    /// The sequencer follows the host's musical position when there is one: playback that
+    /// starts at the top of the timeline sounds Step 1, and a locate sounds the step its
+    /// position holds, rather than whatever a free-running clock reached. This is not a
+    /// parameter - a host supplies the position, it never automates it - so it is handed over
+    /// once per block, before process(), and read by the audio thread in that block.
+    /// @param ppqPosition quarter notes from the start of the timeline
+    /// @param playing whether the transport is rolling
+    void setTransport(double ppqPosition, bool playing);
+
+    /// @brief Forget the host's position: the sequencer falls back to its sample clock.
+    void clearTransport();
+
+    /// @brief Whether a host position is in force (3.3).
+    bool hasTransport() const { return m_hasTransport; }
+    /// @brief Whether the host's transport is rolling.
+    bool isTransportPlaying() const { return m_transportPlaying; }
+    /// @brief The host's position in quarter notes.
+    double getTransportPpq() const { return m_transportPpq; }
+
     // Modulation matrix ------------------------------------------------------
 
     /// @brief Set one matrix cell from any thread while audio is running.
@@ -254,6 +277,13 @@ private:
     std::unique_ptr<ReverbNetwork> m_reverb;
     /// The shifter (S6). Runs first, over the frame, before the delay paths read their input.
     std::unique_ptr<PitchShifter> m_pitch;
+
+    // The host's musical position, for the sequencer (3.3). Plain members, not atomics: the
+    // audio thread writes them at the start of a block and reads them later in the same one,
+    // and no other thread reads them while audio runs.
+    bool m_hasTransport{false};
+    bool m_transportPlaying{false};
+    double m_transportPpq{0.0};
 
     // Written by the control thread, read once per block by the audio thread.
     std::atomic<float> m_parameterTargets[kParameterCount];
