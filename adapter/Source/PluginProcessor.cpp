@@ -900,10 +900,10 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // because Mix is the Classic surface's dry/wet control.
     case MorphFX::ParameterId::PitchSemitones: return "Pitch";
     case MorphFX::ParameterId::PitchLevel: return "Pitch Level";
-    // 3.3's pattern: the switch that runs it, the length of a step, then the steps in playing
-    // order. "Step Beats" says both what a step holds and what its length counts.
+    // 3.3's pattern: the switch that runs it, the division a step lasts, then the steps in
+    // playing order. "Step Division" names the picker; the value it carries is still beats.
     case MorphFX::ParameterId::SequencerOn: return "Sequencer On";
-    case MorphFX::ParameterId::SequencerLengthBeats: return "Step Beats";
+    case MorphFX::ParameterId::SequencerLengthBeats: return "Step Division";
     case MorphFX::ParameterId::SequencerStep1: return "Step 1";
     case MorphFX::ParameterId::SequencerStep2: return "Step 2";
     case MorphFX::ParameterId::SequencerStep3: return "Step 3";
@@ -1035,6 +1035,13 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         // whether the pattern is running.
         return value >= 0.5f ? "On" : "Off";
     }
+    if (id == MorphFX::ParameterId::SequencerLengthBeats)
+    {
+        // The picker's name, not the beat count: the page offers divisions, and a host's value
+        // column should read the one a step spans. A value between two choices still names the
+        // choice the picker shows.
+        return MorphFX::kSequencerDivisions[MorphFX::nearestSequencerDivision(value)].name;
+    }
     return parameterText(value);
 }
 
@@ -1089,6 +1096,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         if (text.trim().equalsIgnoreCase("Off"))
         {
             return 0.0f;
+        }
+    }
+    if (id == MorphFX::ParameterId::SequencerLengthBeats)
+    {
+        for (const auto& division : MorphFX::kSequencerDivisions)
+        {
+            if (text.trim().equalsIgnoreCase(division.name))
+            {
+                return division.beats;
+            }
         }
     }
     // Everything else - and a destination entered as a number - is the plain float the

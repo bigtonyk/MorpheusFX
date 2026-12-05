@@ -118,6 +118,27 @@ enum class ParameterId : std::uint32_t {
 ///        SequencerStep1 to SequencerStep8 without a gap.
 inline constexpr std::uint32_t kSequencerStepCount = 8;
 
+/// One length the Sequencer page's division picker offers (3.3), in quarter notes: a
+/// sixteenth through two bars of 4/4.
+struct SequencerDivision {
+    const char* name;
+    float beats;
+};
+
+inline constexpr SequencerDivision kSequencerDivisions[] = {
+    {"1/16", 0.25f}, {"1/8", 0.5f}, {"1/4", 1.0f},
+    {"1/2", 2.0f},  {"1 bar", 4.0f}, {"2 bars", 8.0f}};
+
+/// @brief How many choices kSequencerDivisions holds.
+inline constexpr int kSequencerDivisionCount =
+    static_cast<int>(sizeof(kSequencerDivisions) / sizeof(kSequencerDivisions[0]));
+
+/// @brief The division a beat count names: the nearest one, and the shorter on a tie.
+///
+/// The parameter stores beats, so a preset or an automation lane can hold a value between
+/// two choices; this is what the picker shows and what a preset reader keeps.
+int nearestSequencerDivision(float beats);
+
 /// @brief Number of addressable parameters (Count itself is not a parameter).
 inline constexpr std::uint32_t kParameterCount =
     static_cast<std::uint32_t>(ParameterId::Count);

@@ -115,11 +115,16 @@ juce::String toJson(const Preset& preset)
         morph->setProperty("beats", static_cast<double>(preset.beats));
         // The sequencer's pattern (version 12): the switch, a step's length in beats and the
         // eight Positions it plays. A pair's pattern, like the axis, so a one-end document
-        // carries none and an older reader ignores the field.
+        // carries none and an older reader ignores the field. The field stays a count of beats,
+        // but only one a division names, so an automation lane that left the parameter between
+        // two choices is written as the choice the picker shows.
         auto* const sequencer = new juce::DynamicObject();
         sequencer->setProperty("on", preset.sequencerOn);
-        sequencer->setProperty("lengthBeats",
-                               static_cast<double>(preset.sequencerLengthBeats));
+        sequencer->setProperty(
+            "lengthBeats",
+            static_cast<double>(
+                kSequencerDivisions[nearestSequencerDivision(preset.sequencerLengthBeats)]
+                    .beats));
         juce::Array<juce::var> steps;
         for (const float step : preset.sequencerSteps)
         {
@@ -428,6 +433,12 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             {
                 return std::nullopt;
             }
+            // The document stores beats and the page offers divisions, so a value between two
+            // choices - a hand-edited file, or one written by an older reader - loads as the
+            // nearest division, the shorter on a tie.
+            preset.sequencerLengthBeats =
+                kSequencerDivisions[nearestSequencerDivision(preset.sequencerLengthBeats)]
+                    .beats;
 
             const juce::var steps = sequencer.getProperty("steps", {});
             const juce::Array<juce::var>* const list = steps.getArray();

@@ -183,7 +183,9 @@ side's blocks and no `morph`.
   tempo-less one plays. A value outside 0 to 32 is refused rather than clamped.
 - **`morph.sequencer`** (object) - The sequencer's pattern, required from version 12: an
   integer `on` (0 or 1), a numeric `lengthBeats` in 0.125 to 8, and `steps`, an array of exactly
-  eight numbers from 0 to 1 (the Positions, in playing order). A pattern belongs to the pair
+  eight numbers from 0 to 1 (the Positions, in playing order). The control offers note values
+  from a sixteenth to two bars, so a `lengthBeats` between two of them is read as the nearest,
+  the shorter on a tie, and is written as one of them. A pattern belongs to the pair
   like the axis, so a one-end document carries none; a document that predates the control played
   no pattern and translates to `on` 0, a one-beat step and the ramp the controls ship with.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
@@ -256,8 +258,8 @@ A reader accepts a document only if all of this holds:
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
    - from version 10 - a numeric `beats` in 0 to 32, and - from version 12 - a `sequencer`
-   object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 and `steps`,
-   an array of exactly eight numbers in 0 to 1;
+   object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the
+   nearest division the page offers) and `steps`, an array of exactly eight numbers in 0 to 1;
 6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
    names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
    parameter's range. A version-1 document is exempt from all

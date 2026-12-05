@@ -1370,13 +1370,45 @@ void PluginEditor::buildSequencerPage()
             m_processor.getValueTreeState(), onId, sequence.on);
     sequence.page.addAndMakeVisible(sequence.on);
 
-    prepareControl(sequence.length,
-                   PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats),
-                   "Step Length (beats)");
-    // prepareControl() adds a control to the editor, where the Classic panels live; the page
-    // takes it over so showPage() hides it with the rest of the sequencer.
+    // The step length is a list of note values, not a continuous control: a step should land
+    // on a division. The parameter still counts beats, so the box is bound through a
+    // ParameterAttachment that maps a value to the nearest choice; a ComboBoxAttachment would
+    // write the item id, which is a list position rather than a length.
+    const juce::String lengthId =
+        PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats);
+    sequence.length.label.setText("Step Division", juce::dontSendNotification);
+    sequence.length.label.setJustificationType(juce::Justification::centred);
+    sequence.length.label.setFont(labelFont());
+    sequence.length.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    sequence.length.label.setComponentID(lengthId + "Label");
     sequence.page.addAndMakeVisible(sequence.length.label);
-    sequence.page.addAndMakeVisible(sequence.length.slider);
+
+    for (int i = 0; i < MorphFX::kSequencerDivisionCount; ++i)
+    {
+        sequence.length.box.addItem(MorphFX::kSequencerDivisions[i].name, i + 1);
+    }
+    sequence.length.box.setComponentID(lengthId);
+    sequence.length.box.setTooltip("How long a step holds: a note value at the tempo in force");
+    sequence.page.addAndMakeVisible(sequence.length.box);
+
+    if (auto* const parameter = m_processor.getValueTreeState().getParameter(lengthId))
+    {
+        sequence.length.attachment = std::make_unique<juce::ParameterAttachment>(
+            *parameter, [&sequence](float beats) {
+                sequence.length.box.setSelectedId(
+                    MorphFX::nearestSequencerDivision(beats) + 1,
+                    juce::dontSendNotification);
+            });
+        sequence.length.attachment->sendInitialUpdate();
+    }
+    sequence.length.box.onChange = [&sequence] {
+        const int index = sequence.length.box.getSelectedItemIndex();
+        if (index >= 0 && sequence.length.attachment != nullptr)
+        {
+            sequence.length.attachment->setValueAsCompleteGesture(
+                MorphFX::kSequencerDivisions[index].beats);
+        }
+    };
 
     for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
     {
@@ -1389,8 +1421,8 @@ void PluginEditor::buildSequencerPage()
         sequence.page.addAndMakeVisible(sequence.steps[i].slider);
     }
 
-    sequence.hint.setText("One step every N beats, looping; the tempo is the host's or the "
-                          "tap's. On starts at Step 1.",
+    sequence.hint.setText("One step per division, looping; the tempo is the host's or the "
+                          "tap's, and the pattern follows the host's position.",
                           juce::dontSendNotification);
     sequence.hint.setFont(juce::FontOptions(10.0f));
     sequence.hint.setJustificationType(juce::Justification::centredLeft);
@@ -1410,7 +1442,10 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
     page.removeFromTop(kRowGap);
 
     auto controls = page.removeFromTop(kCellHeight);
-    placeControl(sequence.length, controls.removeFromLeft(120));
+    auto lengthCell = controls.removeFromLeft(120);
+    sequence.length.label.setBounds(lengthCell.removeFromTop(kLabelHeight));
+    sequence.length.box.setBounds(
+        lengthCell.withSizeKeepingCentre(lengthCell.getWidth() - kChoiceInset, kChoiceHeight));
     controls.removeFromLeft(kRowGap);
     sequence.on.setBounds(controls.removeFromLeft(120).withSizeKeepingCentre(120, 24));
     controls.removeFromLeft(kRowGap);

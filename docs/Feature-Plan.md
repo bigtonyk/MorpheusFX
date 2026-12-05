@@ -355,8 +355,11 @@ that a block has played and begins a glide only after one, so the first block la
 impulse 50 ms in: at Position 1 the echo follows the B end's own line, so it reads Slapback's
 240 ms - a glide from Init's 500 reads 287 - and removing the latch fails that line alone.
 
-3.3 is the sequencer: eight Positions, a step length in beats and a switch, all host parameters
-because a hosted binary hands a check its own window (1.4's reason). `MorphController` follows
+3.3 is the sequencer: eight Positions, a step length picked from note values (a sixteenth to two
+bars) and a switch, all host parameters because a hosted binary hands a check its own window
+(1.4's reason). The picker writes beats - the parameter keeps its 0.125 to 8 range - so a
+preset and an automation lane store what they stored, and a value between two choices reads as
+the nearest division. `MorphController` follows
 the host's musical position when the playhead reports one - playback from the top of the
 timeline sounds Step 1, and a locate sounds the step that position holds - and keeps a
 sample-phase clock, resolved against the tempo the engine was given every block, as the
@@ -364,7 +367,7 @@ fallback when there is no playhead; a tempo change carries either clock. Without
 arming starts at Step 1 with no phase. While it runs the pattern owns Position: a hand or host
 write is replaced in the block that would sound it, and disarming leaves Position on the step
 it reached. The pattern is the pair's
-like the axis, so a preset carries it from schema version 12 (the switch, the step length and
+like the axis, so a preset carries it from schema version 12 (the switch, the step division and
 the eight steps), and a document that predates it translates to off. The editor gives it a page
 of its own, because the morph row's five cells are measured and eight more would not fit; its
 controls are held on the heap, because a window with its rotaries inline is 166 KB and

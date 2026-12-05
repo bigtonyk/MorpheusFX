@@ -382,6 +382,32 @@ int main()
                             2.0f),
               "the sequencer's pattern round trips through the document");
 
+        // The page offers divisions while the field stores beats: a value between two choices
+        // is written as the nearest one, so an exported document holds a division even after
+        // an automation lane left the parameter between them. 1.3 beats is nearest 1 (a
+        // quarter note).
+        writeMorph(processor, MorphFX::ParameterId::SequencerOn, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::SequencerLengthBeats, 1.3f);
+        const juce::var snapped = documentFrom(processor.presetAsJson());
+        const juce::var snappedSequencer =
+            snapped.getProperty("morph", {}).getProperty("sequencer", {});
+        check(sameValue(static_cast<float>(numberProperty(snappedSequencer, "lengthBeats")),
+                        1.0f),
+              "a step length between divisions is written as the nearest one");
+
+        // And a document holding such a value reads back as that division too, so a
+        // hand-edited or older file lands on a note value instead of an unpickable fraction.
+        juce::var between = documentFrom(sequencerText);
+        between.getProperty("morph", {})
+            .getDynamicObject()
+            ->getProperty("sequencer")
+            .getDynamicObject()
+            ->setProperty("lengthBeats", 1.3);
+        check(processor.applyPresetJson(textOf(between), reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::SequencerLengthBeats),
+                            1.0f),
+              "a document's step length between divisions loads as the nearest one");
+
         // A version-11 document has no pattern, and off is the state it played in.
         juce::var older = documentFrom(sequencerText);
         older.getDynamicObject()->setProperty("version",

@@ -3085,9 +3085,9 @@ int main(int argc, char** argv)
             prepareWetPatch(*sequenced);
 
             auto* const position = findParameter(*sequenced, "9", "Morph Position");
-            bool complete = position != nullptr &&
-                            findParameter(*sequenced, "37", "Sequencer On") != nullptr &&
-                            findParameter(*sequenced, "38", "Step Beats") != nullptr;
+            auto* const stepDivision = findParameter(*sequenced, "38", "Step Division");
+            bool complete = position != nullptr && stepDivision != nullptr &&
+                            findParameter(*sequenced, "37", "Sequencer On") != nullptr;
             constexpr float kPattern[MorphFX::kSequencerStepCount] = {
                 0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f};
             for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
@@ -3103,6 +3103,30 @@ int main(int argc, char** argv)
 
             if (complete)
             {
+                // The picker's parameter surface: a host sees the division a step spans, not
+                // a raw count of beats, and a value typed as a division comes back as beats.
+                const auto divisionText = [stepDivision](float beats) {
+                    return stepDivision->getText(
+                        MorphFX::normaliseParameter(MorphFX::ParameterId::SequencerLengthBeats,
+                                                    beats),
+                        32);
+                };
+                const auto typedBeats = [stepDivision](const juce::String& text) {
+                    return MorphFX::denormaliseParameter(
+                        MorphFX::ParameterId::SequencerLengthBeats,
+                        stepDivision->getValueForText(text));
+                };
+                const bool divisionNames = divisionText(1.0f) == "1/4" &&
+                                           divisionText(2.0f) == "1/2" &&
+                                           divisionText(4.0f) == "1 bar" &&
+                                           divisionText(8.0f) == "2 bars" &&
+                                           divisionText(0.3f) == "1/16";
+                const bool divisionParses = std::abs(typedBeats("1/16") - 0.25f) < 1.0e-4f &&
+                                            std::abs(typedBeats("1 bar") - 4.0f) < 1.0e-4f;
+                std::printf("sequencer: division names and typed values -> %s, %s\n",
+                            divisionNames ? "ok" : "FAILED",
+                            divisionParses ? "ok" : "FAILED");
+
                 for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
                 {
                     const auto id = static_cast<MorphFX::ParameterId>(
@@ -3112,7 +3136,7 @@ int main(int argc, char** argv)
                                        "Step " + juce::String(static_cast<int>(i) + 1), id,
                                        kPattern[i]);
                 }
-                setGlobalParameter(*sequenced, "38", "Step Beats",
+                setGlobalParameter(*sequenced, "38", "Step Division",
                                    MorphFX::ParameterId::SequencerLengthBeats, 1.0f);
                 setGlobalParameter(*sequenced, "37", "Sequencer On",
                                    MorphFX::ParameterId::SequencerOn, 1.0f);
@@ -3179,7 +3203,7 @@ int main(int argc, char** argv)
                     follows = follows && std::abs(measured[i] - wanted[i]) < 0.01f;
                 }
 
-                sequencerWorks = follows && transportFollows;
+                sequencerWorks = follows && transportFollows && divisionNames && divisionParses;
                 std::printf("sequencer: transport at 0 -> %.3f (want %.3f), locate to beat 4"
                             " -> %.3f (want %.3f), locate to beat 2 -> %.3f (want %.3f)%s\n",
                             started, kPattern[0], located, kPattern[4], locatedBack,
@@ -3194,8 +3218,8 @@ int main(int argc, char** argv)
             }
             else
             {
-                std::printf("sequencer: Morph Position, Sequencer On, Step Beats or a step not "
-                            "found\n");
+                std::printf("sequencer: Morph Position, Sequencer On, Step Division or a step "
+                            "not found\n");
             }
 
             sequenced->setPlayHead(nullptr);

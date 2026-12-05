@@ -109,6 +109,17 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
     };
 
+    /// One labelled division picker: a list of note values bound to a parameter that counts
+    /// beats. A ComboBoxAttachment writes an item's id as the value, which is a list position
+    /// rather than a length, so this carries a ParameterAttachment instead and maps a value
+    /// to the nearest choice.
+    struct DivisionChoice
+    {
+        juce::Label label;
+        juce::ComboBox box;
+        std::unique_ptr<juce::ParameterAttachment> attachment;
+    };
+
     /// The sequencer page's controls, held on the heap rather than as members: a console check
     /// builds an editor on its own stack, and eight more rotaries pushed ProgramCheck's main
     /// frame past the stack it has. The page is one allocation the editor owns, so the check's
@@ -120,7 +131,7 @@ private:
         juce::Label hint;
         juce::ToggleButton on;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
-        Control length;
+        DivisionChoice length;
         std::array<Control, PluginProcessor::kSequencerStepCount> steps;
     };
 

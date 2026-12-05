@@ -140,7 +140,9 @@ constexpr std::array<ParameterInfo,
     // plays what it played before the ids existed; the remaining steps ramp to B, which makes
     // arming the sequencer audible without editing it first. A length is a count of quarter
     // notes at the tempo in force, 0.125 (a thirty-second) to 8 (two bars of 4/4), so a step
-    // follows a tempo change the way a beat length does.
+    // follows a tempo change the way a beat length does. The page offers the divisions in
+    // kSequencerDivisions rather than this continuous range; the value stays beats, so a
+    // preset and an automation lane keep the range they had.
     {ParameterId::SequencerOn, "sequencerOn", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::SequencerLengthBeats, "sequencerLength", "beats", 0.125f, 8.0f, 1.0f, 20.0f,
@@ -301,6 +303,19 @@ float interpolateParameter(ParameterId id, float from, float to, float position)
         return from * std::pow(to / from, t);
     }
     return from + (to - from) * t;
+}
+
+int nearestSequencerDivision(float beats) {
+    int nearest = 0;
+    float distance = std::fabs(beats - kSequencerDivisions[0].beats);
+    for (int i = 1; i < kSequencerDivisionCount; ++i) {
+        const float candidate = std::fabs(beats - kSequencerDivisions[i].beats);
+        if (candidate < distance) {
+            distance = candidate;
+            nearest = i;
+        }
+    }
+    return nearest;
 }
 
 EnvelopeDestination envelopeDestinationFromValue(float value) {

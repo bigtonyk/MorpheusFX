@@ -16,7 +16,7 @@
 1633  Preview
 1634  Tap Tempo
 1636  Sequencer On
-1637  Step Beats
+1637  Step Division
 1638  Step 1
 1660  Step 2
 1661  Step 3
