@@ -152,7 +152,6 @@ public:
 
     /// @brief Abandon a pair glide, publishing the destination from the next block.
     void cancelPairGlide();
-    bool isPairGliding() const { return m_pairGliding; }
 
     /// @brief Advance the morph by `frames` and publish the new parameters.
     ///

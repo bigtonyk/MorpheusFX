@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace MorphFX {
 
@@ -112,14 +113,17 @@ void MorphController::publish(CoreEngine& engine) {
     const float shaped = applyMorphCurve(sounding, curve, family);
 
     // A pair glide moves the endpoints themselves: what they play travels from the pair that
-    // was sounding to the one now held, and Position is still what selects between them.
-    MorphConfiguration glideA = m_configA;
-    MorphConfiguration glideB = m_configB;
+    // was sounding to the one now held, and Position is still what selects between them. With
+    // no glide the pair is published as it stands, so neither configuration is copied.
+    std::optional<MorphConfiguration> glidedA;
+    std::optional<MorphConfiguration> glidedB;
     if (m_pairGliding) {
         const float amount = applyMorphCurve(m_pairProgress, curve, family);
-        glideA = blendedConfig(m_glideFromA, m_configA, amount);
-        glideB = blendedConfig(m_glideFromB, m_configB, amount);
+        glidedA = blendedConfig(m_glideFromA, m_configA, amount);
+        glidedB = blendedConfig(m_glideFromB, m_configB, amount);
     }
+    const MorphConfiguration& glideA = glidedA ? *glidedA : m_configA;
+    const MorphConfiguration& glideB = glidedB ? *glidedB : m_configB;
 
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterId id = static_cast<ParameterId>(i);

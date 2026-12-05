@@ -201,6 +201,83 @@ void processAll(juce::AudioProcessor& plugin, juce::AudioBuffer<float>& buffer)
     }
 }
 
+/// Writes one side's program parameter the way a host does, by its parameter id.
+void setSideParameter(juce::AudioPluginInstance& host, char side, MorphFX::ParameterId id,
+                      float value)
+{
+    const juce::String idText = PluginProcessor::programParameterId(id, side);
+    const juce::String name = juce::String(side == 'a' ? "A: " : "B: ") +
+                              PluginProcessor::parameterName(id);
+    if (auto* parameter = findParameter(host, idText, name))
+    {
+        parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+    }
+}
+
+/// Writes a global control (the morph pair's own), by its host id and name.
+void setGlobalParameter(juce::AudioPluginInstance& host, const juce::String& id,
+                        const juce::String& name, MorphFX::ParameterId parameter, float value)
+{
+    if (auto* found = findParameter(host, id, name))
+    {
+        found->setValueNotifyingHost(MorphFX::normaliseParameter(parameter, value));
+    }
+}
+
+/// A single wet repeat at the A end with no feedback or modulation, at Position 0: the patch
+/// the program glide and the tempo repeat are both measured through.
+void prepareWetPatch(juce::AudioPluginInstance& host)
+{
+    for (const char side : {'a', 'b'})
+    {
+        setSideParameter(host, side, MorphFX::ParameterId::Mix, 1.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::ModFxLevel, 1.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
+        setSideParameter(host, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+    }
+    setGlobalParameter(host, "9", "Morph Position", MorphFX::ParameterId::MorphPosition,
+                       0.0f);
+}
+
+/// Puts one impulse at `frame` in every channel.
+void addImpulse(juce::AudioBuffer<float>& audio, int frame)
+{
+    for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+    {
+        audio.setSample(channel, frame, 0.5f);
+    }
+}
+
+/// The echo's arrival: the 4 ms window with the most energy between `earliestMs` and
+/// `latestMs` after `impulseFrame`, reported at its centre. A delay that is falling is heard
+/// at the moment its read pointer sweeps past the impulse, not at the delay it started from.
+double echoArrivalMs(const juce::AudioBuffer<float>& audio, int impulseFrame, double earliestMs,
+                     double latestMs)
+{
+    constexpr int kWindow = 192;  // 4 ms at 48 kHz
+    const int first = impulseFrame + static_cast<int>(earliestMs * 48.0);
+    const int last = impulseFrame + static_cast<int>(latestMs * 48.0);
+    double best = 0.0;
+    int bestStart = first;
+    for (int start = first;
+         start + kWindow <= last && start + kWindow <= audio.getNumSamples();
+         start += 48)
+    {
+        const double energy = energyIn(audio, start, kWindow);
+        if (energy > best)
+        {
+            best = energy;
+            bestStart = start;
+        }
+    }
+    const double fromImpulse = static_cast<double>(bestStart - impulseFrame) + kWindow / 2.0;
+    return 1000.0 * fromImpulse / kSampleRate;
+}
+
 /// A playhead the check can move, the way a host moves one: the tempo is what the adapter
 /// reads, and a project time travels with it, because JUCE's VST3 host asserts one is there
 /// and every DAW supplies one.
@@ -1241,74 +1318,18 @@ int main(int argc, char** argv)
         {
             gliding->enableAllBuses();
             gliding->prepareToPlay(kSampleRate, kBlockSize);
-            const auto setSide = [](juce::AudioPluginInstance& host, char side,
-                                    MorphFX::ParameterId id, float value) {
-                const juce::String idText = PluginProcessor::programParameterId(id, side);
-                const juce::String name = juce::String(side == 'a' ? "A: " : "B: ") +
-                                          PluginProcessor::parameterName(id);
-                if (auto* parameter = findParameter(host, idText, name))
-                {
-                    parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
-                }
-            };
-            const auto setGlobal = [](juce::AudioPluginInstance& host, const juce::String& id,
-                                      const juce::String& name, MorphFX::ParameterId parameter,
-                                      float value) {
-                if (auto* found = findParameter(host, id, name))
-                {
-                    found->setValueNotifyingHost(
-                        MorphFX::normaliseParameter(parameter, value));
-                }
-            };
-            // The echo's arrival: the 4 ms window with the most energy, reported at its centre.
-            const auto echoMs = [](const juce::AudioBuffer<float>& audio, int impulseFrame,
-                                   double earliestMs, double latestMs) {
-                constexpr int kWindow = 192;  // 4 ms at 48 kHz
-                const int first = impulseFrame + static_cast<int>(earliestMs * 48.0);
-                const int last = impulseFrame + static_cast<int>(latestMs * 48.0);
-                double best = 0.0;
-                int bestStart = first;
-                for (int start = first;
-                     start + kWindow <= last && start + kWindow <= audio.getNumSamples();
-                     start += 48)
-                {
-                    const double energy = energyIn(audio, start, kWindow);
-                    if (energy > best)
-                    {
-                        best = energy;
-                        bestStart = start;
-                    }
-                }
-                const double fromImpulse =
-                    static_cast<double>(bestStart - impulseFrame) + kWindow / 2.0;
-                return 1000.0 * fromImpulse / kSampleRate;
-            };
-
-            // A clean wet echo at the A end, so an impulse's arrival measures the delay in
-            // force: the morph Duration then decides how long a program change takes. Selecting
-            // Init arms a glide of its own, so reset() abandons it and clears the lines: every
+            // The shared wet patch with this instance's A delay and Duration. Selecting Init
+            // arms a glide of its own, so reset() abandons it and clears the lines: every
             // scenario below starts from this patch and not from a pair on its way in.
             const auto prepareGlider = [&](juce::AudioPluginInstance& host, float delayAMs,
                                            float durationMs) {
                 host.setCurrentProgram(0);
-                for (const char side : {'a', 'b'})
-                {
-                    setSide(host, side, MorphFX::ParameterId::Mix, 1.0f);
-                    setSide(host, side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
-                    setSide(host, side, MorphFX::ParameterId::ModFxLevel, 1.0f);
-                    setSide(host, side, MorphFX::ParameterId::FeedbackA, 0.0f);
-                    setSide(host, side, MorphFX::ParameterId::FeedbackB, 0.0f);
-                    setSide(host, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
-                    setSide(host, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
-                    setSide(host, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
-                }
-                setSide(host, 'a', MorphFX::ParameterId::DelayTimeAMs, delayAMs);
-                setGlobal(host, "9", "Morph Position", MorphFX::ParameterId::MorphPosition,
-                          0.0f);
-                setGlobal(host, "11", "Morph Duration",
-                          MorphFX::ParameterId::MorphDurationMs, durationMs);
-                setGlobal(host, "12", "Morph Beats",
-                          MorphFX::ParameterId::MorphDurationBeats, 0.0f);
+                prepareWetPatch(host);
+                setSideParameter(host, 'a', MorphFX::ParameterId::DelayTimeAMs, delayAMs);
+                setGlobalParameter(host, "11", "Morph Duration",
+                                   MorphFX::ParameterId::MorphDurationMs, durationMs);
+                setGlobalParameter(host, "12", "Morph Beats",
+                                   MorphFX::ParameterId::MorphDurationBeats, 0.0f);
 
                 // A silent pair of blocks folds the patch into the controller before the
                 // change; reset then starts the measurement from a still engine.
@@ -1335,36 +1356,30 @@ int main(int argc, char** argv)
             prepareGlider(*gliding, 400.0f, 400.0f);
 
             constexpr int kLead = 4800;  // 100 ms, past the delay's smoothing
-            const auto impulseAt = [](juce::AudioBuffer<float>& audio, int frame) {
-                for (int channel = 0; channel < audio.getNumChannels(); ++channel)
-                {
-                    audio.setSample(channel, frame, 0.5f);
-                }
-            };
             juce::AudioBuffer<float> before(2, kLead + 20000);
             before.clear();
-            impulseAt(before, kLead);
+            addImpulse(before, kLead);
             gliding->reset();
             processAll(*gliding, before);
-            const double beforeMs = echoMs(before, kLead, 30.0, 600.0);
+            const double beforeMs = echoArrivalMs(before, kLead, 30.0, 600.0);
 
             gliding->setCurrentProgram(1);  // Slapback: A delay 120 ms, wet, no morph rates
             // The row brings its own feedback; zeroed again so a repeat of the first echo
             // cannot land in a later probe's window.
             for (const char side : {'a', 'b'})
             {
-                setSide(*gliding, side, MorphFX::ParameterId::FeedbackA, 0.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::FeedbackB, 0.0f);
-                setSide(*gliding, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+                setSideParameter(*gliding, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                setSideParameter(*gliding, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                setSideParameter(*gliding, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
             }
             constexpr int kLandedFrame = 48 * 900;  // an impulse after the glide has landed
             juce::AudioBuffer<float> glide(2, kLandedFrame + 48 * 300);
             glide.clear();
-            impulseAt(glide, 0);
-            impulseAt(glide, kLandedFrame);
+            addImpulse(glide, 0);
+            addImpulse(glide, kLandedFrame);
             processAll(*gliding, glide);
-            const double duringMs = echoMs(glide, 0, 30.0, 320.0);
-            const double afterMs = echoMs(glide, kLandedFrame, 30.0, 300.0);
+            const double duringMs = echoArrivalMs(glide, 0, 30.0, 320.0);
+            const double afterMs = echoArrivalMs(glide, kLandedFrame, 30.0, 300.0);
 
             // The same impulse at the change, with the Duration halved and doubled. The fall
             // holds the impulse 400 / (1 + 280 / Duration) ms - 296 at 800 - so a glide that
@@ -1377,15 +1392,18 @@ int main(int argc, char** argv)
                     instance->setCurrentProgram(1);  // Slapback: A delay 120 ms
                     for (const char side : {'a', 'b'})
                     {
-                        setSide(*instance, side, MorphFX::ParameterId::FeedbackA, 0.0f);
-                        setSide(*instance, side, MorphFX::ParameterId::FeedbackB, 0.0f);
-                        setSide(*instance, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+                        setSideParameter(*instance, side, MorphFX::ParameterId::FeedbackA,
+                                         0.0f);
+                        setSideParameter(*instance, side, MorphFX::ParameterId::FeedbackB,
+                                         0.0f);
+                        setSideParameter(*instance, side, MorphFX::ParameterId::CrossFeedback,
+                                         0.0f);
                     }
                     juce::AudioBuffer<float> run(2, 48 * 700);
                     run.clear();
-                    impulseAt(run, 0);
+                    addImpulse(run, 0);
                     processAll(*instance, run);
-                    arrivalMs = echoMs(run, 0, 30.0, 600.0);
+                    arrivalMs = echoArrivalMs(run, 0, 30.0, 600.0);
                 }
                 return arrivalMs;
             };
@@ -1408,24 +1426,27 @@ int main(int argc, char** argv)
                 retargeting->setCurrentProgram(15);  // Cycloid: A delay 100 ms
                 for (const char side : {'a', 'b'})
                 {
-                    setSide(*retargeting, side, MorphFX::ParameterId::FeedbackA, 0.0f);
-                    setSide(*retargeting, side, MorphFX::ParameterId::FeedbackB, 0.0f);
-                    setSide(*retargeting, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
-                    setSide(*retargeting, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
-                    setSide(*retargeting, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+                    setSideParameter(*retargeting, side, MorphFX::ParameterId::FeedbackA, 0.0f);
+                    setSideParameter(*retargeting, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+                    setSideParameter(*retargeting, side,
+                                     MorphFX::ParameterId::CrossFeedback, 0.0f);
+                    setSideParameter(*retargeting, side, MorphFX::ParameterId::LfoDepthMs,
+                                     0.0f);
+                    setSideParameter(*retargeting, side, MorphFX::ParameterId::Lfo2DepthMs,
+                                     0.0f);
                 }
                 juce::AudioBuffer<float> atChange(2, 48 * 300);
                 atChange.clear();
-                impulseAt(atChange, 0);
+                addImpulse(atChange, 0);
                 processAll(*retargeting, atChange);
-                retargetMs = echoMs(atChange, 0, 30.0, 400.0);
+                retargetMs = echoArrivalMs(atChange, 0, 30.0, 400.0);
 
                 constexpr int kAfterFrame = 48 * 450;
                 juce::AudioBuffer<float> afterChange(2, kAfterFrame + 48 * 200);
                 afterChange.clear();
-                impulseAt(afterChange, kAfterFrame);
+                addImpulse(afterChange, kAfterFrame);
                 processAll(*retargeting, afterChange);
-                retargetLandedMs = echoMs(afterChange, kAfterFrame, 30.0, 200.0);
+                retargetLandedMs = echoArrivalMs(afterChange, kAfterFrame, 30.0, 200.0);
             }
 
             const bool startedAt400 = std::abs(beforeMs - 400.0) <= 15.0;
@@ -2760,71 +2781,25 @@ int main(int argc, char** argv)
         }
     }
 
-    // One impulse measurement for both tempo cases - 2.1's host change and 2.2's tap. The
-    // patch is a single wet repeat at the A end with no feedback or modulation; the arrival is
-    // the 4 ms window with the most energy in it, reported at its centre. The lead-in is past
-    // the parameter smoothing and the tail has room for a repeat and its filter's ring. Shared
-    // so the two cases cannot measure differently.
+    // One impulse measurement for both tempo cases - 2.1's host change and 2.2's tap - and
+    // for the program glide: the patch is prepareWetPatch() and the arrival is echoArrivalMs(),
+    // both shared above. The lead-in is past the parameter smoothing and the tail has room for
+    // a repeat and its filter's ring, so no case can measure differently from another.
     constexpr int kSyncLeadIn = 4800;  // 100 ms
     constexpr int kSyncTail = 25000;
+    constexpr double kSyncTailMs = 1000.0 * static_cast<double>(kSyncTail) / kSampleRate;
     constexpr int kSyncDivision = 8;   // program 2's A line, the row that carries divisions
     // A tap is a quarter note, so a row's division is that tap divided by its number.
     const auto divisionMs = [](double bpm) { return 60000.0 / bpm / kSyncDivision; };
-    const auto prepareWetRepeat = [](juce::AudioPluginInstance& host) {
-        const auto setSide = [&host](char side, MorphFX::ParameterId id, float value) {
-            const juce::String idText = PluginProcessor::programParameterId(id, side);
-            const juce::String name = juce::String(side == 'a' ? "A: " : "B: ") +
-                                      PluginProcessor::parameterName(id);
-            if (auto* parameter = findParameter(host, idText, name))
-            {
-                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
-            }
-        };
-        for (const char side : {'a', 'b'})
-        {
-            setSide(side, MorphFX::ParameterId::Mix, 1.0f);
-            setSide(side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
-            setSide(side, MorphFX::ParameterId::ModFxLevel, 1.0f);
-            setSide(side, MorphFX::ParameterId::FeedbackA, 0.0f);
-            setSide(side, MorphFX::ParameterId::FeedbackB, 0.0f);
-            setSide(side, MorphFX::ParameterId::CrossFeedback, 0.0f);
-            setSide(side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
-            setSide(side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
-        }
-        if (auto* position = findParameter(host, "9", "Morph Position"))
-        {
-            position->setValueNotifyingHost(0.0f);
-        }
-    };
     const auto renderImpulse = [](juce::AudioPluginInstance& host) {
         juce::AudioBuffer<float> audio(2, kSyncLeadIn + kSyncTail);
         audio.clear();
-        for (int channel = 0; channel < audio.getNumChannels(); ++channel)
-        {
-            audio.setSample(channel, kSyncLeadIn, 0.5f);
-        }
+        addImpulse(audio, kSyncLeadIn);
         // reset() before every render: what is measured is the repeat at the tempo in
         // force, not what the render before it left in the delay lines.
         host.reset();
         processAll(host, audio);
         return audio;
-    };
-    const auto repeatMs = [](const juce::AudioBuffer<float>& audio) {
-        constexpr int kWindow = 192;  // 4 ms at 48 kHz
-        double best = 0.0;
-        int bestStart = kSyncLeadIn;
-        for (int start = kSyncLeadIn; start + kWindow <= audio.getNumSamples(); start += 48)
-        {
-            const double energy = energyIn(audio, start, kWindow);
-            if (energy > best)
-            {
-                best = energy;
-                bestStart = start;
-            }
-        }
-        const double fromImpulse =
-            static_cast<double>(bestStart - kSyncLeadIn) + kWindow / 2.0;
-        return 1000.0 * fromImpulse / kSampleRate;
     };
 
     // Host-synced delay times (2.1). The repeats follow the host's tempo: a program carries
@@ -2846,7 +2821,7 @@ int main(int argc, char** argv)
             synced->setPlayHead(&playHead);
             synced->setCurrentProgram(2);
 
-            prepareWetRepeat(*synced);
+            prepareWetPatch(*synced);
 
             // A silent block first: the playhead's tempo is captured in processBlock and the
             // row's division has resolved at load, and the wet path has started settling.
@@ -2855,7 +2830,8 @@ int main(int argc, char** argv)
             processAll(*synced, settle);
             pumpMessages();
 
-            const double slowMs = repeatMs(renderImpulse(*synced));
+            const double slowMs =
+                echoArrivalMs(renderImpulse(*synced), kSyncLeadIn, 0.0, kSyncTailMs);
 
             // The host moves its tempo, the instant way a host does: the next block carries it.
             playHead.bpm = 120.0;
@@ -2875,7 +2851,8 @@ int main(int argc, char** argv)
                 pumpMessages();
             }
 
-            const double fastMs = repeatMs(renderImpulse(*synced));
+            const double fastMs =
+                echoArrivalMs(renderImpulse(*synced), kSyncLeadIn, 0.0, kSyncTailMs);
             const int latency = synced->getLatencySamples();
             const bool slowIsRight = std::abs(slowMs - divisionMs(65.0)) <= 2.0;
             const bool fastIsRight = std::abs(fastMs - divisionMs(120.0)) <= 2.0;
@@ -2916,7 +2893,7 @@ int main(int argc, char** argv)
             tapped->prepareToPlay(kSampleRate, kBlockSize);
             tapped->setPlayHead(&playHead);
             tapped->setCurrentProgram(2);
-            prepareWetRepeat(*tapped);
+            prepareWetPatch(*tapped);
 
             auto* const tap = findParameter(*tapped, "35", "Tap Tempo");
             auto* const tapDelayA = findParameter(*tapped, "a0", "A: Delay A");
@@ -2962,7 +2939,8 @@ int main(int argc, char** argv)
                     waitForDelayA(MorphFX::normaliseParameter(
                         MorphFX::ParameterId::DelayTimeAMs,
                         static_cast<float>(intervalMs / kSyncDivision)));
-                    return repeatMs(renderImpulse(*tapped));
+                    return echoArrivalMs(renderImpulse(*tapped), kSyncLeadIn, 0.0,
+                                         kSyncTailMs);
                 };
 
                 const double quarterMs = tapAndMeasure(250.0);   // 240 bpm
@@ -2984,7 +2962,8 @@ int main(int argc, char** argv)
                     MorphFX::ParameterId::DelayTimeAMs,
                     static_cast<float>(divisionMs(240.0))));
                 const float copyAfterHost = tap->getValue();
-                const double hostMs = repeatMs(renderImpulse(*tapped));
+                const double hostMs =
+                    echoArrivalMs(renderImpulse(*tapped), kSyncLeadIn, 0.0, kSyncTailMs);
                 const double retappedMs = tapAndMeasure(500.0);  // the abandoned tempo
                 const bool copyFollowedHost =
                     std::abs(copyAfterHost -
