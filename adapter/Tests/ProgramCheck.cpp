@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -891,6 +892,114 @@ int main()
             check(sameValue(static_cast<float>(delay->getValue()), kInitDelayMs),
                   "the delay control shows Init's value again");
         }
+    }
+
+    // 2.3 put a fifth control in the morph row, and the row shipped without anyone opening the
+    // window. This is the glance it never had: the five cells are measured against the text they
+    // have to draw, at the size the editor gives itself. A cell narrower than its label's shrink
+    // floor, or than the number its slider prints, fails here instead of in a window nobody
+    // opened. Nothing repeats the layout's numbers: the cells and their contents are read from
+    // the components the layout placed.
+    {
+        PluginProcessor sized;
+        // On the heap: this check is the last of several editor blocks in main, and a window
+        // this size on the frame is what MSVC reserves for the whole function at entry.
+        const auto editor = std::make_unique<PluginEditor>(sized);
+
+        const MorphFX::ParameterId cells[] = {
+            MorphFX::ParameterId::MorphPosition,
+            MorphFX::ParameterId::MorphCurve,
+            MorphFX::ParameterId::MorphCurveType,
+            MorphFX::ParameterId::MorphDurationMs,
+            MorphFX::ParameterId::MorphDurationBeats,
+        };
+
+        bool placed = true;  // every cell has its control and label, left to right
+        bool fits = true;    // nothing a cell draws is clipped by the cell
+        bool even = true;    // the five share the row rather than the last taking a remnant
+        int previousRight = 0;
+        int narrowest = std::numeric_limits<int>::max();
+        int widest = 0;
+        juce::String widths;
+        juce::String tightestText;
+        float tightestScale = 1.0e9f;
+        float tightestFloor = 0.0f;
+        int tightestCell = 0;
+
+        for (const MorphFX::ParameterId cell : cells)
+        {
+            const juce::String id = PluginProcessor::parameterId(cell);
+            auto* const control = editor->findChildWithID(id);
+            auto* const label =
+                dynamic_cast<juce::Label*>(editor->findChildWithID(id + "Label"));
+            placed = placed && control != nullptr && label != nullptr;
+            if (control == nullptr || label == nullptr)
+            {
+                continue;  // the missing piece has already failed the check
+            }
+
+            // The label is the cell's top strip and the slider or list fills the rest, so the
+            // label's width is the cell's width.
+            const int cellWidth = label->getWidth();
+            narrowest = std::min(narrowest, cellWidth);
+            widest = std::max(widest, cellWidth);
+
+            // A long name is shrunk to the editor's floor and clipped below it, so the floor is
+            // the bar, read off the label rather than repeated here.
+            const float textWidth =
+                juce::GlyphArrangement::getStringWidth(label->getFont(), label->getText());
+            const float scale =
+                textWidth > 0.0f ? static_cast<float>(cellWidth) / textWidth : 0.0f;
+            if (scale < tightestScale)
+            {
+                tightestScale = scale;
+                tightestFloor = label->getMinimumHorizontalScale();
+                tightestText = label->getText();
+                tightestCell = cellWidth;
+            }
+            bool cellFits = scale >= label->getMinimumHorizontalScale();
+
+            // The control's own drawing, measured the way JUCE clamps it: a slider's number is
+            // drawn in its text box, whose width is cut to the slider's, and a list has to hold
+            // its longest name.
+            if (auto* const slider = dynamic_cast<juce::Slider*>(control))
+            {
+                cellFits = cellFits && cellWidth >= slider->getTextBoxWidth();
+            }
+            else if (auto* const box = dynamic_cast<juce::ComboBox*>(control))
+            {
+                const juce::Font font = box->getLookAndFeel().getComboBoxFont(*box);
+                float longest = 0.0f;
+                for (int item = 0; item < box->getNumItems(); ++item)
+                {
+                    longest = juce::jmax(longest, juce::GlyphArrangement::getStringWidth(
+                                                      font, box->getItemText(item)));
+                }
+                cellFits = cellFits && static_cast<float>(box->getWidth()) >= longest;
+            }
+            fits = fits && cellFits;
+
+            // A cell starts where the last one ended: the five are the morph row, not five
+            // controls that happen to share a line.
+            placed = placed && label->getX() >= previousRight &&
+                     label->getRight() <= editor->getWidth();
+            previousRight = label->getRight();
+
+            widths << (widths.isEmpty() ? "" : "/") << cellWidth;
+        }
+
+        // The row divides its width by five and the last cell takes what integer division left
+        // over, so four pixels is all the spread five cells can have.
+        even = widest > 0 && widest - narrowest <= 4;
+
+        std::printf("morph row: %s px per cell, tightest \"%s\" needs %.2f of its font in %d px "
+                    "(floor %.2f)\n",
+                    widths.toRawUTF8(), tightestText.toRawUTF8(),
+                    static_cast<double>(tightestScale), tightestCell,
+                    static_cast<double>(tightestFloor));
+        check(placed, "the morph row holds five controls, left to right and inside the window");
+        check(fits, "every morph cell holds its label and its control's own text");
+        check(even, "the five morph cells share the row evenly");
     }
 
     // Phase 4 S1/S13: Modern parameters are a surface of their own. The Classic panel is drawn

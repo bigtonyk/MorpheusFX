@@ -70,7 +70,7 @@ rather than the parameter - graph adoption, the editor's live-end mark and a cap
 | --- | --- | --- | --- |
 | 2.1 | Host-synced delay times | HostCheck: a tempo change moves the repeats | M |
 | 2.2 | Tap tempo | ProgramCheck: taps set the tap every division resolves against; HostCheck: a tap moves the hosted repeat | S |
-| 2.3 | Morph duration in beats | ProgramCheck: a glide takes the same musical time at two tempos | S |
+| 2.3 | Morph duration in beats | ProgramCheck: a glide's musical time holds at two tempos, and the row's five cells fit | S |
 
 The program rows already carry divisions at 65 bpm, so 2.1 is exposing a path the tempo code
 has, not inventing one. 2.2 and 2.3 are small because 2.1 leaves them a tempo path to build on.
@@ -282,3 +282,10 @@ the law's 4000 and 2000 inside one block's 10.67 - and the same control at 0 bea
 parameter into the engine again returns all three to 21.3 ms and fails the duration's. The
 host's list grows to 68 ids, pinned in `ParameterIds.txt`, and the guide says which of the two
 controls a glide obeys.
+
+The row's fifth control shipped without anyone opening the window, so `ProgramCheck` now
+measures the five cells against the text they draw at the editor's default size: 96/96/96/96/100
+px, the widest name `Morph Duration (ms)` filling its cell at 1.00 of its font against the 0.75
+shrink floor, and every cell at least as wide as the number its slider prints. A 300 px window
+squeezes the cells to 32 px and fails the fit line at 0.33; removing the Beats placement leaves
+its cell 0 px and fails all three lines, placement, fit and evenness.

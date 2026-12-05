@@ -604,6 +604,9 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
     choice.label.setFont(labelFont());
     choice.label.setMinimumHorizontalScale(0.75f);
     choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    // The chooser's label takes the control's id with the same suffix a slider's does, so a
+    // check measures the name against the cell the way it measures a slider's.
+    choice.label.setComponentID(parameterId + "Label");
     addAndMakeVisible(choice.label);
 
     for (int i = 0; i < itemCount; ++i)
