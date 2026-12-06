@@ -111,7 +111,13 @@ enum class ParameterId : std::uint32_t {
     SequencerStep6 = 44,
     SequencerStep7 = 45,
     SequencerStep8 = 46,
-    Count = 47
+    // Phase 4.1: freeze one end's echo path. A frozen path stops taking input and holds its
+    // loop at unity, so that end's repeats sustain instead of decaying while the other end
+    // keeps running. Controller-owned and not a program value: it is a performance action,
+    // like the preview, so a morph must not write it and a preset does not carry it.
+    FreezeA = 47,
+    FreezeB = 48,
+    Count = 49
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

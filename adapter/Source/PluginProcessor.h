@@ -126,6 +126,11 @@ public:
     static_assert(kSequencerParameters.back() == MorphFX::ParameterId::SequencerStep8,
                   "the sequencer list ends on the last step");
 
+    /// @brief The two freeze switches (4.1), pair controls like the pattern's: each holds one
+    ///        end's echo path, so a patch can sustain one end while the other stays live.
+    static constexpr std::array<MorphFX::ParameterId, 2> kFreezeParameters{
+        MorphFX::ParameterId::FreezeA, MorphFX::ParameterId::FreezeB};
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     /// @brief Stable string id for a morph control: its numeric ParameterId.
@@ -734,6 +739,10 @@ private:
     /// The sequencer's ten atomics in kSequencerParameters order, read every block so the
     /// controller's step reads see host automation of the pattern without a state lookup.
     std::array<std::atomic<float>*, kSequencerParameterCount> m_sequencer{};
+
+    /// The freeze switches in kFreezeParameters order, read every block so host automation
+    /// reaches the engine on the block it is made.
+    std::array<std::atomic<float>*, kFreezeParameters.size()> m_freeze{};
 
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.

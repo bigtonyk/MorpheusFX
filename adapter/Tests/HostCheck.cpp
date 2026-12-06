@@ -349,7 +349,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 79;
+    constexpr int kExpectedParameterCount = 81;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -3232,13 +3232,79 @@ int main(int argc, char** argv)
         }
     }
 
+    // Freezing an end (4.1): the A path holds its loop while the B end stays live, so repeats
+    // that were decaying sustain. A 100 ms line at 0.5 feedback halves per pass; with Freeze A
+    // closed, two windows one pass apart carry the same energy, and with only Freeze B closed
+    // they carry a quarter of it.
+    bool freezeWorks = false;
+    {
+        juce::String freezeError;
+        std::unique_ptr<juce::AudioPluginInstance> freezing =
+            instantiate(formats, bundle, freezeError);
+        if (freezing != nullptr)
+        {
+            freezing->enableAllBuses();
+            freezing->prepareToPlay(kSampleRate, kBlockSize);
+            prepareWetPatch(*freezing);
+            setSideParameter(*freezing, 'a', MorphFX::ParameterId::DelayTimeAMs, 100.0f);
+            setSideParameter(*freezing, 'a', MorphFX::ParameterId::FeedbackA, 0.5f);
+
+            const auto frames = [](double seconds) {
+                return static_cast<int>(std::lround(seconds * kSampleRate));
+            };
+            juce::AudioBuffer<float> tail(2, frames(1.6));
+            tail.clear();
+            addImpulse(tail, 0);
+            int rendered = 0;
+            const auto renderFor = [&](int count) {
+                juce::AudioBuffer<float> slice(tail.getArrayOfWritePointers(),
+                                                tail.getNumChannels(), rendered, count);
+                processAll(*freezing, slice);
+                rendered += count;
+            };
+
+            const int window = frames(0.1);
+            renderFor(frames(0.55));
+            const int frozeAt = rendered;
+            setGlobalParameter(*freezing, "47", "Freeze A",
+                               MorphFX::ParameterId::FreezeA, 1.0f);
+            renderFor(frames(0.5));
+            const double heldFirst = energyIn(tail, frozeAt + frames(0.02), window);
+            const double heldSecond = energyIn(tail, frozeAt + frames(0.12), window);
+
+            const int thawedAt = rendered;
+            setGlobalParameter(*freezing, "47", "Freeze A",
+                               MorphFX::ParameterId::FreezeA, 0.0f);
+            setGlobalParameter(*freezing, "48", "Freeze B",
+                               MorphFX::ParameterId::FreezeB, 1.0f);
+            renderFor(frames(0.5));
+            const double decayedFirst = energyIn(tail, thawedAt + frames(0.02), window);
+            const double decayedSecond = energyIn(tail, thawedAt + frames(0.12), window);
+
+            const double heldRatio = heldFirst > 0.0 ? heldSecond / heldFirst : 0.0;
+            const double decayedRatio =
+                decayedFirst > 0.0 ? decayedSecond / decayedFirst : 0.0;
+            freezeWorks = std::abs(heldRatio - 1.0) < 0.02 &&
+                          decayedRatio > 0.2 && decayedRatio < 0.3;
+            std::printf("freeze: held windows %.3f, thawed windows %.3f (want 1.00 and "
+                        "0.25)%s\n",
+                        heldRatio, decayedRatio, freezeWorks ? "" : " MISMATCH");
+
+            freezing->releaseResources();
+        }
+        else
+        {
+            std::printf("freeze: an instance failed to load: %s\n", freezeError.toRawUTF8());
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
-                " sequencer=%s\n",
+                " sequencer=%s freeze=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -3258,7 +3324,7 @@ int main(int argc, char** argv)
                 curveFamilyWorks ? "ok" : "FAILED", previewWorks ? "ok" : "FAILED",
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
-                sequencerWorks ? "ok" : "FAILED");
+                sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -3268,7 +3334,7 @@ int main(int argc, char** argv)
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
-            tempoSyncWorks && tapTempoWorks && sequencerWorks)
+            tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks)
                ? 0
                : 1;
 }

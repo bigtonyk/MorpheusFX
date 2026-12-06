@@ -242,6 +242,34 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     setUpHear(m_hearB, 'b', "previewB", "Hear end B alone; press again for the pair");
     refreshPreviewButtons();
 
+    // Freezing an end (4.1): a latch, like hearing one, because the hand that presses it then
+    // plays the other end. The button is the parameter, so a host lane and this surface agree.
+    const auto setUpFreeze = [this](juce::TextButton& button, bool isA) {
+        const auto parameter =
+            isA ? MorphFX::ParameterId::FreezeA : MorphFX::ParameterId::FreezeB;
+        const juce::String id = PluginProcessor::parameterId(parameter);
+        button.setComponentID(id);
+        button.setClickingTogglesState(true);
+        button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2f6f4f));
+        button.setTooltip(isA ? "Hold end A's echo loop; end B keeps running"
+                              : "Hold end B's echo loop; end A keeps running");
+        addAndMakeVisible(button);
+        if (isA)
+        {
+            m_freezeAttachmentA =
+                std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+                    m_processor.getValueTreeState(), id, button);
+        }
+        else
+        {
+            m_freezeAttachmentB =
+                std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+                    m_processor.getValueTreeState(), id, button);
+        }
+    };
+    setUpFreeze(m_freezeA, true);
+    setUpFreeze(m_freezeB, false);
+
     // Tapping the echoes' tempo (2.2): the press is the surface the tempo path needs, because a
     // player without a host tempo has no other way to say how long a quarter note is. Two
     // presses make the tempo; the first only starts the count.
@@ -1021,19 +1049,25 @@ void PluginEditor::resized()
     }
     area.removeFromTop(kRowGap);
 
-    // The morph row's right end holds four buttons, two cells wide and two tall: the glides on
-    // top, hearing either end under them. The row is already two button-heights tall, so the
-    // pair of previews costs width rather than height. They take the wider button, because
-    // "Hear A" is four times the width of "A".
+    // The morph row's right end holds six buttons, two cells wide and three tall: the glides
+    // on top, the freezes under them and the previews at the bottom. Three button rows fit
+    // the cell's height, so this costs width rather than height; the buttons take the wider
+    // size because "Freeze A" and "Hear A" are wider than "A".
     auto morphRow = area.removeFromTop(kCellHeight);
     const int buttonColumn = 2 * kRegisterStoreWidth + kRegisterGap;
     auto buttons = morphRow.removeFromRight(buttonColumn);
-    buttons = buttons.withSizeKeepingCentre(buttonColumn, 2 * kButtonHeight + kButtonGap);
+    buttons =
+        buttons.withSizeKeepingCentre(buttonColumn, 3 * kButtonHeight + 2 * kButtonGap);
     auto glideRow = buttons.removeFromTop(kButtonHeight);
     buttons.removeFromTop(kButtonGap);
     m_morphToA.setBounds(glideRow.removeFromLeft(kRegisterStoreWidth));
     glideRow.removeFromLeft(kRegisterGap);
     m_morphToB.setBounds(glideRow.removeFromLeft(kRegisterStoreWidth));
+    auto freezeRow = buttons.removeFromTop(kButtonHeight);
+    buttons.removeFromTop(kButtonGap);
+    m_freezeA.setBounds(freezeRow.removeFromLeft(kRegisterStoreWidth));
+    freezeRow.removeFromLeft(kRegisterGap);
+    m_freezeB.setBounds(freezeRow.removeFromLeft(kRegisterStoreWidth));
     m_hearA.setBounds(buttons.removeFromLeft(kRegisterStoreWidth));
     buttons.removeFromLeft(kRegisterGap);
     m_hearB.setBounds(buttons.removeFromLeft(kRegisterStoreWidth));

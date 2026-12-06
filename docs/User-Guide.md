@@ -182,6 +182,16 @@ is audible without editing it first. While the sequencer runs it owns Position: 
 control and a host's automation are replaced in the same block, and the pattern's steps are
 what sounds. Turning it off leaves Position on the step it reached.
 
+## Freeze
+
+**Freeze A** and **Freeze B**, under the glide buttons, hold one echo path each: A is the path
+the A end sounds as, B the B end's. A frozen path stops taking input and keeps repeating what
+it held, while the other path keeps running, so one end can be a sustained texture under a live
+one. The frozen path's read head stops too, so the held texture does not drift with the LFO.
+Freeze is a performance action, not part of the patch: a preset does not carry it and a morph
+does not move it. The tap and the reverb sit after the two echo paths and still respond to
+input; freeze holds the echoes.
+
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is

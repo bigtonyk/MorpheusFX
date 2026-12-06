@@ -379,3 +379,15 @@ Forcing the tempo to 120 fails the three 60 bpm readings and nothing else; pinni
 the first one fails every reading after it. `PresetCheck` round trips the pattern, translates a
 version-11 document to off, and refuses a version-12 one without the block and a pattern of
 seven steps.
+
+## Phase 4 progress
+
+4.1 is freeze per end: `FreezeA` and `FreezeB` (47 and 48) are pair controls rather than program
+values, because freezing is a performance action like the preview. A frozen path stops taking
+the input and the cross feed, drops its modulation and pushes its own output back at unity, so
+the repeats it held sustain instead of decaying; the other path keeps running. That is one end
+holding while the other is live: at Position 0 what sounds is the A path, so Freeze A holds it,
+and Freeze B leaves it decaying. The editor puts the two latches under the glide buttons, and
+`HostCheck` measures the hosted binary: a 100 ms line at 0.5 feedback repeats once per window,
+and two 100 ms windows one pass apart read the same energy with Freeze A closed where they read
+a quarter with only Freeze B closed.

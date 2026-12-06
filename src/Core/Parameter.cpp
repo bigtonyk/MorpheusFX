@@ -163,6 +163,13 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::SequencerStep8, "sequencerStep8", "", 0.0f, 1.0f, 1.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // Phase 4.1: freeze per end. A switch, not a fraction, and off by default, so an untouched
+    // patch plays exactly as it did. Controller-owned like the pattern: a morph must not write
+    // a performance action, and a preset does not carry it.
+    {ParameterId::FreezeA, "freezeA", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::FreezeB, "freezeB", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -221,7 +228,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::SequencerStep8,
+static_assert(kParameterTable.back().id == ParameterId::FreezeB,
               "the table must cover every ParameterId");
 
 } // namespace

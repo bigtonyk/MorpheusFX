@@ -25,6 +25,8 @@
 1664  Step 6
 1665  Step 7
 1666  Step 8
+1667  Freeze A
+1668  Freeze B
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

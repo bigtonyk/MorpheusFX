@@ -344,6 +344,12 @@ private:
     /// end can be heard without giving up the blend in between.
     juce::TextButton m_hearA{"Hear A"};
     juce::TextButton m_hearB{"Hear B"};
+    /// Freezing either end (4.1): a latch that holds that end's echo loop while the other
+    /// stays live. The attachments make the buttons and the host parameters one value.
+    juce::TextButton m_freezeA{"Freeze A"};
+    juce::TextButton m_freezeB{"Freeze B"};
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentB;
     /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
     /// against the tapped quarter note until the host's next tempo change.
     juce::TextButton m_tap{"Tap"};

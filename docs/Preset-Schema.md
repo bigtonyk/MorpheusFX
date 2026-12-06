@@ -188,6 +188,8 @@ side's blocks and no `morph`.
   the shorter on a tie, and is written as one of them. A pattern belongs to the pair
   like the axis, so a one-end document carries none; a document that predates the control played
   no pattern and translates to `on` 0, a one-beat step and the ramp the controls ship with.
+  Freeze A and Freeze B are performance switches rather than patch values: a document does not
+  carry them.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
   one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:

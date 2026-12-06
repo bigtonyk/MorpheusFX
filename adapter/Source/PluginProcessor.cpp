@@ -827,6 +827,12 @@ PluginProcessor::PluginProcessor()
         jassert(m_sequencer[i] != nullptr);
     }
 
+    for (std::size_t i = 0; i < kFreezeParameters.size(); ++i)
+    {
+        m_freeze[i] = m_state.getRawParameterValue(parameterId(kFreezeParameters[i]));
+        jassert(m_freeze[i] != nullptr);
+    }
+
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
@@ -912,6 +918,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::SequencerStep6: return "Step 6";
     case MorphFX::ParameterId::SequencerStep7: return "Step 7";
     case MorphFX::ParameterId::SequencerStep8: return "Step 8";
+    // 4.1's performance switches: each holds one end's echo path.
+    case MorphFX::ParameterId::FreezeA: return "Freeze A";
+    case MorphFX::ParameterId::FreezeB: return "Freeze B";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -1029,10 +1038,11 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
     {
         return previewEndName(static_cast<int>(std::lround(value)));
     }
-    if (id == MorphFX::ParameterId::SequencerOn)
+    if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
+        id == MorphFX::ParameterId::FreezeB)
     {
         // A switch reads as a word: a host's value column showing "1.00" says nothing about
-        // whether the pattern is running.
+        // whether the pattern is running or an end is holding.
         return value >= 0.5f ? "On" : "Off";
     }
     if (id == MorphFX::ParameterId::SequencerLengthBeats)
@@ -1087,7 +1097,8 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
             }
         }
     }
-    if (id == MorphFX::ParameterId::SequencerOn)
+    if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
+        id == MorphFX::ParameterId::FreezeB)
     {
         if (text.trim().equalsIgnoreCase("On"))
         {
@@ -1178,6 +1189,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     for (const MorphFX::ParameterId id : kSequencerParameters)
     {
         add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
+    }
+
+    // The two freeze switches (4.1) sit beside them: a performance action a host has to be
+    // able to reach, and one that belongs to neither end's program row.
+    for (const MorphFX::ParameterId id : kFreezeParameters)
+    {
+        add(parameterId(id), parameterName(id), id,
+            MorphFX::getParameterInfo(id)->defaultValue);
     }
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
@@ -2425,6 +2444,13 @@ void PluginProcessor::publishAutomatedParameters()
     {
         engine.setParameter(kSequencerParameters[i],
                             m_sequencer[i]->load(std::memory_order_relaxed));
+    }
+    // The freeze switches (4.1) travel with the block that plays them: the engine reads them
+    // per control block, and a host's automation of either is what the next block holds.
+    for (std::size_t i = 0; i < kFreezeParameters.size(); ++i)
+    {
+        engine.setParameter(kFreezeParameters[i],
+                            m_freeze[i]->load(std::memory_order_relaxed));
     }
 }
 

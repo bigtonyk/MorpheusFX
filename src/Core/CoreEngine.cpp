@@ -592,6 +592,15 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         m_latencySamples.store(hasPitch ? m_pitch->getLatencySamples() : 0,
                                std::memory_order_release);
 
+        // Freeze per end (4.1). The switch is read as a choice, not smoothed: half a frozen
+        // loop is not a state, and a performance action should land on the block it is made.
+        // A frozen path keeps its read head still and holds its own output at unity, so what
+        // it held when the switch closed sustains; the other path keeps running.
+        const bool freezeA = m_parameterTargets[slot(ParameterId::FreezeA)]
+                                 .load(std::memory_order_acquire) >= 0.5f;
+        const bool freezeB = m_parameterTargets[slot(ParameterId::FreezeB)]
+                                 .load(std::memory_order_acquire) >= 0.5f;
+
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
 
@@ -602,11 +611,18 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             const float selfB = m_smoothers[slotFeedbackB].next();
             const float cross =
                 limitCrossGain(selfA, selfB, m_smoothers[slotCross].next());
-            const float delayA = m_smoothers[slotDelayA].next() +
-                m_modBuffer[static_cast<std::size_t>(i)] *
-                    m_smoothers[slotDepth].next();
-            const float delayB = m_smoothers[slotDelayB].next() +
-                m_modBuffer2[static_cast<std::size_t>(i)] * m_smoothers[slotDepth2].next();
+            // The smoothers advance whether or not a path is frozen, so a switch that opens
+            // resumes from the delay the modulation would have reached rather than a stale
+            // one. A frozen path's read head is the unmodulated delay: moving it would move
+            // the loop's content and the held texture would not be stationary.
+            const float delayA = m_smoothers[slotDelayA].next();
+            const float delayB = m_smoothers[slotDelayB].next();
+            const float delayAMod = m_modBuffer[static_cast<std::size_t>(i)] *
+                                     m_smoothers[slotDepth].next();
+            const float delayBMod = m_modBuffer2[static_cast<std::size_t>(i)] *
+                                     m_smoothers[slotDepth2].next();
+            const float readA = freezeA ? delayA : delayA + delayAMod;
+            const float readB = freezeB ? delayB : delayB + delayBMod;
             const float morph = m_smoothers[slotMorph].next();
             // Path levels. The modulated delay is the Mod FX portion and the unmodulated
             // one the echo portion, so each level scales what its path contributes to the
@@ -643,8 +659,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 
                 // Read both paths before writing either, so the cross-feedback
                 // always uses the delayed (causal) signals.
-                const float outA = hasDelayA ? m_delayA->readSample(ch, delayA) : 0.0f;
-                const float outB = hasDelayB ? m_delayB->readSample(ch, delayB) : 0.0f;
+                const float outA = hasDelayA ? m_delayA->readSample(ch, readA) : 0.0f;
+                const float outB = hasDelayB ? m_delayB->readSample(ch, readB) : 0.0f;
 
                 // Each line's output is damped once, before the matrix reads it, so the
                 // damped signal is what feeds this line and the cross path alike. A bypassed
@@ -661,8 +677,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                     feedbackB = m_toneStateB[ch];
                 }
 
-                frameA[ch] = wetIn + selfA * feedbackA + cross * feedbackB;
-                frameB[ch] = wetIn + selfB * feedbackB + cross * feedbackA;
+                // A frozen path's loop is its own output at unity: no new input and no cross
+                // feed, so nothing written after the switch closed can change what it holds.
+                frameA[ch] = freezeA ? outA
+                                     : wetIn + selfA * feedbackA + cross * feedbackB;
+                frameB[ch] = freezeB ? outB
+                                     : wetIn + selfB * feedbackB + cross * feedbackA;
 
                 const float levelA = outA * modLevel;
                 const float levelB = outB * echoLevel;
