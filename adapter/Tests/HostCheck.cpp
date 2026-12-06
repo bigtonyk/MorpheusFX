@@ -3235,7 +3235,9 @@ int main(int argc, char** argv)
     // Freezing an end (4.1): the A path holds its loop while the B end stays live, so repeats
     // that were decaying sustain. A 100 ms line at 0.5 feedback halves per pass; with Freeze A
     // closed, two windows one pass apart carry the same energy, and with only Freeze B closed
-    // they carry a quarter of it.
+    // they carry a quarter of it. A burst after the latch closes is dropped, so the held
+    // windows either side of it match the one before: holding at unity is not enough, the
+    // path must also stop taking input.
     bool freezeWorks = false;
     {
         juce::String freezeError;
@@ -3252,7 +3254,7 @@ int main(int argc, char** argv)
             const auto frames = [](double seconds) {
                 return static_cast<int>(std::lround(seconds * kSampleRate));
             };
-            juce::AudioBuffer<float> tail(2, frames(1.6));
+            juce::AudioBuffer<float> tail(2, frames(2.0));
             tail.clear();
             addImpulse(tail, 0);
             int rendered = 0;
@@ -3272,6 +3274,26 @@ int main(int argc, char** argv)
             const double heldFirst = energyIn(tail, frozeAt + frames(0.02), window);
             const double heldSecond = energyIn(tail, frozeAt + frames(0.12), window);
 
+            // A burst at the input while A is frozen: a path that holds its loop and takes
+            // nothing new leaves the held windows untouched, and one that held at unity but
+            // still accepted input rings with the burst one delay later.
+            const int burstAt = rendered;
+            const int burstFrames = frames(0.02);
+            for (int channel = 0; channel < tail.getNumChannels(); ++channel) {
+                for (int frame = 0; frame < burstFrames; ++frame) {
+                    tail.setSample(channel, burstAt + frame,
+                                   ((frame / 8) % 2 == 0) ? 0.5f : -0.5f);
+                }
+            }
+            renderFor(burstFrames + frames(0.22));
+            const double burstBaseline = energyIn(tail, burstAt - window, window);
+            const double burstFirst = energyIn(tail, burstAt + frames(0.02), window);
+            const double burstSecond = energyIn(tail, burstAt + frames(0.12), window);
+            const double burstFirstRatio =
+                burstBaseline > 0.0 ? burstFirst / burstBaseline : 0.0;
+            const double burstSecondRatio =
+                burstBaseline > 0.0 ? burstSecond / burstBaseline : 0.0;
+
             const int thawedAt = rendered;
             setGlobalParameter(*freezing, "47", "Freeze A",
                                MorphFX::ParameterId::FreezeA, 0.0f);
@@ -3285,10 +3307,13 @@ int main(int argc, char** argv)
             const double decayedRatio =
                 decayedFirst > 0.0 ? decayedSecond / decayedFirst : 0.0;
             freezeWorks = std::abs(heldRatio - 1.0) < 0.02 &&
-                          decayedRatio > 0.2 && decayedRatio < 0.3;
+                          decayedRatio > 0.2 && decayedRatio < 0.3 &&
+                          std::abs(burstFirstRatio - 1.0) < 0.02 &&
+                          std::abs(burstSecondRatio - 1.0) < 0.02;
             std::printf("freeze: held windows %.3f, thawed windows %.3f (want 1.00 and "
-                        "0.25)%s\n",
-                        heldRatio, decayedRatio, freezeWorks ? "" : " MISMATCH");
+                        "0.25), burst windows %.3f/%.3f (want 1.00)%s\n",
+                        heldRatio, decayedRatio, burstFirstRatio, burstSecondRatio,
+                        freezeWorks ? "" : " MISMATCH");
 
             freezing->releaseResources();
         }

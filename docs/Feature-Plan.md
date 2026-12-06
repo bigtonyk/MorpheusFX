@@ -91,7 +91,7 @@ something the instrument plays, not only something a host or a hand writes.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 4.1 | Freeze per end | HostCheck: a frozen end's render is stationary | M |
+| 4.1 | Freeze per end | HostCheck: a frozen end's render holds and ignores input | M |
 | 4.2 | Ducking | ParamCheck: input presence lowers the wet | S |
 | 4.3 | Random source and Scramble | DelayTest + HostCheck: a scramble is valid | S |
 | 4.4 | Routing modes per end | HostCheck: ping-pong exchanges the channels | S |
@@ -390,4 +390,6 @@ holding while the other is live: at Position 0 what sounds is the A path, so Fre
 and Freeze B leaves it decaying. The editor puts the two latches under the glide buttons, and
 `HostCheck` measures the hosted binary: a 100 ms line at 0.5 feedback repeats once per window,
 and two 100 ms windows one pass apart read the same energy with Freeze A closed where they read
-a quarter with only Freeze B closed.
+a quarter with only Freeze B closed. A burst at the input while the latch is closed leaves those
+windows where they were, so a path that held its loop at unity but kept taking input fails: it
+has to be deaf, not only stationary.
