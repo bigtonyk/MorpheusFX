@@ -189,8 +189,10 @@ the A end sounds as, B the B end's. A frozen path stops taking input and keeps r
 it held, while the other path keeps running, so one end can be a sustained texture under a live
 one. The frozen path's read head stops too, so the held texture does not drift with the LFO.
 Freeze is a performance action, not part of the patch: a preset does not carry it and a morph
-does not move it. The tap and the reverb sit after the two echo paths and still respond to
-input; freeze holds the echoes.
+does not move it. The tap and the reverb sit after the two echo paths: the tap still hears
+the input, and the reverb is fed the wet blend that includes the tap, so they keep answering
+while an echo path is frozen. Freeze holds the echoes and only the echoes: a frozen end's loop is
+stationary, its whole output is not.
 
 ## Presets
 

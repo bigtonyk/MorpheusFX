@@ -91,7 +91,7 @@ something the instrument plays, not only something a host or a hand writes.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 4.1 | Freeze per end | HostCheck: a frozen end's render holds and ignores input | M |
+| 4.1 | Freeze per end | HostCheck: the frozen echo loop holds; what follows answers | M |
 | 4.2 | Ducking | ParamCheck: input presence lowers the wet | S |
 | 4.3 | Random source and Scramble | DelayTest + HostCheck: a scramble is valid | S |
 | 4.4 | Routing modes per end | HostCheck: ping-pong exchanges the channels | S |
@@ -393,3 +393,12 @@ and two 100 ms windows one pass apart read the same energy with Freeze A closed 
 a quarter with only Freeze B closed. A burst at the input while the latch is closed leaves those
 windows where they were, so a path that held its loop at unity but kept taking input fails: it
 has to be deaf, not only stationary.
+
+The hold is the echo path, not the end's whole render, and that is a decision rather than a
+shortfall. The tap and the reverb are pair-level structures that sit after the crossfade: one
+tap hears the raw input and one reverb is fed the wet blend that the tap is added to, so
+there is no per-end tap or reverb to hold, and freezing the one that exists would stop both ends
+answering - the reverse of one end holding under a live one. So the frozen echo loop is
+stationary and deaf, and the chain after it is not: `HostCheck` engages both, closes Freeze A
+and sees the render steady one loop apart, move at a burst through the tap and the reverb,
+and come back once they ring out. A build that froze the tap and the reverb too fails there.

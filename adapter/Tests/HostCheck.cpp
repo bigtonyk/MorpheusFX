@@ -3323,13 +3323,98 @@ int main(int argc, char** argv)
         }
     }
 
+
+    // Freezing one end with the chain after it engaged (4.1). The tap and the reverb are
+    // pair-level structures that sit after the echo crossfade, so freeze holds the echo loop
+    // and not them: with both engaged and A frozen, a burst still moves the render because
+    // the tap hears it and the reverb follows the tap, and the render comes back to where it
+    // was once they ring out. Freezing the tap and the reverb too would stop both ends
+    // answering, which is what this check refuses.
+    bool freezeChainWorks = false;
+    {
+        juce::String chainError;
+        std::unique_ptr<juce::AudioPluginInstance> chained =
+            instantiate(formats, bundle, chainError);
+        if (chained != nullptr)
+        {
+            chained->enableAllBuses();
+            chained->prepareToPlay(kSampleRate, kBlockSize);
+            prepareWetPatch(*chained);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::DelayTimeAMs, 100.0f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::FeedbackA, 0.5f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::TapDelayMs, 250.0f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::TapOffsetMs, 80.0f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::TapFeedback, 0.0f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::TapLevel, 1.0f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::ReverbLevel, 1.0f);
+            setSideParameter(*chained, 'a', MorphFX::ParameterId::ReverbDecayS, 0.6f);
+
+            const auto frames = [](double seconds) {
+                return static_cast<int>(std::lround(seconds * kSampleRate));
+            };
+            juce::AudioBuffer<float> tail(2, frames(6.0));
+            tail.clear();
+            addImpulse(tail, 0);
+            int rendered = 0;
+            const auto renderFor = [&](int count) {
+                juce::AudioBuffer<float> slice(tail.getArrayOfWritePointers(),
+                                                tail.getNumChannels(), rendered, count);
+                processAll(*chained, slice);
+                rendered += count;
+            };
+
+            const int window = frames(0.1);
+            renderFor(frames(0.5));
+            const int frozeAt = rendered;
+            setGlobalParameter(*chained, "47", "Freeze A",
+                               MorphFX::ParameterId::FreezeA, 1.0f);
+            renderFor(frames(2.5));
+            const double steadyFirst = energyIn(tail, frozeAt + frames(2.3), window);
+            const double steadySecond = energyIn(tail, frozeAt + frames(2.4), window);
+
+            const int burstAt = rendered;
+            const int burstFrames = frames(0.02);
+            for (int channel = 0; channel < tail.getNumChannels(); ++channel) {
+                for (int frame = 0; frame < burstFrames; ++frame) {
+                    tail.setSample(channel, burstAt + frame,
+                                   ((frame / 8) % 2 == 0) ? 0.5f : -0.5f);
+                }
+            }
+            renderFor(burstFrames + frames(0.14));
+            const double heardTap = energyIn(tail, burstAt + frames(0.06), window);
+            renderFor(frames(0.64));
+            const double heardRoom = energyIn(tail, burstAt + frames(0.70), window);
+            renderFor(frames(2.1));
+            const double heardSettled = energyIn(tail, burstAt + frames(2.8), window);
+
+            const double steadyRatio = steadyFirst > 0.0 ? steadySecond / steadyFirst : 0.0;
+            const double tapRatio = steadyFirst > 0.0 ? heardTap / steadyFirst : 0.0;
+            const double roomRatio = steadyFirst > 0.0 ? heardRoom / steadyFirst : 0.0;
+            const double settleRatio =
+                steadyFirst > 0.0 ? heardSettled / steadyFirst : 0.0;
+            freezeChainWorks = std::abs(steadyRatio - 1.0) < 0.02 && tapRatio > 2.0 &&
+                               roomRatio > 1.2 &&
+                               std::abs(settleRatio - 1.0) < 0.02;
+            std::printf("freeze chain: steady %.3f, at the burst %.3f tap and %.3f room, "
+                        "after %.3f (want 1.00, over 2.00/1.20, 1.00)%s\n",
+                        steadyRatio, tapRatio, roomRatio, settleRatio,
+                        freezeChainWorks ? "" : " MISMATCH");
+
+            chained->releaseResources();
+        }
+        else
+        {
+            std::printf("freeze chain: an instance failed to load: %s\n",
+                        chainError.toRawUTF8());
+        }
+    }
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
-                " sequencer=%s freeze=%s\n",
+                " sequencer=%s freeze=%s freezechain=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -3349,7 +3434,8 @@ int main(int argc, char** argv)
                 curveFamilyWorks ? "ok" : "FAILED", previewWorks ? "ok" : "FAILED",
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
-                sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED");
+                sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
+                freezeChainWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -3359,7 +3445,8 @@ int main(int argc, char** argv)
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
-            tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks)
+            tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
+            freezeChainWorks)
                ? 0
                : 1;
 }
