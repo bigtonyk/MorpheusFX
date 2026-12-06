@@ -170,6 +170,12 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::FreezeB, "freezeB", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // Phase 4.2: ducking. The wet is lowered by this fraction of the input's presence, so 0 -
+    // the default - leaves an untouched patch bit-identical and 1 takes the wet fully out of
+    // the way while sound arrives. Controller-owned like the freeze switches: a pair control,
+    // not one end's value.
+    {ParameterId::Ducking, "ducking", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -228,7 +234,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::FreezeB,
+static_assert(kParameterTable.back().id == ParameterId::Ducking,
               "the table must cover every ParameterId");
 
 } // namespace

@@ -402,3 +402,24 @@ answering - the reverse of one end holding under a live one. So the frozen echo 
 stationary and deaf, and the chain after it is not: `HostCheck` engages both, closes Freeze A
 and sees the render steady one loop apart, move at a burst through the tap and the reverb,
 and come back once they ring out. A build that froze the tap and the reverb too fails there.
+
+4.2 is ducking: `Ducking` (49) is a pair control, because there is one wet return to lower,
+and 0 is its default, so a patch that never asks for it renders as it did. The engine
+already ran the envelope follower's law, so the slice reads presence rather than adding a
+detector: the wet's gain is `1 - Ducking * min(1, level / 0.02)`, where 0.02 is a level
+ordinary playing reaches, so presence ducks by the whole amount and a quiet input ducks
+proportionally. The gain is applied to the wet after the reverb and before the dry/wet mix,
+so the dry is untouched and the loops keep the audio they were fed: letting go brings the
+repeats back at the level they would have had. Measuring it found the engine's follower
+reads the frame it has just written, because the adapter processes in place: it follows the
+wet, and the wet is what ducking lowers, so a duck on it heard its own gain and the repeats
+never came back - a repeat two seconds later read 22 times down. Moving that read would have
+changed every program's modulation, and the pinned name-layer table caught it, so the duck
+runs its own follower on the input instead: same law, same 10/150 ms times, read before the
+frame is written. `ParamCheck` renders a 500 ms tap with feedback twice, amount 0 and 1: the
+burst window falls from 0.264660 to 0.000000, the repeat at two seconds matches at 0.020141
+against 0.020142, and the same pair at Mix 0 is identical with and without the duck
+(0.000000000). A build that never engages the duck reads 0.264660 in both burst windows and
+fails the first line; one that ducks the dry as well fails the third at 0.046075, with the
+wet's two lines still passing. The host's list grows to 82 ids, pinned in
+`ParameterIds.txt`.

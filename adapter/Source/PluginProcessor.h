@@ -744,6 +744,10 @@ private:
     /// reaches the engine on the block it is made.
     std::array<std::atomic<float>*, kFreezeParameters.size()> m_freeze{};
 
+    /// The ducking amount (4.2), read every block for the same reason: a host's write is the
+    /// depth the next block ducks by.
+    std::atomic<float>* m_ducking{};
+
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.
     std::array<std::array<juce::RangedAudioParameter*, kProgramParameterCount>, 2>

@@ -223,6 +223,22 @@ double echoLagMs(const juce::AudioBuffer<float>& output, const juce::AudioBuffer
     return blockMs * bestLag;
 }
 
+/// The RMS of `audio`'s left channel between two times, in seconds: a duck is a change in what
+/// a stretch of the render carries, so it is measured where the effect is rather than over the
+/// whole file, whose silent tail would flatten every difference.
+double windowRms(const juce::AudioBuffer<float>& audio, double from, double to)
+{
+    const int first = juce::jlimit(0, audio.getNumSamples(), static_cast<int>(from * kRate));
+    const int last = juce::jlimit(first, audio.getNumSamples(), static_cast<int>(to * kRate));
+    double energy = 0.0;
+    for (int frame = first; frame < last; ++frame)
+    {
+        const double value = audio.getSample(0, frame);
+        energy += value * value;
+    }
+    return std::sqrt(energy / juce::jmax(1, last - first));
+}
+
 /// The golden list: one id per non-comment line, the id being the first word. Names follow
 /// for a reader and are not compared, because a name may change without changing what a host
 /// recalls.
@@ -351,6 +367,50 @@ int main(int argc, char** argv)
     passes("an end's fill type changes the audio", fills);
     passes("an end's reverb level changes the audio", reverb);
 
+    // Ducking (4.2): the input's presence lowers the wet. A tap with feedback makes the wet
+    // outlast the input, so the same pair rendered with the amount at 0 is a reference for
+    // both halves: the burst window measures the duck, and the repeat two seconds later
+    // measures that it lets go. Mix at 0 renders the dry alone, where the duck must not reach.
+    const Settings tapped{{"A: Tap Delay", 500.0f},
+                          {"A: Tap Feedback", 0.8f},
+                          {"A: Tap Level", 1.0f}};
+    Settings tappedDucking = tapped;
+    tappedDucking.emplace_back("Ducking", 1.0f);
+
+    Render wetPlain, wetDucked, dryPlain, dryDucked;
+    loaded = render(bundle, tapped, -1, input, wetPlain) && loaded;
+    loaded = render(bundle, tappedDucking, -1, input, wetDucked) && loaded;
+    loaded = render(bundle, {{"A: Mix", 0.0f}}, -1, input, dryPlain) && loaded;
+    loaded = render(bundle, {{"A: Mix", 0.0f}, {"Ducking", 1.0f}}, -1, input, dryDucked) &&
+             loaded;
+    if (!loaded)
+    {
+        std::printf("RESULT driver=failed\n");
+        return 1;
+    }
+
+    const double duringPlain = windowRms(wetPlain.audio, 0.10, 0.20);
+    const double duringDucked = windowRms(wetDucked.audio, 0.10, 0.20);
+    const double afterPlain = windowRms(wetPlain.audio, 2.05, 2.20);
+    const double afterDucked = windowRms(wetDucked.audio, 2.05, 2.20);
+    const double dryDifference = MorphFXChecks::levelsOf(dryDucked.audio, &dryPlain.audio).rms;
+
+    std::printf("ducking    wet %.6f -> %.6f while playing, %.6f -> %.6f after\n", duringPlain,
+                duringDucked, afterPlain, afterDucked);
+    std::printf("ducking    dry difference %.9f\n", dryDifference);
+
+    // The duck is a shutter at full amount, not a trim: what is being played has to take the
+    // wet far down, and the repeat after the release must be the render the unducked instance
+    // made - the same loop, the same level.
+    const bool ducked = duringPlain > kSilentRms && duringDucked < duringPlain * 0.1;
+    const bool released =
+        afterPlain > kSilentRms && std::abs(afterDucked - afterPlain) <= afterPlain * 0.02;
+    const bool dryHeld =
+        dryDifference <= 1.0e-9 && MorphFXChecks::levelsOf(dryPlain.audio).rms > kSilentRms;
+    passes("the input's presence lowers the wet", ducked);
+    passes("the wet returns once the input stops", released);
+    passes("ducking leaves the dry signal untouched", dryHeld);
+
     // Every program is rendered, because a program whose row is entirely neutral still has to
     // reach the parameters: a silent one would mean the pick never arrived. The count comes
     // from the instance the default render already asked, so the loop adds no load of its own.
@@ -417,9 +477,11 @@ int main(int argc, char** argv)
                 golden.getFileName().toRawUTF8());
     passes("the host parameter ids match the golden list", ids);
 
-    std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s ids=%s\n",
+    std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
+                "dry=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
-                audible ? "ok" : "failed", ids ? "ok" : "failed");
+                audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
+                dryHeld ? "ok" : "failed", ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

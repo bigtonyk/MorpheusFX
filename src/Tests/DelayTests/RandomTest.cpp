@@ -20,9 +20,10 @@ namespace {
 
 /// The ids the morph controller owns - the three D7 names, the curve family S9, the preview
 /// 1.4 appended and the beat length 2.3 - the tap tempo 2.2, the sequencer's ten 3.3 and the
-/// two freeze switches 4.1, which are global controls rather than patch values: none of them is
-/// something a patch draws. The generator skips them through the table's policy; this list
-/// exists so the checks can name the requirement and confirm the two agree.
+/// two freeze switches 4.1 and the ducking depth 4.2, which are global controls rather than
+/// patch values: none of them is something a patch draws. The generator skips them through
+/// the table's policy; this list exists so the checks can name the requirement and confirm
+/// the two agree.
 constexpr ParameterId kControllerOwned[] = {
     ParameterId::MorphPosition,
     ParameterId::MorphCurve,
@@ -43,6 +44,7 @@ constexpr ParameterId kControllerOwned[] = {
     ParameterId::SequencerStep8,
     ParameterId::FreezeA,
     ParameterId::FreezeB,
+    ParameterId::Ducking,
 };
 
 bool isControllerOwned(ParameterId id) {

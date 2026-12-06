@@ -26,6 +26,12 @@ constexpr float kOutputCeiling = 4.0f;
 // they are constants: fast to react, slow to let go.
 constexpr float kEnvelopeAttackMs = 10.0f;
 constexpr float kEnvelopeReleaseMs = 150.0f;
+// Ducking (4.2) is presence-triggered rather than level-proportional: the follower reaches
+// this level in ordinary playing, and the wet is lowered by the whole amount once it does. A
+// quieter signal ducks it proportionally. The figure is an absolute input level, about
+// -34 dBFS, because the follower is a peak follower on the left input rather than a
+// normalised measure of the wet.
+constexpr float kDuckPresenceLevel = 0.02f;
 // How far each destination may travel at full sensitivity and full amount. Four octaves of
 // cutoff is how the filter has always been moved here; the other spans are the parameter's
 // own width, so an amount of 1 reaches an end of its range from the middle.
@@ -264,6 +270,7 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     m_appliedCutoff = -1.0f;
     m_appliedResonance = -1.0f;
     m_envelope = 0.0f;
+    m_duckEnvelope = 0.0f;
     for (int ch = 0; ch < kMaxChannels; ++ch) {
         m_toneStateA[ch] = 0.0f;
         m_toneStateB[ch] = 0.0f;
@@ -285,6 +292,7 @@ void CoreEngine::allocateBuffers(int blockSize) {
         static_cast<std::size_t>(std::max(1, blockSize)) *
             static_cast<std::size_t>(m_numChannels),
         0.0f);
+    m_duckGain.assign(static_cast<std::size_t>(std::max(1, blockSize)), 1.0f);
 }
 
 void CoreEngine::process(const float* input, float* output, int numSamples) {
@@ -481,6 +489,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotReverbLevel = slot(ParameterId::ReverbLevel);
     const std::size_t slotPitchSemitones = slot(ParameterId::PitchSemitones);
     const std::size_t slotPitchLevel = slot(ParameterId::PitchLevel);
+    const std::size_t slotDucking = slot(ParameterId::Ducking);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -601,8 +610,27 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         const bool freezeB = m_parameterTargets[slot(ParameterId::FreezeB)]
                                  .load(std::memory_order_acquire) >= 0.5f;
 
+        // Ducking (4.2): the depth the input lowers the wet by, resolved once per control block
+        // like the rest. The follower runs per frame, so what follows the input is its gain.
+        const float ducking = m_smoothers[slotDucking].advance(frames);
+
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
+
+            // Ducking (4.2): its presence is measured on the input as it arrives, before this
+            // frame is written. The frame is processed in place, so a follower read at the end
+            // of a frame follows the wet - and the wet is what ducking lowers, so a duck on
+            // that follower would hear its own gain and hold itself down. This one runs the
+            // same attack and release on the input, and only while there is a depth to apply.
+            if (ducking > 0.0f) {
+                const float level =
+                    std::fabs(input[static_cast<std::size_t>(i) * m_numChannels]);
+                const float coefficient =
+                    level > m_duckEnvelope ? m_envelopeAttack : m_envelopeRelease;
+                m_duckEnvelope += (level - m_duckEnvelope) * coefficient;
+                const float presence = std::min(1.0f, m_duckEnvelope / kDuckPresenceLevel);
+                m_duckGain[static_cast<std::size_t>(offset)] = 1.0f - ducking * presence;
+            }
 
             // Smoothed values for this sample. The joint loop-gain limit is
             // re-applied here so a ramp can never pass through an unsafe
@@ -751,6 +779,24 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             }
         }
 
+        // Ducking (4.2): the whole wet return - both paths, the tap and the room - follows
+        // the input's presence. It is applied here, after the reverb and before the dry/wet
+        // mix, so the dry is untouched and the loops keep the audio they were fed: letting go
+        // brings the repeats back at the level they would have had.
+        if (ducking > 0.0f) {
+            for (int offset = 0; offset < frames; ++offset) {
+                const float gain = m_duckGain[static_cast<std::size_t>(offset)];
+                if (gain >= 1.0f) {
+                    continue;
+                }
+                const std::size_t base =
+                    sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    output[base + static_cast<std::size_t>(ch)] *= gain;
+                }
+            }
+        }
+
         // Dry/wet, after the filter so 1 is exactly the wet path this engine had
         // before Mix existed - the branch keeps that case bit-identical rather than
         // trusting an arithmetic identity - and 0 is the input untouched.
@@ -813,6 +859,7 @@ void CoreEngine::reset() {
         m_toneStateB[ch] = 0.0f;
     }
     m_envelope = 0.0f;
+    m_duckEnvelope = 0.0f;
 
     // State was cleared, so there is nothing to glide from: parameters resume
     // at their current targets.
@@ -823,6 +870,7 @@ void CoreEngine::release() {
     m_modBuffer.clear();
     m_modBuffer2.clear();
     m_envelope = 0.0f;
+    m_duckEnvelope = 0.0f;
     m_isPrepared = false;
     m_processedFrames = 0;
 }

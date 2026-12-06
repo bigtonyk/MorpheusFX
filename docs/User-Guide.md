@@ -194,6 +194,19 @@ the input, and the reverb is fed the wet blend that includes the tap, so they ke
 while an echo path is frozen. Freeze holds the echoes and only the echoes: a frozen end's loop is
 stationary, its whole output is not.
 
+## Ducking
+
+**Ducking** lowers the wet while the input is present, by the amount the control holds: at 0 the
+wet is untouched, and at 1 it steps fully out of the way as soon as sound arrives, so what is
+being played sits forward and the echoes and the room stay behind it. The dry signal is never
+lowered. The envelope follower that drives the envelope's modulation hears the input, so the
+duck has that follower's own times: it opens in about a hundredth of a second and returns over
+roughly a third of a second after the last sound. The echo lines keep the audio they were fed
+while the wet is down, so letting go brings the repeats back at the level they would have had,
+not at a hole the duck left. Ducking is a pair control, not one end's value - there is one wet
+return to lower - and a morph does not move it. A host project saves it; a preset does not carry
+it, like Freeze.
+
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is

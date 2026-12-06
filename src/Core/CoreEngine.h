@@ -320,12 +320,21 @@ private:
     float m_toneStateA[kMaxChannels]{};
     float m_toneStateB[kMaxChannels]{};
 
+    // Ducking (4.2): the wet's gain for every frame of a control block, from the follower's
+    // level. A buffer rather than a scalar because the follower runs per frame and the wet is
+    // scaled at the end of the block, after the reverb.
+    std::vector<float> m_duckGain;
+
     // Envelope follower on the input's left channel, with the coefficients that set how
     // fast it rises and falls. Its sensitivity is a parameter; the follower runs either
     // way and a sensitivity of 0 leaves the filter where it was.
     float m_envelope{0.0f};
     float m_envelopeAttack{0.0f};
     float m_envelopeRelease{0.0f};
+    /// Ducking's own follower (4.2), on the input as it arrives. The follower above is read
+    /// after a frame has been written, so in place it follows the wet - the signal ducking
+    /// lowers - and a duck on it would hear its own gain. Same law, same times, input source.
+    float m_duckEnvelope{0.0f};
 
     std::vector<float> m_modBuffer;  // LFO output for one chunk, never audio
     std::vector<float> m_modBuffer2; // second LFO, same contract

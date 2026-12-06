@@ -833,6 +833,9 @@ PluginProcessor::PluginProcessor()
         jassert(m_freeze[i] != nullptr);
     }
 
+    m_ducking = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Ducking));
+    jassert(m_ducking != nullptr);
+
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
@@ -921,6 +924,8 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 4.1's performance switches: each holds one end's echo path.
     case MorphFX::ParameterId::FreezeA: return "Freeze A";
     case MorphFX::ParameterId::FreezeB: return "Freeze B";
+    // 4.2's ducking depth, a pair control like the freeze switches beside it.
+    case MorphFX::ParameterId::Ducking: return "Ducking";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -1198,6 +1203,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
         add(parameterId(id), parameterName(id), id,
             MorphFX::getParameterInfo(id)->defaultValue);
     }
+
+    // The ducking depth (4.2) is a pair control too: there is one wet return, so there is one
+    // depth for the input to lower it by.
+    const MorphFX::ParameterId ducking = MorphFX::ParameterId::Ducking;
+    add(parameterId(ducking), parameterName(ducking), ducking,
+        MorphFX::getParameterInfo(ducking)->defaultValue);
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
@@ -2452,6 +2463,10 @@ void PluginProcessor::publishAutomatedParameters()
         engine.setParameter(kFreezeParameters[i],
                             m_freeze[i]->load(std::memory_order_relaxed));
     }
+    // The ducking depth (4.2) travels with the block as well: the engine resolves it once per
+    // control block, so a host's write is the depth the next frame ducks by.
+    engine.setParameter(MorphFX::ParameterId::Ducking,
+                        m_ducking->load(std::memory_order_relaxed));
 }
 
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

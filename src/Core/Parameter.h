@@ -117,7 +117,12 @@ enum class ParameterId : std::uint32_t {
     // like the preview, so a morph must not write it and a preset does not carry it.
     FreezeA = 47,
     FreezeB = 48,
-    Count = 49
+    // Phase 4.2: ducking. The wet return is lowered while the input is present, by this
+    // fraction of its presence: 0 is off, so a patch that never asks for it plays exactly as it
+    // did. A pair control like the freeze switches, because there is one wet return to lower;
+    // a morph must not write it, and there is no end for it to belong to.
+    Ducking = 49,
+    Count = 50
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
