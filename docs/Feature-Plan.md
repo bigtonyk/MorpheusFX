@@ -459,3 +459,8 @@ finite
 and audible, and whose state a reload keeps; the same seed reproduces the patch and the
 next seed differs. `ProgramCheck` presses the page's button and reads the same
 properties through the parameters.
+
+4.4 is scoped in `docs/Phase-4-S14-Routing-Modes.md`: one appended `RoutingMode` id in the
+program list, schema 14 for the per-end value, the mode applied where a path's wet is
+returned rather than where it is read, a chooser cell in the Classic grid at no cost to the
+page's height, and the exchange proved on a burst's two channels in `HostCheck`.
