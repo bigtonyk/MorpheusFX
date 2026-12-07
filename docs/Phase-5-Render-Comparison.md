@@ -36,7 +36,7 @@ reference, so a candidate is never compared with a different build's output by a
 exit status is 0 when every field of its `RESULT` line is ok (and a candidate is within
 tolerance), 1 for a failed check, and 2 for a bad path or usage.
 
-Three things are measured on every run, because the comparison rests on them:
+Four things are measured on every run, because the comparison rests on them:
 
 - The state arrived. The plugin is given the state wrapped the way a host stores it, and the
   render with it must differ from the same binary's render at its own defaults. The default
@@ -44,6 +44,13 @@ Three things are measured on every run, because the comparison rests on them:
 - The render is deterministic. Two independent loads of the binary, given the same state and
   input, are compared sample by sample and must be identical.
 - The render is processed. The output must be finite, non-silent, and different from the input.
+- The render is the reference. Its samples are hashed - FNV-1a 64 over the two channels'
+  little-endian floats, one channel after the other - and compared with
+  `0xcf6591b260cd19ed`, the hash of `build/render-check/morphfx-render-vst3.wav` as this
+  document recorded it on 2026-12-03 at `f618ff2`. That tree is the one before the routing mode
+  existed, so the figure is a *Stereo* end's claim that it leaves every earlier patch alone,
+  made a failing check (`reference=` in the `RESULT` line) rather than a note. The file itself
+  is reproducible: today's build writes a byte-identical copy of it.
 
 At this tree:
 
@@ -54,6 +61,7 @@ At this tree:
 | output | peak 0.127478 (-17.9 dBFS), rms 0.016786 (-35.5 dBFS) |
 | two loads, same state and input | identical |
 | the reference compared with itself | peak 0.000000, rms 0.000000, exit 0 |
+| the samples, hashed, against the 2026-12-03 reference | `cf6591b260cd19ed`, identical |
 | the input compared as a candidate | peak 0.500000, rms 0.026254, exit 1 |
 
 The last two rows are the comparison checked in both directions: it passes a copy of the

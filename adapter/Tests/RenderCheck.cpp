@@ -9,7 +9,10 @@
 // so a candidate render cannot differ by how its input was generated. What is left is a
 // candidate file: a 48 kHz stereo float render of that input, in 512-frame blocks, from a
 // cleared engine. `docs/Phase-5-Render-Comparison.md` states the conditions and the tolerance;
-// the constants below are the same ones.
+// the constants below are the same ones. The render is also compared, sample for sample, with
+// the one this check produced before the routing mode existed (4.4), so a Stereo end - the mode
+// every earlier patch translates to - is measured to be the render it always was rather than
+// assumed to be.
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -22,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -37,6 +41,13 @@ constexpr int kChannels = 2;
 // size is part of what the comparison holds fixed.
 constexpr int kBlocks = 282;
 constexpr int kFrames = kBlockSize * kBlocks;  // 144384 frames, 3.008 s
+
+/// The render a Stereo end has to reproduce, sample for sample: FNV-1a 64 over the two
+/// channels' floats as stored - channel 0's frames, then channel 1's, little-endian - taken
+/// from the reference `docs/Phase-5-Render-Comparison.md` records. That file was written on
+/// 2026-12-03 at `f618ff2`, the tree before the routing mode existed, so a value here that
+/// no longer matches is the mode changing a patch nobody routed.
+constexpr std::uint64_t kStereoReferenceHash = 0xcf6591b260cd19edull;
 
 // The bounds and the metrics live in CheckSupport.h, beside the conditions this check renders
 // under, so it and the standalone check cannot disagree about what matching means.
@@ -91,6 +102,27 @@ static_assert(std::size(kSettings) == PluginProcessor::kProgramParameterCount,
 double dbfs(double gain)
 {
     return gain > 0.0 ? 20.0 * std::log10(gain) : -200.0;
+}
+
+/// FNV-1a 64 over the samples as they are stored: each channel's frames in order, the bytes of
+/// each float as this machine holds them. The channels are hashed one after the other rather
+/// than interleaved, so the figure does not depend on how a buffer is laid out in memory.
+std::uint64_t renderHash(const juce::AudioBuffer<float>& audio)
+{
+    constexpr std::uint64_t kOffset = 1469598103934665603ull;
+    constexpr std::uint64_t kPrime = 1099511628211ull;
+    std::uint64_t hash = kOffset;
+    for (int channel = 0; channel < kChannels; ++channel)
+    {
+        const auto* const bytes = reinterpret_cast<const unsigned char*>(
+            audio.getReadPointer(channel));
+        for (std::size_t i = 0; i < static_cast<std::size_t>(kFrames) * sizeof(float); ++i)
+        {
+            hash ^= bytes[i];
+            hash *= kPrime;
+        }
+    }
+    return hash;
 }
 
 void writeProgram(PluginProcessor& processor, MorphFX::ParameterId id, char side, float value)
@@ -424,6 +456,15 @@ int main(int argc, char** argv)
                 processes ? "" : " MISMATCH");
     std::printf("deterministic: two loads, %s\n", deterministic ? "identical" : "DIFFERENT");
 
+    // The routing mode (4.4) is the one change to the return path, and Stereo is the setting it
+    // claims leaves every earlier patch alone. That claim is measured here: the samples are the
+    // ones the check rendered on 2026-12-03, before the mode existed.
+    const std::uint64_t hash = renderHash(reference.output);
+    const bool referenceMatches = hash == kStereoReferenceHash;
+    std::printf("reference: %016llx %s (the render before the routing mode existed)\n",
+                static_cast<unsigned long long>(hash),
+                referenceMatches ? "bit-identical" : "MISMATCH");
+
     // The candidate, when there is one: the file an HaloLoop render of the same document and
     // input becomes. Compared against the render just made, not a stored one, so a candidate
     // and a reference can never disagree about which build produced the reference. A candidate
@@ -454,12 +495,13 @@ int main(int argc, char** argv)
         std::printf("compare: skipped, no candidate named\n");
     }
 
-    const bool ok = stateArrived && deterministic && processes && reference.latency == 0 &&
-                    filesWritten && within.value_or(true);
-    std::printf("RESULT state=%s deterministic=%s processed=%s latency=%s files=%s"
+    const bool ok = stateArrived && deterministic && processes && referenceMatches &&
+                    reference.latency == 0 && filesWritten && within.value_or(true);
+    std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
                 " compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
-                processes ? "ok" : "FAILED", reference.latency == 0 ? "ok" : "FAILED",
+                processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
+                reference.latency == 0 ? "ok" : "FAILED",
                 filesWritten ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
