@@ -358,17 +358,17 @@ int main(int argc, char** argv)
     plugin->enableAllBuses();
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
-    // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1) and the ducking
-    // depth (4.2) - 20. Then 19 program parameters twice (the routing mode is 4.4's and the
-    // trim 4.5's) and the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter
-    // type, S5b's four reverb ids and S6's two pitch ids), plus the wrapper's Bypass and
-    // Program: 20 + 38 + 26 + 2 = 86.
+    // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
+    // depth (4.2) and the two mute switches (4.6) - 22. Then 19 program parameters twice (the
+    // routing mode is 4.4's and the trim 4.5's) and the 13 Modern ids twice (Phase 4 S1's
+    // damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids), plus
+    // the wrapper's Bypass and Program: 22 + 38 + 26 + 2 = 88.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 86;
+    constexpr int kExpectedParameterCount = 88;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -3511,6 +3511,114 @@ int main(int argc, char** argv)
                     left, trimWorks ? "" : " MISMATCH");
     }
 
+    // 4.6: the two switches that turn an end off, and the master that turns the whole effect
+    // off by putting both there. An end's return leaves by its own switch, so the other end -
+    // and the tap and the room the pair shares - keeps playing, and the paths keep running
+    // while an end is off, so the repeats that would have played are still there when it is
+    // turned on. The reference is the same patch with neither switch set: the branch that keeps
+    // an unmuted pair bit-identical is what the equality below rests on.
+    bool muteWorks = false;
+    {
+        const auto framesOf = [](double seconds) {
+            return static_cast<int>(std::lround(seconds * kSampleRate));
+        };
+        // One patch, two rendered seconds: an impulse at 50 ms, both ends a 100 ms line with
+        // 0.5 of feedback, Mix 1 and no tap or room, so the wet is the two returns alone. The
+        // pair of energies is the first second's and the second's; an end that is off is
+        // turned back on between them, which is what the tail is measured across.
+        const auto render = [&](float position, bool muteA, bool muteB,
+                                bool unmuteAfterFirst) {
+            PluginProcessor instance;
+            instance.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+            const auto writeSide = [&instance](MorphFX::ParameterId id, char side,
+                                               float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::programParameterId(id, side))) {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            const auto writePair = [&instance](MorphFX::ParameterId id, float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::parameterId(id))) {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            for (const char side : {'a', 'b'}) {
+                writeSide(MorphFX::ParameterId::DelayTimeAMs, side, 100.0f);
+                writeSide(MorphFX::ParameterId::DelayTimeBMs, side, 100.0f);
+                writeSide(MorphFX::ParameterId::FeedbackA, side, 0.85f);
+                writeSide(MorphFX::ParameterId::FeedbackB, side, 0.0f);
+                writeSide(MorphFX::ParameterId::CrossFeedback, side, 0.0f);
+                writeSide(MorphFX::ParameterId::Mix, side, 1.0f);
+                writeSide(MorphFX::ParameterId::Envelope, side, 0.0f);
+                writeSide(MorphFX::ParameterId::TapLevel, side, 0.0f);
+                writeSide(MorphFX::ParameterId::ReverbLevel, side, 0.0f);
+            }
+            writePair(MorphFX::ParameterId::MorphPosition, position);
+            writePair(MorphFX::ParameterId::MorphCurve, 0.5f);
+            writePair(MorphFX::ParameterId::Ducking, 0.0f);
+            writePair(MorphFX::ParameterId::MuteA, muteA ? 1.0f : 0.0f);
+            writePair(MorphFX::ParameterId::MuteB, muteB ? 1.0f : 0.0f);
+            juce::AudioBuffer<float> first(2, framesOf(1.0));
+            juce::AudioBuffer<float> second(2, framesOf(1.0));
+            first.clear();
+            second.clear();
+            first.setSample(0, framesOf(0.05), 0.8f);
+            instance.prepareToPlay(kSampleRate, kBlockSize);
+            const auto run = [&instance](juce::AudioBuffer<float>& audio) {
+                for (int offset = 0; offset < audio.getNumSamples(); offset += kBlockSize) {
+                    const int blockFrames =
+                        juce::jmin(kBlockSize, audio.getNumSamples() - offset);
+                    juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(),
+                                                   audio.getNumChannels(), offset,
+                                                   blockFrames);
+                    juce::MidiBuffer midi;
+                    instance.processBlock(block, midi);
+                }
+            };
+            run(first);
+            if (unmuteAfterFirst) {
+                writePair(MorphFX::ParameterId::MuteA, 0.0f);
+            }
+            run(second);
+            return std::pair<double, double>{
+                channelEnergy(first, 0, 0, first.getNumSamples()) +
+                    channelEnergy(first, 1, 0, first.getNumSamples()),
+                channelEnergy(second, 0, 0, second.getNumSamples()) +
+                    channelEnergy(second, 1, 0, second.getNumSamples())};
+        };
+
+        const auto aLive = render(0.0f, false, false, true);
+        const auto aOff = render(0.0f, true, false, true);
+        const auto aOffBOn = render(0.0f, false, true, false);
+        const auto bLive = render(1.0f, false, false, true);
+        const auto bOff = render(1.0f, false, true, true);
+        const auto bOffAOn = render(1.0f, true, false, false);
+        const auto bothOff = render(0.5f, true, true, false);
+
+        const auto relative = [](double a, double b) {
+            return std::abs(a - b) / juce::jmax(1.0e-12, juce::jmax(a, b));
+        };
+        const bool eachOwnEndOff = aLive.first > 1.0e-6 && bLive.first > 1.0e-6 &&
+                                   aOff.first < 1.0e-9 && bOff.first < 1.0e-9;
+        const bool otherEndUntouched = relative(aLive.first, aOffBOn.first) < 1.0e-9 &&
+                                       relative(bLive.first, bOffAOn.first) < 1.0e-9;
+        const bool pairOff = bothOff.first < 1.0e-9;
+        const double tailDb = 10.0 * std::log10(juce::jmax(1.0e-12, aOff.second) /
+                                               juce::jmax(1.0e-12, aLive.second));
+        const bool tailKept = aOff.second > 1.0e-6 && std::abs(tailDb) < 0.001;
+        muteWorks = eachOwnEndOff && otherEndUntouched && pairOff && tailKept;
+        std::printf("mute: A off leaves %.6f, B off leaves %.6f, both off %.6f,"
+                    " other end untouched %.6f, the loop kept %.3f dB%s\n",
+                    aOff.first, bOff.first, bothOff.first,
+                    juce::jmax(relative(aLive.first, aOffBOn.first),
+                               relative(bLive.first, bOffAOn.first)),
+                    tailDb, muteWorks ? "" : " MISMATCH");
+    }
+
+
     // 4.3: a scramble is a patch the host's parameters and state can carry. The draw is
     // deterministic from a seed, so the check names what it expects - all thirty-one per-end
     // ids (the eighteen program values and the thirteen Modern ones) carrying the seed's draw
@@ -3810,7 +3918,8 @@ int main(int argc, char** argv)
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
-                " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s\n",
+                " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s"
+                " trim=%s mutes=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -3832,7 +3941,8 @@ int main(int argc, char** argv)
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
                 sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
-                routingWorks ? "ok" : "FAILED");
+                routingWorks ? "ok" : "FAILED", trimWorks ? "ok" : "FAILED",
+                muteWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -3843,7 +3953,7 @@ int main(int argc, char** argv)
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
-            freezeChainWorks && scrambleWorks && routingWorks)
+            freezeChainWorks && scrambleWorks && routingWorks && trimWorks && muteWorks)
                ? 0
                : 1;
 }

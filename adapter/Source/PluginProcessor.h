@@ -142,6 +142,13 @@ public:
     static constexpr std::array<MorphFX::ParameterId, 2> kFreezeParameters{
         MorphFX::ParameterId::FreezeA, MorphFX::ParameterId::FreezeB};
 
+    /// @brief The two mute switches (4.6): each turns one end's return off, so the other end -
+    ///        and the tap and the room the pair shares - can be heard on its own. Pair
+    ///        controls like the freeze switches, so they are added once and belong to neither
+    ///        end's program row.
+    static constexpr std::array<MorphFX::ParameterId, 2> kMuteParameters{
+        MorphFX::ParameterId::MuteA, MorphFX::ParameterId::MuteB};
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     /// @brief Stable string id for a morph control: its numeric ParameterId.
@@ -777,6 +784,10 @@ private:
     /// The freeze switches in kFreezeParameters order, read every block so host automation
     /// reaches the engine on the block it is made.
     std::array<std::atomic<float>*, kFreezeParameters.size()> m_freeze{};
+
+    /// The mute switches in kMuteParameters order, read every block for the freeze switches'
+    /// reason: a host's write is the state the next block plays.
+    std::array<std::atomic<float>*, kMuteParameters.size()> m_mute{};
 
     /// The ducking amount (4.2), read every block for the same reason: a host's write is the
     /// depth the next block ducks by.

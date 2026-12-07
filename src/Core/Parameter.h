@@ -133,7 +133,14 @@ enum class ParameterId : std::uint32_t {
     // interpolates it and a preset stores it - and 0 dB is unity, so a patch that never trims
     // is untouched.
     EndTrim = 51,
-    Count = 52
+    // Phase 4.6: one end's return turned off. A performance action like the freeze switches
+    // and not a program value - the mute is a pair of switches, one per end, that belong to
+    // the surface rather than to the patch - so 0 is the default, a morph must not write it
+    // and a preset does not carry it. The other end, and the tap and the room the pair shares,
+    // keep playing while one end is off.
+    MuteA = 52,
+    MuteB = 53,
+    Count = 54
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

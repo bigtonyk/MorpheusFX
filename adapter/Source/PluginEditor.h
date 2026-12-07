@@ -88,6 +88,16 @@ private:
     ///        a restored project can carry it, and pressing one has to clear the other.
     void refreshPreviewButtons();
 
+    /// @brief Whether an end's return is off: its Mute switch (4.6), read from the parameter.
+    bool endMuted(std::size_t side) const;
+
+    /// @brief Write an end's Mute switch.
+    void setEndMuted(std::size_t side, bool muted);
+
+    /// @brief Put the master button in step with the two switches: it is on while either end is
+    ///        live, so automation that mutes one end shows there rather than in a stale state.
+    void refreshMuteButtons();
+
     /// @brief Redraw what a copy or a swap changes outside the parameters: the routing page,
     ///        the module chooser and the panel headings, which name the slot an end plays.
     void refreshProgramSurfaces();
@@ -353,6 +363,16 @@ private:
     juce::TextButton m_freezeB{"Freeze B"};
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentB;
+    /// Turning one end off (4.6): each button is its end's Mute switch, so a host lane and this
+    /// surface agree. It sits on the panel it turns off, at the heading's right end, so which
+    /// end is off is one glance.
+    juce::TextButton m_muteA{"Mute A"};
+    juce::TextButton m_muteB{"Mute B"};
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_muteAttachmentA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_muteAttachmentB;
+    /// The whole effect on and off (4.6): both ends' switches at once, so it is on while either
+    /// end is live and there is no third state to keep in step with the pair.
+    juce::TextButton m_effect{"Effect"};
     /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
     /// against the tapped quarter note until the host's next tempo change.
     juce::TextButton m_tap{"Tap"};

@@ -325,6 +325,11 @@ private:
     // scaled at the end of the block, after the reverb.
     std::vector<float> m_duckGain;
 
+    // The pair's mute gain (4.6) for every frame: 1 while an end is live, 0 when both are off.
+    // A buffer for the ducking buffer's reason - the tap and the room are the pair's and are
+    // scaled after the reverb, so the gain the blend used has to reach that far.
+    std::vector<float> m_muteGain;
+
     // Envelope follower on the input's left channel, with the coefficients that set how
     // fast it rises and falls. Its sensitivity is a parameter; the follower runs either
     // way and a sensitivity of 0 leaves the filter where it was.

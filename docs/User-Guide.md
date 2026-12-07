@@ -236,6 +236,19 @@ carry their own, a project and a preset both store it, and a morph glides betwee
 0 dB the engine skips the multiply, so an untrimmed end is bit-identical to the same patch
 before the control existed. The dial sits at the right of each panel's routing row.
 
+## Turning the effect off
+
+There is a switch at the right of each end's heading - **Mute A** and **Mute B** - and an
+**Effect** switch at the top left of the window. An end's switch turns that end's return off
+while the other end keeps playing, so a pair can be heard one side at a time; the Effect switch
+puts both ends there at once, which is the whole effect off, and the dry input passes through
+untouched. The switches are performance actions rather than patch values, like the freeze
+switches: a preset does not carry them and a morph does not move them, though the project's own
+state keeps what they were set to. An end
+that is off keeps running its delay line, so turning it back on brings back the repeats that
+were playing rather than an empty line. The tap and the room belong to the pair rather than to
+one end, so one end muted leaves them playing and only both ends off takes them away.
+
 ## Scramble
 
 **Scramble**, at the top right of the **Modern** page, draws a new patch: both ends'

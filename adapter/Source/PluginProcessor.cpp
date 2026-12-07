@@ -835,6 +835,12 @@ PluginProcessor::PluginProcessor()
         jassert(m_freeze[i] != nullptr);
     }
 
+    for (std::size_t i = 0; i < kMuteParameters.size(); ++i)
+    {
+        m_mute[i] = m_state.getRawParameterValue(parameterId(kMuteParameters[i]));
+        jassert(m_mute[i] != nullptr);
+    }
+
     m_ducking = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Ducking));
     jassert(m_ducking != nullptr);
 
@@ -926,6 +932,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 4.1's performance switches: each holds one end's echo path.
     case MorphFX::ParameterId::FreezeA: return "Freeze A";
     case MorphFX::ParameterId::FreezeB: return "Freeze B";
+    // 4.6's switches: each turns one end's return off.
+    case MorphFX::ParameterId::MuteA: return "Mute A";
+    case MorphFX::ParameterId::MuteB: return "Mute B";
     // 4.2's ducking depth, a pair control like the freeze switches beside it.
     case MorphFX::ParameterId::Ducking: return "Ducking";
     // 4.4's routing: where one end's wet leaves its delay paths.
@@ -1062,10 +1071,11 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         return previewEndName(static_cast<int>(std::lround(value)));
     }
     if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
-        id == MorphFX::ParameterId::FreezeB)
+        id == MorphFX::ParameterId::FreezeB || id == MorphFX::ParameterId::MuteA ||
+        id == MorphFX::ParameterId::MuteB)
     {
         // A switch reads as a word: a host's value column showing "1.00" says nothing about
-        // whether the pattern is running or an end is holding.
+        // whether the pattern is running or an end is holding or off.
         return value >= 0.5f ? "On" : "Off";
     }
     if (id == MorphFX::ParameterId::RoutingMode)
@@ -1136,7 +1146,8 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         }
     }
     if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
-        id == MorphFX::ParameterId::FreezeB)
+        id == MorphFX::ParameterId::FreezeB || id == MorphFX::ParameterId::MuteA ||
+        id == MorphFX::ParameterId::MuteB)
     {
         if (text.trim().equalsIgnoreCase("On"))
         {
@@ -1232,6 +1243,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     // The two freeze switches (4.1) sit beside them: a performance action a host has to be
     // able to reach, and one that belongs to neither end's program row.
     for (const MorphFX::ParameterId id : kFreezeParameters)
+    {
+        add(parameterId(id), parameterName(id), id,
+            MorphFX::getParameterInfo(id)->defaultValue);
+    }
+
+    // The two mute switches (4.6) are pair controls beside them: each turns one end's return
+    // off, so a host can take an end out of the blend the way this window's buttons do.
+    for (const MorphFX::ParameterId id : kMuteParameters)
     {
         add(parameterId(id), parameterName(id), id,
             MorphFX::getParameterInfo(id)->defaultValue);
@@ -2551,6 +2570,12 @@ void PluginProcessor::publishAutomatedParameters()
     {
         engine.setParameter(kFreezeParameters[i],
                             m_freeze[i]->load(std::memory_order_relaxed));
+    }
+    // The mute switches (4.6) travel with the block for the same reason: the engine resolves
+    // them once per control block, and a host's write is the state the next block plays.
+    for (std::size_t i = 0; i < kMuteParameters.size(); ++i)
+    {
+        engine.setParameter(kMuteParameters[i], m_mute[i]->load(std::memory_order_relaxed));
     }
     // The ducking depth (4.2) travels with the block as well: the engine resolves it once per
     // control block, so a host's write is the depth the next frame ducks by.

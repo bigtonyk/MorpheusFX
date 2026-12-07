@@ -1355,6 +1355,67 @@ int main()
               "each end's trim is a dial laid out beside the routing mode");
     }
 
+    // 4.6's switches: each end's mute is a toggle on its own panel's heading, and the master
+    // puts both there at once. They are parameters, so a host's lane and this surface are one
+    // value; the master is the two of them rather than a third, which is what the last check
+    // is about.
+    {
+        PluginProcessor muted;
+        PluginEditor muteEditor(muted);
+        const auto findButton = [&muteEditor](const juce::String& id) {
+            return dynamic_cast<juce::Button*>(muteEditor.findChildWithID(id));
+        };
+        auto* const muteA =
+            findButton(PluginProcessor::parameterId(MorphFX::ParameterId::MuteA));
+        auto* const muteB =
+            findButton(PluginProcessor::parameterId(MorphFX::ParameterId::MuteB));
+        auto* const effect = findButton("effectOn");
+        const juce::Rectangle<int> content = muteEditor.getLocalBounds();
+        check(muteA != nullptr && muteB != nullptr && effect != nullptr &&
+                  !muteA->getBounds().isEmpty() && content.contains(muteA->getBounds()) &&
+                  content.contains(muteB->getBounds()) &&
+                  content.contains(effect->getBounds()) &&
+                  !muteA->getBounds().intersects(muteB->getBounds()) &&
+                  !muteA->getBounds().intersects(effect->getBounds()),
+              "each end's mute is a switch on its panel, with the effect's in the title row");
+
+        const auto value = [&muted](MorphFX::ParameterId id) {
+            const auto* raw = muted.getValueTreeState().getRawParameterValue(
+                PluginProcessor::parameterId(id));
+            return raw != nullptr ? raw->load() : -1.0f;
+        };
+        // A toggle's own notification runs the attachment, which is the press's effect.
+        if (muteA != nullptr) {
+            muteA->setToggleState(true, juce::sendNotification);
+        }
+        check(value(MorphFX::ParameterId::MuteA) >= 0.5f &&
+                  value(MorphFX::ParameterId::MuteB) < 0.5f &&
+                  std::abs(globalValue(muted, MorphFX::ParameterId::MuteA) - 1.0f) < 1.0e-6f,
+              "an end's mute writes its own parameter and leaves the other end alone");
+
+        // The master's press is its handler: clickingTogglesState would toggle the button, so
+        // the state a press leaves is set first, then the handler runs.
+        if (effect != nullptr) {
+            effect->setToggleState(false, juce::dontSendNotification);
+            effect->onClick();
+        }
+        const bool masterOff = effect != nullptr &&
+                               value(MorphFX::ParameterId::MuteA) >= 0.5f &&
+                               value(MorphFX::ParameterId::MuteB) >= 0.5f &&
+                               !effect->getToggleState();
+        if (effect != nullptr) {
+            effect->setToggleState(true, juce::dontSendNotification);
+            effect->onClick();
+        }
+        const bool masterOn = effect != nullptr &&
+                              value(MorphFX::ParameterId::MuteA) < 0.5f &&
+                              value(MorphFX::ParameterId::MuteB) < 0.5f &&
+                              effect->getToggleState();
+        check(masterOff && masterOn,
+              "the effect's switch mutes both ends, comes back, and reads as either live");
+    }
+
+
     // 4.3's scramble draws a patch: both ends' values and the one module set they share. A
     // press takes the seed the processor's counter hands out, so a session's sequence is its
     // own; the check presses the button rather than a copy of the draw, and reads the pair

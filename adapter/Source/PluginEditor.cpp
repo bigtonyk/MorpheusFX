@@ -283,6 +283,49 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     setUpFreeze(m_freezeA, true);
     setUpFreeze(m_freezeB, false);
 
+    // Turning an end off (4.6): a latch like the freeze switches, and the parameter is the
+    // button, so a host's lane, a restored project and this surface are one value.
+    const auto setUpMute = [this](juce::TextButton& button, bool isA) {
+        const auto parameter = isA ? MorphFX::ParameterId::MuteA : MorphFX::ParameterId::MuteB;
+        button.setComponentID(PluginProcessor::parameterId(parameter));
+        button.setClickingTogglesState(true);
+        button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff6f2f2f));
+        button.setTooltip(isA ? "Turn end A's return off; end B keeps playing"
+                              : "Turn end B's return off; end A keeps playing");
+        addAndMakeVisible(button);
+        if (isA)
+        {
+            m_muteAttachmentA =
+                std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+                    m_processor.getValueTreeState(), button.getComponentID(), button);
+        }
+        else
+        {
+            m_muteAttachmentB =
+                std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+                    m_processor.getValueTreeState(), button.getComponentID(), button);
+        }
+    };
+    setUpMute(m_muteA, true);
+    setUpMute(m_muteB, false);
+
+    // The whole effect on and off (4.6): one button for both ends, because "off" is the pair
+    // with neither end live. It writes the two switches rather than a parameter of its own -
+    // a third state would have to be kept in step with them - so a press here and a press on
+    // an end's own button are one kind of change.
+    m_effect.setComponentID("effectOn");
+    m_effect.setTooltip("Turn the whole effect off; the dry input passes untouched");
+    m_effect.setClickingTogglesState(true);
+    m_effect.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2f6f4f));
+    m_effect.onClick = [this] {
+        const bool live = m_effect.getToggleState();
+        setEndMuted(0, !live);
+        setEndMuted(1, !live);
+        refreshMuteButtons();
+    };
+    addAndMakeVisible(m_effect);
+    refreshMuteButtons();
+
     // Tapping the echoes' tempo (2.2): the press is the surface the tempo path needs, because a
     // player without a host tempo has no other way to say how long a quarter note is. Two
     // presses make the tempo; the first only starts the count.
@@ -563,6 +606,30 @@ void PluginEditor::refreshPreviewButtons()
     m_hearB.setToggleState(previewed == 'b', juce::dontSendNotification);
 }
 
+bool PluginEditor::endMuted(std::size_t side) const
+{
+    const auto id = side == 0 ? MorphFX::ParameterId::MuteA : MorphFX::ParameterId::MuteB;
+    const auto* value = m_processor.getValueTreeState().getRawParameterValue(
+        PluginProcessor::parameterId(id));
+    return value != nullptr && value->load() >= 0.5f;
+}
+
+void PluginEditor::setEndMuted(std::size_t side, bool muted)
+{
+    const auto id = side == 0 ? MorphFX::ParameterId::MuteA : MorphFX::ParameterId::MuteB;
+    if (auto* parameter = m_processor.getValueTreeState().getParameter(
+            PluginProcessor::parameterId(id)))
+    {
+        parameter->setValueNotifyingHost(
+            MorphFX::normaliseParameter(id, muted ? 1.0f : 0.0f));
+    }
+}
+
+void PluginEditor::refreshMuteButtons()
+{
+    m_effect.setToggleState(!(endMuted(0) && endMuted(1)), juce::dontSendNotification);
+}
+
 void PluginEditor::captureBlend()
 {
     juce::String refusal;
@@ -639,6 +706,7 @@ void PluginEditor::timerCallback()
     // The preview is a parameter, so a host's automation or a restored project can set it while
     // the window is open: the buttons read it back rather than remembering a press.
     refreshPreviewButtons();
+    refreshMuteButtons();
 
     // The block's peak, not a paint's: the meter shows the window since the last poll, and
     // the clip hold measures from now.
@@ -1035,6 +1103,10 @@ void PluginEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
     auto titleRow = area.removeFromTop(24); // title, drawn in paint
+    // The power switch sits at the title row's left end, where a window's on/off belongs and
+    // where nothing else is drawn: the title is painted across the row's middle.
+    m_effect.setBounds(titleRow.removeFromLeft(kCopyButtonWidth)
+                           .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
     m_meter.setBounds(titleRow.removeFromRight(kMeterWidth)
                           .withSizeKeepingCentre(kMeterWidth, kMeterHeight));
     // The two copies sit beside the meter: the controls that build a second end belong on the
@@ -1130,7 +1202,13 @@ void PluginEditor::resized()
     for (std::size_t side = 0; side < 2; ++side)
     {
         juce::Rectangle<int> panel = (side == 0) ? m_panelA : m_panelB;
-        m_panelHeadings[side].setBounds(panel.removeFromTop(kPanelHeading));
+        // The end's switch sits at its heading's right end: the heading names the end, and the
+        // row is already there, so the panel gains the control without a row of its own.
+        auto headingRow = panel.removeFromTop(kPanelHeading);
+        juce::TextButton& mute = (side == 0) ? m_muteA : m_muteB;
+        mute.setBounds(headingRow.removeFromRight(kRegisterStoreWidth)
+                           .withSizeKeepingCentre(kRegisterStoreWidth, kPanelHeading - 2));
+        m_panelHeadings[side].setBounds(headingRow);
         placeRegisterChoice(m_registerChoices[side],
                             panel.removeFromTop(kRegisterRowHeight));
         panel.removeFromTop(kRowGap);
@@ -1293,7 +1371,7 @@ void PluginEditor::buildMatrixPage()
 
     // The panels are the editor's own members rather than a container, so the page hides them
     // by list. The envelope chooser's pair is included: it is a panel control too.
-    m_classicControls = {&m_panelHeadings[0], &m_panelHeadings[1]};
+    m_classicControls = {&m_panelHeadings[0], &m_panelHeadings[1], &m_muteA, &m_muteB};
     for (std::size_t side = 0; side < 2; ++side)
     {
         m_classicControls.push_back(&m_registerChoices[side].label);

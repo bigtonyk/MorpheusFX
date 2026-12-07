@@ -322,6 +322,9 @@ one bad value cannot leave a half-imported pair.
   stores are absolute milliseconds, so the pair sounds the same at any tempo. A glide's beat
   length does travel (version 10), but the tempo it resolves against does not: that is the
   session's, and `durationMs` is what a session without one plays.
+- **The mute switches and the freeze switches** - Performance actions, not the patch: an end
+  can be turned off or held without the pair being a different sound. They are parameters a
+  host automates, so a project save carries them where a preset does not.
 - **UI state, window size, selected controls** - Not the sound.
 - **Audio buffers, DSP state** - A preset describes configuration; a delay tail is transient.
 

@@ -293,6 +293,7 @@ void CoreEngine::allocateBuffers(int blockSize) {
             static_cast<std::size_t>(m_numChannels),
         0.0f);
     m_duckGain.assign(static_cast<std::size_t>(std::max(1, blockSize)), 1.0f);
+    m_muteGain.assign(static_cast<std::size_t>(std::max(1, blockSize)), 1.0f);
 }
 
 void CoreEngine::process(const float* input, float* output, int numSamples) {
@@ -492,6 +493,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotDucking = slot(ParameterId::Ducking);
     const std::size_t slotRouting = slot(ParameterId::RoutingMode);
     const std::size_t slotTrim = slot(ParameterId::EndTrim);
+    const std::size_t slotMuteA = slot(ParameterId::MuteA);
+    const std::size_t slotMuteB = slot(ParameterId::MuteB);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -663,6 +666,15 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             const float readA = freezeA ? delayA : delayA + delayAMod;
             const float readB = freezeB ? delayB : delayB + delayBMod;
             const float morph = m_smoothers[slotMorph].next();
+            // An end's mute (4.6): the gain its return leaves by, ramped so the switch does not
+            // click. The paths keep running while an end is off - the gain is on the way out,
+            // not on the way in - so unmuting brings back the repeats that would have played
+            // rather than starting from a hole. The tap and the room are the pair's: one end
+            // still live keeps them, and only both ends off takes the whole effect away.
+            const float gainA = 1.0f - m_smoothers[slotMuteA].next();
+            const float gainB = 1.0f - m_smoothers[slotMuteB].next();
+            const float pairGain = gainA > gainB ? gainA : gainB;
+            m_muteGain[static_cast<std::size_t>(offset)] = pairGain;
             // Path levels. The modulated delay is the Mod FX portion and the unmodulated
             // one the echo portion, so each level scales what its path contributes to the
             // output and nothing else: at unity the multiply is exact, and a muted path
@@ -788,7 +800,16 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                     (m_numChannels > 1) ? 0.5f * (wetB[0] + wetB[1]) : wetB[0];
                 const float routedA = mono ? centreA : wetA[ch];
                 const float routedB = mono ? centreB : wetB[ch];
-                output[index] = routedA + (routedB - routedA) * morphAt[ch] + tapAdd[ch];
+                // An end that is off contributes nothing to the blend, and the tap follows the
+                // pair: the branch keeps the untrimmed, unmuted case bit-identical to the
+                // arithmetic this engine had before the mutes existed.
+                if (gainA >= 1.0f && gainB >= 1.0f) {
+                    output[index] = routedA + (routedB - routedA) * morphAt[ch] + tapAdd[ch];
+                    continue;
+                }
+                const float keepA = (1.0f - morphAt[ch]) * gainA;
+                const float keepB = morphAt[ch] * gainB;
+                output[index] = routedA * keepA + routedB * keepB + tapAdd[ch] * pairGain;
             }
 
             // The follower reads the left input only, as the original does when both channels
@@ -825,16 +846,19 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                     frameIn[ch] = output[base + static_cast<std::size_t>(ch)];
                 }
                 m_reverb->processFrame(frameIn, wet);
+                // The room is the pair's (4.6): its output follows the pair's mute gain, so
+                // turning both ends off takes the tail with it while one end's mute leaves it.
+                const float room = m_muteGain[static_cast<std::size_t>(offset)];
                 if (m_numChannels == 1) {
-                    output[base] += reverbLevel * wet[0];
+                    output[base] += reverbLevel * wet[0] * room;
                     continue;
                 }
                 // Width is mid/side on the network's two outputs: 0 is the mono sum of them,
                 // 1 leaves the two channels as the network produced them.
                 const float mid = 0.5f * (wet[0] + wet[1]);
                 const float side = 0.5f * (wet[0] - wet[1]);
-                output[base] += reverbLevel * (mid + reverbWidth * side);
-                output[base + 1] += reverbLevel * (mid - reverbWidth * side);
+                output[base] += reverbLevel * (mid + reverbWidth * side) * room;
+                output[base + 1] += reverbLevel * (mid - reverbWidth * side) * room;
             }
         }
 

@@ -96,6 +96,7 @@ something the instrument plays, not only something a host or a hand writes.
 | 4.3 | Random source and Scramble | DelayTest + HostCheck: a scramble is valid | S |
 | 4.4 | Routing modes per end | HostCheck: ping-pong exchanges the channels | S |
 | 4.5 | End trim | HostCheck: two ends render at one level | S |
+| 4.6 | End mutes and the effect's switch | HostCheck: an end off leaves the other | S |
 
 4.2 uses the envelope follower the engine already runs. 4.3 exposes the constrained
 randomization Phase 4 added to the core and never surfaced.
@@ -514,3 +515,27 @@ than the return - the dry, or both ends at once - misses in the same place. `Pre
 round-trips both ends' trims, loads a version-14 document as untrimmed at each end and refuses
 a version-15 document that omits the key; the host's list grows to 86 ids and the document to
 version 15.
+
+4.6 turns an end off, and the pair with it: `MuteA` (52) and `MuteB` (53) are the two switches,
+and a press on both is the whole effect off, since the wet the pair returns is what the switch
+takes away. They are performance actions like the freeze switches beside them, not program
+values - a mute belongs to the surface rather than to the patch, so a morph must not write it
+and a preset does not carry it - and 0 is the default, so an unmuted pair runs the arithmetic it
+ran before the ids existed. The gain is on the way out, not the way in: an end that is off keeps
+running its line, so the repeats that would have played are still there when it is turned back
+on. The tap and the room are the pair's, not one end's, so one end still live keeps them and
+only both ends off takes them away; the gain that decides that is the larger of the two,
+applied to the room's output as the duck's is. The window puts each end's switch at its panel
+heading's right end - the heading already names the end - and the master in the title row's
+left, where a window's on/off belongs. The master is the two switches rather than a third
+value: it reads as on while either end is live and a press puts both where that is not, so
+there is no state to keep in step.
+
+`HostCheck` renders a 100 ms line at 0.85 of feedback with Mix 1 and reads the seconds either
+side of a switch: each end's own switch leaves that end silent (0.000000) while the other end's
+energy is unchanged to 1e-9, both switches at the middle leave nothing, and an end muted for a
+second and then turned back on returns the reference tail to 0.000 dB - the line kept running,
+which is the difference between a mute and a stop. `ProgramCheck` finds the three buttons, lays
+them inside the window without overlapping, and presses them: an end's switch writes its own
+parameter and leaves the other, and the master writes both and comes back. The host's list grows
+to 88 ids.
