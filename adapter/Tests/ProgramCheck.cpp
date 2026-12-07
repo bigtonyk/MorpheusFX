@@ -2772,6 +2772,8 @@ int main()
         setSide(compared, MorphFX::ParameterId::DelayTimeAMs, 'a', 120.0f);
         setSide(compared, MorphFX::ParameterId::DelayTimeBMs, 'b', 400.0f);
         compared.setMatrixCell('a', 0, 2, 45);
+        setGlobal(compared, MorphFX::ParameterId::MorphPosition, 0.2f);
+        setGlobal(compared, MorphFX::ParameterId::MorphCurve, 0.25f);
         check(!compared.hasComparePair(), "no compare slot before the first press");
 
         compared.comparePair();
@@ -2782,17 +2784,29 @@ int main()
 
         setSide(compared, MorphFX::ParameterId::DelayTimeAMs, 'a', 260.0f);
         compared.setMatrixCell('a', 0, 2, -20);
+        // The axis is part of the sound the slot names, so a swap moves Position and Curve
+        // with the pair rather than leaving them where the edit put them.
+        setGlobal(compared, MorphFX::ParameterId::MorphPosition, 0.8f);
+        setGlobal(compared, MorphFX::ParameterId::MorphCurve, 0.75f);
         compared.comparePair();
         check(sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                         120.0f) &&
-                  compared.getMatrixCell('a', 0, 2) == 45,
-              "the next press puts the stored pair back, routing included");
+                  compared.getMatrixCell('a', 0, 2) == 45 &&
+                  sameValue(globalValue(compared, MorphFX::ParameterId::MorphPosition), 0.2f) &&
+                  sameValue(globalValue(compared, MorphFX::ParameterId::MorphCurve), 0.25f),
+              "the next press puts the stored pair back, routing and axis included");
 
+        // Moved off both stored values, so the press back has to restore the edit's axis
+        // rather than leaving this one where it stands.
+        setGlobal(compared, MorphFX::ParameterId::MorphPosition, 0.5f);
+        setGlobal(compared, MorphFX::ParameterId::MorphCurve, 0.55f);
         compared.comparePair();
         check(sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                         260.0f) &&
-                  compared.getMatrixCell('a', 0, 2) == -20,
-              "and the press after it returns to the edit");
+                  compared.getMatrixCell('a', 0, 2) == -20 &&
+                  sameValue(globalValue(compared, MorphFX::ParameterId::MorphPosition), 0.8f) &&
+                  sameValue(globalValue(compared, MorphFX::ParameterId::MorphCurve), 0.75f),
+              "and the press after it returns to the edit, axis and all");
 
         check(compared.undo() &&
                   sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
@@ -2840,6 +2854,30 @@ int main()
               "the arrows, the name, Undo and A/B share the strip without touching");
         check(undo != nullptr && !undo->isEnabled(),
               "Undo starts with nothing to put back");
+
+        // The A/B light is the slot and not a press (5.4): a swap keeps it lit because a pair
+        // is still stored, and a project load clears the slot and the light together.
+        if (compare != nullptr)
+        {
+            check(!compare->getToggleState(), "A/B starts dark with no pair stored");
+            compare->onClick();
+            check(compare->getToggleState(), "the first press stores a pair and lights A/B");
+            compare->onClick();
+            check(compare->getToggleState(),
+                  "a swap keeps the light lit, because a pair is still stored");
+
+            juce::MemoryBlock savedState;
+            fresh.getStateInformation(savedState);
+            fresh.setStateInformation(savedState.getData(),
+                                      static_cast<int>(savedState.getSize()));
+            juce::MessageManager& messages = *juce::MessageManager::getInstance();
+            for (int attempt = 0; attempt < 100 && compare->getToggleState(); ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(!compare->getToggleState() && !fresh.hasComparePair(),
+                  "a project load clears the slot, and the light goes with it");
+        }
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "

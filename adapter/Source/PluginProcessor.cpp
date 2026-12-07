@@ -2484,7 +2484,9 @@ void PluginProcessor::comparePair()
         return;
     }
 
-    // A swap is an edit, so the pair it replaces can be put back with Undo as well.
+    // A swap is an edit, so the pair it replaces can be put back with Undo as well, and the
+    // axis changes place with the pair: Position and Curve are what name the sound the slot
+    // stored, so leaving them behind would play the stored values somewhere else on the axis.
     pushUndo();
     const PairSnapshot live = snapshotPair();
     const PairSnapshot stored = *m_comparePair;

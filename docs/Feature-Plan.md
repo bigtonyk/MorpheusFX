@@ -651,7 +651,11 @@ A/B compare is a slot beside it: the first press stores the live pair and leaves
 and every press after it swaps the two, so two presses of the same button return to where they
 started. The slot is not the bank, a program row or project state - it lives as long as the
 instance - and a swap is pushed like any other edit, so Undo recovers the pair a compare
-replaced. Both buttons sit at the preset strip's right end, the one row with width left, and
+replaced. The swap carries Position and Curve with the pair, because the axis names the sound
+the slot holds: leaving them behind would play the stored values somewhere else on the morph.
+The button's light is the slot rather than a press. It is lit while a pair is stored and dark
+once a loaded project clears it, so a state load cannot leave a comparison showing that is no
+longer there. Both buttons sit at the preset strip's right end, the one row with width left, and
 `ProgramCheck` holds them there: the five pieces are inside the window, none touches another,
 and the name keeps 424 px between the arrows. `ProgramCheck` also measures the behaviour - a
 hand gesture's two moves undo one at a time and the axis comes back with the second, an undo
@@ -660,8 +664,11 @@ stores without changing the sound, the next press restores the stored pair's rou
 the press after it returns to the edit, and the swap it made is undone like any other. The
 controls that edit program data without a rotary are pressed through the window itself: a
 routing cell's drag, a routing mode, an envelope destination and a curve family each come
-back when the same control's press is undone. Dropping `applyPair` from `undo()` fails the
-value and the axis lines, dropping the store from the first compare press fails the store
-and the swap, dropping the swap's `applyPair` fails the restored pair, dropping the cell's
-`onDragStart` or the chooser's wrapper fails its own line, and leaving the curve family out
-of the snapshot fails the family line.
+back when the same control's press is undone. The compare light is measured too: dark with no
+pair stored, lit after the first press and still lit after a swap, and dark again when a
+saved state is loaded over it. Dropping `applyPair` from `undo()` fails the value and the
+axis lines, dropping the store from the first compare press fails the store and the swap,
+dropping the swap's `applyPair` fails the restored pair, dropping the cell's `onDragStart`
+or the chooser's wrapper fails its own line, leaving the curve family out of the snapshot
+fails the family line, leaving the axis out of a swap fails both axis lines, and latching
+the light on the press fails the swap's light line.

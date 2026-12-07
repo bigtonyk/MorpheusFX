@@ -322,9 +322,13 @@ history.
 
 **A/B** compares an edit with the pair it replaced. The first press stores the pair and leaves
 it playing; play on and edit, and the next press swaps the two, so the sound you had is back
-and the one you made is in the slot. Press again to return to the edit. The slot belongs to
-the instance rather than to the project or a preset, and a swap can be undone like any other
-edit.
+and the one you made is in the slot. Press again to return to the edit. The swap carries
+Position and Curve with the pair, so the stored sound comes back where it was stored rather
+than at whatever point of the morph the edit was made in, and the press after it moves the
+axis back with the edit. The button is lit while a pair is stored and goes dark when a project
+load clears the slot, so it never shows a comparison that is no longer there. The slot belongs
+to the instance rather than to the project or a preset, and a swap can be undone like any
+other edit.
 
 ## Matrix page
 

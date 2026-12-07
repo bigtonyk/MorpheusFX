@@ -388,16 +388,16 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     refreshPresetBrowser();
 
     // Undo and A/B compare (5.4), at the strip's right end: an edit is a gesture or a press,
-    // and the comparison is the pair the previous press stored. The compare button latches so
-    // the side that is sounding is visible at a glance.
+    // and the comparison is the pair the first press stored. The compare light is the slot,
+    // not a side: it is lit while a pair is stored, so a project load that clears the slot
+    // cannot leave a comparison showing that is no longer there.
     m_undo.setComponentID("undoEdit");
     m_undo.setTooltip("Put the pair back as it was before the last edit");
     m_undo.onClick = [this] { undoEdit(); };
     addAndMakeVisible(m_undo);
     m_compareSlot.setComponentID("comparePair");
-    m_compareSlot.setTooltip(
-        "Hear the pair against the one it replaced; press again to swap back");
-    m_compareSlot.setClickingTogglesState(true);
+    m_compareSlot.setTooltip("Hear the pair against the one it replaced; press again to swap "
+                             "back. The light means a pair is stored");
     m_compareSlot.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3a3a55));
     m_compareSlot.onClick = [this] { compareWithSlot(); };
     addAndMakeVisible(m_compareSlot);
@@ -662,8 +662,10 @@ void PluginEditor::compareWithSlot()
 void PluginEditor::refreshEditButtons()
 {
     // Nothing to put back until an edit is pushed; the compare button is always live, because
-    // its first press is what stores the pair it compares against.
+    // its first press is what stores the pair it compares against. Its light is the slot and
+    // not a press: lit while a pair is stored, dark once a loaded project clears it.
     m_undo.setEnabled(m_processor.canUndo());
+    m_compareSlot.setToggleState(m_processor.hasComparePair(), juce::dontSendNotification);
 }
 
 void PluginEditor::copyEnd(char from, char to)
