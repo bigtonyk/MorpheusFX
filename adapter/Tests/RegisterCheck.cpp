@@ -1332,6 +1332,60 @@ int main()
         presetFile.deleteFile();
     }
 
+    // Feature Plan 5.2: the housekeeping a library needs the day it can be carried. A move is
+    // one effect changing slots - not a copy and not a selection - so the slot it lands in has
+    // to play what the slot it left held, and the slot it left has to be the preset it ships
+    // with rather than a second copy of what moved out.
+    {
+        PluginProcessor mover;
+        setSide(mover, MorphFX::ParameterId::DelayTimeAMs, 'a', 287.0f);
+        check(mover.storeRegister('a', 4), "the slot a move starts from stores");
+        // The destination is a different effect of its own, so a move that ignored it would
+        // leave the wrong slot playing 287 ms and this block would say so.
+        setSide(mover, MorphFX::ParameterId::DelayTimeAMs, 'a', 111.0f);
+        check(mover.storeRegister('a', 21), "the slot a move lands in stores");
+
+        check(mover.selectRegister('b', 4), "one end pairs with the slot before it moves");
+        check(mover.selectRegister('a', 21), "the other end pairs with the destination");
+        check(mover.moveRegister(4, 21), "a stored slot moves to another slot");
+
+        // The pairing names a slot rather than a value, so the end that named the source
+        // follows it. The end that named the destination is unpaired: its effect has been
+        // overwritten and no slot describes it any more.
+        check(mover.getRegisterForSide('b') == 21,
+              "an end paired with the source follows the slot it moved to");
+        check(mover.getRegisterForSide('a') == -1,
+              "an end paired with the destination is unpaired, its effect gone from the bank");
+
+        const float played =
+            parameterValue(mover, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        check(std::abs(played - 111.0f) < 1.0e-4f,
+              "a move writes no parameter: the destination end plays what it played");
+
+        (void) mover.selectRegister('a', 21);
+        const float moved = parameterValue(mover, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        check(std::abs(moved - 287.0f) < 1.0e-4f, "a moved slot keeps its values");
+        check(!mover.registerIsProvisional(21),
+              "and the store travels with it, so it stays the user's own");
+
+        const PluginProcessor::Register left = slotAsPlayed(mover, 'a', 4);
+        const PluginProcessor::Register shipped = PluginProcessor::shippedRegister(4, 65.0);
+        bool sourceRestored = true;
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            sourceRestored = sourceRestored &&
+                             sameSlotValue(mover, i, left[i], shipped[i], 'a');
+        }
+        check(sourceRestored, "the slot a move left plays the preset it ships with again");
+
+        check(!mover.moveRegister(21, 21) && !mover.moveRegister(21, 32),
+              "a move onto itself or outside the bank is refused");
+        (void) mover.selectRegister('a', 21);
+        const float unchanged = parameterValue(mover, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        check(std::abs(unchanged - 287.0f) < 1.0e-4f,
+              "a refused move changes nothing");
+    }
+
     std::printf("register state: %d slots, paired A=%d B=%d, slot 31 A delay %.2f ms\n",
                 static_cast<int>(PluginProcessor::kNumRegisters),
                 processor.getRegisterForSide('a'), processor.getRegisterForSide('b'),

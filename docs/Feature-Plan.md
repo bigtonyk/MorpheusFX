@@ -580,3 +580,21 @@ the reason printed (`bank refusals: newer bank version 9 is not one this build r
 not a MorpheusFX user bank, absent no file at ...`). Writing every slot as `stored` fails
 the seed fact, and skipping the value loop fails the play fact, so each half of the rule is
 held on its own. The result line grows a field: `RESULT registers=ok audio=ok bank=ok`.
+
+5.2 is the housekeeping a library needs the day it can be carried: `moveRegister()` takes one
+slot to another, and the destination holds the values and the store, so an effect that moves
+is still the user's own and still plays what it played. The source is then rebuilt from the
+build's table rather than emptied, because that is what a slot the project does not own means
+everywhere else - the state, a bank file and a re-read of the table all leave it playing the
+preset it ships with, and a move has to leave the same. The destination's own effect is
+overwritten: a move is one effect changing place, not a copy, so the bank never gains a second
+copy of what it holds. Nothing else follows the slot number: neither end's parameters, the
+morph timing nor the program row are written, so a move changes no sound. The pairing does
+follow, because it names a slot - an end that named the source names the destination now,
+and an end that named the destination is unpaired, since the effect it was selected from is
+no longer in the bank. `RegisterCheck` stores 287 ms in slot 5 and 111 ms in slot 22, pairs
+one end with each, moves 5 onto 22, and then plays both: the destination is 287 ms and still
+the user's, the source is the effect slot 5 ships with, and the pairing moved on the one end
+and cleared on the other. A move onto itself and one outside the bank are refused and change
+nothing. Skipping the value copy fails the moved-slot fact and keeping the values in the
+source fails the restored-source fact, so each half of the rule is held on its own.

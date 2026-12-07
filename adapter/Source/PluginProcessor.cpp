@@ -2173,6 +2173,49 @@ bool PluginProcessor::storeRegister(char side, int index)
     return true;
 }
 
+bool PluginProcessor::moveRegister(int from, int to)
+{
+    if (!juce::isPositiveAndBelow(from, static_cast<int>(kNumRegisters)) ||
+        !juce::isPositiveAndBelow(to, static_cast<int>(kNumRegisters)))
+    {
+        return false;
+    }
+    if (from == to)
+    {
+        return false;
+    }
+
+    const auto source = static_cast<std::size_t>(from);
+    const auto destination = static_cast<std::size_t>(to);
+
+    // One effect changes place: the destination takes the values and the store, and the source
+    // is then rebuilt from the build's table. It must be rebuilt rather than cleared, because a
+    // slot the project does not own plays the preset it ships with - that is what a state, a
+    // bank file and a re-read of the table all leave behind, and a move has to leave the same.
+    m_registers[destination] = m_registers[source];
+    m_registerStored[destination] = m_registerStored[source];
+    m_registers[source] = presetEffect(source, m_hostBpm.load(std::memory_order_relaxed));
+    m_registerStored[source] = false;
+
+    // The pairing names a slot, so it has to name the one that now holds the effect. An end
+    // paired with the destination is unpaired instead: the slot it named has been overwritten,
+    // and the effect it was selected from is nowhere in the bank any more. The end keeps
+    // playing that effect - a move writes no parameter - but nothing in the bank describes it.
+    for (auto& pairing : m_registerForSide)
+    {
+        const int index = pairing.load(std::memory_order_relaxed);
+        if (index == from)
+        {
+            pairing.store(to, std::memory_order_relaxed);
+        }
+        else if (index == to)
+        {
+            pairing.store(-1, std::memory_order_relaxed);
+        }
+    }
+    return true;
+}
+
 bool PluginProcessor::copyEnd(char from, char to)
 {
     const int source = sideIndex(from);

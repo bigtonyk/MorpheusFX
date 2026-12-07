@@ -595,6 +595,20 @@ public:
     /// @return false for a side other than 'a'/'b' or a slot outside the bank.
     bool storeRegister(char side, int index);
 
+    /// @brief Move one slot onto another: the destination holds the effect and the store the
+    ///        source held, and the source becomes a slot the project never stored into, so it
+    ///        plays the preset it ships with again. A move is one effect changing place rather
+    ///        than a copy, so the destination's own effect is overwritten and the bank still
+    ///        has exactly one copy of what moved.
+    ///
+    ///        The two ends follow: an end paired with the source names the destination now,
+    ///        so what it plays is still the slot it says. An end paired with the destination
+    ///        is unpaired, because the effect it was selected from is no longer in the bank -
+    ///        it goes on playing that effect, but no slot describes it. The parameters, the
+    ///        morph timing and the program row are untouched, so a move changes no sound.
+    /// @return false for a slot outside the bank, or for a move onto itself (nothing changes)
+    bool moveRegister(int from, int to);
+
     /// @brief Copy one end's whole setting onto the other: its eighteen Classic values, its
     ///        thirteen Modern values, its routing grid and its module set. The morph controls
     ///        are the pair's rather than a side's, so Position and the timing stay where they
