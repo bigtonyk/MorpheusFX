@@ -435,6 +435,40 @@ int main(int argc, char** argv)
     const bool audible = listed > 0 && rendered == listed && silent == 0;
     passes("every program renders sound", audible);
 
+    // 4.4's routing mode is a choice, and the surface a host shows has to name the choice each
+    // value is: a column reading "1.00" says nothing about where the repeats leave. The three
+    // normalised values are the whole travel, so each one names its mode.
+    bool routingNames = false;
+    juce::String routingTexts("(no parameter)");
+    {
+        // A load of its own: the text a host reads is the parameter's, and the renders above
+        // kept only their audio and their ids.
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String routingError;
+        auto modePlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, routingError);
+        if (modePlugin != nullptr)
+        {
+            if (auto* const mode = parameter(*modePlugin, "A: Routing Mode"))
+            {
+                const char* const wanted[] = {"Stereo", "Ping-pong", "Mono"};
+                routingTexts = {};
+                bool named = true;
+                for (int i = 0; i < 3; ++i)
+                {
+                    const juce::String text = mode->getText(static_cast<float>(i) / 2.0f, 32);
+                    named = named && text == wanted[i];
+                    routingTexts << (i == 0 ? "" : " / ") << text;
+                }
+                routingNames = named && mode->getText(mode->getDefaultValue(), 32) == "Stereo";
+            }
+        }
+    }
+    std::printf("routing    0, 0.5 and 1 name %s%s\n", routingTexts.toRawUTF8(),
+                routingNames ? "" : " MISMATCH");
+    passes("the routing mode names the choice each value is", routingNames);
+
     // A renumbered parameter table keeps every figure above intact - the plugin still plays -
     // and breaks automation and saved presets instead, which no render can show. The ids are
     // the only evidence, so they are compared against a committed list.
@@ -478,10 +512,11 @@ int main(int argc, char** argv)
     passes("the host parameter ids match the golden list", ids);
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
-                "dry=%s ids=%s\n",
+                "dry=%s routing=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
-                dryHeld ? "ok" : "failed", ids ? "ok" : "failed");
+                dryHeld ? "ok" : "failed", routingNames ? "ok" : "failed",
+                ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

@@ -176,6 +176,11 @@ constexpr std::array<ParameterInfo,
     // not one end's value.
     {ParameterId::Ducking, "ducking", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // Phase 4.4: where one end's wet leaves. A mode is a choice of three, so a morph takes
+    // the nearer end rather than averaging two routings into one that does not exist; 0 -
+    // Stereo - is the default, so an untouched patch renders what it rendered before.
+    {ParameterId::RoutingMode, "routingMode", "", 0.0f, 2.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Stepped, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -234,7 +239,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::Ducking,
+static_assert(kParameterTable.back().id == ParameterId::RoutingMode,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -329,6 +334,15 @@ int nearestSequencerDivision(float beats) {
         }
     }
     return nearest;
+}
+
+RoutingMode routingModeFromValue(float value) {
+    if (!std::isfinite(value)) {
+        return RoutingMode::Stereo;
+    }
+    const int index = static_cast<int>(std::lround(value));
+    const int last = static_cast<int>(RoutingMode::Count) - 1;
+    return static_cast<RoutingMode>(std::clamp(index, 0, last));
 }
 
 EnvelopeDestination envelopeDestinationFromValue(float value) {

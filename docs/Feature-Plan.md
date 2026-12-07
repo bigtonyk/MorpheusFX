@@ -460,7 +460,28 @@ and audible, and whose state a reload keeps; the same seed reproduces the patch 
 next seed differs. `ProgramCheck` presses the page's button and reads the same
 properties through the parameters.
 
-4.4 is scoped in `docs/Phase-4-S14-Routing-Modes.md`: one appended `RoutingMode` id in the
-program list, schema 14 for the per-end value, the mode applied where a path's wet is
-returned rather than where it is read, a chooser cell in the Classic grid at no cost to the
-page's height, and the exchange proved on a burst's two channels in `HostCheck`.
+4.4 makes each end route its own way, as `docs/Phase-4-S14-Routing-Modes.md` scoped it:
+`RoutingMode` (50) is appended to the program list, so an end carries it in a patch, a
+program row, a register slot and an imported end, and it is `Stepped`, so a morph switches
+whole at 0.5 rather than passing through a routing that does not exist. Stereo (0) is the
+engine as shipped; PingPong (1) writes a path's return on the opposite channel, so the
+repeat one delay later answers on the far side and the one after that has crossed back;
+Mono (2) sums the two channels of the return after the paths, so the loops keep the stereo
+content they circulate and only what leaves is centred. The exchange is on the write, not
+the read: the two lines and the two gains are untouched, so the loop-gain limit still
+describes the graph it was derived for. The tap and the room keep their own placement - a
+mode that reached into them would be a second routing decision the plan did not ask for.
+The Classic page gives the mode a two-cell list under the envelope pair, the shape
+`EnvelopeDestination` established, and the row the pair left free is what pays for it.
+
+`HostCheck` puts one burst into the left channel of a 100 ms echo with 0.5 of feedback at
+Mix 1 and reads the two channels at each repeat's own delay: Stereo 20.48 then 0 on the
+left, PingPong 0 then 20.48 on the right for the first repeat and 5.12 back on the left for
+the second, Mono 5.12 on both. A build that returns on the channel the wet arrived on never
+leaves the left; one that swaps the mix instead of the write puts the first repeat on the
+wrong side and the second one with it; one that ignores the mono sum leaves the two channels
+unequal. `ParamCheck` reads the three normalised values and the mode each names,
+`DelayTest` morphs the nine mode pairs at 21 positions and requires each to land on one end,
+and `PresetCheck` round-trips both ends' modes, loads a version-13 document as Stereo at
+each end and refuses a version-14 document that omits the key. The host's list grows to 84
+ids, pinned in `ParameterIds.txt`.

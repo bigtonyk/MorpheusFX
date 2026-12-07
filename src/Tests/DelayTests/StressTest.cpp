@@ -94,7 +94,7 @@ void test_stress_patch_is_the_ceiling() {
 
     // Every parameter the controller does not own has to be given an end deliberately, so the
     // count is pinned: a new id makes this fail until someone decides what its ceiling is.
-    CHECK(driven == 30);
+    CHECK(driven == 31);
     CHECK(wrongEnds == 0);
     CHECK(wrongTargets == 0);
 

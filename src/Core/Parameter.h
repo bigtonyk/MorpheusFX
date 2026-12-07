@@ -122,7 +122,12 @@ enum class ParameterId : std::uint32_t {
     // did. A pair control like the freeze switches, because there is one wet return to lower;
     // a morph must not write it, and there is no end for it to belong to.
     Ducking = 49,
-    Count = 50
+    // Phase 4.4: where one end's wet leaves its delay paths. Stereo is 0 because that is the
+    // routing every render before this id used, so a patch that never asks for another mode
+    // sounds as it did. A mode is a program value - it belongs to the patch, so each end
+    // carries its own and a morph switches whole at 0.5.
+    RoutingMode = 50,
+    Count = 51
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
@@ -153,6 +158,28 @@ int nearestSequencerDivision(float beats);
 /// @brief Number of addressable parameters (Count itself is not a parameter).
 inline constexpr std::uint32_t kParameterCount =
     static_cast<std::uint32_t>(ParameterId::Count);
+
+/// @brief Where one end's wet leaves its delay paths (Phase 4.4).
+///
+/// A mode is a choice, not a fraction: there is no routing between two designs, so the table
+/// makes `ParameterId::RoutingMode` Stepped and a morph takes the nearer end.
+enum class RoutingMode : std::uint8_t {
+    /// Each channel as it arrived - the engine as it has always been.
+    Stereo = 0,
+    /// On the other channel, so one repeat later it answers from the far side.
+    PingPong = 1,
+    /// Both channels equal, so the end sits in the middle.
+    Mono = 2,
+    Count = 3
+};
+
+/// @brief How many modes `RoutingMode` names.
+inline constexpr std::uint32_t kRoutingModeCount =
+    static_cast<std::uint32_t>(RoutingMode::Count);
+
+/// @brief The routing mode a parameter value names (Phase 4.4): the nearest whole choice,
+///        because a value between two modes names no routing at all.
+RoutingMode routingModeFromValue(float value);
 
 /// @brief How a parameter moves between two morph configurations.
 enum class InterpolationPolicy : std::uint8_t {

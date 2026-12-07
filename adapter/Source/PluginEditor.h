@@ -363,6 +363,9 @@ private:
     ControlArray<Control, 2 * kProgramCount> m_programs;
     /// The envelope destination chooser, A then B.
     std::array<Choice, 2> m_destinations;
+    /// The routing mode chooser (4.4), A then B: a choice of three, so a list like the
+    /// destination rather than a dial.
+    std::array<Choice, 2> m_routingModes;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
 

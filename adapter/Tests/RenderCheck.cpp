@@ -83,6 +83,7 @@ constexpr std::array kSettings{
     Setting{MorphFX::ParameterId::Lfo2DepthMs, 2.0f, 0.0f},
     Setting{MorphFX::ParameterId::EnvelopeDestination, 6.0f, 6.0f},
     Setting{MorphFX::ParameterId::EnvelopeAmount, 0.35f, 0.0f},
+    Setting{MorphFX::ParameterId::RoutingMode, 0.0f, 0.0f},
 };
 static_assert(std::size(kSettings) == PluginProcessor::kProgramParameterCount,
               "every program parameter is named, so an added one cannot be left at a default");

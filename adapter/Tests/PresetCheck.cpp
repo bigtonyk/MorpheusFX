@@ -158,7 +158,7 @@ int main()
               exportedB.getDynamicObject()->getProperties().size() ==
                   static_cast<int>(PluginProcessor::kProgramParameterCount +
                                    PluginProcessor::kModernParameterCount),
-          "both ends carry all seventeen Classic values and every Modern id");
+          "both ends carry all eighteen Classic values and every Modern id");
     const juce::var exportedMorph = exported.getProperty("morph", {});
     check(exportedMorph.isObject() && !exportedMorph.getProperty("position", {}).isVoid() &&
               !exportedMorph.getProperty("curve", {}).isVoid() &&
@@ -502,6 +502,61 @@ int main()
               "a one-end import leaves the pair's duck alone");
 
         writeMorph(processor, MorphFX::ParameterId::Ducking, 0.0f);
+    }
+
+    // The routing mode (schema version 14) is an end's, so it travels inside that end's block
+    // like the rest of the program values. A document older than it carried none, and Stereo is
+    // the routing its build played; from 14 the value is required like every other.
+    {
+        juce::String routingReason;
+        writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'a', 1.0f);
+        writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'b', 2.0f);
+        const juce::String routingText = processor.presetAsJson();
+        check(processor.applyPresetJson(routingText, routingReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::RoutingMode, 'a'),
+                            1.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::RoutingMode, 'b'),
+                            2.0f),
+              "each end's routing mode round trips through the document");
+
+        juce::var older = documentFrom(routingText);
+        older.getDynamicObject()->setProperty(
+            "version", MorphFX::PresetSchema::kRoutingModeVersion - 1);
+        const auto dropMode = [](const juce::var& end) {
+            auto* const block = end.getDynamicObject();
+            for (const char side : {'a', 'b'})
+            {
+                block->removeProperty(juce::Identifier(
+                    PluginProcessor::programParameterId(
+                        MorphFX::ParameterId::RoutingMode, side)));
+            }
+        };
+        dropMode(sideOf(older, 'a'));
+        dropMode(sideOf(older, 'b'));
+        writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'a', 2.0f);
+        writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'b', 1.0f);
+        check(processor.applyPresetJson(textOf(older), routingReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::RoutingMode, 'a'),
+                            0.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::RoutingMode, 'b'),
+                            0.0f),
+              "a version-13 document reads each end as Stereo");
+
+        const juce::String modeKeyA = PluginProcessor::programParameterId(
+            MorphFX::ParameterId::RoutingMode, 'a');
+        juce::var missing = documentFrom(routingText);
+        missing.getDynamicObject()
+            ->getProperty("parameters")
+            .getDynamicObject()
+            ->getProperty("a")
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier(modeKeyA));
+        check(!processor.applyPresetJson(textOf(missing), routingReason) &&
+                  routingReason.contains(modeKeyA),
+              "a version-14 document without a routing mode is refused by name");
+
+        writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'b', 0.0f);
     }
 
     // One end's own document (schema version 11). The axis and the other end are not the end's,

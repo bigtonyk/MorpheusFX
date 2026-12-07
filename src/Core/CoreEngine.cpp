@@ -490,6 +490,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotPitchSemitones = slot(ParameterId::PitchSemitones);
     const std::size_t slotPitchLevel = slot(ParameterId::PitchLevel);
     const std::size_t slotDucking = slot(ParameterId::Ducking);
+    const std::size_t slotRouting = slot(ParameterId::RoutingMode);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -614,6 +615,15 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
         // like the rest. The follower runs per frame, so what follows the input is its gain.
         const float ducking = m_smoothers[slotDucking].advance(frames);
 
+        // The routing mode (4.4): a choice, so it is read whole and rounded like the filter
+        // type rather than smoothed through values that name no mode.
+        const int routing = std::clamp(
+            static_cast<int>(std::lround(
+                m_parameterTargets[slotRouting].load(std::memory_order_acquire))),
+            0, static_cast<int>(kRoutingModeCount) - 1);
+        const bool pingPong = routing == static_cast<int>(RoutingMode::PingPong);
+        const bool mono = routing == static_cast<int>(RoutingMode::Mono);
+
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
 
@@ -671,6 +681,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                     pitchDryFrame);
             }
 
+            // The routing mode (4.4) re-places each path's return, so a frame's two channels
+            // are collected before either is written: the mode belongs to the return, and a
+            // return that speaks on the other channel needs that channel's wet as well.
+            float wetA[kMaxChannels] = {0.0f, 0.0f};
+            float wetB[kMaxChannels] = {0.0f, 0.0f};
+            float tapAdd[kMaxChannels] = {0.0f, 0.0f};
+            float morphAt[kMaxChannels] = {0.0f, 0.0f};
+
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 const int index = i * m_numChannels + ch;
                 const float dry = input[index];
@@ -715,8 +733,11 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 const float levelA = outA * modLevel;
                 const float levelB = outB * echoLevel;
 
-                // Morph crossfade between the two paths (0 = A, 1 = B).
-                output[index] = levelA + (levelB - levelA) * morph;
+                // The two paths' wet, placed on the output's channels below: the routing
+                // mode decides which channel each of them returns on.
+                wetA[ch] = levelA;
+                wetB[ch] = levelB;
+                morphAt[ch] = morph;
 
                 // The third structure, mixed into the wet signal the morph selects. Its two
                 // heads share one level: the main head at the line's delay, and the tap at
@@ -727,9 +748,42 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 if (tapActive) {
                     const float tapMain = m_tapDelay->readSample(ch, tapDelay);
                     const float tapHead = m_tapDelay->readSample(ch, tapOffset);
-                    output[index] += tapLevel * 0.5f * (tapMain + tapHead);
+                    tapAdd[ch] = tapLevel * 0.5f * (tapMain + tapHead);
                     tapFrame[ch] = wetIn + tapFeedback * tapMain;
                 }
+            }
+
+            // A ping-pong end returns on the other channel: the frame this path writes back
+            // is placed on the opposite channel, so the repeat one delay later is read from
+            // there - it answers on the far side - and the repeat after that has crossed back
+            // again. Reading happens before writing, so the exchange stays causal, and the two
+            // lines and the two gains are untouched: only the channel the return lands on
+            // moves, so the loop-gain limit still describes the graph it was derived for. A
+            // frozen path keeps its write where it is - its content has to stay stationary,
+            // and a channel exchange every frame would make it alternate sides instead.
+            if (pingPong && m_numChannels > 1) {
+                if (!freezeA) {
+                    std::swap(frameA[0], frameA[1]);
+                }
+                if (!freezeB) {
+                    std::swap(frameB[0], frameB[1]);
+                }
+            }
+
+            // What the mix hears. A ping-pong's crossing is in what the loops were written,
+            // not in this read, so a path's wet is placed on its own channel here. Mono sums
+            // the two channels of the return after the paths, so the loops keep the stereo
+            // content they circulate and only what leaves is centred; the tap and the room are
+            // separate modules and are not re-placed here (4.4).
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                const int index = i * m_numChannels + ch;
+                const float centreA =
+                    (m_numChannels > 1) ? 0.5f * (wetA[0] + wetA[1]) : wetA[0];
+                const float centreB =
+                    (m_numChannels > 1) ? 0.5f * (wetB[0] + wetB[1]) : wetB[0];
+                const float routedA = mono ? centreA : wetA[ch];
+                const float routedB = mono ? centreB : wetB[ch];
+                output[index] = routedA + (routedB - routedA) * morphAt[ch] + tapAdd[ch];
             }
 
             // The follower reads the left input only, as the original does when both channels

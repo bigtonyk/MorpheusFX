@@ -457,14 +457,14 @@ std::array<Program, kProgramCount> buildPrograms()
     // Values in the parameter's own unit, in kProgramParameters order: delay A, delay
     // B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
     // resonance, mix, mod FX, echo FX, envelope, LFO 2 rate, LFO 2 depth, envelope
-    // destination, envelope amount - for A, then the same seventeen for B. The eight
-    // added since the first two programs are neutral: the program has to sound as it
-    // did before they existed.
+    // destination, envelope amount, routing mode - for A, then the same eighteen for B. The
+    // eight added since the first two programs are neutral: the program has to sound as it
+    // did before they existed, and Stereo is the routing it played.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f}};
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f}};
 
     // One program per Vortex preset, filled from the same provisional sheet the register
     // bank plays: the pair's two ends are the preset's A and B versions, so a row is the
@@ -928,6 +928,8 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::FreezeB: return "Freeze B";
     // 4.2's ducking depth, a pair control like the freeze switches beside it.
     case MorphFX::ParameterId::Ducking: return "Ducking";
+    // 4.4's routing: where one end's wet leaves its delay paths.
+    case MorphFX::ParameterId::RoutingMode: return "Routing Mode";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -983,6 +985,19 @@ juce::String PluginProcessor::filterTypeName(int type)
     }
     // A type outside the three is low-pass, the direction the engine clamps in.
     return "Low-pass";
+}
+
+juce::String PluginProcessor::routingModeName(int mode)
+{
+    switch (static_cast<MorphFX::RoutingMode>(mode))
+    {
+    case MorphFX::RoutingMode::Stereo: return "Stereo";
+    case MorphFX::RoutingMode::PingPong: return "Ping-pong";
+    case MorphFX::RoutingMode::Mono: return "Mono";
+    case MorphFX::RoutingMode::Count: break;
+    }
+    // A value outside the three is Stereo, the direction the engine clamps in.
+    return "Stereo";
 }
 
 juce::String PluginProcessor::previewEndName(int value)
@@ -1052,6 +1067,11 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         // whether the pattern is running or an end is holding.
         return value >= 0.5f ? "On" : "Off";
     }
+    if (id == MorphFX::ParameterId::RoutingMode)
+    {
+        // A mode is a word: "1.00" says nothing about where the repeats leave.
+        return routingModeName(static_cast<int>(std::lround(value)));
+    }
     if (id == MorphFX::ParameterId::SequencerLengthBeats)
     {
         // The picker's name, not the beat count: the page offers divisions, and a host's value
@@ -1099,6 +1119,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         for (int i = 0; i <= 2; ++i)
         {
             if (text.trim().equalsIgnoreCase(previewEndName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::RoutingMode)
+    {
+        for (int i = 0; i < static_cast<int>(MorphFX::kRoutingModeCount); ++i)
+        {
+            if (text.trim().equalsIgnoreCase(routingModeName(i)))
             {
                 return static_cast<float>(i);
             }
@@ -3127,7 +3157,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                 child->setAttribute("p" + juce::String(static_cast<int>(i)),
                                     static_cast<double>(values[i]));
             }
-            // The rate is a panel integer, not one of the seventeen program values.
+            // The rate is a panel integer, not one of the eighteen program values.
             child->setAttribute("morphRate",
                                 juce::roundToInt(values[kRegisterRateIndex]));
         }

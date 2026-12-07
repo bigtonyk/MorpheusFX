@@ -52,7 +52,7 @@ public:
     /// controller owns and the ones that are not part of a morph end.
     /// Appended in id order, never reordered: the editor and the program tables use
     /// this order positionally.
-    static constexpr std::size_t kProgramParameterCount = 17;
+    static constexpr std::size_t kProgramParameterCount = 18;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -71,7 +71,16 @@ public:
             MorphFX::ParameterId::Lfo2FrequencyHz,
             MorphFX::ParameterId::Lfo2DepthMs,
             MorphFX::ParameterId::EnvelopeDestination,
-            MorphFX::ParameterId::EnvelopeAmount};
+            MorphFX::ParameterId::EnvelopeAmount,
+            MorphFX::ParameterId::RoutingMode};
+    static_assert(kProgramParameters.back() == MorphFX::ParameterId::RoutingMode,
+                  "the program list is appended to, never reordered");
+    /// The preset version each program id arrived in, in kProgramParameters order: every id a
+    /// version-1 document carried is 1, and the routing mode (4.4) joined in 14. A document
+    /// older than an id's version did not carry it, and that id's default is the sound it
+    /// described. The reader gate is PresetSchema's, beside the version it translates.
+    static constexpr std::array<int, kProgramParameterCount> kProgramIdVersion{
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14};
 
     /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
     ///        preset document or register slot. They are exposed to the host as the same A/B
@@ -151,6 +160,11 @@ public:
     ///        The parameter's text and the editor's chooser both read this list, so a
     ///        destination cannot be called one thing in the popup and another in the host.
     static juce::String envelopeDestinationName(int destination);
+
+    /// @brief Name of one `ParameterId::RoutingMode` value: 0 "Stereo", 1 "Ping-pong",
+    ///        2 "Mono". A value outside the three is Stereo, which is what the engine clamps
+    ///        to and the routing every patch before the id used.
+    static juce::String routingModeName(int mode);
 
     /// @brief Name of one filter type, in `ParameterId::FilterType` order: 0 low-pass,
     ///        1 high-pass, 2 band-pass. A value outside the three names is low-pass, which is
@@ -249,7 +263,7 @@ public:
     /// they are a bank of their own, not extra program rows.
     int getNumFactoryPrograms() const;
 
-    /// @brief The source's user bank: 32 registers, each one effect - the seventeen program
+    /// @brief The source's user bank: 32 registers, each one effect - the eighteen program
     ///        parameters in kProgramParameters order, then the effect's panel MORPH rate at
     ///        kRegisterRateIndex - with the two ends paired freely from it. The slots ship
     ///        holding the 32 presets in panel order (slot n is nA, slot 16+n is nB), filled
@@ -432,7 +446,7 @@ public:
     void tapTempo(double timeMs);
 
     /// @brief This pair as a portable preset document (`docs/Preset-Schema.md`): both ends'
-    ///        seventeen values in engine units and the three morph controls, under the
+    ///        eighteen values in engine units and the three morph controls, under the
     ///        document's version. No host state, no program or register name and nothing from
     ///        the user bank: the document is the sound, and the same one is read by a bridge
     ///        that never links JUCE.
@@ -457,7 +471,7 @@ public:
     ///         for an `into` that names no end.
     bool applyPresetJson(const juce::String& json, juce::String& error, char into = 0);
 
-    /// @brief One end as a document of its own (schema version 11): its seventeen Classic
+    /// @brief One end as a document of its own (schema version 11): its eighteen Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
     ///        durations belong to the pair. `end` records where it was written from; importing
@@ -538,7 +552,7 @@ public:
     ///        answers false.
     bool registerRateIsClamped(std::size_t slot) const;
 
-    /// @brief Pair one end freely: write that register's seventeen values into the side's
+    /// @brief Pair one end freely: write that register's eighteen values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor
     ///        and the DSP read, so the bank adds storage and no second copy of the patch.
     ///        When the other end is also a slot and both carry a rate, the pair's morph timing
@@ -557,7 +571,7 @@ public:
     /// @return false for a side other than 'a'/'b' or a slot outside the bank.
     bool storeRegister(char side, int index);
 
-    /// @brief Copy one end's whole setting onto the other: its seventeen Classic values, its
+    /// @brief Copy one end's whole setting onto the other: its eighteen Classic values, its
     ///        thirteen Modern values, its routing grid and its module set. The morph controls
     ///        are the pair's rather than a side's, so Position and the timing stay where they
     ///        are. The destination is the source's effect now, not the register or imported
@@ -655,7 +669,7 @@ private:
     /// @brief Copy the matrix into the two configurations the controller publishes from.
     void pushMatrixIntoConfigurations();
 
-    /// One end's program data: the thirty values in engine units, the routing grid and the
+    /// One end's program data: the thirty-one values in engine units, the routing grid and the
     /// module set. A copy and a swap move exactly this, in one place so neither can miss a
     /// category.
     struct EndSnapshot

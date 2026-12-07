@@ -83,6 +83,7 @@ void test_randomizer_draws_inside_the_parameter_table();
 void test_randomizer_skips_the_controller_ids_by_policy();
 void test_randomizer_topologies_are_valid();
 void test_scramble_pair_morphs_through_valid_values();
+void test_routing_mode_morphs_whole();
 void test_random_patches_stay_bounded_on_the_engine();
 void test_randomizer_makes_no_allocations();
 
@@ -732,6 +733,7 @@ int main() {
     test_randomizer_draws_inside_the_parameter_table();
     test_randomizer_skips_the_controller_ids_by_policy();
     test_randomizer_topologies_are_valid();
+    test_routing_mode_morphs_whole();
     test_scramble_pair_morphs_through_valid_values();
     test_random_patches_stay_bounded_on_the_engine();
     test_randomizer_makes_no_allocations();

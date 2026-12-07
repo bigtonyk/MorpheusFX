@@ -12,6 +12,10 @@ namespace MorphFX::PresetSchema
 // PluginProcessor, beside the ids.
 static_assert(PluginProcessor::kModernIdVersion.back() <= kVersion,
               "no Modern id arrives in a version this build does not write");
+static_assert(PluginProcessor::kProgramIdVersion.back() == kVersion,
+              "the newest program id arrived in the version this build writes");
+static_assert(PresetSchema::kRoutingModeVersion == PluginProcessor::kProgramIdVersion.back(),
+              "the routing mode's gate and its place in the id list are one version");
 
 namespace {
 
@@ -521,6 +525,14 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             const ParameterId id = PluginProcessor::kProgramParameters[i];
             const juce::String key = PluginProcessor::programParameterId(id, letter);
             float& value = side == 0 ? preset.a[i] : preset.b[i];
+            // A document predates the program ids it does not carry - version 14 the routing
+            // mode (4.4) - and such a document was written by a build with one routing, so
+            // that id's default is the sound it described rather than a guess.
+            if (version < PluginProcessor::kProgramIdVersion[i])
+            {
+                value = getParameterInfo(id)->defaultValue;
+                continue;
+            }
             if (!readRanged(block, key, "parameters." + key, id, value, error))
             {
                 return std::nullopt;

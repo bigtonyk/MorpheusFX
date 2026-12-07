@@ -208,6 +208,18 @@ return to lower - and a morph does not move it. The knob is on the **Modern** pa
 end of the row that holds each end's **Filter Type** chooser. A host project and a preset both
 carry it; Freeze and the previews are performance actions, and neither does.
 
+## Routing modes
+
+Each end has a **Routing Mode**: **Stereo** leaves each channel as it arrived and is what every
+patch before the control played; **Ping-pong** returns that end's repeat on the other channel, so
+the echo answers from the far side and the one after it comes back to the first; **Mono** sums
+the two channels of the return, so the end sits in the middle. The mode is the end's own, so A
+and B can route differently, and a morph switches from one to the other halfway rather than
+sliding through a routing that does not exist. It applies to what the delay paths return, not to
+the tap or the room, which keep their own placement; a Stereo end is bit-identical to the same
+patch before the control existed. The list sits in each panel under the envelope pair, and a
+project and a preset both carry it.
+
 ## Scramble
 
 **Scramble**, at the top right of the **Modern** page, draws a new patch: both ends'

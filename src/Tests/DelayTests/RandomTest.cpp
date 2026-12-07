@@ -243,6 +243,36 @@ void test_randomizer_makes_no_allocations() {
     std::cout << "[PASS] randomizer: 512 patches made " << allocations << " allocations\n";
 }
 
+void test_routing_mode_morphs_whole() {
+    // 4.4: a mode is a choice, so a morph between any two ends has to land on one of them at
+    // every position rather than passing through a routing that does not exist. Every pair of
+    // the three modes is travelled at 21 positions, the same travel a host's lane makes.
+    const ParameterInfo& info = *getParameterInfo(ParameterId::RoutingMode);
+    bool inside = true;
+    bool lands = true;
+    std::size_t compared = 0;
+
+    for (int from = 0; from <= 2; ++from) {
+        for (int to = 0; to <= 2; ++to) {
+            for (int step = 0; step <= 20; ++step) {
+                const float position = static_cast<float>(step) / 20.0f;
+                const float value = interpolateParameter(
+                    info.id, static_cast<float>(from), static_cast<float>(to), position);
+                inside = inside && std::isfinite(value) && value >= info.minValue &&
+                         value <= info.maxValue;
+                lands = lands && (std::fabs(value - static_cast<float>(from)) < 1.0e-6f ||
+                                  std::fabs(value - static_cast<float>(to)) < 1.0e-6f);
+                ++compared;
+            }
+        }
+    }
+
+    CHECK(inside);
+    CHECK(lands);
+    std::cout << "[PASS] routing mode: " << compared
+              << " positions between the nine mode pairs each land on one end\n";
+}
+
 void test_scramble_pair_morphs_through_valid_values() {
     // A scramble is a pair, not one end: both are drawn, so the morph between them is where
     // a draw can be valid at each end and invalid in between - a stepped id averaged to a

@@ -157,6 +157,22 @@ bool sameBank(const juce::XmlElement* first, const juce::XmlElement* second)
     return a != nullptr && b != nullptr && a->isEquivalentTo(b, true);
 }
 
+/// One channel's energy in a window, for a check whose claim is which channel carries a
+/// repeat rather than whether the repeat exists.
+double channelEnergy(const juce::AudioBuffer<float>& buffer, int channel, int startFrame,
+                     int numFrames)
+{
+    double energy = 0.0;
+    const int first = juce::jmax(0, startFrame);
+    const int last = juce::jmin(buffer.getNumSamples(), startFrame + numFrames);
+    for (int frame = first; frame < last; ++frame)
+    {
+        const double value = buffer.getSample(channel, frame);
+        energy += value * value;
+    }
+    return energy;
+}
+
 double energyIn(const juce::AudioBuffer<float>& buffer, int startFrame, int numFrames)
 {
     double energy = 0.0;
@@ -343,15 +359,16 @@ int main(int argc, char** argv)
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1) and the ducking
-    // depth (4.2) - 20. Then 17 program parameters twice and the 13 Modern ids twice (Phase 4
-    // S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids),
-    // plus the wrapper's Bypass and Program: 20 + 34 + 26 + 2 = 82.
+    // depth (4.2) - 20. Then 18 program parameters twice (the routing mode is 4.4's) and the 13
+    // Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb
+    // ids and S6's two pitch ids), plus the wrapper's Bypass and Program:
+    // 20 + 36 + 26 + 2 = 84.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 82;
+    constexpr int kExpectedParameterCount = 84;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -381,6 +398,7 @@ int main(int argc, char** argv)
         {27, "Reverb Decay", "2.00"},           {28, "Reverb Damping", "20000.00"},
         {29, "Reverb Width", "1.00"},           {30, "Reverb Level", "0.00"},
         {31, "Pitch", "0.00"},                 {32, "Pitch Level", "0.00"},
+        {50, "Routing Mode", "Stereo"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -412,7 +430,7 @@ int main(int argc, char** argv)
             }
         }
     }
-    std::printf("new parameters: 21 core ids -> 42 host, A defaults \"%s\", B defaults \"%s\"%s\n",
+    std::printf("new parameters: 22 core ids -> 44 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
 
@@ -3543,13 +3561,105 @@ int main(int argc, char** argv)
                     stateKept ? "yes" : "no", scrambleWorks ? "" : " MISMATCH");
     }
 
+    // 4.4: the routing mode is where an end's wet leaves. One burst into the left channel, one
+    // echo at 100 ms with 0.5 of feedback, Mix 1 and no modulation, so the repeat's own channel
+    // is the whole claim: in Stereo it stays left, in PingPong it answers right and the repeat
+    // after it is back on the left, in Mono both channels carry it equally. A mode that only
+    // reordered the outputs would leave the second repeat on the side the first one took.
+    bool routingWorks = false;
+    {
+        constexpr int kEchoFrames = 4800;   // 100 ms at 48 kHz
+        constexpr int kWindowFrames = 192;  // 4 ms, the repeat's own arrival
+        constexpr int kBurstFrames = 128;
+        struct Repeats
+        {
+            double leftFirst;
+            double rightFirst;
+            double leftSecond;
+            double rightSecond;
+        };
+
+        // A fresh instance per mode: the render is a patch of its own, so a mode cannot be
+        // read through the tail or the settings a mode before it left behind.
+        const auto measure = [](int mode) {
+            PluginProcessor instance;
+            instance.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+            const auto write = [&instance](MorphFX::ParameterId id, char side, float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::programParameterId(id, side)))
+                {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            for (const char side : {'a', 'b'})
+            {
+                write(MorphFX::ParameterId::Mix, side, 1.0f);
+                write(MorphFX::ParameterId::ModFxLevel, side, 1.0f);
+                write(MorphFX::ParameterId::EchoFxLevel, side, 1.0f);
+                write(MorphFX::ParameterId::CrossFeedback, side, 0.0f);
+                write(MorphFX::ParameterId::LfoDepthMs, side, 0.0f);
+                write(MorphFX::ParameterId::Lfo2DepthMs, side, 0.0f);
+                write(MorphFX::ParameterId::Envelope, side, 0.0f);
+                write(MorphFX::ParameterId::FilterCutoffHz, side, 20000.0f);
+                write(MorphFX::ParameterId::DelayTimeAMs, side, 100.0f);
+                write(MorphFX::ParameterId::DelayTimeBMs, side, 100.0f);
+                write(MorphFX::ParameterId::FeedbackA, side, 0.5f);
+                write(MorphFX::ParameterId::FeedbackB, side, 0.5f);
+                write(MorphFX::ParameterId::RoutingMode, side, static_cast<float>(mode));
+            }
+            if (auto* const position = instance.getValueTreeState().getParameter(
+                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
+            {
+                position->setValueNotifyingHost(0.0f);
+            }
+
+            juce::AudioBuffer<float> audio(2, kEchoFrames * 3);
+            audio.clear();
+            for (int frame = 0; frame < kBurstFrames; ++frame)
+            {
+                audio.setSample(0, frame, 0.4f);
+            }
+            instance.prepareToPlay(kSampleRate, kBlockSize);
+            processAll(instance, audio);
+
+            return Repeats{channelEnergy(audio, 0, kEchoFrames, kWindowFrames),
+                           channelEnergy(audio, 1, kEchoFrames, kWindowFrames),
+                           channelEnergy(audio, 0, 2 * kEchoFrames, kWindowFrames),
+                           channelEnergy(audio, 1, 2 * kEchoFrames, kWindowFrames)};
+        };
+
+        const Repeats stereo = measure(0);
+        const Repeats pingPong = measure(1);
+        const Repeats mono = measure(2);
+
+        const bool stereoKeeps = stereo.leftFirst > 1.0e-3 &&
+                                 stereo.leftFirst > 4.0 * stereo.rightFirst &&
+                                 stereo.leftSecond > 4.0 * stereo.rightSecond;
+        const bool pingPongExchanges =
+            pingPong.rightFirst > 1.0e-3 && pingPong.leftSecond > 1.0e-3 &&
+            pingPong.rightFirst > 4.0 * pingPong.leftFirst &&
+            pingPong.leftSecond > 4.0 * pingPong.rightSecond;
+        const bool monoCentres =
+            mono.leftFirst > 1.0e-3 &&
+            std::abs(mono.leftFirst - mono.rightFirst) <= mono.leftFirst * 0.02;
+
+        routingWorks = stereoKeeps && pingPongExchanges && monoCentres;
+        std::printf("routing: stereo %.4f/%.4f then %.4f/%.4f, ping-pong %.4f/%.4f then "
+                    "%.4f/%.4f, mono %.4f/%.4f%s\n",
+                    stereo.leftFirst, stereo.rightFirst, stereo.leftSecond,
+                    stereo.rightSecond, pingPong.leftFirst, pingPong.rightFirst,
+                    pingPong.leftSecond, pingPong.rightSecond, mono.leftFirst,
+                    mono.rightFirst, routingWorks ? "" : " MISMATCH");
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
-                " sequencer=%s freeze=%s freezechain=%s scramble=%s\n",
+                " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -3570,7 +3680,8 @@ int main(int argc, char** argv)
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
                 sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
-                freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED");
+                freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
+                routingWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -3581,7 +3692,7 @@ int main(int argc, char** argv)
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
-            freezeChainWorks && scrambleWorks)
+            freezeChainWorks && scrambleWorks && routingWorks)
                ? 0
                : 1;
 }

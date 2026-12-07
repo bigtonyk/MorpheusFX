@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 13.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 14.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -10,7 +10,8 @@ filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b); versio
 shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10); version 9 the module
 set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); version 11 the
 one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3);
-version 13 the pair's duck depth (Feature Plan 4.2). Older files still load - see
+version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
+(Feature Plan 4.4). Older files still load - see
 "Versioning" - and are written no longer.
 
 ---
@@ -18,14 +19,14 @@ version 13 the pair's duck depth (Feature Plan 4.2). Older files still load - se
 ## What a preset is
 
 A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
-seventeen Classic values and thirteen Modern values (feedback damping, the tap structure, the
+eighteen Classic values and thirteen Modern values (feedback damping, the tap structure, the
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
 position, curve, curve family, and the duration in milliseconds and in beats; from
 version 12 the sequencer's pattern: its switch, a step's length in beats and eight
 Positions; and from version 13 the pair's duck depth: how far the wet is lowered while
 the input plays.
 An end is that
-end's seventeen and thirteen values, its routing and its module set, with no axis, because
+end's eighteen and thirteen values, its routing and its module set, with no axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
@@ -210,7 +211,10 @@ side's blocks and no `morph`.
   the two graphs when the position crosses (Phase 4 S12b). A one-end document carries the named
   side's set alone.
 - **`<side><id>`** (number) - One parameter's engine value. `<side>` is `a` or `b`; `<id>` is
-  the numeric `MorphFX::ParameterId`.
+  the numeric `MorphFX::ParameterId`. From version 14 that includes `a50`/`b50`, each end's
+  routing mode: 0 Stereo, 1 Ping-pong, 2 Mono (Feature Plan 4.4). A mode is an end's, so it
+  sits in the end's block beside its delay times, and an older document was written by a
+  build with one routing, so Stereo - the mode that engine played - is what it translates to.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
   written; an empty array is a patch that routes nothing.
 - **`source`, `destination`, `depth`** (integer, integer, number) - One cell: the source's row
@@ -265,7 +269,7 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `13`, or `1` to `12` (not `13.0`, not a string);
+3. `version` is the integer `14`, or `1` to `13` (not `14.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
@@ -278,9 +282,9 @@ A reader accepts a document only if all of this holds:
    parameter's range. A version-1 document is exempt from all
    thirteen Modern keys; a version-2 document from the four tap keys; a version-3 or -4 document
    from the filter-type key; a version-5 document from the reverb's four keys; a version-6
-   document from the shifter's two. Those are filled from their parameter defaults instead - the
-   bypass, the silence, low-pass, a reverb at level 0 and no shift, which is what the older
-   document described.
+   document from the shifter's two, and a document older than version 14 from `a50`/`b50`.
+   Those are filled from their parameter defaults instead - the bypass, the silence, low-pass, a
+   reverb at level 0, no shift and Stereo, which is what the older document described.
 7. `modules.a` and `modules.b` - required from version 9, and only the named side in a one-end
    document - are arrays of module names, each
    name one this build knows, no name repeated, and each list a set `validateTopology()` accepts

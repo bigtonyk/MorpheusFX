@@ -75,11 +75,14 @@ constexpr std::size_t programIndex(MorphFX::ParameterId id)
 constexpr std::size_t kDestinationIndex =
     programIndex(MorphFX::ParameterId::EnvelopeDestination);
 constexpr std::size_t kAmountIndex = programIndex(MorphFX::ParameterId::EnvelopeAmount);
+constexpr std::size_t kRoutingModeIndex = programIndex(MorphFX::ParameterId::RoutingMode);
 // The chooser gets the width of two cells in the grid's last row and the amount gets the
-// third, which only works while the envelope pair closes the list.
+// third, which only works while the envelope pair and the routing mode close the list.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
-                  kAmountIndex + 1 == PluginProcessor::kProgramParameterCount,
-              "the chooser layout assumes the envelope pair closes kProgramParameters");
+                  kAmountIndex + 1 == kRoutingModeIndex &&
+                  kRoutingModeIndex + 1 == PluginProcessor::kProgramParameterCount,
+              "the chooser layout assumes the envelope pair then the routing mode close "
+              "kProgramParameters");
 
 constexpr std::size_t kMatrixSlotsPerSide =
     MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
@@ -206,6 +209,13 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
                 prepareNamedChoice(m_destinations[side], parameterId, label,
                                    static_cast<int>(MorphFX::kEnvelopeDestinationCount),
                                    &PluginProcessor::envelopeDestinationName);
+                continue;
+            }
+            if (i == kRoutingModeIndex)
+            {
+                prepareNamedChoice(m_routingModes[side], parameterId, label,
+                                   static_cast<int>(MorphFX::kRoutingModeCount),
+                                   &PluginProcessor::routingModeName);
                 continue;
             }
             prepareControl(m_programs[side * kProgramCount + i], parameterId, label);
@@ -372,7 +382,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // program that is no longer loaded.
     startTimerHz(10);
 
-    // Seventeen program parameters per side are six rows of three, one row more than
+    // Eighteen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
     // getting narrower, so the text-box measurement still holds. The register row costs
     // one more row of 24 px at the top of each panel.
@@ -1140,6 +1150,15 @@ void PluginEditor::resized()
                                                 panel.getWidth(), kCellHeight);
         placeChoice(m_destinations[side], envelopeRow.removeFromLeft(2 * cellWidth));
         placeControl(m_programs[side * kProgramCount + kAmountIndex], envelopeRow);
+
+        // The routing mode (4.4) takes the row under the envelope pair: a mode is a choice, so
+        // it is a list like the destination rather than a dial, and two cells hold
+        // "Ping-pong". The row the pair left free is what pays for it - the panels had room
+        // for one more row at the window's own height.
+        auto routingRow = juce::Rectangle<int>(panel.getX(),
+                                                panel.getY() + (lastRow + 1) * kCellHeight,
+                                                panel.getWidth(), kCellHeight);
+        placeChoice(m_routingModes[side], routingRow.removeFromLeft(2 * cellWidth));
     }
 }
 
@@ -1275,10 +1294,13 @@ void PluginEditor::buildMatrixPage()
         m_classicControls.push_back(&m_registerChoices[side].store);
         m_classicControls.push_back(&m_destinations[side].label);
         m_classicControls.push_back(&m_destinations[side].box);
+        m_classicControls.push_back(&m_routingModes[side].label);
+        m_classicControls.push_back(&m_routingModes[side].box);
         for (std::size_t i = 0; i < kProgramCount; ++i)
         {
-            // That slot is the envelope chooser, prepended above as m_destinations.
-            if (i == kDestinationIndex)
+            // Those two slots are the choosers, prepended above as m_destinations and
+            // m_routingModes.
+            if (i == kDestinationIndex || i == kRoutingModeIndex)
             {
                 continue;
             }

@@ -1309,6 +1309,30 @@ int main()
         check(separateLists, "no Modern id is also a Classic program parameter");
     }
 
+    // 4.4's routing mode is program data, so it takes a cell of the Classic grid; a mode is a
+    // choice, so the cell is a list of the three names and not a dial, and it has to be laid
+    // out on the page rather than existing at 0 x 0 off the panels.
+    {
+        PluginProcessor routed;
+        PluginEditor routingEditor(routed);
+        const auto findMode = [&routingEditor](char side) {
+            return dynamic_cast<juce::ComboBox*>(routingEditor.findChildWithID(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::RoutingMode, side)));
+        };
+        auto* const modeA = findMode('a');
+        auto* const modeB = findMode('b');
+        const bool listed = modeA != nullptr && modeB != nullptr &&
+                            modeA->getNumItems() == 3 && modeB->getNumItems() == 3 &&
+                            modeA->getItemText(0) == "Stereo" &&
+                            modeA->getItemText(1) == "Ping-pong" &&
+                            modeA->getItemText(2) == "Mono";
+        const juce::Rectangle<int> content = routingEditor.getLocalBounds();
+        check(listed && !modeA->getBounds().isEmpty() && !modeB->getBounds().isEmpty() &&
+                  content.contains(modeA->getBounds()) &&
+                  content.contains(modeB->getBounds()),
+              "each end's routing mode is a three-name list laid out on the Classic page");
+    }
+
     // 4.3's scramble draws a patch: both ends' values and the one module set they share. A
     // press takes the seed the processor's counter hands out, so a session's sequence is its
     // own; the check presses the button rather than a copy of the draw, and reads the pair
