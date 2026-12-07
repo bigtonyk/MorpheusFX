@@ -759,8 +759,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             // again. Reading happens before writing, so the exchange stays causal, and the two
             // lines and the two gains are untouched: only the channel the return lands on
             // moves, so the loop-gain limit still describes the graph it was derived for. A
-            // frozen path keeps its write where it is - its content has to stay stationary,
-            // and a channel exchange every frame would make it alternate sides instead.
+            // frozen path keeps its write where it is: swapping it every frame would exchange
+            // the channels' content each sample, so the held texture would alternate sides
+            // instead of standing still. Freezing a Ping-pong end therefore stops the crossing
+            // rather than re-routing the loop - the repeats the mode placed stay on the
+            // channels they reached, and the first repeat written after the freeze lifts
+            // crosses again (4.4; HostCheck reads both halves).
             if (pingPong && m_numChannels > 1) {
                 if (!freezeA) {
                     std::swap(frameA[0], frameA[1]);

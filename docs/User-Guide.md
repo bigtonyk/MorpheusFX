@@ -218,7 +218,11 @@ and B can route differently, and a morph switches from one to the other halfway 
 sliding through a routing that does not exist. It applies to what the delay paths return, not to
 the tap or the room, which keep their own placement; a Stereo end is bit-identical to the same
 patch before the control existed. The list sits in each panel under the envelope pair, and a
-project and a preset both carry it.
+project and a preset both carry it. Freezing an end suspends its mode: a frozen loop makes no
+new repeats, and the mode decides where a new repeat returns, so the crossing stops where it
+was - the repeats ping-pong already placed stay on the channels they reached, and the first
+repeat after the freeze lifts crosses again. A frozen Ping-pong end is therefore not a Stereo
+end: it holds the loop ping-pong wrote, in place.
 
 ## Scramble
 

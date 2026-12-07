@@ -471,7 +471,13 @@ Mono (2) sums the two channels of the return after the paths, so the loops keep 
 content they circulate and only what leaves is centred. The exchange is on the write, not
 the read: the two lines and the two gains are untouched, so the loop-gain limit still
 describes the graph it was derived for. The tap and the room keep their own placement - a
-mode that reached into them would be a second routing decision the plan did not ask for.
+mode that reached into them would be a second routing decision the plan did not ask for. A
+frozen path is the one place the mode does not reach: it writes back what it holds, unswapped,
+so freezing a Ping-pong end stops the crossing rather than re-routing the loop - the repeats the
+mode placed stay on the channels they reached, and the first repeat written after the freeze
+lifts crosses again. A swap every frame would exchange the channels' content each sample and the
+hold would alternate sides instead of standing still, and a swap applied to the held content
+would move it a delay later.
 The Classic page gives the mode a two-cell list under the envelope pair, the shape
 `EnvelopeDestination` established: the grid is three wide, so the seventeenth id already
 fills six rows and the mode takes a seventh, which the panels' spare height pays for at the

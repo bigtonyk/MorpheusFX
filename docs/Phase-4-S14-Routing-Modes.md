@@ -53,6 +53,19 @@ apply to what the end returns, whichever channel it returns on. In particular th
 not touch the tap or the room - they are separate modules with their own placement, and a
 mode that reached into them would be a second routing decision the plan did not ask for.
 
+A frozen path is the one place the mode does not reach, and that is a decision rather than an
+oversight: a frozen loop writes back what it is holding, unswapped, because a swap every frame
+would exchange the two channels' content each sample and the hold would alternate sides instead
+of standing still. The mode decides where a *new* return lands, and a frozen path makes none,
+so freezing stops the crossing rather than re-routing the loop: the repeats ping-pong already
+placed stay on the channels they reached, and the first repeat written after the freeze lifts
+crosses again. A frozen Ping-pong end is therefore not silently a Stereo end - it holds the
+loop ping-pong wrote, in place, and `HostCheck` pins both halves: A is frozen after the first
+repeat and lifted at 320 ms, the held windows at 200 and 300 ms carry the second repeat's
+channel with nothing on the other, and the repeat read at 500 ms, the first one written after
+the release, is on the opposite channel. A build that swaps a frozen write anyway moves that
+content a delay later, so the 300 ms window swaps sides.
+
 ## 4. Editor
 
 The Classic page draws the program ids in a three-wide grid, and a stepped id there is drawn

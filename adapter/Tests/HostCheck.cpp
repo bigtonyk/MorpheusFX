@@ -3582,8 +3582,7 @@ int main(int argc, char** argv)
 
         // A fresh instance per mode: the render is a patch of its own, so a mode cannot be
         // read through the tail or the settings a mode before it left behind.
-        const auto measure = [](int mode) {
-            PluginProcessor instance;
+        const auto prepareRouting = [](PluginProcessor& instance, int mode) {
             instance.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
             const auto write = [&instance](MorphFX::ParameterId id, char side, float value) {
                 if (auto* parameter = instance.getValueTreeState().getParameter(
@@ -3614,7 +3613,11 @@ int main(int argc, char** argv)
             {
                 position->setValueNotifyingHost(0.0f);
             }
+        };
 
+        const auto measure = [&prepareRouting](int mode) {
+            PluginProcessor instance;
+            prepareRouting(instance, mode);
             juce::AudioBuffer<float> audio(2, kEchoFrames * 3);
             audio.clear();
             for (int frame = 0; frame < kBurstFrames; ++frame)
@@ -3645,7 +3648,71 @@ int main(int argc, char** argv)
             mono.leftFirst > 1.0e-3 &&
             std::abs(mono.leftFirst - mono.rightFirst) <= mono.leftFirst * 0.02;
 
-        routingWorks = stereoKeeps && pingPongExchanges && monoCentres;
+        // A frozen path generates no new repeats, and the mode is applied to the return of a
+        // new one, so freezing stops the crossing. What it holds is the loop the mode already
+        // wrote: the repeats ping-pong placed stay on the channels they reached, so the held
+        // texture is the one the end was playing and not a Stereo re-route. Freezing A after
+        // the first repeat and lifting it at 320 ms shows both halves - the held windows at
+        // 200 and 300 ms carry the same channel, which is where the second repeat landed, and
+        // the repeat read at 500 ms, the first one written after the release, is on the other.
+        // A frozen loop that kept swapping its write would move that content a delay later, so
+        // the 300 ms window would have swapped sides.
+        bool frozenHolds = false;
+        bool frozenResumes = false;
+        {
+            PluginProcessor instance;
+            prepareRouting(instance, 1);
+            auto* const freeze = instance.getValueTreeState().getParameter(
+                PluginProcessor::parameterId(MorphFX::ParameterId::FreezeA));
+            const auto setFrozen = [freeze](bool on) {
+                if (freeze != nullptr)
+                {
+                    freeze->setValueNotifyingHost(MorphFX::normaliseParameter(
+                        MorphFX::ParameterId::FreezeA, on ? 1.0f : 0.0f));
+                }
+            };
+
+            juce::AudioBuffer<float> audio(2, kEchoFrames * 6);
+            audio.clear();
+            for (int frame = 0; frame < kBurstFrames; ++frame)
+            {
+                audio.setSample(0, frame, 0.4f);
+            }
+
+            instance.prepareToPlay(kSampleRate, kBlockSize);
+            // Both land on host-block starts, so the switch is where the block is.
+            constexpr int kFreezeFrom = 6144;    // 128 ms, after the first repeat
+            constexpr int kReleaseFrom = 15360;  // 320 ms, a repeat's length before the fifth
+            for (int offset = 0; offset < audio.getNumSamples(); offset += kBlockSize)
+            {
+                setFrozen(offset >= kFreezeFrom && offset < kReleaseFrom);
+                const int frames = juce::jmin(kBlockSize, audio.getNumSamples() - offset);
+                juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(),
+                                                audio.getNumChannels(), offset, frames);
+                juce::MidiBuffer midi;
+                instance.processBlock(block, midi);
+            }
+
+            const double heldLeft = channelEnergy(audio, 0, 2 * kEchoFrames, kWindowFrames);
+            const double heldRight = channelEnergy(audio, 1, 2 * kEchoFrames, kWindowFrames);
+            const double stillLeft = channelEnergy(audio, 0, 3 * kEchoFrames, kWindowFrames);
+            const double stillRight = channelEnergy(audio, 1, 3 * kEchoFrames, kWindowFrames);
+            const double resumedLeft =
+                channelEnergy(audio, 0, 5 * kEchoFrames, kWindowFrames);
+            const double resumedRight =
+                channelEnergy(audio, 1, 5 * kEchoFrames, kWindowFrames);
+
+            frozenHolds = heldLeft > 1.0e-3 && stillLeft > 1.0e-3 &&
+                          heldRight < heldLeft * 0.05 && stillRight < stillLeft * 0.05;
+            frozenResumes = resumedRight > 1.0e-3 && resumedLeft < resumedRight * 0.05;
+            std::printf("routing frozen: held %.4f/%.4f, still %.4f/%.4f, after release "
+                        "%.4f/%.4f%s\n",
+                        heldLeft, heldRight, stillLeft, stillRight, resumedLeft, resumedRight,
+                        (frozenHolds && frozenResumes) ? "" : " MISMATCH");
+        }
+
+        routingWorks = stereoKeeps && pingPongExchanges && monoCentres && frozenHolds &&
+                       frozenResumes;
         std::printf("routing: stereo %.4f/%.4f then %.4f/%.4f, ping-pong %.4f/%.4f then "
                     "%.4f/%.4f, mono %.4f/%.4f%s\n",
                     stereo.leftFirst, stereo.rightFirst, stereo.leftSecond,
