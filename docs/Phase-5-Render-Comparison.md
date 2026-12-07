@@ -54,6 +54,22 @@ Four things are measured on every run, because the comparison rests on them:
   fixed directory `build/render-check`, so the pin cannot go stale unseen. The file itself is
   reproducible: today's build writes a byte-identical copy of it.
 
+That hash is a fingerprint of the toolchain as much as of the sound: a float render depends on
+the compiler, its version and its flags, on contraction and on how the optimiser reassociates
+an expression, so a run after a compiler or flag change can differ while no engine behaviour
+moved. A mismatch is therefore triaged as one of two things, in this order. If the commit under
+test changed the compiler, the build flags or the CMake toolchain, or the runner's image moved,
+the difference is a fingerprint change to record, not a routing regression to chase. If none of
+those moved, the samples moved under the same code, and the check is reporting a behaviour
+change.
+
+The constant is not the place to settle that. It may only be re-recorded from a render of the
+pre-mode tree `f618ff2`, never from the build being tested: re-recording it from the build under
+test would turn the check into a statement that this build equals itself, and a behaviour change
+would pass. Re-recording means checking that tree out, building it with the same compiler, flags
+and Debug configuration as the run, rendering `morphfx-render-state.json` with
+`morphfx-render-input.wav` through that build, and taking the hash of the file it writes.
+
 At this tree:
 
 | Measurement | Value |
