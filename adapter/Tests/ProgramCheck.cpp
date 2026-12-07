@@ -1427,6 +1427,35 @@ int main()
         const bool followsOneOn = effect != nullptr && effect->getToggleState();
         check(followsBothOff && followsOneOn,
               "the effect's switch follows the two parameters: off with both, on with one");
+
+        // A page replaces the panels, and the manual says what that means for the switches:
+        // the pair's master stays, because the effect's state is not one surface's, and the
+        // per-end switches go with the panels, because each is part of the end it turns off.
+        // The check holds the guide to it rather than leaving the difference to be discovered.
+        bool pagesKeepTheMaster = true;
+        bool panelsTakeTheEnds = true;
+        for (const char* pageId : {"matrixPage", "modernPage", "sequencerPage"})
+        {
+            if (auto* page = dynamic_cast<juce::Button*>(
+                    muteEditor.findChildWithID(pageId)))
+            {
+                page->setToggleState(true, juce::sendNotification);
+            }
+            pagesKeepTheMaster = pagesKeepTheMaster && effect != nullptr &&
+                                 effect->isVisible();
+            panelsTakeTheEnds = panelsTakeTheEnds && muteA != nullptr && muteB != nullptr &&
+                                !muteA->isVisible() && !muteB->isVisible();
+        }
+        // Back to the panels, so what the rest of the block is about is the page a player
+        // starts on.
+        if (auto* classic = dynamic_cast<juce::Button*>(
+                muteEditor.findChildWithID("classicPage")))
+        {
+            classic->setToggleState(true, juce::sendNotification);
+        }
+        check(pagesKeepTheMaster && panelsTakeTheEnds && muteA->isVisible() &&
+                  muteB->isVisible() && effect->isVisible(),
+              "a page keeps the effect switch and takes the two end switches with it");
     }
 
 

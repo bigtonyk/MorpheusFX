@@ -526,10 +526,14 @@ running its line, so the repeats that would have played are still there when it 
 on. The tap and the room are the pair's, not one end's, so one end still live keeps them and
 only both ends off takes them away; the gain that decides that is the larger of the two,
 applied to the room's output as the duck's is. The window puts each end's switch at its panel
-heading's right end - the heading already names the end - and the master in the title row's
-left, where a window's on/off belongs. The master is the two switches rather than a third
-value: it reads as on while either end is live and a press puts both where that is not, so
-there is no state to keep in step.
+heading's right end - the heading already names the end, and the row is there - and the master
+in the title row's left, where a window's on/off belongs. A page takes the panels' place, so the
+per-end switches go with them while the master stays: the effect's state is the pair's, and the
+title row has no width left for two more switches beside the copies, the tap and the meter. The
+manual says which is which, and `ProgramCheck` puts every page up and holds it to that. A
+host's lane reaches either end's switch on any page, since both are parameters. The master is
+the two switches rather than a third value: it reads as on while either end is live and a press
+puts both where that is not, so there is no state to keep in step.
 
 `HostCheck` renders a 100 ms line at 0.85 of feedback with Mix 1 and reads the seconds either
 side of a switch: each end's own switch leaves that end silent (0.000000) while the other end's

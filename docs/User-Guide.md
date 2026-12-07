@@ -249,6 +249,14 @@ that is off keeps running its delay line, so turning it back on brings back the 
 were playing rather than an empty line. The tap and the room belong to the pair rather than to
 one end, so one end muted leaves them playing and only both ends off takes them away.
 
+An end's switch sits on that end's panel, next to the heading that names it, so it is part of
+the surface it belongs to: when the **Matrix**, **Modern** or **Seq** page takes the panels'
+place, the two per-end switches go with them. The **Effect** switch stays on every page, because
+the pair's on/off state is not one page's - and it is the one that turns the whole effect off.
+The window has no width left for two more switches beside it: the copies, the tap and the meter
+fill the title row. A host's own automation lane reaches either end's switch on any page, since
+both are parameters.
+
 ## Scramble
 
 **Scramble**, at the top right of the **Modern** page, draws a new patch: both ends'

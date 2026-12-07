@@ -364,8 +364,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentB;
     /// Turning one end off (4.6): each button is its end's Mute switch, so a host lane and this
-    /// surface agree. It sits on the panel it turns off, at the heading's right end, so which
-    /// end is off is one glance.
+    /// surface agree. It sits on the panel it turns off, at its heading's right end, and so it
+    /// goes with the panels when a page takes their place: the master beside the title is the
+    /// switch that stays, because the pair's state is not one surface's.
     juce::TextButton m_muteA{"Mute A"};
     juce::TextButton m_muteB{"Mute B"};
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_muteAttachmentA;

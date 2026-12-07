@@ -1103,8 +1103,12 @@ void PluginEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
     auto titleRow = area.removeFromTop(24); // title, drawn in paint
-    // The power switch sits at the title row's left end, where a window's on/off belongs and
-    // where nothing else is drawn: the title is painted across the row's middle.
+    // The pair's master sits at the title row's left end, where a window's on/off belongs and
+    // where nothing else is drawn: the title is painted across the row's middle. It is the one
+    // switch here rather than on a panel because a page takes the panels' place, and the
+    // effect's state belongs to the pair rather than to whichever surface is showing. The row
+    // has no width for the two per-end switches as well: the copies, the tap and the meter
+    // already fill it, and the meter is a level a player reads at a glance.
     m_effect.setBounds(titleRow.removeFromLeft(kCopyButtonWidth)
                            .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
     m_meter.setBounds(titleRow.removeFromRight(kMeterWidth)
@@ -1203,7 +1207,9 @@ void PluginEditor::resized()
     {
         juce::Rectangle<int> panel = (side == 0) ? m_panelA : m_panelB;
         // The end's switch sits at its heading's right end: the heading names the end, and the
-        // row is already there, so the panel gains the control without a row of its own.
+        // row is already there, so the panel gains the control without a row of its own. It is
+        // part of this end's surface, so it goes when a page takes the panels' place - the
+        // manual says so, and the master in the title row is the switch that stays.
         auto headingRow = panel.removeFromTop(kPanelHeading);
         juce::TextButton& mute = (side == 0) ? m_muteA : m_muteB;
         mute.setBounds(headingRow.removeFromRight(kRegisterStoreWidth)
