@@ -537,5 +537,7 @@ energy is unchanged to 1e-9, both switches at the middle leave nothing, and an e
 second and then turned back on returns the reference tail to 0.000 dB - the line kept running,
 which is the difference between a mute and a stop. `ProgramCheck` finds the three buttons, lays
 them inside the window without overlapping, and presses them: an end's switch writes its own
-parameter and leaves the other, and the master writes both and comes back. The host's list grows
-to 88 ids.
+parameter and leaves the other, and the master writes both and comes back. The master is not a
+parameter, so the check also pumps the message loop and watches the timer that is the only path
+a host's lane reaches it by: both ends muted through the parameters leave the switch reading
+off, and putting one end back brings it on again. The host's list grows to 88 ids.

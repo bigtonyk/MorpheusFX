@@ -1413,6 +1413,20 @@ int main()
                               effect->getToggleState();
         check(masterOff && masterOn,
               "the effect's switch mutes both ends, comes back, and reads as either live");
+
+        // The master is not a parameter of its own: it reads the two switches on the editor's
+        // timer, which is the only path a host's lane can reach it by. Nothing pumps that timer
+        // unless this asks, so the pump is the check - both ends through the parameters leave
+        // the switch reading off, and putting one end back brings it on again.
+        setGlobal(muted, MorphFX::ParameterId::MuteA, 1.0f);
+        setGlobal(muted, MorphFX::ParameterId::MuteB, 1.0f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+        const bool followsBothOff = effect != nullptr && !effect->getToggleState();
+        setGlobal(muted, MorphFX::ParameterId::MuteB, 0.0f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+        const bool followsOneOn = effect != nullptr && effect->getToggleState();
+        check(followsBothOff && followsOneOn,
+              "the effect's switch follows the two parameters: off with both, on with one");
     }
 
 
