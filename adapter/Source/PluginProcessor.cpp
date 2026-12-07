@@ -3071,6 +3071,131 @@ bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& e
     return applyPresetJson(file.loadFileAsString(), error, into);
 }
 
+juce::String PluginProcessor::bankAsJson() const
+{
+    auto* root = new juce::DynamicObject();
+    root->setProperty("document", "morphfx-user-bank");
+    root->setProperty("version", 1);
+
+    // Every slot is named, stored or not, so a reader that keeps its own seeds still learns
+    // which of them the writer's library holds. A stored slot carries its eighteen program
+    // values under the parameter ids and the panel rate those values played at.
+    juce::Array<juce::var> slots;
+    for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
+    {
+        auto* row = new juce::DynamicObject();
+        row->setProperty("index", static_cast<int>(slot));
+        const bool stored = m_registerStored[slot];
+        row->setProperty("stored", stored);
+        if (stored)
+        {
+            const Register& values = m_registers[slot];
+            for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+            {
+                const juce::String key =
+                    "p" + juce::String(static_cast<int>(kProgramParameters[i]));
+                // Floats widen to doubles exactly, as the project state writes them, so the
+                // slot reads back as the values it stored rather than a rounded copy.
+                row->setProperty(key, static_cast<double>(values[i]));
+            }
+            row->setProperty("morphRate",
+                             juce::roundToInt(values[kRegisterRateIndex]));
+        }
+        slots.add(juce::var(row));
+    }
+    root->setProperty("slots", slots);
+    return juce::JSON::toString(juce::var(root));
+}
+
+bool PluginProcessor::applyBankJson(const juce::String& text, juce::String& error)
+{
+    juce::var parsed;
+    const juce::Result parseResult = juce::JSON::parse(text, parsed);
+    if (parseResult.failed() || !parsed.isObject())
+    {
+        error = "the file is not JSON";
+        return false;
+    }
+
+    // What a file is, is a property of the file: a preset is not a bank and must not have its
+    // first end read as slot 1 by a reader willing to guess.
+    auto* root = parsed.getDynamicObject();
+    if (root->getProperty("document").toString() != "morphfx-user-bank")
+    {
+        error = "not a MorpheusFX user bank";
+        return false;
+    }
+    const int version = static_cast<int>(root->getProperty("version"));
+    if (version != 1)
+    {
+        error = "bank version " + juce::String(version) + " is not one this build reads";
+        return false;
+    }
+    const juce::var slots = root->getProperty("slots");
+    if (!slots.isArray() || slots.size() == 0)
+    {
+        error = "the bank names no slots";
+        return false;
+    }
+
+    // The bank starts as the unit ships, so a document that names a few slots leaves the rest
+    // at the reader's own effect - including the seeds of a build later than its file.
+    fillRegistersFromPresetDump();
+    clearRegisterPairing();
+    for (const juce::var& rowVar : *slots.getArray())
+    {
+        auto* row = rowVar.getDynamicObject();
+        if (row == nullptr || !static_cast<bool>(row->getProperty("stored")))
+        {
+            continue;
+        }
+
+        const int index = static_cast<int>(row->getProperty("index"));
+        if (!juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
+        {
+            continue;
+        }
+
+        const auto slotIndex = static_cast<std::size_t>(index);
+        Register& slot = m_registers[slotIndex];
+        for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+        {
+            const juce::String key =
+                "p" + juce::String(static_cast<int>(kProgramParameters[i]));
+            // A missing value keeps the effect the slot ships with, exactly as the project
+            // state's bank element reads an absent attribute.
+            if (row->hasProperty(key))
+            {
+                slot[i] = static_cast<float>(static_cast<double>(row->getProperty(key)));
+            }
+        }
+        slot[kRegisterRateIndex] =
+            static_cast<float>(static_cast<int>(row->getProperty("morphRate")));
+        m_registerStored[slotIndex] = true;
+    }
+    return true;
+}
+
+bool PluginProcessor::saveBankToFile(const juce::File& file, juce::String& error) const
+{
+    if (!file.replaceWithText(bankAsJson()))
+    {
+        error = "could not write " + file.getFullPathName();
+        return false;
+    }
+    return true;
+}
+
+bool PluginProcessor::loadBankToFile(const juce::File& file, juce::String& error)
+{
+    if (!file.existsAsFile())
+    {
+        error = "no file at " + file.getFullPathName();
+        return false;
+    }
+    return applyBankJson(file.loadFileAsString(), error);
+}
+
 void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     // The parameters are the state. copyState() flushes the live values into the tree

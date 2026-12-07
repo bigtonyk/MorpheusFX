@@ -110,6 +110,11 @@ randomization Phase 4 added to the core and never surfaced.
 | 5.3 | Preset browser (#7) | PresetCheck: the browser lists the folder | M |
 | 5.4 | Undo and A/B compare (#8) | ProgramCheck: undo restores the value | M |
 
+5.1 makes the library a file of its own before anything opens one: the document and its reader
+land with no button, because the browser that needs a button is 5.3 and the layout that has to
+hold one is settled there. 5.2 is the housekeeping a library needs the day it can be carried -
+moving a slot without losing what it holds.
+
 ### Phase 6: surface and performance
 
 | Slice | Change | Proven by | Size |
@@ -548,3 +553,30 @@ parameter and leaves the other, and the master writes both and comes back. The m
 parameter, so the check also pumps the message loop and watches the timer that is the only path
 a host's lane reaches it by: both ends muted through the parameters leave the switch reading
 off, and putting one end back brings it on again. The host's list grows to 88 ids.
+
+## Phase 5 progress
+
+5.1 is the user bank as a document: `saveBankToFile()` writes all thirty-two slots to one
+file, `loadBankToFile()` reads one back, and both go through
+`bankAsJson()`/`applyBankJson()`, so the text is exercised without a disk. The document is
+`docs/Bank-Schema.md`, version 1, and it is not the project state's `REGISTERS` element: a
+state carries only the slots its user stored, because a project should follow the build's
+seeds, while a bank is a library the user keeps, so every slot is named and a row says
+whether it was the user's. That attribute is the rule a reader applies: a slot the writer
+had stored is applied in full - its eighteen values under the parameter ids and its panel
+rate - and a slot the writer had not stored is left alone, so the reader keeps the effect
+that slot ships with. Without that, one build's provisional table would freeze into the next
+user's library and a later reading would never reach a slot nobody stored. A bank names no
+end, so a read clears both pairings rather than pointing them at slots the file described
+for somebody else's ends.
+
+Refusals are the other half of reading a file: not JSON, a root that is not
+`morphfx-user-bank` (a preset lands here first, and its first end must not be read as slot
+1), a version this build does not know, and a bank naming no slots - each returns false with
+a reason, and nothing changes. `RegisterCheck` writes a slot 287 ms long, reads the bank
+into a second instance and plays the slot back at 287 ms; a slot the writer never stored
+comes back provisional; a newer version, a preset and an absent file are each refused and
+the reason printed (`bank refusals: newer bank version 9 is not one this build reads, preset
+not a MorpheusFX user bank, absent no file at ...`). Writing every slot as `stored` fails
+the seed fact, and skipping the value loop fails the play fact, so each half of the rule is
+held on its own. The result line grows a field: `RESULT registers=ok audio=ok bank=ok`.

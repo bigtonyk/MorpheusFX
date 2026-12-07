@@ -497,6 +497,21 @@ public:
     bool savePresetToFile(const juce::File& file, juce::String& error) const;
     bool loadPresetFromFile(const juce::File& file, juce::String& error, char into = 0);
 
+    /// @brief Write the user bank to a file: all thirty-two slots under their own document and
+    ///        version (`docs/Bank-Schema.md`), rather than the project state's element, so a
+    ///        library can travel to another instance on its own. A bank is the slots: the
+    ///        pairing and where each end stands stay with the instance, so the file names no
+    ///        end and carries no parameter values beyond the slots.
+    bool saveBankToFile(const juce::File& file, juce::String& error) const;
+
+    /// @brief Read a bank document into this instance, replacing the whole bank. A slot the
+    ///        writer had not stored is not applied - the reader keeps the effect that slot
+    ///        ships with - so a bank written now cannot freeze one build's table into a later
+    ///        user's library, and a later reading still reaches every slot nobody stored. On a
+    ///        refusal nothing changes: not a slot, not a pairing. A read clears the pairing,
+    ///        because a bank names no end. Message-thread call, like the state hooks.
+    bool loadBankToFile(const juce::File& file, juce::String& error);
+
     /// @brief Set one cell of one end's routing.
     ///
     /// A cell is program data rather than a parameter, so this is the only path an edit takes
@@ -705,6 +720,11 @@ private:
     /// load before a state's registers are read, so a state without them leaves the bank as
     /// the unit ships rather than keeping whatever the instance was playing.
     void fillRegistersFromPresetDump();
+
+    /// The bank document (`docs/Bank-Schema.md`): what saveBankToFile() writes and
+    /// applyBankJson() reads, split out so the check can exercise the text without a disk.
+    juce::String bankAsJson() const;
+    bool applyBankJson(const juce::String& text, juce::String& error);
 
     /// Re-derive every slot the project does not own at `bpm`, leaving the stored ones as the
     /// user stored them. The bank's echo readings are divisions, so this follows a tempo change.

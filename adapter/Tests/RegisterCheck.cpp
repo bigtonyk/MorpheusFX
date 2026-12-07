@@ -1264,6 +1264,74 @@ int main()
         }
     }
 
+    // Feature Plan 5.1: the bank as a document of its own. A slot stored here has to reach
+    // another instance through the file alone, and a slot the writer never stored has to stay
+    // the reader's seed rather than carry one build's table into another user's library.
+    bool bankDocument = false;
+    {
+        const juce::File bankFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                        .getChildFile("MorphFXRegisterCheck.mfxb");
+        const juce::File presetFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                          .getChildFile("MorphFXRegisterCheck.mfxp");
+        bankFile.deleteFile();
+        presetFile.deleteFile();
+        juce::String error;
+
+        PluginProcessor writer;
+        if (auto* const delay = writer.getValueTreeState().getParameter(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a')))
+        {
+            delay->setValueNotifyingHost(delay->convertTo0to1(287.0f));
+        }
+        // Slot 12 is stored and slot 13 is not, so both halves of the rule travel together.
+        check(writer.storeRegister('a', 11), "a slot stores before the bank is written");
+        const bool written = writer.saveBankToFile(bankFile, error);
+        check(written && bankFile.existsAsFile() && error.isEmpty(),
+              "the whole bank writes to one file");
+
+        PluginProcessor reader;
+        const bool readBack = reader.loadBankToFile(bankFile, error);
+        check(readBack && error.isEmpty(), "a written bank reads back");
+        if (readBack && reader.selectRegister('a', 11))
+        {
+            const float played =
+                parameterValue(reader, MorphFX::ParameterId::DelayTimeAMs, 'a');
+            check(std::abs(played - 287.0f) < 1.0e-4f,
+                  "the slot a bank carries plays the effect that was stored");
+            check(!reader.registerIsProvisional(11),
+                  "a stored slot comes back as the user's own, not as a seed");
+        }
+        check(reader.registerIsProvisional(12),
+              "a slot the writer never stored stays the reader's provisional seed");
+
+        // A bank names no end, so reading one leaves both ends unpaired rather than pointing
+        // them at slots the file never described.
+        (void) reader.loadBankToFile(bankFile, error);
+        check(reader.getRegisterForSide('a') == -1 && reader.getRegisterForSide('b') == -1,
+              "reading a bank clears both ends' pairing");
+
+        // Files that are not this bank, refused with a reason rather than read as one: a newer
+        // version this build does not know, a preset whose root says what it is, and nothing
+        // at all.
+        bankFile.replaceWithText(
+            "{\"document\":\"morphfx-user-bank\",\"version\":9,\"slots\":[{}]}");
+        const bool newerRefused = !reader.loadBankToFile(bankFile, error);
+        std::printf("bank refusals: newer %s, ", error.toRawUTF8());
+
+        juce::String presetError;
+        const bool presetWritten = writer.savePresetToFile(presetFile, presetError);
+        const bool presetRefused = presetWritten && !reader.loadBankToFile(presetFile, error);
+        std::printf("preset %s, ", error.toRawUTF8());
+
+        bankFile.deleteFile();
+        const bool absentRefused = !reader.loadBankToFile(bankFile, error);
+        std::printf("absent %s\n", error.toRawUTF8());
+        check(newerRefused && presetRefused && absentRefused,
+              "a file that is not a bank this build reads is refused, and says why");
+        bankDocument = written && readBack && newerRefused && presetRefused && absentRefused;
+        presetFile.deleteFile();
+    }
+
     std::printf("register state: %d slots, paired A=%d B=%d, slot 31 A delay %.2f ms\n",
                 static_cast<int>(PluginProcessor::kNumRegisters),
                 processor.getRegisterForSide('a'), processor.getRegisterForSide('b'),
@@ -1274,7 +1342,8 @@ int main()
     // One failure belongs to the audio pass, so the value field counts the rest: without this
     // a silent slot would report the register checks as failed too.
     const int registerFailures = failures - (bankAudible ? 0 : 1);
-    std::printf("RESULT registers=%s audio=%s\n", registerFailures == 0 ? "ok" : "FAILED",
-                bankAudible ? "ok" : "FAILED");
+    std::printf("RESULT registers=%s audio=%s bank=%s\n",
+                registerFailures == 0 ? "ok" : "FAILED", bankAudible ? "ok" : "FAILED",
+                bankDocument ? "ok" : "FAILED");
     return failures == 0 ? 0 : 1;
 }

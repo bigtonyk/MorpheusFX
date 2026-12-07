@@ -156,6 +156,13 @@ Each panel also has its own **register** chooser and a **Store** button. The reg
 slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
 current end into the chosen slot; the slots you never stored keep the preset they shipped with.
 
+The whole bank is also a file of its own (`.mfxb`, described in `docs/Bank-Schema.md`), so a
+library can be written once and read into another instance. A slot you never stored travels
+as a seed rather than as a copy: the instance reading the file keeps its own, which is what
+lets a later build's readings reach slots nobody stored into. The file has no button in this
+build yet - the preset browser that opens it is the next piece of the plan - and it is not a
+preset: a preset is one pair's sound, a bank is thirty-two slots with no end named.
+
 A slot is not the same thing as a program row. A slot holds the sheet's effect for that preset,
 with a verified reading winning where one exists; a row holds this build's working version,
 including the four name-chosen settings. Selecting Reflexion at Position 1 and loading register
