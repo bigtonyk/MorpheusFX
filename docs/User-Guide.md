@@ -224,6 +224,18 @@ was - the repeats ping-pong already placed stay on the channels they reached, an
 repeat after the freeze lifts crosses again. A frozen Ping-pong end is therefore not a Stereo
 end: it holds the loop ping-pong wrote, in place.
 
+## End trim
+
+Each end has an **End Trim**: its own level in decibels, from -24 to +24, with 0 dB at the
+centre. It answers the pair whose ends are not equally loud - a darker end with less feedback,
+an end mixed further back - so the two can be brought together and a morph between them moves
+only the difference that was wanted. The trim scales the end's whole wet return, both delay
+paths, the tap and the room, and never the dry, so it reads as the end's own output level
+rather than as a second Mix. It is program data like the panel's other values: A and B each
+carry their own, a project and a preset both store it, and a morph glides between them. At
+0 dB the engine skips the multiply, so an untrimmed end is bit-identical to the same patch
+before the control existed. The dial sits at the right of each panel's routing row.
+
 ## Scramble
 
 **Scramble**, at the top right of the **Modern** page, draws a new patch: both ends'

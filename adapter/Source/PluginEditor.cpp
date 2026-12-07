@@ -76,13 +76,16 @@ constexpr std::size_t kDestinationIndex =
     programIndex(MorphFX::ParameterId::EnvelopeDestination);
 constexpr std::size_t kAmountIndex = programIndex(MorphFX::ParameterId::EnvelopeAmount);
 constexpr std::size_t kRoutingModeIndex = programIndex(MorphFX::ParameterId::RoutingMode);
+constexpr std::size_t kTrimIndex = programIndex(MorphFX::ParameterId::EndTrim);
 // The chooser gets the width of two cells in the grid's last row and the amount gets the
-// third, which only works while the envelope pair and the routing mode close the list.
+// third, which only works while the envelope pair and the routing mode close the list - the
+// trim is the one id after them, and it takes the cell the two-cell mode leaves in its row.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == kRoutingModeIndex &&
-                  kRoutingModeIndex + 1 == PluginProcessor::kProgramParameterCount,
-              "the chooser layout assumes the envelope pair then the routing mode close "
-              "kProgramParameters");
+                  kRoutingModeIndex + 1 == kTrimIndex &&
+                  kTrimIndex + 1 == PluginProcessor::kProgramParameterCount,
+              "the chooser layout assumes the envelope pair, the routing mode and the trim "
+              "close kProgramParameters");
 
 constexpr std::size_t kMatrixSlotsPerSide =
     MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
@@ -1159,6 +1162,10 @@ void PluginEditor::resized()
                                                 panel.getY() + (lastRow + 1) * kCellHeight,
                                                 panel.getWidth(), kCellHeight);
         placeChoice(m_routingModes[side], routingRow.removeFromLeft(2 * cellWidth));
+        // The end's trim (4.5) takes the cell that row leaves: a level is a fraction, so it is
+        // a dial rather than a list, and the page gains the control without a row - the seventh
+        // row is the last the panels' spare height pays for.
+        placeControl(m_programs[side * kProgramCount + kTrimIndex], routingRow);
     }
 }
 

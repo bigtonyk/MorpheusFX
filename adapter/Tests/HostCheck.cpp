@@ -359,16 +359,16 @@ int main(int argc, char** argv)
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1) and the ducking
-    // depth (4.2) - 20. Then 18 program parameters twice (the routing mode is 4.4's) and the 13
-    // Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb
-    // ids and S6's two pitch ids), plus the wrapper's Bypass and Program:
-    // 20 + 36 + 26 + 2 = 84.
+    // depth (4.2) - 20. Then 19 program parameters twice (the routing mode is 4.4's and the
+    // trim 4.5's) and the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter
+    // type, S5b's four reverb ids and S6's two pitch ids), plus the wrapper's Bypass and
+    // Program: 20 + 38 + 26 + 2 = 86.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 84;
+    constexpr int kExpectedParameterCount = 86;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -398,7 +398,7 @@ int main(int argc, char** argv)
         {27, "Reverb Decay", "2.00"},           {28, "Reverb Damping", "20000.00"},
         {29, "Reverb Width", "1.00"},           {30, "Reverb Level", "0.00"},
         {31, "Pitch", "0.00"},                 {32, "Pitch Level", "0.00"},
-        {50, "Routing Mode", "Stereo"},
+        {50, "Routing Mode", "Stereo"}, {51, "End Trim", "0.00"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -3428,6 +3428,89 @@ int main(int argc, char** argv)
                         chainError.toRawUTF8());
         }
     }
+    // 4.5: two ends render at one level. The patch puts one end at Mix 1 and the other at Mix
+    // 0.25 - about 12 dB apart - and the quieter end's trim is set from the distance the two
+    // renders measure rather than from the formula, so what the check holds is the match and
+    // not a constant. Every render builds its own processor: the delay lines carry state, so a
+    // second end cannot be measured on the first one's tail.
+    bool trimWorks = false;
+    {
+        // The two helpers the routing block keeps to itself: a duration in frames, and the
+        // burst every level here is measured from.
+        const auto frames = [](double seconds) {
+            return static_cast<int>(std::lround(seconds * kSampleRate));
+        };
+        constexpr int kBurstFrames = 128;
+        const auto prepareTrim = [](PluginProcessor& instance, float position, float trimB) {
+            instance.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+            const auto writeTo = [&instance](MorphFX::ParameterId id, char side, float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::programParameterId(id, side)))
+                {
+                    parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+                }
+            };
+            const auto writePair = [&instance](MorphFX::ParameterId id, float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::parameterId(id)))
+                {
+                    parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+                }
+            };
+            for (const char side : {'a', 'b'})
+            {
+                writeTo(MorphFX::ParameterId::DelayTimeAMs, side, 100.0f);
+                writeTo(MorphFX::ParameterId::DelayTimeBMs, side, 220.0f);
+                writeTo(MorphFX::ParameterId::FeedbackA, side, 0.50f);
+                writeTo(MorphFX::ParameterId::FeedbackB, side, 0.45f);
+                writeTo(MorphFX::ParameterId::CrossFeedback, side, 0.0f);
+                writeTo(MorphFX::ParameterId::Mix, side, 1.0f);
+                writeTo(MorphFX::ParameterId::Envelope, side, 0.0f);
+                writeTo(MorphFX::ParameterId::EndTrim, side, 0.0f);
+            }
+            // The difference the trim has to answer: one end returns at a quarter of the other.
+            writeTo(MorphFX::ParameterId::Mix, 'b', 0.25f);
+            writeTo(MorphFX::ParameterId::EndTrim, 'b', trimB);
+            writePair(MorphFX::ParameterId::MorphPosition, position);
+            writePair(MorphFX::ParameterId::MorphCurve, 0.5f);
+            writePair(MorphFX::ParameterId::Ducking, 0.0f);
+        };
+
+        const auto energyOfEnd = [&](float position, float trimB) {
+            PluginProcessor instance;
+            prepareTrim(instance, position, trimB);
+            juce::AudioBuffer<float> audio(2, frames(1.4));
+            audio.clear();
+            for (int frame = 0; frame < kBurstFrames; ++frame)
+            {
+                audio.setSample(0, frame, 0.4f);
+            }
+            instance.prepareToPlay(kSampleRate, kBlockSize);
+            for (int offset = 0; offset < audio.getNumSamples(); offset += kBlockSize)
+            {
+                const int blockFrames = juce::jmin(kBlockSize, audio.getNumSamples() - offset);
+                juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(),
+                                                audio.getNumChannels(), offset, blockFrames);
+                juce::MidiBuffer midi;
+                instance.processBlock(block, midi);
+            }
+            return channelEnergy(audio, 0, frames(0.2), frames(1.2)) +
+                   channelEnergy(audio, 1, frames(0.2), frames(1.2));
+        };
+
+        const double energyA = energyOfEnd(0.0f, 0.0f);
+        const double energyB = energyOfEnd(1.0f, 0.0f);
+        const double gapDb = 10.0 * std::log10(energyA / energyB);
+        const auto trim = static_cast<float>(gapDb);
+        const double trimmedA = energyOfEnd(0.0f, trim);
+        const double trimmedB = energyOfEnd(1.0f, trim);
+        const double left = std::abs(10.0 * std::log10(trimmedA / trimmedB));
+        trimWorks = energyA > 1.0e-6 && energyB > 1.0e-6 && gapDb > 3.0 && gapDb <= 24.0 &&
+                    left < 0.05;
+        std::printf("trim: ends %.3f dB apart, B at %.3f dB leaves %.3f dB%s\n", gapDb, gapDb,
+                    left, trimWorks ? "" : " MISMATCH");
+    }
+
     // 4.3: a scramble is a patch the host's parameters and state can carry. The draw is
     // deterministic from a seed, so the check names what it expects - all thirty-one per-end
     // ids (the eighteen program values and the thirteen Modern ones) carrying the seed's draw

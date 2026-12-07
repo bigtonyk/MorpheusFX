@@ -559,6 +559,59 @@ int main()
         writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'b', 0.0f);
     }
 
+    // The end trim (schema version 15) is an end's, so it travels inside that end's block. A
+    // document older than it carried none, and 0 dB - unity - is the level its build returned
+    // at; from 15 the value is required like every other.
+    {
+        juce::String trimReason;
+        writeProgram(processor, MorphFX::ParameterId::EndTrim, 'a', 6.0f);
+        writeProgram(processor, MorphFX::ParameterId::EndTrim, 'b', -3.0f);
+        const juce::String trimText = processor.presetAsJson();
+        check(processor.applyPresetJson(trimText, trimReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::EndTrim, 'a'),
+                            6.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::EndTrim, 'b'),
+                            -3.0f),
+              "each end's trim round trips through the document");
+
+        juce::var older = documentFrom(trimText);
+        older.getDynamicObject()->setProperty("version",
+                                             MorphFX::PresetSchema::kEndTrimVersion - 1);
+        const auto dropTrim = [](const juce::var& end) {
+            auto* const block = end.getDynamicObject();
+            for (const char side : {'a', 'b'})
+            {
+                block->removeProperty(juce::Identifier(PluginProcessor::programParameterId(
+                    MorphFX::ParameterId::EndTrim, side)));
+            }
+        };
+        dropTrim(sideOf(older, 'a'));
+        dropTrim(sideOf(older, 'b'));
+        writeProgram(processor, MorphFX::ParameterId::EndTrim, 'a', 9.0f);
+        writeProgram(processor, MorphFX::ParameterId::EndTrim, 'b', -9.0f);
+        check(processor.applyPresetJson(textOf(older), trimReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::EndTrim, 'a'),
+                            0.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::EndTrim, 'b'), 0.0f),
+              "a version-14 document reads each end as untrimmed");
+
+        const juce::String trimKeyA = PluginProcessor::programParameterId(
+            MorphFX::ParameterId::EndTrim, 'a');
+        juce::var missing = documentFrom(trimText);
+        missing.getDynamicObject()
+            ->getProperty("parameters")
+            .getDynamicObject()
+            ->getProperty("a")
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier(trimKeyA));
+        check(!processor.applyPresetJson(textOf(missing), trimReason) &&
+                  trimReason.contains(trimKeyA),
+              "a version-15 document without a trim is refused by name");
+
+        writeProgram(processor, MorphFX::ParameterId::EndTrim, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::EndTrim, 'b', 0.0f);
+    }
+
     // One end's own document (schema version 11). The axis and the other end are not the end's,
     // so an end document carries that end alone, and importing it writes that end alone - its
     // values, its routing and its module set - while the pair keeps its position and timing and

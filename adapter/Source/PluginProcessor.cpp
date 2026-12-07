@@ -462,9 +462,9 @@ std::array<Program, kProgramCount> buildPrograms()
     // did before they existed, and Stereo is the routing it played.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f}};
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
 
     // One program per Vortex preset, filled from the same provisional sheet the register
     // bank plays: the pair's two ends are the preset's A and B versions, so a row is the
@@ -930,6 +930,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::Ducking: return "Ducking";
     // 4.4's routing: where one end's wet leaves its delay paths.
     case MorphFX::ParameterId::RoutingMode: return "Routing Mode";
+    case MorphFX::ParameterId::EndTrim: return "End Trim";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

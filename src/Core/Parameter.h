@@ -127,7 +127,13 @@ enum class ParameterId : std::uint32_t {
     // sounds as it did. A mode is a program value - it belongs to the patch, so each end
     // carries its own and a morph switches whole at 0.5.
     RoutingMode = 50,
-    Count = 51
+    // Phase 4.5: an end's own output trim, in decibels. The pair's ends can differ in level,
+    // and a trim is what lets them sit together under a morph. It is a program value like the
+    // rest of the Classic ids - it belongs to the end, so each carries its own, a morph
+    // interpolates it and a preset stores it - and 0 dB is unity, so a patch that never trims
+    // is untouched.
+    EndTrim = 51,
+    Count = 52
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
@@ -180,6 +186,12 @@ inline constexpr std::uint32_t kRoutingModeCount =
 /// @brief The routing mode a parameter value names (Phase 4.4): the nearest whole choice,
 ///        because a value between two modes names no routing at all.
 RoutingMode routingModeFromValue(float value);
+
+/// @brief The linear gain an end's trim names (Phase 4.5).
+///
+/// Exactly 0 dB is exactly 1.0f rather than whatever `pow(10, 0)` is on the day, because the
+/// engine skips the multiply at unity and the bit-identity of an untrimmed patch rests on it.
+float endTrimGain(float decibels);
 
 /// @brief How a parameter moves between two morph configurations.
 enum class InterpolationPolicy : std::uint8_t {

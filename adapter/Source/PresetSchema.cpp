@@ -14,8 +14,8 @@ static_assert(PluginProcessor::kModernIdVersion.back() <= kVersion,
               "no Modern id arrives in a version this build does not write");
 static_assert(PluginProcessor::kProgramIdVersion.back() == kVersion,
               "the newest program id arrived in the version this build writes");
-static_assert(PresetSchema::kRoutingModeVersion == PluginProcessor::kProgramIdVersion.back(),
-              "the routing mode's gate and its place in the id list are one version");
+static_assert(PresetSchema::kEndTrimVersion == PluginProcessor::kProgramIdVersion.back(),
+              "the end trim's gate and its place in the id list are one version");
 
 namespace {
 

@@ -52,7 +52,7 @@ public:
     /// controller owns and the ones that are not part of a morph end.
     /// Appended in id order, never reordered: the editor and the program tables use
     /// this order positionally.
-    static constexpr std::size_t kProgramParameterCount = 18;
+    static constexpr std::size_t kProgramParameterCount = 19;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -72,15 +72,17 @@ public:
             MorphFX::ParameterId::Lfo2DepthMs,
             MorphFX::ParameterId::EnvelopeDestination,
             MorphFX::ParameterId::EnvelopeAmount,
-            MorphFX::ParameterId::RoutingMode};
-    static_assert(kProgramParameters.back() == MorphFX::ParameterId::RoutingMode,
+            MorphFX::ParameterId::RoutingMode,
+            MorphFX::ParameterId::EndTrim};
+    static_assert(kProgramParameters.back() == MorphFX::ParameterId::EndTrim,
                   "the program list is appended to, never reordered");
     /// The preset version each program id arrived in, in kProgramParameters order: every id a
-    /// version-1 document carried is 1, and the routing mode (4.4) joined in 14. A document
-    /// older than an id's version did not carry it, and that id's default is the sound it
-    /// described. The reader gate is PresetSchema's, beside the version it translates.
+    /// version-1 document carried is 1, the routing mode (4.4) joined in 14 and the end trim
+    /// (4.5) in 15. A document older than an id's version did not carry it, and that id's
+    /// default is the sound it described. The reader gate is PresetSchema's, beside the version
+    /// it translates.
     static constexpr std::array<int, kProgramParameterCount> kProgramIdVersion{
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14};
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15};
 
     /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
     ///        preset document or register slot. They are exposed to the host as the same A/B

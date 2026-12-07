@@ -491,6 +491,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotPitchLevel = slot(ParameterId::PitchLevel);
     const std::size_t slotDucking = slot(ParameterId::Ducking);
     const std::size_t slotRouting = slot(ParameterId::RoutingMode);
+    const std::size_t slotTrim = slot(ParameterId::EndTrim);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -855,10 +856,22 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
             }
         }
 
+        // The end's trim (4.5) is the level its whole return leaves at: both paths, the tap
+        // and the room, as placed above, and never the dry - the trim is the end, not the
+        // patch. At 0 dB the multiply is skipped, which is what keeps an untrimmed patch
+        // bit-identical to the render it had before the control existed.
         // Dry/wet, after the filter so 1 is exactly the wet path this engine had
         // before Mix existed - the branch keeps that case bit-identical rather than
         // trusting an arithmetic identity - and 0 is the input untouched.
         for (int offset = 0; offset < frames; ++offset) {
+            const float trim = endTrimGain(m_smoothers[slotTrim].next());
+            if (trim != 1.0f) {
+                const std::size_t at =
+                    sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    output[at + static_cast<std::size_t>(ch)] *= trim;
+                }
+            }
             const float mix = m_smoothers[slotMix].next();
             if (mix >= 1.0f) {
                 continue;

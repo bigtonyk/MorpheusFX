@@ -1333,6 +1333,28 @@ int main()
               "each end's routing mode is a three-name list laid out on the Classic page");
     }
 
+    // 4.5's trim is program data too, and it takes the cell the two-cell routing row leaves:
+    // a level is a fraction, so it is a dial, it sits beside the mode rather than over it, and
+    // it is laid out on the page instead of existing at 0 x 0.
+    {
+        PluginProcessor trimmed;
+        PluginEditor trimEditor(trimmed);
+        const auto findTrim = [&trimEditor](char side) {
+            return dynamic_cast<juce::Slider*>(trimEditor.findChildWithID(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::EndTrim, side)));
+        };
+        auto* const trimA = findTrim('a');
+        auto* const trimB = findTrim('b');
+        auto* const modeA = dynamic_cast<juce::ComboBox*>(trimEditor.findChildWithID(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::RoutingMode, 'a')));
+        const juce::Rectangle<int> content = trimEditor.getLocalBounds();
+        check(trimA != nullptr && trimB != nullptr && modeA != nullptr &&
+                  !trimA->getBounds().isEmpty() && content.contains(trimA->getBounds()) &&
+                  content.contains(trimB->getBounds()) &&
+                  !modeA->getBounds().intersects(trimA->getBounds()),
+              "each end's trim is a dial laid out beside the routing mode");
+    }
+
     // 4.3's scramble draws a patch: both ends' values and the one module set they share. A
     // press takes the seed the processor's counter hands out, so a session's sequence is its
     // own; the check presses the button rather than a copy of the draw, and reads the pair

@@ -181,6 +181,11 @@ constexpr std::array<ParameterInfo,
     // Stereo - is the default, so an untouched patch renders what it rendered before.
     {ParameterId::RoutingMode, "routingMode", "", 0.0f, 2.0f, 0.0f, 20.0f,
      InterpolationPolicy::Stepped, NormalisationCurve::Linear},
+    // Phase 4.5: an end's output trim, in decibels. 0 dB - the default - is exactly unity,
+    // so an untrimmed patch is bit-identical; a pair's ends can sit a long way apart, so the
+    // range is wide enough to bring two of them together without being a second Mix.
+    {ParameterId::EndTrim, "endTrim", "dB", -24.0f, 24.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -239,7 +244,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::RoutingMode,
+static_assert(kParameterTable.back().id == ParameterId::EndTrim,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -343,6 +348,13 @@ RoutingMode routingModeFromValue(float value) {
     const int index = static_cast<int>(std::lround(value));
     const int last = static_cast<int>(RoutingMode::Count) - 1;
     return static_cast<RoutingMode>(std::clamp(index, 0, last));
+}
+
+float endTrimGain(float decibels) {
+    if (decibels == 0.0f) {
+        return 1.0f;
+    }
+    return std::pow(10.0f, decibels / 20.0f);
 }
 
 EnvelopeDestination envelopeDestinationFromValue(float value) {

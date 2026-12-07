@@ -494,3 +494,23 @@ unequal. `ParamCheck` reads the three normalised values and the mode each names,
 and `PresetCheck` round-trips both ends' modes, loads a version-13 document as Stereo at
 each end and refuses a version-14 document that omits the key. The host's list grows to 84
 ids, pinned in `ParameterIds.txt`.
+
+4.5 gives each end its own level, as `docs/Phase-4-S15-End-Trim.md` scoped it: `EndTrim` (51)
+joins the program list as decibels, -24 to +24 with 0 at the centre, so two ends that were
+never the same loudness can be brought together and a morph between them carries only the
+difference that was wanted. It is `Linear`, so a morph interpolates the value and the two ends
+stay comparable; the engine converts it once per frame - `endTrimGain`, exactly 1.0f at 0 dB -
+and applies it to the wet return, both paths, the tap and the room as placed, after ducking and
+before the dry/wet mix, so the dry is never trimmed. At 0 dB the multiply is skipped, which is
+why the pinned Stereo render stays byte-identical to the one before the control existed. The
+Classic page puts the dial in the cell the two-cell routing row leaves free, so the panels gain
+a control without a row and the window keeps its height.
+
+`HostCheck` renders one end at Mix 1 and the other at Mix 0.25, measures the distance - 6.4 dB
+here - sets the quieter end's trim from that measurement rather than from the formula, and
+requires the two ends to agree afterwards: 6.398 dB apart untrimmed, 0.000 dB left at the
+measured trim. A build that ignores the trim leaves the gap, and one that trims something other
+than the return - the dry, or both ends at once - misses in the same place. `PresetCheck`
+round-trips both ends' trims, loads a version-14 document as untrimmed at each end and refuses
+a version-15 document that omits the key; the host's list grows to 86 ids and the document to
+version 15.
