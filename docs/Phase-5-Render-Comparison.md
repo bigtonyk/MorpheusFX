@@ -51,8 +51,9 @@ Four things are measured on every run, because the comparison rests on them:
   existed, so the figure is a *Stereo* end's claim that it leaves every earlier patch alone,
   made a failing check (`reference=` in the `RESULT` line) rather than a note. The routine
   check run (`.github/workflows/checks.yml`) executes this check on every push, writing to the
-  fixed directory `build/render-check`, so the pin cannot go stale unseen. The file itself is
-  reproducible: today's build writes a byte-identical copy of it.
+  fixed directory `build/render-check`, so the pin cannot go stale unseen. It prints the CMake
+  and compiler versions the build used beside the hash, so a mismatch is triaged from the log
+  alone. The file itself is reproducible: today's build writes a byte-identical copy of it.
 
 That hash is a fingerprint of the toolchain as much as of the sound: a float render depends on
 the compiler, its version and its flags, on contraction and on how the optimiser reassociates

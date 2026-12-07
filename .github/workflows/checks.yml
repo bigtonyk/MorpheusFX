@@ -77,4 +77,14 @@ jobs:
         run: |
           bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
           check="build/adapter/MorphFXRenderCheck_artefacts/Debug/MorphFXRenderCheck.exe"
+          # The pin is a fingerprint of the toolchain as well as of the sound, so the versions
+          # that produced this build are printed beside it: a mismatch is then triaged from the
+          # log alone (section 1 of docs/Phase-5-Render-Comparison.md).
+          cache=build/adapter/CMakeCache.txt
+          cmake_version=$(grep -E '^CMAKE_CACHE_(MAJOR|MINOR|PATCH)_VERSION' "$cache" |
+                            cut -d= -f2 | paste -sd.)
+          meta=$(ls build/adapter/CMakeFiles/*/CMakeCXXCompiler.cmake | head -1)
+          compiler_id=$(grep -m1 '^set(CMAKE_CXX_COMPILER_ID' "$meta" | cut -d'"' -f2)
+          msvc=$(grep -m1 '^set(CMAKE_CXX_COMPILER_VERSION' "$meta" | cut -d'"' -f2)
+          echo "toolchain: CMake $cmake_version, $compiler_id $msvc"
           "$check" "$bundle" build/render-check
