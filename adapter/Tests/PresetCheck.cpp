@@ -1712,6 +1712,66 @@ int main()
                      "loop\n";
     }
 
+    // The preset browser (5.3): the folder a browser opens, listed as the rows it shows. The
+    // listing is the window's data, so it is measured here without a window - a hosted binary
+    // gives a check its own - and the folder is a temporary one, because a check must not
+    // write into the player's library.
+    {
+        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getChildFile("MorphFX-preset-browser-check");
+        folder.deleteRecursively();
+        folder.createDirectory();
+
+        const auto write = [&folder](const juce::String& name, const juce::String& text) {
+            folder.getChildFile(name).replaceWithText(text);
+        };
+
+        // One of each shape the writer offers, and names whose order only a case-insensitive
+        // sort puts in this order: "mid" would follow both capitals by the byte.
+        write("Zeta.mfxp", processor.presetAsJson());
+        write("Alpha.mfxp", processor.endAsJson('a'));
+        write("mid.mfxp", processor.endAsJson('b'));
+        // Three things the list must leave out: a valid document under another extension (so
+        // the extension alone excludes it), a file that is not a document at all, and a
+        // document one folder deeper than the browser looks.
+        write("notes.txt", processor.presetAsJson());
+        write("Broken.mfxp", "not a preset");
+        folder.getChildFile("nested").createDirectory();
+        write("nested/Hidden.mfxp", processor.presetAsJson());
+
+        const std::vector<PluginProcessor::PresetEntry> entries =
+            PluginProcessor::listPresetsIn(folder);
+        juce::String names;
+        for (const PluginProcessor::PresetEntry& entry : entries)
+        {
+            names << (names.isEmpty() ? juce::String() : juce::String(", ")) << entry.name;
+        }
+        std::printf("preset browser: %s\n", names.toRawUTF8());
+        check(names == "Alpha, mid, Zeta",
+              "the browser lists the folder's presets by name, and nothing else");
+
+        // The scope is what a browser offers its row as: a pair loads whole, and a one-end
+        // document has to ask which end before it can be opened at all.
+        check(entries.size() == 3 && !entries[0].pair && entries[0].end == 'a' &&
+                  !entries[1].pair && entries[1].end == 'b' && entries[2].pair &&
+                  entries[2].end == 0,
+              "each row says whether it is a pair or which end it carries");
+
+        // A row is a file to open rather than a name: what it shows is the file's own name.
+        bool rowsAreFiles = !entries.empty();
+        for (const PluginProcessor::PresetEntry& entry : entries)
+        {
+            rowsAreFiles = rowsAreFiles && entry.file.existsAsFile() &&
+                           entry.file.getFileNameWithoutExtension() == entry.name;
+        }
+        check(rowsAreFiles, "every row names the file the browser opens");
+
+        check(PluginProcessor::listPresetsIn(folder.getChildFile("absent")).empty(),
+              "a folder that is not there lists no presets, rather than failing");
+
+        folder.deleteRecursively();
+    }
+
     // The schema document's example is a preset like any other, so it is read from the source
     // tree and imported: "the example is valid" is then a measurement, not an inspection. This
     // is the last check because it applies the example's values.

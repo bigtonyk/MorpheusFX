@@ -598,3 +598,28 @@ the user's, the source is the effect slot 5 ships with, and the pairing moved on
 and cleared on the other. A move onto itself and one outside the bank are refused and change
 nothing. Skipping the value copy fails the moved-slot fact and keeping the values in the
 source fails the restored-source fact, so each half of the rule is held on its own.
+
+5.3 is the browser #7 asked for, in the shape that follow-up described: the folder, previous
+and next, and the current name, beside the program list rather than instead of it. The folder
+is `MorpheusFX Presets` in the user's documents - `presetFolder()`, one place, so Export's
+chooser starts where the browser looks and Import's browse does too. The rows are
+`listPresetsIn()`, which reads each `.mfxp` document through the preset reader before it is a
+row: a file this build refuses is not offered as a press that can only fail, and the folder is
+a library of documents rather than of names. One level deep, sorted by name without regard to
+case - a name is a name, not a byte string, so `mid` sits between `Alpha` and `Zeta` - and each
+row says whether it is a pair or which end it holds, because a one-end document has to ask
+where it goes. The listing is a processor method rather than a window call for 1.4's reason: a
+hosted binary gives a console check its own window, so `PresetCheck` reads the rows with no
+window at all. The window puts the strip under the program row, which has no width left at
+620 px: two 30 px arrows with the name between them, and pressing the name loads it. A step
+reads the folder again and wraps, so a preset exported since the last press is a row and the
+folder's ends are as reachable as its middle; Export starts in the folder now and shows the
+file it wrote. The window grows one row (918 to 942 px) rather than shrinking the panels, so
+every surface below the strip keeps the height its own check measures.
+
+`PresetCheck` writes one pair and one document of each end into a temporary folder, with a
+valid document under another extension, a file that is not a document, and a document one
+folder deeper, and requires exactly those three presets in that order with their scopes and
+their files; a folder that is not there lists nothing. Listing every file fails the names
+line, dropping the reader fails on the broken document, dropping the sort fails the order,
+and reporting every row as a pair fails the scope line.

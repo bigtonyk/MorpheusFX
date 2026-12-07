@@ -15,6 +15,8 @@ constexpr int kCellHeight = kLabelHeight + kSliderHeight + kTextBoxHeight + kRow
 constexpr int kPanelHeading = 18;
 constexpr int kColumns = 3;
 constexpr int kButtonWidth = 52;
+/// The browser's two arrows: one glyph each, so a step is not the widest thing on the strip.
+constexpr int kPresetStepWidth = 30;
 // The page selector's buttons: four of them share the program row now, so each is the width
 // of the file pair rather than the wider one three buttons could afford. "Classic" still fits.
 constexpr int kPageButtonWidth = 52;
@@ -369,6 +371,22 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_importPreset.onClick = [this] { importPreset(); };
     addAndMakeVisible(m_importPreset);
 
+    // The preset browser (5.3): the folder's documents, the current name between two arrows.
+    // The program list stays beside it - a program is this build's pair, a preset is a
+    // document the player keeps - so the strip is a second way to recall, not a replacement.
+    m_presetPrevious.setComponentID("presetPrevious");
+    m_presetPrevious.setTooltip("The previous preset in the folder");
+    m_presetPrevious.onClick = [this] { refreshPresetBrowser(-1); };
+    addAndMakeVisible(m_presetPrevious);
+    m_presetNext.setComponentID("presetNext");
+    m_presetNext.setTooltip("The next preset in the folder");
+    m_presetNext.onClick = [this] { refreshPresetBrowser(1); };
+    addAndMakeVisible(m_presetNext);
+    m_presetName.setComponentID("presetName");
+    m_presetName.onClick = [this] { openBrowsedPreset(); };
+    addAndMakeVisible(m_presetName);
+    refreshPresetBrowser();
+
     // Copying one end onto the other: a second end starts from a setting rather than from
     // Init. The morph controls belong to the pair, so a copy leaves Position and the timing.
     m_copyAToB.setComponentID("copyAToB");
@@ -441,7 +459,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // window down by are spent inside it. At this height the panels still fit their six rows,
     // the matrix grid has room to spare, and the Modern page's pair figure ends 12 px above
     // its content box - ProgramCheck measures that.
-    setSize(620, 918);
+    // The preset strip under the program row costs the window one row of its own, so the
+    // surfaces below it keep the height this comment's figures describe.
+    setSize(620, 942);
 }
 
 void PluginEditor::exportPreset()
@@ -470,10 +490,13 @@ void PluginEditor::exportPresetFile(char side)
                               : side == 'b' ? "MorphFX-B.mfxp"
                                             : "MorphFX.mfxp";
 
+    // The chooser starts in the folder the browser lists, so the default name is a row beside
+    // the one that wrote it. A preset saved anywhere else still opens with Import.
+    const juce::File folder = PluginProcessor::presetFolder();
+    folder.createDirectory();
     m_presetChooser = std::make_unique<juce::FileChooser>(
         side == 0 ? "Export MorphFX pair" : "Export MorphFX end",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(name),
-        "*.mfxp");
+        folder.getChildFile(name), "*.mfxp");
     // The dialog can outlive this component when the host closes the editor while it is open,
     // so the callback holds a weak reference rather than a dangling editor.
     const juce::Component::SafePointer<PluginEditor> safe(this);
@@ -499,6 +522,12 @@ void PluginEditor::exportPresetFile(char side)
             {
                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                        "Preset export failed", error);
+            }
+            else
+            {
+                // The file is the browser's now: show it, so Export and the strip agree.
+                safe->m_browsedPreset = file;
+                safe->refreshPresetBrowser();
             }
         });
 }
@@ -554,7 +583,7 @@ void PluginEditor::importPreset()
 {
     m_presetChooser = std::make_unique<juce::FileChooser>(
         "Import MorphFX preset",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.mfxp");
+        PluginProcessor::presetFolder(), "*.mfxp");
     const juce::Component::SafePointer<PluginEditor> safe(this);
     m_presetChooser->launchAsync(
         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -567,6 +596,52 @@ void PluginEditor::importPreset()
 
             safe->importPresetFile(file);
         });
+}
+
+void PluginEditor::refreshPresetBrowser(int step)
+{
+    const std::vector<PluginProcessor::PresetEntry> entries =
+        PluginProcessor::listPresetsIn(PluginProcessor::presetFolder());
+    const int count = static_cast<int>(entries.size());
+
+    int at = -1;
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].file == m_browsedPreset)
+        {
+            at = static_cast<int>(i);
+        }
+    }
+
+    if (count == 0)
+    {
+        m_browsedPreset = juce::File();
+    }
+    else
+    {
+        // A step wraps, so the folder's ends are as reachable as its middle, and the first
+        // press with nothing chosen starts at the first row going on and the last going back.
+        at = at < 0 ? (step < 0 ? count - 1 : 0) : ((at + step) % count + count) % count;
+        m_browsedPreset = entries[static_cast<std::size_t>(at)].file;
+    }
+
+    const bool any = m_browsedPreset != juce::File();
+    const juce::String folder = PluginProcessor::presetFolder().getFullPathName();
+    m_presetName.setButtonText(any ? m_browsedPreset.getFileNameWithoutExtension()
+                                   : juce::String("No presets"));
+    m_presetName.setTooltip(any ? "Load " + m_browsedPreset.getFileName() + " from " + folder
+                                : "The preset folder is empty: " + folder);
+    m_presetName.setEnabled(any);
+    m_presetPrevious.setEnabled(any);
+    m_presetNext.setEnabled(any);
+}
+
+void PluginEditor::openBrowsedPreset()
+{
+    if (m_browsedPreset != juce::File())
+    {
+        importPresetFile(m_browsedPreset);
+    }
 }
 
 void PluginEditor::copyEnd(char from, char to)
@@ -1152,6 +1227,21 @@ void PluginEditor::resized()
                                                               kRegisterStoreHeight));
         selector.removeFromLeft(kRegisterGap);
     }
+
+    // The preset browser's strip (5.3): the name between two arrows, under the program row.
+    // The row above is full at the window's width, and a preset belongs beside the program
+    // list a player already reaches for.
+    auto presetRow = area.removeFromTop(kProgramRowHeight);
+    m_presetPrevious.setBounds(presetRow.removeFromLeft(kPresetStepWidth)
+                                   .withSizeKeepingCentre(kPresetStepWidth,
+                                                          kRegisterStoreHeight));
+    presetRow.removeFromLeft(kRegisterGap);
+    m_presetNext.setBounds(presetRow.removeFromRight(kPresetStepWidth)
+                               .withSizeKeepingCentre(kPresetStepWidth,
+                                                      kRegisterStoreHeight));
+    presetRow.removeFromRight(kRegisterGap);
+    m_presetName.setBounds(
+        presetRow.withSizeKeepingCentre(presetRow.getWidth(), kRegisterStoreHeight));
     area.removeFromTop(kRowGap);
 
     // The morph row's right end holds six buttons, two cells wide and three tall: the glides

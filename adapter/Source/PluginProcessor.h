@@ -497,6 +497,35 @@ public:
     bool savePresetToFile(const juce::File& file, juce::String& error) const;
     bool loadPresetFromFile(const juce::File& file, juce::String& error, char into = 0);
 
+    /// @brief The folder a preset browser opens: "MorpheusFX Presets" in the user's documents.
+    ///        Export's chooser starts here and Import lists it, so a preset written with one
+    ///        button is a row the other shows and a session's recall is a press rather than a
+    ///        dialog.
+    static juce::File presetFolder();
+
+    /// @brief One row of the preset browser (5.3): a document in the folder, as the window
+    ///        shows it.
+    struct PresetEntry
+    {
+        juce::File file;
+        /// The file's name without its extension, which is what the row shows.
+        juce::String name;
+        /// Whether the document is a pair, and which end it carries when it is not. A one-end
+        /// document asks which end to write it to when it is opened, so a browser that lists
+        /// one has to know that before it can offer it.
+        bool pair{true};
+        char end{0};
+    };
+
+    /// @brief The folder's presets, in the order a browser shows them: the .mfxp documents this
+    ///        build can open, one level deep, sorted by name without regard to case.
+    ///
+    /// A file the reader refuses is not a row: a browser that listed it would offer a press
+    /// that can only fail, and the folder is a library of documents this build opens rather
+    /// than of file names. Nothing here reads or changes the processor, so a console check can
+    /// measure the listing without a window - a hosted binary gives that check its own.
+    static std::vector<PresetEntry> listPresetsIn(const juce::File& folder);
+
     /// @brief Write the user bank to a file: all thirty-two slots under their own document and
     ///        version (`docs/Bank-Schema.md`), rather than the project state's element, so a
     ///        library can travel to another instance on its own. A bank is the slots: the

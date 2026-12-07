@@ -9,6 +9,7 @@
 // file at run time.
 #include "BinaryData.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -3112,6 +3113,55 @@ bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& e
         return false;
     }
     return applyPresetJson(file.loadFileAsString(), error, into);
+}
+
+juce::File PluginProcessor::presetFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+        .getChildFile("MorpheusFX Presets");
+}
+
+std::vector<PluginProcessor::PresetEntry>
+    PluginProcessor::listPresetsIn(const juce::File& folder)
+{
+    std::vector<PresetEntry> entries;
+    if (!folder.isDirectory())
+    {
+        return entries;
+    }
+
+    // One level deep and one extension: a library is a folder of documents, not the disk. Each
+    // file is read before it is listed, so every row a browser shows is one it can open.
+    const juce::String wildcard =
+        juce::String("*.") + MorphFX::PresetSchema::kFileExtension;
+    for (const juce::File& file :
+         folder.findChildFiles(juce::File::findFiles, false, wildcard))
+    {
+        juce::String error;
+        const std::optional<MorphFX::PresetSchema::Preset> preset =
+            MorphFX::PresetSchema::fromJson(file.loadFileAsString(), error);
+        if (!preset.has_value())
+        {
+            continue;
+        }
+
+        PresetEntry entry;
+        entry.file = file;
+        entry.name = file.getFileNameWithoutExtension();
+        entry.pair = preset->scope == MorphFX::PresetSchema::Scope::pair;
+        entry.end = preset->scope == MorphFX::PresetSchema::Scope::a
+                        ? 'a'
+                        : preset->scope == MorphFX::PresetSchema::Scope::b ? 'b' : 0;
+        entries.push_back(entry);
+    }
+
+    // Case-insensitive, because a name is a name rather than a byte string: a folder's rows
+    // should not put every capital ahead of every lower-case letter.
+    std::sort(entries.begin(), entries.end(),
+              [](const PresetEntry& left, const PresetEntry& right) {
+                  return left.name.compareIgnoreCase(right.name) < 0;
+              });
+    return entries;
 }
 
 juce::String PluginProcessor::bankAsJson() const

@@ -160,8 +160,8 @@ The whole bank is also a file of its own (`.mfxb`, described in `docs/Bank-Schem
 library can be written once and read into another instance. A slot you never stored travels
 as a seed rather than as a copy: the instance reading the file keeps its own, which is what
 lets a later build's readings reach slots nobody stored into. The file has no button in this
-build yet - the preset browser that opens it is the next piece of the plan - and it is not a
-preset: a preset is one pair's sound, a bank is thirty-two slots with no end named.
+build yet - the preset browser lists `.mfxp` presets, not banks - and it is not a preset: a
+preset is one pair's sound, a bank is thirty-two slots with no end named.
 
 A slot is not the same thing as a program row. A slot holds the sheet's effect for that preset,
 with a verified reading winning where one exists; a row holds this build's working version,
@@ -295,8 +295,16 @@ durations - the milliseconds and the beat length - the sequencer's pattern and t
 duck depth, and it carries a version so older files still load. **Export** can also write one
 end on its own; importing that file asks which end to write it into, so a B end saved for
 another patch can become this patch's A without a copy, and only that end changes - the
-other end, the position and the two durations stay as they were. The
-format is documented in the source download, in `docs/Preset-Schema.md`.
+other end, the position and the two durations stay as they were. The format is documented in
+the source download, in `docs/Preset-Schema.md`.
+
+Under the program row is the **preset browser**: the presets in `MorpheusFX Presets` in your
+documents folder, with the current preset's name between two arrows. The arrows step through
+the folder and wrap at either end, and pressing the name loads what it shows, so recalling a
+preset in a session is one press rather than a dialog. A file the plugin cannot read is not
+listed, and a one-end preset asks which end to write it to when it is loaded, as Import does.
+**Export** starts in that folder, so a preset written with its default name becomes a row;
+a preset saved anywhere else still opens with **Import**.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.
 
