@@ -45,8 +45,13 @@ constexpr int kFrames = kBlockSize * kBlocks;  // 144384 frames, 3.008 s
 /// The render a Stereo end has to reproduce, sample for sample: FNV-1a 64 over the two
 /// channels' floats as stored - channel 0's frames, then channel 1's, little-endian - taken
 /// from the reference `docs/Phase-5-Render-Comparison.md` records. That file was written on
-/// 2026-12-03 at `f618ff2`, the tree before the routing mode existed, so a value here that
-/// no longer matches is the mode changing a patch nobody routed.
+/// 2026-12-03 at `f618ff2`, the tree before the routing mode existed. The figure is a
+/// fingerprint of the toolchain as much as of the render: a compiler, flag or runner change
+/// can move it with no behaviour change, so a mismatch is triaged in that order - a toolchain
+/// change to record, or the same code rendering different samples, which is the regression. A
+/// mismatch is not by itself a routing regression. Re-record it only from a render of
+/// `f618ff2`, never from the build under test, or a behaviour change would pass. Section 1 of
+/// that document states both.
 constexpr std::uint64_t kStereoReferenceHash = 0xcf6591b260cd19edull;
 
 // The bounds and the metrics live in CheckSupport.h, beside the conditions this check renders
