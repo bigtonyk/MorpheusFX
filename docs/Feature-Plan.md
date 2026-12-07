@@ -439,3 +439,23 @@ carries none, and a document that predates it loads with no duck - the depth suc
 played at. `PresetCheck` round-trips a depth of 0.6 from a pair that does not duck, loads a
 version-12 document at 0, refuses a version-13 document that omits the field, and checks a
 one-end import leaves the pair's depth alone.
+
+4.3 surfaces the randomizer S8 wrote and nothing called: `PluginProcessor::scramble(seed)`
+draws a patch and writes it through the host parameters, so the draw is visible,
+automatable and saved like a patch a hand dialled in. The draw is the thirty per-end ids
+and the one module set S8 defines, with no routing, and the pair's own controls - the
+position, the curve, the durations, the duck, the pattern, freeze, the preview and the
+tempo - keep their values, because a scramble is a new patch rather than a new
+performance. The seed comes from the processor's counter, so a session's presses walk a
+sequence and a bad draw can be reported as a seed. The Modern page's heading row holds
+the **Scramble** press, at no cost to the page's height.
+
+`DelayTest` proves the pair half: eight drawn pairs are read at 21 positions each and
+every value is inside its range and whole where the table says stepped - the morph
+between two draws is where a value no choice names would show. `HostCheck` proves the
+adapter half: seed 7 writes a pair whose thirty ids carry the seed's draw bit for bit on
+both ends, whose one set validates, whose position and duck did not move, whose render is
+finite
+and audible, and whose state a reload keeps; the same seed reproduces the patch and the
+next seed differs. `ProgramCheck` presses the page's button and reads the same
+properties through the parameters.

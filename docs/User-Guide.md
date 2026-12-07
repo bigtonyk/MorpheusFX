@@ -208,6 +208,19 @@ return to lower - and a morph does not move it. The knob is on the **Modern** pa
 end of the row that holds each end's **Filter Type** chooser. A host project and a preset both
 carry it; Freeze and the previews are performance actions, and neither does.
 
+## Scramble
+
+**Scramble**, at the top right of the **Modern** page, draws a new patch: both ends'
+Classic and Modern values and the module set they share, with the routing cleared. It is
+a patch, not a performance: the position, the curve, the durations, the duck depth, the
+sequencer's pattern, Freeze and the previews keep their values, so a scramble re-colours
+the pair where it stands. The draw is constrained rather than free - every value lands
+inside its control's range, a stepped control lands on one of its choices, and the module
+set is one the engine can build at the current format - and it is the same patch for the
+same seed on every computer. Each press takes the next seed from the processor, so a
+session's presses form a sequence and the first patch of every session is the same one; a
+project saves the patch a press produced, not the seed.
+
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
@@ -262,7 +275,8 @@ Thirteen further controls per end. The modules they belong to can be left out of
 | Pitch Level | 0 to 1 | How much of the shifted signal is heard; 0 bypasses it. |
 
 After the two ends' rows, one row holds A's and B's **Filter Type** choosers and the pair-wide
-**Ducking** knob, the pair control described under Ducking above.
+**Ducking** knob, the pair control described under Ducking above. The row above them holds
+the **Scramble** press, described under Scramble below.
 
 Under the controls, a line names the end the chooser applies to, then the **module chooser**:
 one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,

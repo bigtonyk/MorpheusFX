@@ -242,3 +242,39 @@ void test_randomizer_makes_no_allocations() {
     CHECK(allocations == 0);
     std::cout << "[PASS] randomizer: 512 patches made " << allocations << " allocations\n";
 }
+
+void test_scramble_pair_morphs_through_valid_values() {
+    // A scramble is a pair, not one end: both are drawn, so the morph between them is where
+    // a draw can be valid at each end and invalid in between - a stepped id averaged to a
+    // value no choice names, or a level carried past its range by the curve. Every owned id
+    // is read at 21 positions, the same travel a host's automation makes.
+    bool inside = true;
+    bool whole = true;
+    std::size_t compared = 0;
+
+    for (std::uint32_t seed = 1; seed <= 8; ++seed) {
+        const RandomizedPatch patch = Randomizer(seed).nextPatch();
+        for (std::uint32_t index = 0; index < kParameterCount; ++index) {
+            const ParameterInfo& info = *getParameterInfo(static_cast<ParameterId>(index));
+            if (info.interpolation == InterpolationPolicy::None) {
+                continue;
+            }
+            for (int step = 0; step <= 20; ++step) {
+                const float position = static_cast<float>(step) / 20.0f;
+                const float value = interpolateParameter(
+                    info.id, patch.a.get(info.id), patch.b.get(info.id), position);
+                inside = inside && std::isfinite(value) && value >= info.minValue &&
+                         value <= info.maxValue;
+                if (info.interpolation == InterpolationPolicy::Stepped) {
+                    whole = whole && std::fabs(value - std::round(value)) < 1.0e-6f;
+                }
+                ++compared;
+            }
+        }
+    }
+
+    CHECK(inside);
+    CHECK(whole);
+    std::cout << "[PASS] scramble: 8 drawn pairs morph through " << compared
+              << " values, all inside their ranges and whole where stepped\n";
+}

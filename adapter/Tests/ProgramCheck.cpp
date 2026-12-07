@@ -1309,6 +1309,51 @@ int main()
         check(separateLists, "no Modern id is also a Classic program parameter");
     }
 
+    // 4.3's scramble draws a patch: both ends' values and the one module set they share. A
+    // press takes the seed the processor's counter hands out, so a session's sequence is its
+    // own; the check presses the button rather than a copy of the draw, and reads the pair
+    // through the same parameter tree a host automates.
+    {
+        PluginProcessor scrambled;
+        PluginEditor scrambleEditor(scrambled);
+        auto* const scramble =
+            dynamic_cast<juce::TextButton*>(findOnModernPage(scrambleEditor, "scramble"));
+        check(scramble != nullptr, "the Modern page has the Scramble button");
+
+        // A live duck and position, so "left alone" is a value the draw could have
+        // overwritten rather than the defaults a draw might happen to match.
+        setGlobal(scrambled, MorphFX::ParameterId::MorphPosition, 0.3f);
+        setGlobal(scrambled, MorphFX::ParameterId::Ducking, 0.4f);
+        const float positionBefore =
+            globalValue(scrambled, MorphFX::ParameterId::MorphPosition);
+        const float duckBefore = globalValue(scrambled, MorphFX::ParameterId::Ducking);
+        const float delayBefore =
+            parameterValue(scrambled, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const float toneB =
+            parameterValue(scrambled, MorphFX::ParameterId::FeedbackToneB, 'b');
+        if (scramble != nullptr)
+        {
+            scramble->onClick();
+        }
+
+        const MorphFX::GraphTopology drawnA =
+            scrambled.getMorphController().getTopologyA();
+        check(scrambled.getMorphController().getTopologyB() == drawnA &&
+                  MorphFX::validateTopology(drawnA) == MorphFX::GraphError::None,
+              "a scramble writes one valid module set to both ends");
+        check(sameValue(globalValue(scrambled, MorphFX::ParameterId::MorphPosition),
+                        positionBefore) &&
+                  sameValue(globalValue(scrambled, MorphFX::ParameterId::Ducking),
+                            duckBefore),
+              "a scramble leaves the pair's own controls alone");
+        check(!sameValue(parameterValue(scrambled, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                         delayBefore) ||
+                  !sameValue(
+                      parameterValue(scrambled, MorphFX::ParameterId::FeedbackToneB, 'b'),
+                      toneB),
+              "a scramble draws new values");
+    }
+
     // Phase 4 S13: the set chooser on the Modern page. Eight toggles per end bound to the
     // engine's module set rather than to parameters, each end's bytes against the engine
     // budget and the pair's against the transition budget, and a refused press that leaves

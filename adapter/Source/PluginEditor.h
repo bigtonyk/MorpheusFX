@@ -326,6 +326,9 @@ private:
     juce::TextButton m_swapEnds{"Swap"};
     /// The blend at the current Position becomes both ends: the pair keeps playing it.
     juce::TextButton m_captureBlend{"Capture"};
+    /// The pair's random source made visible (4.3): one press draws a patch from the seed
+    /// the processor hands out, so the Modern page is where a scramble is reached.
+    juce::TextButton m_scramble{"Scramble"};
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};

@@ -500,6 +500,24 @@ public:
     /// @return false for a side other than 'a'/'b' (nothing changes)
     bool setModuleSet(char side, const MorphFX::GraphTopology& set);
 
+    /// @brief Draw a random patch from `seed` and make it the pair (4.3): both ends'
+    ///        Classic and Modern values and the module set they share, written through the
+    ///        host parameters so the host and the editor both see the draw. The patch
+    ///        routes nothing (S8), so both grids are cleared. The pair's own controls -
+    ///        position, curve, the two durations, the duck, the pattern, freeze, the
+    ///        preview and the tempo - keep their values, because a scramble is a new patch
+    ///        rather than a new performance. The register pairing is cleared and both ends
+    ///        are marked imported, so a later tempo change cannot re-resolve the drawn
+    ///        delays from the program row that was playing. Deterministic: one seed draws
+    ///        one patch on every platform (S8).
+    void scramble(std::uint32_t seed);
+
+    /// @brief The seed the next press draws from: the processor's random source (4.3), a
+    ///        counter, so a session's scrambles form a sequence rather than repeating one
+    ///        patch and a report of a bad draw can name the seed it came from. Message
+    ///        thread only.
+    std::uint32_t nextScrambleSeed() { return ++m_scrambleCounter; }
+
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"
     ///        for the pair's two echoes, "empty" for a slot still holding the neutral
     ///        effect, and "provisional" for a slot still playing the handoff's seeds. A slot
@@ -802,6 +820,9 @@ private:
     /// longer describes it, so both the write of the delays and the state's record of this
     /// flag are needed. Plain bools: written from the message thread, like the bank.
     std::array<bool, 2> m_importedEnd{};
+    /// The seed of the last scramble and the one the next press takes (4.3): a counter,
+    /// so a session's sequence is reproducible and a bad draw can be reported as a seed.
+    std::uint32_t m_scrambleCounter{0};
 
     /// The last tap's clock, or -1 while no tap is pending. Message thread only.
     double m_lastTapMs{-1.0};

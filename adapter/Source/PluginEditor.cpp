@@ -732,6 +732,14 @@ void PluginEditor::buildModernPage()
     m_modernHeading.setComponentID("modernHeading");
     m_modernPage.addAndMakeVisible(m_modernHeading);
 
+    // 4.3's scramble draws the values this page shows and the module set the chooser below
+    // shows, so the press belongs on the page its result is read from.
+    m_scramble.setComponentID("scramble");
+    m_scramble.setTooltip(
+        "Draw a new patch: both ends' values and the module set they share");
+    m_scramble.onClick = [this] { m_processor.scramble(m_processor.nextScrambleSeed()); };
+    m_modernPage.addAndMakeVisible(m_scramble);
+
     // prepareControl and prepareNamedChoice add their pieces to the editor, so each is moved
     // onto the page here: the page must own them for one visibility call to swap the surface,
     // and a control left behind would stay up while the panels were hidden.
@@ -1347,8 +1355,15 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
     // because a row of twelve is too narrow. The last row holds both ends' filter-type
     // choosers and the pair-wide duck: sharing the row the choosers used to take one each is
     // what keeps the module chooser inside the page.
-    m_modernHeading.setBounds(page.removeFromTop(kPanelHeading));
-    page.removeFromTop(kRowGap);
+    // The heading's row also holds the Scramble press: the button is 20 px inside the 24 px
+    // the heading and its gap took, so the row and the page keep their heights.
+    constexpr int kScrambleWidth = 76;
+    auto headerRow = page.removeFromTop(kRegisterStoreHeight);
+    m_scramble.setBounds(headerRow.removeFromRight(kScrambleWidth)
+                             .withSizeKeepingCentre(kScrambleWidth, kRegisterStoreHeight));
+    headerRow.removeFromRight(kRegisterGap);
+    m_modernHeading.setBounds(headerRow);
+    page.removeFromTop(kPanelHeading + kRowGap - kRegisterStoreHeight);
 
     constexpr int kModernPerRow = 6;
     constexpr int kModernRotaries = static_cast<int>(kModernRotaryCount);

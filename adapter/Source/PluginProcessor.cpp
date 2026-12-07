@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
 
+#include "Randomizer.h"
+
 #include "PluginEditor.h"
 #include "PresetSchema.h"
 
@@ -2409,6 +2411,62 @@ bool PluginProcessor::setModuleSet(char side, const MorphFX::GraphTopology& set)
     updateHostDisplay(
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     return true;
+}
+
+void PluginProcessor::scramble(std::uint32_t seed)
+{
+    const MorphFX::RandomizedPatch patch = MorphFX::Randomizer(seed).nextPatch();
+
+    // The draw repairs its own set (S8), so this states what the generator promises rather
+    // than guarding: a set the engine refused could never reach a project through a
+    // scramble.
+    jassert(MorphFX::validateTopology(patch.topology) == MorphFX::GraphError::None);
+
+    // Only the ids a patch owns are written: the Classic and Modern lists are the per-end
+    // values, and each is written through the same parameter a hand or a host turns, so the
+    // draw is visible, automatable and saved like a patch dialled in by hand.
+    const auto writeEnd = [this](std::size_t side,
+                                 const MorphFX::MorphConfiguration& drawn) {
+        const char letter = side == 0 ? 'a' : 'b';
+        MorphFX::MorphConfiguration& configuration = side == 0 ? m_configA : m_configB;
+        for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = kProgramParameters[i];
+            if (auto* parameter = m_programParameters[side][i])
+            {
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(id, drawn.get(id)));
+            }
+            configuration.set(id, drawn.get(id));
+        }
+        for (std::size_t i = 0; i < kModernParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = kModernParameters[i];
+            if (auto* parameter = m_state.getParameter(programParameterId(id, letter)))
+            {
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(id, drawn.get(id)));
+            }
+            configuration.set(id, drawn.get(id));
+        }
+    };
+    writeEnd(0, patch.a);
+    writeEnd(1, patch.b);
+
+    // A drawn patch is one set at both ends and no routing (S8), so the pair morphs
+    // parameters rather than crossfading two graphs - the path the budget covers.
+    m_matrixA = MorphFX::MatrixGrid();
+    m_matrixB = MorphFX::MatrixGrid();
+    pushMatrixIntoConfigurations();
+    m_morph.setTopologyA(patch.topology);
+    m_morph.setTopologyB(patch.topology);
+
+    // The parameters are the patch now, from no slot and no row, and both ends are imported,
+    // so a later tempo change leaves the drawn delays where they landed.
+    clearRegisterPairing();
+    m_importedEnd = {true, true};
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 void PluginProcessor::pushMatrixIntoConfigurations()

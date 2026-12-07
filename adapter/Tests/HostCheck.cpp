@@ -13,6 +13,7 @@
 #include "CheckSupport.h"
 #include "Parameter.h"
 #include "PluginProcessor.h"
+#include "Randomizer.h"
 
 #include <array>
 #include <cmath>
@@ -3409,13 +3410,146 @@ int main(int argc, char** argv)
                         chainError.toRawUTF8());
         }
     }
+    // 4.3: a scramble is a patch the host's parameters and state can carry. The draw is
+    // deterministic from a seed, so the check names what it expects - every drawn value
+    // inside its table range, one valid set at both ends, the pair's own controls untouched -
+    // and what a project must keep.
+    bool scrambleWorks = false;
+    {
+        PluginProcessor scrambled;
+        const auto pairParameter = [&scrambled](MorphFX::ParameterId id) {
+            return scrambled.getValueTreeState().getParameter(PluginProcessor::parameterId(id));
+        };
+        const auto pairValue = [&scrambled](MorphFX::ParameterId id) {
+            return scrambled.getValueTreeState()
+                .getRawParameterValue(PluginProcessor::parameterId(id))
+                ->load();
+        };
+        const auto sideValue = [&scrambled](MorphFX::ParameterId id, char side) {
+            return scrambled.getValueTreeState()
+                .getRawParameterValue(PluginProcessor::programParameterId(id, side))
+                ->load();
+        };
+        const auto writePair = [&pairParameter](MorphFX::ParameterId id, float value) {
+            if (auto* parameter = pairParameter(id))
+            {
+                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+            }
+        };
+        // The states this check compares are a draw and its echo, not a measurement, so
+        // they are equal to a float's worth rather than a level's.
+        const auto about = [](float left, float right) {
+            return std::abs(left - right) <= 1.0e-5f * std::max(1.0f, std::abs(left));
+        };
+
+        writePair(MorphFX::ParameterId::MorphPosition, 0.7f);
+        writePair(MorphFX::ParameterId::Ducking, 0.4f);
+        const float durationBefore = pairValue(MorphFX::ParameterId::MorphDurationMs);
+        const float delayBefore = sideValue(MorphFX::ParameterId::DelayTimeAMs, 'a');
+
+        scrambled.scramble(7u);
+
+        // The draw is deterministic, so the adapter's result is compared with it id for id:
+        // a value carried through the wrong parameter, or clamped by a range that does not
+        // match the table, is not the patch the seed names. This is the range check too - a
+        // parameter that clamped a drawn value could not match it.
+        const MorphFX::RandomizedPatch expected = MorphFX::Randomizer(7u).nextPatch();
+        bool carried = true;
+        for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+            carried = carried && about(sideValue(id, 'a'), expected.a.get(id)) &&
+                      about(sideValue(id, 'b'), expected.b.get(id));
+        }
+        for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
+            carried = carried && about(sideValue(id, 'a'), expected.a.get(id)) &&
+                      about(sideValue(id, 'b'), expected.b.get(id));
+        }
+
+        const MorphFX::GraphTopology drawnA = scrambled.getMorphController().getTopologyA();
+        const bool oneSet = scrambled.getMorphController().getTopologyB() == drawnA &&
+                            MorphFX::validateTopology(drawnA) == MorphFX::GraphError::None;
+        const bool pairKept =
+            about(pairValue(MorphFX::ParameterId::MorphPosition), 0.7f) &&
+            about(pairValue(MorphFX::ParameterId::Ducking), 0.4f) &&
+            about(pairValue(MorphFX::ParameterId::MorphDurationMs), durationBefore);
+        const bool redrawn =
+            !about(sideValue(MorphFX::ParameterId::DelayTimeAMs, 'a'), delayBefore);
+
+        const float seed7Delay = sideValue(MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const float seed7Tone = sideValue(MorphFX::ParameterId::FeedbackToneB, 'b');
+        scrambled.scramble(7u);
+        const bool repeats =
+            about(sideValue(MorphFX::ParameterId::DelayTimeAMs, 'a'), seed7Delay) &&
+            about(sideValue(MorphFX::ParameterId::FeedbackToneB, 'b'), seed7Tone);
+        scrambled.scramble(8u);
+        const bool differs =
+            !about(sideValue(MorphFX::ParameterId::DelayTimeAMs, 'a'), seed7Delay);
+        const MorphFX::GraphTopology lastSet = scrambled.getMorphController().getTopologyA();
+
+        scrambled.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+        scrambled.prepareToPlay(kSampleRate, kBlockSize);
+        juce::AudioBuffer<float> block(2, kBlockSize);
+        juce::MidiBuffer silence;
+        bool allFinite = true;
+        double peak = 0.0;
+        for (int pass = 0; pass < 12; ++pass)
+        {
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                float* const samples = block.getWritePointer(channel);
+                for (int frame = 0; frame < kBlockSize; ++frame)
+                {
+                    const double seconds =
+                        static_cast<double>(pass * kBlockSize + frame) / kSampleRate;
+                    samples[frame] = static_cast<float>(
+                        0.4 * std::sin(juce::MathConstants<double>::twoPi * 220.0 * seconds));
+                }
+            }
+            scrambled.processBlock(block, silence);
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                const float* const samples = block.getReadPointer(channel);
+                for (int frame = 0; frame < kBlockSize; ++frame)
+                {
+                    allFinite = allFinite && std::isfinite(samples[frame]);
+                    peak = std::max(peak, std::abs(static_cast<double>(samples[frame])));
+                }
+            }
+        }
+        const bool audible = allFinite && peak > 1.0e-4;
+
+        juce::MemoryBlock state;
+        scrambled.getStateInformation(state);
+        PluginProcessor reloaded;
+        reloaded.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        const bool stateKept =
+            about(reloaded.getValueTreeState()
+                     .getRawParameterValue(PluginProcessor::programParameterId(
+                         MorphFX::ParameterId::DelayTimeAMs, 'a'))
+                     ->load(),
+                 sideValue(MorphFX::ParameterId::DelayTimeAMs, 'a')) &&
+            reloaded.getMorphController().getTopologyA() == lastSet;
+
+        scrambleWorks = carried && oneSet && pairKept && redrawn && repeats && differs &&
+                        audible && stateKept;
+        std::printf("scramble: seed 7 carried %s, one set %s, pair kept %s, redrawn %s,"
+                    " repeats %s, differs %s, peak %.4f, state %s%s\n",
+                    carried ? "yes" : "no", oneSet ? "yes" : "no",
+                    pairKept ? "yes" : "no", redrawn ? "yes" : "no",
+                    repeats ? "yes" : "no", differs ? "yes" : "no", peak,
+                    stateKept ? "yes" : "no", scrambleWorks ? "" : " MISMATCH");
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
-                " sequencer=%s freeze=%s freezechain=%s\n",
+                " sequencer=%s freeze=%s freezechain=%s scramble=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -3436,7 +3570,7 @@ int main(int argc, char** argv)
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
                 sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
-                freezeChainWorks ? "ok" : "FAILED");
+                freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -3447,7 +3581,7 @@ int main(int argc, char** argv)
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
-            freezeChainWorks)
+            freezeChainWorks && scrambleWorks)
                ? 0
                : 1;
 }
