@@ -136,12 +136,15 @@ private:
     };
 
     /// One labelled chooser bound to the same kind of parameter: the list and the parameter
-    /// share one value, so a selection is saved, automated and morphed like any other.
+    /// share one value, so a selection is saved, automated and morphed like any other. The
+    /// attachment is the plain one rather than the value-tree's combo binding, because a
+    /// choice has to push its undo snapshot before the parameter is written (5.4): the
+    /// value-tree binding writes from a listener the editor cannot get in front of.
     struct Choice
     {
         juce::Label label;
         juce::ComboBox box;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
+        std::unique_ptr<juce::ParameterAttachment> attachment;
     };
 
     /// One labelled division picker: a list of note values bound to a parameter that counts

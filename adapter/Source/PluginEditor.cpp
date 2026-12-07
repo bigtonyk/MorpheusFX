@@ -898,8 +898,24 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
     choice.box.setComponentID(parameterId);
     addAndMakeVisible(choice.box);
 
-    choice.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        m_processor.getValueTreeState(), parameterId, choice.box);
+    if (auto* parameter = m_processor.getValueTreeState().getParameter(parameterId))
+    {
+        // The parameter reaches the list through the attachment; the list reaches the
+        // parameter through the press below, which is also where the undo snapshot goes in
+        // front of the write. One writer, so the pair Undo puts back is the one before the
+        // choice rather than after it.
+        choice.attachment = std::make_unique<juce::ParameterAttachment>(
+            *parameter, [&box = choice.box](float value) {
+                box.setSelectedItemIndex(static_cast<int>(std::lround(value)),
+                                         juce::dontSendNotification);
+            });
+        choice.attachment->sendInitialUpdate();
+        choice.box.onChange = [this, &box = choice.box, parameter] {
+            m_processor.beginUndoEdit();
+            parameter->setValueNotifyingHost(
+                parameter->convertTo0to1(static_cast<float>(box.getSelectedItemIndex())));
+        };
+    }
 }
 
 void PluginEditor::buildModernPage()
@@ -1488,6 +1504,9 @@ void PluginEditor::buildMatrixPage()
                         letter, source, destination,
                         static_cast<int>(std::lround(m_matrixCells[at].getValue())));
                 };
+                // A drag is one edit (5.4), as on a rotary: the routing as it stood is what
+                // Undo puts back.
+                cell.onDragStart = [this] { m_processor.beginUndoEdit(); };
                 m_matrixPage.addAndMakeVisible(cell);
             }
         }

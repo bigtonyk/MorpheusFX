@@ -2420,6 +2420,7 @@ PluginProcessor::PairSnapshot PluginProcessor::snapshotPair() const
     snapshot.b = snapshotEnd('b');
     snapshot.position = m_positionValue->load(std::memory_order_relaxed);
     snapshot.curve = m_curveValue->load(std::memory_order_relaxed);
+    snapshot.curveFamily = m_curveTypeValue->load(std::memory_order_relaxed);
     return snapshot;
 }
 
@@ -2438,6 +2439,7 @@ void PluginProcessor::applyPair(const PairSnapshot& snapshot)
     };
     write(MorphFX::ParameterId::MorphPosition, snapshot.position);
     write(MorphFX::ParameterId::MorphCurve, snapshot.curve);
+    write(MorphFX::ParameterId::MorphCurveType, snapshot.curveFamily);
 }
 
 void PluginProcessor::pushUndo()

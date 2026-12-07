@@ -792,14 +792,16 @@ private:
     void applyEnd(char side, const EndSnapshot& snapshot);
 
     /// A whole pair's program data and the morph axis: what undo and the compare slot put
-    /// back. The timing, the duck, the pattern and the performance switches are settings a
-    /// session keeps rather than edits a hand undoes, so they stay out.
+    /// back. The curve family travels with the curve, because the two shape the axis together.
+    /// The timing, the duck, the pattern and the performance switches are settings a session
+    /// keeps rather than edits a hand undoes, so they stay out.
     struct PairSnapshot
     {
         EndSnapshot a;
         EndSnapshot b;
         float position{0.0f};
         float curve{0.0f};
+        float curveFamily{0.0f};
     };
 
     /// @return the live pair's snapshot, read from the parameters and the two configurations.

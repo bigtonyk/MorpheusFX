@@ -2663,6 +2663,107 @@ int main()
               "undo puts back what a copy replaced");
     }
 
+    // The surfaces that edit program data without a rotary push the same snapshot (5.4): a
+    // routing cell is a drag, and a chooser writes its parameter from a list. Each is pressed
+    // through the control itself, so a control that lost its wiring is what fails - the
+    // snapshot being written by hand would pass whatever the window did.
+    {
+        PluginProcessor fixed;
+        const auto window = std::make_unique<PluginEditor>(fixed);
+        auto* const matrixPage = window->findChildWithID("matrixPageArea");
+        auto* const cell =
+            matrixPage != nullptr
+                ? dynamic_cast<juce::Slider*>(matrixPage->findChildWithID("matrixA_0_2"))
+                : nullptr;
+        auto* const undo = dynamic_cast<juce::TextButton*>(window->findChildWithID("undoEdit"));
+        const auto findBox = [&window](const juce::String& id) {
+            return dynamic_cast<juce::ComboBox*>(window->findChildWithID(id));
+        };
+        auto* const mode = findBox(PluginProcessor::programParameterId(
+            MorphFX::ParameterId::RoutingMode, 'a'));
+        auto* const destination = findBox(PluginProcessor::programParameterId(
+            MorphFX::ParameterId::EnvelopeDestination, 'a'));
+        auto* const family = findBox(
+            PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurveType));
+        check(cell != nullptr && cell->onDragStart != nullptr && undo != nullptr &&
+                  mode != nullptr && destination != nullptr && family != nullptr,
+              "the window offers a routing cell that opens an edit and three choosers");
+
+        // A press reaches the processor through a posted message - a slider's default
+        // notification is the asynchronous one - so the pump is the wait, as it is for the
+        // program box above.
+        juce::MessageManager& messages = *juce::MessageManager::getInstance();
+        const auto pumped = [&messages](auto landed) {
+            for (int attempt = 0; attempt < 100 && !landed(); ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+        };
+
+        if (cell != nullptr && undo != nullptr)
+        {
+            if (cell->onDragStart != nullptr)
+            {
+                cell->onDragStart();
+            }
+            cell->setValue(70.0);
+            pumped([&fixed] { return fixed.getMatrixCell('a', 0, 2) == 70; });
+            check(fixed.getMatrixCell('a', 0, 2) == 70,
+                  "dragging a routing cell writes the routing");
+            undo->onClick();
+            check(fixed.getMatrixCell('a', 0, 2) == 0,
+                  "Undo puts back the routing a cell drag replaced");
+        }
+
+        if (mode != nullptr && undo != nullptr)
+        {
+            const auto modeValue = [&fixed] {
+                return parameterValue(fixed, MorphFX::ParameterId::RoutingMode, 'a');
+            };
+            const float before = modeValue();
+            mode->setSelectedItemIndex(2);
+            pumped([&modeValue] { return sameValue(modeValue(), 2.0f); });
+            check(sameValue(modeValue(), 2.0f), "choosing a routing mode writes the mode");
+            undo->onClick();
+            check(sameValue(modeValue(), before),
+                  "Undo puts back the routing mode a chooser replaced");
+        }
+
+        if (destination != nullptr && undo != nullptr)
+        {
+            const auto destinationValue = [&fixed] {
+                return parameterValue(fixed, MorphFX::ParameterId::EnvelopeDestination, 'a');
+            };
+            const float before = destinationValue();
+            destination->setSelectedItemIndex(3);
+            pumped([&destinationValue] { return sameValue(destinationValue(), 3.0f); });
+            check(sameValue(destinationValue(), 3.0f),
+                  "choosing an envelope destination writes it");
+            undo->onClick();
+            check(sameValue(destinationValue(), before),
+                  "Undo puts back the envelope destination a chooser replaced");
+        }
+
+        if (family != nullptr && undo != nullptr)
+        {
+            const auto familyValue = [&fixed] {
+                return globalValue(fixed, MorphFX::ParameterId::MorphCurveType);
+            };
+            // From the second family rather than the default, so a snapshot that left the
+            // family out would put back the default and be seen; the list has to follow the
+            // parameter before its own selection counts as a change.
+            setGlobal(fixed, MorphFX::ParameterId::MorphCurveType, 1.0f);
+            pumped([&family] { return family->getSelectedItemIndex() == 1; });
+            const float before = familyValue();
+            family->setSelectedItemIndex(0);
+            pumped([&familyValue] { return sameValue(familyValue(), 0.0f); });
+            check(sameValue(familyValue(), 0.0f), "choosing a curve family writes the family");
+            undo->onClick();
+            check(sameValue(familyValue(), before),
+                  "Undo puts back the curve family a chooser replaced");
+        }
+    }
+
     // A/B compare is the same pair data through a slot of its own: the first press stores the
     // pair and leaves it playing, every press after it swaps the two, and a swap is an edit the
     // undo stack can put back.
