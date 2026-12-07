@@ -244,10 +244,20 @@ while the other end keeps playing, so a pair can be heard one side at a time; th
 puts both ends there at once, which is the whole effect off, and the dry input passes through
 untouched. The switches are performance actions rather than patch values, like the freeze
 switches: a preset does not carry them and a morph does not move them, though the project's own
-state keeps what they were set to. An end
-that is off keeps running its delay line, so turning it back on brings back the repeats that
-were playing rather than an empty line. The tap and the room belong to the pair rather than to
-one end, so one end muted leaves them playing and only both ends off takes them away.
+state keeps what they were set to. An end that is off keeps running its delay line, so turning
+it back on brings back the repeats that were playing rather than an empty line. The tap and the
+room belong to the pair rather than to one end, so one end muted leaves them playing and only
+both ends off takes them away.
+
+A switch silences one end's return; it does not solo the other. Position still weighs the two
+ends, so turning one end off at a position between them takes away that end's share of the wet
+and leaves the other at the weight it already had - the total gets quieter by that share, which
+is the switch doing what it says rather than the patch changing. At either end of the travel
+the weight left over is the end that is muted, so Position 0 with A off or Position 1 with B
+off leaves none of either end's return: what is left is the dry, plus the tap and the room if
+the patch uses them. To hear one end at full level on its own, use **Hear A** or **Hear B**
+(with that end switched on): the preview holds that end without touching Position, so the
+other end keeps its share for when the preview lets go.
 
 An end's switch sits on that end's panel, next to the heading that names it, so it is part of
 the surface it belongs to: when the **Matrix**, **Modern** or **Seq** page takes the panels'
