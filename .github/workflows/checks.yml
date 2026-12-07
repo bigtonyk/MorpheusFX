@@ -73,6 +73,7 @@ jobs:
       # run's state, input and render are in the same place every time; it is under build/,
       # which the repository does not carry, so nothing written here is committed.
       - name: Check a Stereo render against the reference
+        id: render
         shell: bash
         run: |
           bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
@@ -88,3 +89,15 @@ jobs:
           msvc=$(grep -m1 '^set(CMAKE_CXX_COMPILER_VERSION' "$meta" | cut -d'"' -f2)
           echo "toolchain: CMake $cmake_version, $compiler_id $msvc"
           "$check" "$bundle" build/render-check
+
+      # A mismatch is one number in the log; the state, the input and the render are what it can
+      # be diffed against, sample by sample. They are kept only when this step fails, so a green
+      # run uploads nothing.
+      - name: Keep the render artefacts when the pin fails
+        if: failure() && steps.render.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-check
+          path: build/render-check
+          if-no-files-found: warn
+          retention-days: 14

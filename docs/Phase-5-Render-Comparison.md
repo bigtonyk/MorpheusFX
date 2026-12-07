@@ -53,7 +53,8 @@ Four things are measured on every run, because the comparison rests on them:
   check run (`.github/workflows/checks.yml`) executes this check on every push, writing to the
   fixed directory `build/render-check`, so the pin cannot go stale unseen. It prints the CMake
   and compiler versions the build used beside the hash, so a mismatch is triaged from the log
-  alone. The file itself is reproducible: today's build writes a byte-identical copy of it.
+  alone, and a failing run keeps that directory as the run's `render-check` artefact - the
+  state, the input and the render - so the samples can be diffed rather than read as a number. The file itself is reproducible: today's build writes a byte-identical copy of it.
 
 That hash is a fingerprint of the toolchain as much as of the sound: a float render depends on
 the compiler, its version and its flags, on contraction and on how the optimiser reassociates
