@@ -102,8 +102,9 @@ The identity a Stereo end claims is measured, not assumed: `RenderCheck` renders
 state and input `docs/Phase-5-Render-Comparison.md` records, and its samples are hashed and
 compared with that document's reference render, written on 2026-12-03 at `f618ff2` - the tree
 before the mode existed. The current build reproduces the file byte for byte, so the routing
-branch costs a Stereo patch not one sample, and `reference=` in `RenderCheck`'s `RESULT` line
-keeps it that way.
+branch costs a Stereo patch not one sample. `reference=` in `RenderCheck`'s `RESULT` line keeps
+it that way, and the routine check run builds and runs that check on every push, into the fixed
+directory `build/render-check`.
 
 Each line is proved by mutation: returning the wet on the channel it arrived on fails the
 exchange, swapping the read instead of the return fails the loop's level, drawing the mode

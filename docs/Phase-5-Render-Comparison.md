@@ -49,8 +49,10 @@ Four things are measured on every run, because the comparison rests on them:
   `0xcf6591b260cd19ed`, the hash of `build/render-check/morphfx-render-vst3.wav` as this
   document recorded it on 2026-12-03 at `f618ff2`. That tree is the one before the routing mode
   existed, so the figure is a *Stereo* end's claim that it leaves every earlier patch alone,
-  made a failing check (`reference=` in the `RESULT` line) rather than a note. The file itself
-  is reproducible: today's build writes a byte-identical copy of it.
+  made a failing check (`reference=` in the `RESULT` line) rather than a note. The routine
+  check run (`.github/workflows/checks.yml`) executes this check on every push, writing to the
+  fixed directory `build/render-check`, so the pin cannot go stale unseen. The file itself is
+  reproducible: today's build writes a byte-identical copy of it.
 
 At this tree:
 

@@ -2,7 +2,8 @@ name: checks
 
 # The checks are the only place several shipped things are measured: the program rows
 # against Programs.txt, the bank's 544 values against BankValues.txt and its audio, the
-# preset documents, and the built VST3 through JUCE's hosting. Each has been red on
+# preset documents, the built VST3 through JUCE's hosting, and the render a Stereo end makes
+# against the one taken before the routing mode existed. Each has been red on
 # master with nothing to catch it - the register check for four commits after the sheet
 # repair - because the only workflow runs on a tag. Every push to master and every pull
 # request now builds and runs them, so the commit that breaks one is the commit that
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   checks:
     runs-on: windows-2022
-    # A cold build of six targets plus the checks; a hung VST3 load would otherwise wait
+    # A cold build of seven targets plus the checks; a hung VST3 load would otherwise wait
     # out the six-hour default.
     timeout-minutes: 60
     steps:
@@ -39,7 +40,7 @@ jobs:
         run: >-
           cmake --build build/adapter --config Debug
           --target MorphFX_VST3 MorphFXHostCheck MorphFXParamCheck
-          MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck
+          MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck MorphFXRenderCheck
 
       - name: Check the register bank
         shell: bash
@@ -66,3 +67,14 @@ jobs:
         run: |
           bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
           "build/adapter/MorphFXParamCheck_artefacts/Debug/MorphFXParamCheck.exe" "$bundle"
+
+      # The reference pin (4.4): the render a Stereo end makes, sample for sample, against the
+      # one taken before the routing mode existed. The output directory is fixed, so a failing
+      # run's state, input and render are in the same place every time; it is under build/,
+      # which the repository does not carry, so nothing written here is committed.
+      - name: Check a Stereo render against the reference
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+          check="build/adapter/MorphFXRenderCheck_artefacts/Debug/MorphFXRenderCheck.exe"
+          "$check" "$bundle" build/render-check
