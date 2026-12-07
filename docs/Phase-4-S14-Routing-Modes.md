@@ -55,11 +55,19 @@ mode that reached into them would be a second routing decision the plan did not 
 
 ## 4. Editor
 
-The Classic page draws the program ids in a six-wide grid, and a stepped id there is drawn as
-a chooser rather than a rotary - `EnvelopeDestination` is the precedent and the shape to copy,
-including the way its count comes from the table. The routing mode takes a cell in the same
-grid. 17 -> 18 is exactly three rows of six, so the page keeps the height it has, and the
-containment check that guards the Modern page's height guards this one the same way.
+The Classic page draws the program ids in a three-wide grid, and a stepped id there is drawn
+as a chooser rather than a rotary - `EnvelopeDestination` is the precedent and the shape to
+copy, including the way its count comes from the table. Seventeen ids already spend six rows:
+fifteen rotaries in the first five, and the sixth holding the two-cell destination chooser and
+the amount. So the routing mode takes a seventh row - a two-cell chooser under the envelope
+pair, because there is no free cell in the row the pair ends.
+
+The window's height is what has to hold rather than the grid's row count. The panels' area is
+746 px at the editor's 620 x 918, and seven rows with their heading and register row come to
+720, so the page grows inside the 26 px the six-row layout left spare and the window keeps its
+size. `ProgramCheck` measures both routing lists against the editor's bounds, which is the
+containment the Modern page's own check is written as: a row added where no height was paid
+for leaves the lists off the page.
 
 There is no Modern-page control: that page draws `kModernParameters`, and a mode is program
 data. The pair's own routing is reached through the two ends' rows, as their delays are.
@@ -74,8 +82,8 @@ energy at the repeat's own delay, so a mode that only reordered the outputs, or 
 once and then stayed swapped, fails.
 
 The representation has its own lines: `ParamCheck` reads three normalised values and the
-choice each names, and `DelayTest` morphs between `Stereo` and `PingPong` at every position
-and requires each to land on one of the two - a mode that blended would show there.
+choice each names, and `DelayTest` morphs each pair of the three modes at 21 positions and
+requires every value to land on one end - a mode that blended would show there.
 
 Each line is proved by mutation: returning the wet on the channel it arrived on fails the
 exchange, swapping the read instead of the return fails the loop's level, drawing the mode

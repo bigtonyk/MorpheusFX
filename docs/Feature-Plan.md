@@ -442,8 +442,9 @@ one-end import leaves the pair's depth alone.
 
 4.3 surfaces the randomizer S8 wrote and nothing called: `PluginProcessor::scramble(seed)`
 draws a patch and writes it through the host parameters, so the draw is visible,
-automatable and saved like a patch a hand dialled in. The draw is the thirty per-end ids
-and the one module set S8 defines, with no routing, and the pair's own controls - the
+automatable and saved like a patch a hand dialled in. The draw is the thirty-one per-end
+ids - the eighteen Classic values and the thirteen Modern ones - and the one module set S8
+defines, with the matrix cleared, and the pair's own controls - the
 position, the curve, the durations, the duck, the pattern, freeze, the preview and the
 tempo - keep their values, because a scramble is a new patch rather than a new
 performance. The seed comes from the processor's counter, so a session's presses walk a
@@ -453,8 +454,8 @@ the **Scramble** press, at no cost to the page's height.
 `DelayTest` proves the pair half: eight drawn pairs are read at 21 positions each and
 every value is inside its range and whole where the table says stepped - the morph
 between two draws is where a value no choice names would show. `HostCheck` proves the
-adapter half: seed 7 writes a pair whose thirty ids carry the seed's draw bit for bit on
-both ends, whose one set validates, whose position and duck did not move, whose render is
+adapter half: seed 7 writes a pair whose thirty-one ids carry the seed's draw bit for bit
+on both ends, whose one set validates, whose position and duck did not move, whose render is
 finite
 and audible, and whose state a reload keeps; the same seed reproduces the patch and the
 next seed differs. `ProgramCheck` presses the page's button and reads the same
@@ -472,7 +473,9 @@ the read: the two lines and the two gains are untouched, so the loop-gain limit 
 describes the graph it was derived for. The tap and the room keep their own placement - a
 mode that reached into them would be a second routing decision the plan did not ask for.
 The Classic page gives the mode a two-cell list under the envelope pair, the shape
-`EnvelopeDestination` established, and the row the pair left free is what pays for it.
+`EnvelopeDestination` established: the grid is three wide, so the seventeenth id already
+fills six rows and the mode takes a seventh, which the panels' spare height pays for at the
+window's own size.
 
 `HostCheck` puts one burst into the left channel of a 100 ms echo with 0.5 of feedback at
 Mix 1 and reads the two channels at each repeat's own delay: Stereo 20.48 then 0 on the

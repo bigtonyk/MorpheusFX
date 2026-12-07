@@ -1153,8 +1153,8 @@ void PluginEditor::resized()
 
         // The routing mode (4.4) takes the row under the envelope pair: a mode is a choice, so
         // it is a list like the destination rather than a dial, and two cells hold
-        // "Ping-pong". The row the pair left free is what pays for it - the panels had room
-        // for one more row at the window's own height.
+        // "Ping-pong". The panels' spare height pays for the row - seven rows, their heading
+        // and the register row come to 720 px of the 746 the page has at the window's size.
         auto routingRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + (lastRow + 1) * kCellHeight,
                                                 panel.getWidth(), kCellHeight);

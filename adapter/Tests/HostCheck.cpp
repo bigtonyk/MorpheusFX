@@ -3429,9 +3429,10 @@ int main(int argc, char** argv)
         }
     }
     // 4.3: a scramble is a patch the host's parameters and state can carry. The draw is
-    // deterministic from a seed, so the check names what it expects - every drawn value
-    // inside its table range, one valid set at both ends, the pair's own controls untouched -
-    // and what a project must keep.
+    // deterministic from a seed, so the check names what it expects - all thirty-one per-end
+    // ids (the eighteen program values and the thirteen Modern ones) carrying the seed's draw
+    // bit for bit, one valid set at both ends, the pair's own controls untouched - and what a
+    // project must keep.
     bool scrambleWorks = false;
     {
         PluginProcessor scrambled;
