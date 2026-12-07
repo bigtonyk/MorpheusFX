@@ -531,7 +531,10 @@ in the title row's left, where a window's on/off belongs. A page takes the panel
 per-end switches go with them while the master stays: the effect's state is the pair's, and the
 title row has no width left for two more switches beside the copies, the tap and the meter. The
 manual says which is which, and `ProgramCheck` puts every page up and holds it to that. A
-host's lane reaches either end's switch on any page, since both are parameters. The master is
+host's lane reaches either end's switch on any page, since both are parameters. The switch
+takes most of an 18 px heading, so `ProgramCheck` also holds the label to the longest text it
+can carry - an end, its position and a provisional slot - and to stopping before the switch
+starts, rather than trusting a layout nobody measured. The master is
 the two switches rather than a third value: it reads as on while either end is live and a press
 puts both where that is not, so there is no state to keep in step.
 

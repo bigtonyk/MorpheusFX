@@ -1379,6 +1379,47 @@ int main()
                   !muteA->getBounds().intersects(effect->getBounds()),
               "each end's mute is a switch on its panel, with the effect's in the title row");
 
+        // The switch takes most of the heading's width, and the heading carries the end's name,
+        // its position and whether its register slot is provisional. Laid out is not the same
+        // as legible: the label has to hold that longest text at its own size, without the
+        // shrink a label applies before it clips, and it must stop before the switch starts.
+        const auto headingFor = [&muteEditor](std::size_t side) {
+            return dynamic_cast<juce::Label*>(muteEditor.findChildWithID(
+                side == 0 ? "panelHeadingA" : "panelHeadingB"));
+        };
+        bool headingsHoldTheirText = true;
+        bool headingsClearTheirSwitches = true;
+        juce::String headingRoom;
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            auto* const heading = headingFor(side);
+            auto* const endSwitch = (side == 0) ? muteA : muteB;
+            if (heading == nullptr || endSwitch == nullptr)
+            {
+                headingsHoldTheirText = false;
+                headingsClearTheirSwitches = false;
+                continue;
+            }
+            const juce::String longest =
+                juce::String(side == 0 ? "A end (position 0)" : "B end (position 1)") +
+                ", provisional";
+            const float needed =
+                juce::GlyphArrangement::getStringWidth(heading->getFont(), longest);
+            headingsHoldTheirText = headingsHoldTheirText &&
+                                    static_cast<float>(heading->getWidth()) >= needed;
+            headingsClearTheirSwitches =
+                headingsClearTheirSwitches &&
+                !heading->getBounds().intersects(endSwitch->getBounds()) &&
+                heading->getRight() <= endSwitch->getX();
+            headingRoom << (side == 0 ? "" : ", ") << (side == 0 ? "A " : "B ")
+                        << heading->getWidth() << " px for " << juce::roundToInt(needed);
+        }
+        std::printf("panel headings: %s%s\n", headingRoom.toRawUTF8(),
+                    (headingsHoldTheirText && headingsClearTheirSwitches) ? "" : " MISMATCH");
+        check(headingsHoldTheirText,
+              "each panel heading is wide enough for its longest text beside the switch");
+        check(headingsClearTheirSwitches, "each heading stops before its end's switch");
+
         const auto value = [&muted](MorphFX::ParameterId id) {
             const auto* raw = muted.getValueTreeState().getRawParameterValue(
                 PluginProcessor::parameterId(id));
