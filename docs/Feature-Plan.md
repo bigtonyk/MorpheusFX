@@ -423,3 +423,11 @@ against 0.020142, and the same pair at Mix 0 is identical with and without the d
 fails the first line; one that ducks the dry as well fails the third at 0.046075, with the
 wet's two lines still passing. The host's list grows to 82 ids, pinned in
 `ParameterIds.txt`.
+
+The knob a player reaches it by is on the Modern page, and the page had no row to spare: the
+module chooser already ran 90 px past its edge, so the slice reclaims one. The two ends'
+filter-type choosers share a row again - the rows each held alone were half empty - and the
+duck takes that row's right-hand cell at the width of a Modern rotary. `ProgramCheck` moves
+the knob and reads the host parameter back, then measures the chooser against the page's
+content box: the pair figure ends 12 px above it. A row added without one being reclaimed
+leaves every chooser control collapsed at the page's edge, and that line fails.

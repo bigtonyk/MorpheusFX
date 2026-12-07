@@ -1239,6 +1239,62 @@ int main()
                   typeChooser->getItemText(2) == "Band-pass",
               "the filter type is a three-name chooser on both ends");
 
+        // 4.2's duck is a pair control, so the page that carries the Modern ids is where a
+        // standalone user reaches it. It is one knob, bound like every other control: a move
+        // writes the host parameter, and the value it shows is the parameter's.
+        const juce::String duckId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::Ducking);
+        auto* const duckKnob = dynamic_cast<juce::Slider*>(findOnModernPage(editor, duckId));
+        check(duckKnob != nullptr, "the Modern page has the pair-wide Ducking knob");
+        if (duckKnob != nullptr)
+        {
+            duckKnob->setValue(1.0, juce::sendNotificationSync);
+        }
+        check(sameValue(globalValue(processor, MorphFX::ParameterId::Ducking), 1.0f),
+              "the Ducking knob writes the host parameter");
+        setGlobal(processor, MorphFX::ParameterId::Ducking, 0.0f);
+        check(duckKnob != nullptr &&
+                  sameValue(static_cast<float>(duckKnob->getValue()), 0.0f),
+              "the Ducking knob shows the parameter's value");
+
+        // The knob is new room, not a taller page. The module chooser is the page's last
+        // block, so every toggle, both figures and the pair's must sit inside the page's
+        // content box with a height of their own: a row added without one being reclaimed
+        // leaves them collapsed to nothing under the page's edge, where a lookup still
+        // finds the control but a player cannot. The spare below the pair figure is printed
+        // because it is the room the page has for one more control.
+        const juce::Rectangle<int> content =
+            modernPage != nullptr ? modernPage->getLocalBounds().reduced(8)
+                                  : juce::Rectangle<int>();
+        const auto drawn = [&content](juce::Component* component) {
+            return component != nullptr && component->getHeight() > 0 &&
+                   content.contains(component->getBounds());
+        };
+        bool chooserOnPage = modernPage != nullptr && drawn(duckKnob);
+        for (const char* side : {"A", "B"})
+        {
+            for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+            {
+                const juce::String id = juce::String("module") + side + "_" +
+                                        MorphFX::moduleName(
+                                            static_cast<MorphFX::ModuleType>(i));
+                chooserOnPage =
+                    chooserOnPage &&
+                    drawn(dynamic_cast<juce::ToggleButton*>(findOnModernPage(editor, id)));
+            }
+            chooserOnPage = chooserOnPage &&
+                            drawn(dynamic_cast<juce::Label*>(findOnModernPage(
+                                editor, juce::String("moduleFigure") + side)));
+        }
+        auto* const pair =
+            dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigurePair"));
+        chooserOnPage = chooserOnPage && drawn(pair);
+        const int spare = pair != nullptr ? content.getBottom() - pair->getBottom() : 0;
+        std::printf("modern page: %d px below the pair figure, content %d px tall\n", spare,
+                    modernPage != nullptr ? modernPage->getHeight() - 16 : 0);
+        check(chooserOnPage,
+              "the module chooser and the Ducking knob stay inside the Modern page");
+
         // The separation is the lists, not the layout: a Modern id must never also be a
         // Classic program parameter, or it would appear in the panel, a program row, a
         // register slot and the preset document as well as its own strip.

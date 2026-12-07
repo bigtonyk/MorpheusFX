@@ -223,9 +223,9 @@ private:
     /// @brief Lay the routing page out in the space the two Classic panels would use.
     void placeMatrixPage(juce::Rectangle<int> area);
 
-    /// @brief Lay the Modern page out in the same space: its heading, then each end's rotaries
-    ///        and filter-type chooser. Laid out whether or not it is showing, so a check can
-    ///        measure a page the panels are currently hiding.
+    /// @brief Lay the Modern page out in the same space: its heading, then each end's rotaries,
+    ///        then one row holding both filter-type choosers and the pair-wide duck. Laid out
+    ///        whether or not it is showing, so a check can measure a page the panels hide.
     void placeModernPage(juce::Rectangle<int> area);
 
     /// @brief Build the sequencer page (3.3): the switch that runs the pattern, the length of
@@ -376,6 +376,9 @@ private:
     /// The filter-type choosers, A then B. No brace initialiser: juce::ComboBox's constructor
     /// is explicit.
     std::array<Choice, 2> m_filterTypes;
+    /// The pair-wide duck (4.2): one wet return to lower, so one knob rather than one per end.
+    /// It shares the filter types' row, which is what keeps the module chooser on the page.
+    Control m_ducking;
 
     /// The set chooser: eight toggles per end in ModuleType order, each end's figure, and the
     /// pair's. The toggles are the one control on the page that writes program data.

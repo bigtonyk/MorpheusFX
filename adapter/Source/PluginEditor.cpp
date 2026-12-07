@@ -383,7 +383,8 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // 918 is the tallest of the three surfaces and they share it: a page replaces the two
     // panels rather than sitting under them, so the rows the matrix grid once pushed the
     // window down by are spent inside it. At this height the panels still fit their six rows,
-    // and the matrix grid and the Modern page have room to spare.
+    // the matrix grid has room to spare, and the Modern page's pair figure ends 12 px above
+    // its content box - ProgramCheck measures that.
     setSize(620, 918);
 }
 
@@ -764,6 +765,13 @@ void PluginEditor::buildModernPage()
         adopt(m_filterTypes[side].label);
         adopt(m_filterTypes[side].box);
     }
+
+    // 4.2's duck is one knob rather than one per end: there is one wet return to lower.
+    // It shares the filter types' row, so the page keeps the height the chooser below needs.
+    prepareControl(m_ducking, PluginProcessor::parameterId(MorphFX::ParameterId::Ducking),
+                   PluginProcessor::parameterName(MorphFX::ParameterId::Ducking));
+    adopt(m_ducking.label);
+    adopt(m_ducking.slider);
 
     buildModuleChooser();
 }
@@ -1336,8 +1344,9 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
 
     // The page's own heading, then one block per end. Six rotaries a row so the cells match the
     // width the strip had when the labels were measured against it, two rows of them per end
-    // because a row of twelve is too narrow, and the end's filter-type chooser on a row of its
-    // own.
+    // because a row of twelve is too narrow. The last row holds both ends' filter-type
+    // choosers and the pair-wide duck: sharing the row the choosers used to take one each is
+    // what keeps the module chooser inside the page.
     m_modernHeading.setBounds(page.removeFromTop(kPanelHeading));
     page.removeFromTop(kRowGap);
 
@@ -1365,15 +1374,19 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
             }
         }
 
-        auto typeRow = page.removeFromTop(kCellHeight);
-        page.removeFromTop(kRowGap);
-        // A list keeps the width it had when A's and B's shared a row, centred in this end's
-        // block: placeChoice sizes the box to the cell it is given, so the raw row would draw
-        // a dropdown the width of the page.
-        placeChoice(m_filterTypes[side],
-                    typeRow.withSizeKeepingCentre(typeRow.getWidth() / 2,
-                                                  typeRow.getHeight()));
     }
+
+    // The two ends share the filter types' row again, and the duck takes the row's right-hand
+    // cell: one row where there were two is what pays for the knob. Each list keeps half of
+    // what is left, because placeChoice sizes the box to the cell it is given, and the knob
+    // gets a Modern cell's width, the width every other rotary on the page has.
+    auto lastRow = page.removeFromTop(kCellHeight);
+    page.removeFromTop(kRowGap);
+    const juce::Rectangle<int> duckCell = lastRow.removeFromRight(lastRow.getWidth() / 6);
+    const int typeWidth = lastRow.getWidth() / 2;
+    placeChoice(m_filterTypes[0], lastRow.removeFromLeft(typeWidth));
+    placeChoice(m_filterTypes[1], lastRow);
+    placeControl(m_ducking, duckCell);
 
     placeModuleChooser(page);
 }

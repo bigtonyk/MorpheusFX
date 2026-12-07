@@ -204,8 +204,9 @@ duck has that follower's own times: it opens in about a hundredth of a second an
 roughly a third of a second after the last sound. The echo lines keep the audio they were fed
 while the wet is down, so letting go brings the repeats back at the level they would have had,
 not at a hole the duck left. Ducking is a pair control, not one end's value - there is one wet
-return to lower - and a morph does not move it. A host project saves it; a preset does not carry
-it, like Freeze.
+return to lower - and a morph does not move it. The knob is on the **Modern** page, at the right
+end of the row that holds each end's **Filter Type** chooser. A host project saves it; a preset
+does not carry it, like Freeze.
 
 ## Presets
 
@@ -258,6 +259,9 @@ Thirteen further controls per end. The modules they belong to can be left out of
 | Reverb Level | 0 to 1 | Amount of reverb. |
 | Pitch | -12 to 12 semitones | Transposition applied to the echoes. |
 | Pitch Level | 0 to 1 | How much of the shifted signal is heard; 0 bypasses it. |
+
+After the two ends' rows, one row holds A's and B's **Filter Type** choosers and the pair-wide
+**Ducking** knob, the pair control described under Ducking above.
 
 Under the controls, a line names the end the chooser applies to, then the **module chooser**:
 one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
