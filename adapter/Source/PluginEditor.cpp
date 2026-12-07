@@ -387,6 +387,22 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     addAndMakeVisible(m_presetName);
     refreshPresetBrowser();
 
+    // Undo and A/B compare (5.4), at the strip's right end: an edit is a gesture or a press,
+    // and the comparison is the pair the previous press stored. The compare button latches so
+    // the side that is sounding is visible at a glance.
+    m_undo.setComponentID("undoEdit");
+    m_undo.setTooltip("Put the pair back as it was before the last edit");
+    m_undo.onClick = [this] { undoEdit(); };
+    addAndMakeVisible(m_undo);
+    m_compareSlot.setComponentID("comparePair");
+    m_compareSlot.setTooltip(
+        "Hear the pair against the one it replaced; press again to swap back");
+    m_compareSlot.setClickingTogglesState(true);
+    m_compareSlot.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3a3a55));
+    m_compareSlot.onClick = [this] { compareWithSlot(); };
+    addAndMakeVisible(m_compareSlot);
+    refreshEditButtons();
+
     // Copying one end onto the other: a second end starts from a setting rather than from
     // Init. The morph controls belong to the pair, so a copy leaves Position and the timing.
     m_copyAToB.setComponentID("copyAToB");
@@ -602,28 +618,11 @@ void PluginEditor::refreshPresetBrowser(int step)
 {
     const std::vector<PluginProcessor::PresetEntry> entries =
         PluginProcessor::listPresetsIn(PluginProcessor::presetFolder());
-    const int count = static_cast<int>(entries.size());
-
-    int at = -1;
-    for (std::size_t i = 0; i < entries.size(); ++i)
-    {
-        if (entries[i].file == m_browsedPreset)
-        {
-            at = static_cast<int>(i);
-        }
-    }
-
-    if (count == 0)
-    {
-        m_browsedPreset = juce::File();
-    }
-    else
-    {
-        // A step wraps, so the folder's ends are as reachable as its middle, and the first
-        // press with nothing chosen starts at the first row going on and the last going back.
-        at = at < 0 ? (step < 0 ? count - 1 : 0) : ((at + step) % count + count) % count;
-        m_browsedPreset = entries[static_cast<std::size_t>(at)].file;
-    }
+    // The step itself is the processor's (5.3): a pure walk of the listing, so PresetCheck can
+    // measure the first press, both directions, both wraps and a file that has gone.
+    const int at = PluginProcessor::stepPresetEntry(entries, m_browsedPreset, step);
+    m_browsedPreset =
+        at < 0 ? juce::File() : entries[static_cast<std::size_t>(at)].file;
 
     const bool any = m_browsedPreset != juce::File();
     const juce::String folder = PluginProcessor::presetFolder().getFullPathName();
@@ -642,6 +641,29 @@ void PluginEditor::openBrowsedPreset()
     {
         importPresetFile(m_browsedPreset);
     }
+}
+
+void PluginEditor::undoEdit()
+{
+    if (m_processor.undo())
+    {
+        refreshProgramSurfaces();
+    }
+    refreshEditButtons();
+}
+
+void PluginEditor::compareWithSlot()
+{
+    m_processor.comparePair();
+    refreshProgramSurfaces();
+    refreshEditButtons();
+}
+
+void PluginEditor::refreshEditButtons()
+{
+    // Nothing to put back until an edit is pushed; the compare button is always live, because
+    // its first press is what stores the pair it compares against.
+    m_undo.setEnabled(m_processor.canUndo());
 }
 
 void PluginEditor::copyEnd(char from, char to)
@@ -761,6 +783,8 @@ void PluginEditor::timerCallback()
         m_programChoice.setSelectedItemIndex(program, juce::dontSendNotification);
     }
 
+    refreshEditButtons();
+
     // Each end's register box follows the processor the same way, for the same reason: a
     // factory program clears the pairing and a restored state brings one back, while a pick
     // of the box's own is already recorded by its handler before this runs.
@@ -840,6 +864,10 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     // without reaching into the editor's members.
     control.slider.setComponentID(parameterId);
     addAndMakeVisible(control.slider);
+
+    // A drag is one edit (5.4): the pair before it is what Undo puts back. A host's automation
+    // opens no gesture here, and the processor's own edits push their own snapshot.
+    control.slider.onDragStart = [this] { m_processor.beginUndoEdit(); };
 
     control.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         m_processor.getValueTreeState(), parameterId, control.slider);
@@ -1236,6 +1264,14 @@ void PluginEditor::resized()
                                    .withSizeKeepingCentre(kPresetStepWidth,
                                                           kRegisterStoreHeight));
     presetRow.removeFromLeft(kRegisterGap);
+    // The two edit buttons take the right end (5.4): undo is about what was just done, and
+    // A/B about hearing it against what it replaced, so both belong beside the recall row.
+    m_compareSlot.setBounds(presetRow.removeFromRight(kButtonWidth)
+                                .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+    presetRow.removeFromRight(kRegisterGap);
+    m_undo.setBounds(presetRow.removeFromRight(kButtonWidth)
+                         .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+    presetRow.removeFromRight(kRegisterGap);
     m_presetNext.setBounds(presetRow.removeFromRight(kPresetStepWidth)
                                .withSizeKeepingCentre(kPresetStepWidth,
                                                       kRegisterStoreHeight));

@@ -1766,6 +1766,26 @@ int main()
         }
         check(rowsAreFiles, "every row names the file the browser opens");
 
+        // The step the arrows take (5.3), now the processor's own: the first press from
+        // nothing, both directions, and the wrap at either end. A file the folder no longer
+        // holds is no row, so the walk starts at the end the press points from.
+        const juce::File none;
+        check(PluginProcessor::stepPresetEntry({}, none, 1) == -1,
+              "an empty folder has no row to step to");
+        check(PluginProcessor::stepPresetEntry(entries, none, 1) == 0 &&
+                  PluginProcessor::stepPresetEntry(entries, none, -1) == 2,
+              "the first press opens the first preset going on and the last going back");
+        check(PluginProcessor::stepPresetEntry(entries, entries[1].file, 1) == 2 &&
+                  PluginProcessor::stepPresetEntry(entries, entries[1].file, -1) == 0,
+              "the arrows walk the listing one row at a time");
+        check(PluginProcessor::stepPresetEntry(entries, entries[2].file, 1) == 0 &&
+                  PluginProcessor::stepPresetEntry(entries, entries[0].file, -1) == 2,
+              "a step past either end wraps to the other");
+        const juce::File gone = folder.getChildFile("Gone.mfxp");
+        check(PluginProcessor::stepPresetEntry(entries, gone, 1) == 0 &&
+                  PluginProcessor::stepPresetEntry(entries, gone, -1) == 2,
+              "a preset that disappeared starts the walk at the end the press points from");
+
         check(PluginProcessor::listPresetsIn(folder.getChildFile("absent")).empty(),
               "a folder that is not there lists no presets, rather than failing");
 

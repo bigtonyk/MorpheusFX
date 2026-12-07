@@ -301,12 +301,29 @@ the source download, in `docs/Preset-Schema.md`.
 Under the program row is the **preset browser**: the presets in `MorpheusFX Presets` in your
 documents folder, with the current preset's name between two arrows. The arrows step through
 the folder and wrap at either end, and pressing the name loads what it shows, so recalling a
-preset in a session is one press rather than a dialog. A file the plugin cannot read is not
+preset in a session is one press rather than a dialog. **Undo** and **A/B** sit at the
+strip's right end. A file the plugin cannot read is not
 listed, and a one-end preset asks which end to write it to when it is loaded, as Import does.
 **Export** starts in that folder, so a preset written with its default name becomes a row;
 a preset saved anywhere else still opens with **Import**.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.
+
+## Undo and A/B compare
+
+**Undo** puts the pair back as it was before the last edit: both ends' values, their routing
+and their module sets, and Position and Curve with them. One turn of a rotary is one edit, and
+a copy, a swap, a capture, an import, a scramble and an A/B swap are each one edit, so a press
+after any of them puts the pair back; a second press steps further back, sixteen edits deep. A
+value a host wrote through automation is not an edit the plugin saw the start of, so Undo does
+not put that back - move the control in the window, or reload the project. Loading a project
+clears the history.
+
+**A/B** compares an edit with the pair it replaced. The first press stores the pair and leaves
+it playing; play on and edit, and the next press swaps the two, so the sound you had is back
+and the one you made is in the slot. Press again to return to the edit. The slot belongs to
+the instance rather than to the project or a preset, and a swap can be undone like any other
+edit.
 
 ## Matrix page
 

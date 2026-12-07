@@ -2615,6 +2615,132 @@ int main()
         }
     }
 
+    // 5.4 undo. An undo is the pair before an edit: the editor pushes one when a rotary's drag
+    // starts, which is the burst of moves a hand makes, and the processor pushes one before
+    // each edit it performs. A press puts the last one back and steps further back on the next.
+    {
+        PluginProcessor edited;
+        setSide(edited, MorphFX::ParameterId::DelayTimeAMs, 'a', 120.0f);
+        setSide(edited, MorphFX::ParameterId::FeedbackA, 'a', 0.20f);
+        setSide(edited, MorphFX::ParameterId::DelayTimeBMs, 'b', 400.0f);
+        check(!edited.canUndo(), "a pair that was never edited has nothing to undo");
+
+        edited.beginUndoEdit();
+        setSide(edited, MorphFX::ParameterId::DelayTimeAMs, 'a', 300.0f);
+        edited.beginUndoEdit();
+        setSide(edited, MorphFX::ParameterId::DelayTimeAMs, 'a', 450.0f);
+        setGlobal(edited, MorphFX::ParameterId::MorphPosition, 0.8f);
+
+        check(edited.undo() &&
+                  sameValue(parameterValue(edited, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            300.0f),
+              "undo puts back the value the edit replaced");
+        check(sameValue(globalValue(edited, MorphFX::ParameterId::MorphPosition), 0.0f),
+              "and the morph axis the snapshot held");
+        check(edited.undo() &&
+                  sameValue(parameterValue(edited, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            120.0f) &&
+                  sameValue(parameterValue(edited, MorphFX::ParameterId::FeedbackA, 'a'),
+                            0.20f),
+              "a second undo steps further back, the whole end with it");
+        check(!edited.canUndo(), "and the stack is empty after it");
+        const float standing = parameterValue(edited, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        check(!edited.undo() &&
+                  sameValue(parameterValue(edited, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            standing),
+              "an undo with nothing waiting changes nothing");
+
+        // An edit the processor performs is on the same stack: a copy puts back what it
+        // replaced, so a press after a copy is not a special case.
+        setSide(edited, MorphFX::ParameterId::DelayTimeBMs, 'b', 111.0f);
+        edited.copyEnd('a', 'b');
+        check(sameValue(parameterValue(edited, MorphFX::ParameterId::DelayTimeAMs, 'b'),
+                        120.0f),
+              "a copy writes the source end onto the other");
+        check(edited.undo() &&
+                  sameValue(parameterValue(edited, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                            111.0f),
+              "undo puts back what a copy replaced");
+    }
+
+    // A/B compare is the same pair data through a slot of its own: the first press stores the
+    // pair and leaves it playing, every press after it swaps the two, and a swap is an edit the
+    // undo stack can put back.
+    {
+        PluginProcessor compared;
+        setSide(compared, MorphFX::ParameterId::DelayTimeAMs, 'a', 120.0f);
+        setSide(compared, MorphFX::ParameterId::DelayTimeBMs, 'b', 400.0f);
+        compared.setMatrixCell('a', 0, 2, 45);
+        check(!compared.hasComparePair(), "no compare slot before the first press");
+
+        compared.comparePair();
+        check(compared.hasComparePair() &&
+                  sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            120.0f),
+              "the first A/B press stores the pair and leaves it playing");
+
+        setSide(compared, MorphFX::ParameterId::DelayTimeAMs, 'a', 260.0f);
+        compared.setMatrixCell('a', 0, 2, -20);
+        compared.comparePair();
+        check(sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        120.0f) &&
+                  compared.getMatrixCell('a', 0, 2) == 45,
+              "the next press puts the stored pair back, routing included");
+
+        compared.comparePair();
+        check(sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        260.0f) &&
+                  compared.getMatrixCell('a', 0, 2) == -20,
+              "and the press after it returns to the edit");
+
+        check(compared.undo() &&
+                  sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            120.0f),
+              "a swap is an edit, so undo puts the pair it replaced back");
+    }
+
+    // The strip's pieces (5.3's arrows and name, 5.4's Undo and A/B) are placed by arithmetic,
+    // so a window that lost width would let them overlap or leave the name at nothing. A fresh
+    // instance, because an editor on the main one would start with that pair's history.
+    {
+        PluginProcessor fresh;
+        const auto editor = std::make_unique<PluginEditor>(fresh);
+        auto* const undo =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("undoEdit"));
+        auto* const compare =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("comparePair"));
+        auto* const name =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("presetName"));
+        auto* const previous =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("presetPrevious"));
+        auto* const next =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("presetNext"));
+
+        juce::Component* const pieces[] = {undo, previous, name, next, compare};
+        bool laidOut = undo != nullptr && compare != nullptr && name != nullptr &&
+                       previous != nullptr && next != nullptr;
+        bool inside = laidOut;
+        bool touching = false;
+        for (std::size_t i = 0; i < 5; ++i)
+        {
+            inside = inside && pieces[i]->getWidth() > 20 &&
+                     editor->getLocalBounds().contains(pieces[i]->getBounds());
+            for (std::size_t j = i + 1; j < 5; ++j)
+            {
+                touching = touching ||
+                           pieces[i]->getBounds().intersects(pieces[j]->getBounds());
+            }
+        }
+        std::printf("preset strip: name %d px, undo %d px, compare %d px\n",
+                    name != nullptr ? name->getWidth() : 0,
+                    undo != nullptr ? undo->getWidth() : 0,
+                    compare != nullptr ? compare->getWidth() : 0);
+        check(laidOut && inside && !touching,
+              "the arrows, the name, Undo and A/B share the strip without touching");
+        check(undo != nullptr && !undo->isEnabled(),
+              "Undo starts with nothing to put back");
+    }
+
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),

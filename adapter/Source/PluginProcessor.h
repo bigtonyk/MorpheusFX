@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "CoreEngine.h"
@@ -526,6 +527,14 @@ public:
     /// measure the listing without a window - a hosted binary gives that check its own.
     static std::vector<PresetEntry> listPresetsIn(const juce::File& folder);
 
+    /// @brief The row a browser shows after a step (5.3): `step` rows from the row holding
+    ///        `current`, wrapping at either end, or -1 when the folder is empty. A file the
+    ///        folder no longer holds has no row, so it reads as no current: a step forward
+    ///        opens the first row and a step back the last. Pure, so a console check can walk
+    ///        a folder without a window.
+    static int stepPresetEntry(const std::vector<PresetEntry>& entries,
+                               const juce::File& current, int step);
+
     /// @brief Write the user bank to a file: all thirty-two slots under their own document and
     ///        version (`docs/Bank-Schema.md`), rather than the project state's element, so a
     ///        library can travel to another instance on its own. A bank is the slots: the
@@ -668,6 +677,32 @@ public:
     /// @return false and fills `refusal` with the reason when the pair was not captured
     bool captureBlend(juce::String& refusal);
 
+    /// @brief Put the pair on the undo stack (5.4): the editor calls it when a rotary's drag
+    ///        starts, which is the burst of moves a hand makes, and the processor calls it
+    ///        before each edit it performs. Message thread only, like the edits themselves.
+    void beginUndoEdit();
+
+    /// @return whether an edit is waiting to be undone.
+    bool canUndo() const;
+
+    /// @brief Put the pair back as it was before the last edit and drop that edit from the
+    ///        stack. Nothing is pushed, so an undo is not itself an edit and the next press
+    ///        steps further back. A pair put back is a copy rather than a bank selection, so
+    ///        both ends lose the register pairing they named, as a copy leaves them.
+    /// @return false when nothing is waiting; the pair is unchanged then.
+    bool undo();
+
+    /// @brief A/B compare (5.4): swap the live pair with the one the compare slot holds, so an
+    ///        edit can be heard against the pair it replaced. The first press stores the live
+    ///        pair and leaves it playing, because there is nothing to swap with yet; every
+    ///        press after it swaps the two, so two of them return to where they started. The
+    ///        slot is not the bank, a program row or project state: it lives as long as the
+    ///        instance, and a swap is pushed onto the undo stack.
+    void comparePair();
+
+    /// @return whether the compare slot holds a pair.
+    bool hasComparePair() const;
+
     /// @brief The end `ParameterId::Preview` names: 'a', 'b', or 0 for the pair.
     ///
     /// A preview is an audition rather than a setting the processor keeps: the value lives in
@@ -755,6 +790,27 @@ private:
     ///        routing and the module set through the processor's paths, one host notification
     ///        for both, and the end no longer paired to a register or an imported pair.
     void applyEnd(char side, const EndSnapshot& snapshot);
+
+    /// A whole pair's program data and the morph axis: what undo and the compare slot put
+    /// back. The timing, the duck, the pattern and the performance switches are settings a
+    /// session keeps rather than edits a hand undoes, so they stay out.
+    struct PairSnapshot
+    {
+        EndSnapshot a;
+        EndSnapshot b;
+        float position{0.0f};
+        float curve{0.0f};
+    };
+
+    /// @return the live pair's snapshot, read from the parameters and the two configurations.
+    PairSnapshot snapshotPair() const;
+
+    /// @brief Write a snapshot into both ends and the axis. Both ends go through applyEnd, so
+    ///        the routing and the module set travel with the values.
+    void applyPair(const PairSnapshot& snapshot);
+
+    /// @brief Put the live pair on the undo stack, dropping the oldest entry past kUndoDepth.
+    void pushUndo();
 
     /// 0 for 'a', 1 for 'b', -1 for anything else.
     static int sideIndex(char side);
@@ -910,6 +966,14 @@ private:
     /// longer describes it, so both the write of the delays and the state's record of this
     /// flag are needed. Plain bools: written from the message thread, like the bank.
     std::array<bool, 2> m_importedEnd{};
+
+    /// How many edits an undo can reach: the last few moves of a session rather than its whole
+    /// history, so a long session cannot grow without bound.
+    static constexpr std::size_t kUndoDepth = 16;
+    /// The edits an undo puts back, oldest first.
+    std::vector<PairSnapshot> m_undoStack;
+    /// The pair A/B compare holds, or empty before the first press.
+    std::optional<PairSnapshot> m_comparePair;
     /// The seed of the last scramble and the one the next press takes (4.3): a counter,
     /// so a session's sequence is reproducible and a bad draw can be reported as a seed.
     std::uint32_t m_scrambleCounter{0};

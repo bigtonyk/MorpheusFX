@@ -79,6 +79,17 @@ private:
     /// @brief Load the preset the browser shows.
     void openBrowsedPreset();
 
+    /// @brief Put the pair back as it was before the last edit (5.4), then redraw the surfaces
+    ///        an edit can change outside the parameters.
+    void undoEdit();
+
+    /// @brief Swap the live pair with the compare slot, then redraw those surfaces.
+    void compareWithSlot();
+
+    /// @brief Put the two edit buttons in step with the processor: nothing to undo until an
+    ///        edit is pushed, and the compare button lights while it holds a pair.
+    void refreshEditButtons();
+
     /// @brief Copy one end's whole setting onto the other, then redraw the surfaces that are
     ///        drawn from program data rather than from a parameter.
     void copyEnd(char from, char to);
@@ -351,6 +362,10 @@ private:
     /// The document the browser shows. A file rather than an index, because the listing is
     /// read again on every press and an index would follow a file exported in between.
     juce::File m_browsedPreset;
+    /// Undo and A/B compare (5.4), at the strip's right end: that row is where a recall and
+    /// an edit are reached, and it is the only row with width left.
+    juce::TextButton m_undo{"Undo"};
+    juce::TextButton m_compareSlot{"A/B"};
     /// The shortest way to a second end: the whole setting, routing and module set included.
     juce::TextButton m_copyAToB{"A to B"};
     juce::TextButton m_copyBToA{"B to A"};

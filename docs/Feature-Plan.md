@@ -612,14 +612,50 @@ where it goes. The listing is a processor method rather than a window call for 1
 hosted binary gives a console check its own window, so `PresetCheck` reads the rows with no
 window at all. The window puts the strip under the program row, which has no width left at
 620 px: two 30 px arrows with the name between them, and pressing the name loads it. A step
-reads the folder again and wraps, so a preset exported since the last press is a row and the
-folder's ends are as reachable as its middle; Export starts in the folder now and shows the
-file it wrote. The window grows one row (918 to 942 px) rather than shrinking the panels, so
-every surface below the strip keeps the height its own check measures.
+reads the folder again and asks `stepPresetEntry()` which row it lands on - a pure walk of the
+listing, so the arrows' behaviour is measured rather than only watched - and Export starts in
+the folder now and shows the file it wrote. The window grows one row (918 to 942 px) rather
+than shrinking the panels, so every surface below the strip keeps the height its own check
+measures.
 
 `PresetCheck` writes one pair and one document of each end into a temporary folder, with a
 valid document under another extension, a file that is not a document, and a document one
 folder deeper, and requires exactly those three presets in that order with their scopes and
 their files; a folder that is not there lists nothing. Listing every file fails the names
 line, dropping the reader fails on the broken document, dropping the sort fails the order,
-and reporting every row as a pair fails the scope line.
+and reporting every row as a pair fails the scope line. The walk is measured too: an empty
+folder has no row, the first press opens the first preset going on and the last going back,
+the arrows move one row at a time, a step past either end wraps, and a file the folder no
+longer holds starts the walk at the end the press points from. Returning the un-wrapped index
+fails the wrap line, and treating a missing file as the first row fails the back and
+disappeared lines.
+
+5.4 is undo and A/B compare (#8), both of them the pair's program data and its axis rather
+than the whole surface: a `PairSnapshot` is both ends' values, routing and module sets plus
+Position and Curve, because those are what a hand changes while shaping a sound. The timing,
+the duck, the sequencer pattern and the performance switches are settings a session keeps,
+and a performance gesture is not an edit. `beginUndoEdit()` pushes one, and the processor
+pushes one itself before every edit it performs - a copy, a swap, a capture, an import, a
+scramble and a compare swap - so a press after any of them puts the pair back. The editor
+calls it from each rotary's `onDragStart`, which is the burst of moves a hand actually makes;
+a host's automation opens no gesture, so it is not undoable, and the guide states that rather
+than the check pretending otherwise. The stack holds sixteen edits, oldest dropped, and
+`undo()` pops one and applies it through `applyEnd`, so routing and module sets travel with
+the values and the host is told; it pushes nothing itself, so the next press steps further
+back rather than toggling. A loaded project clears the stack and the compare slot, because a
+restore is a new starting point rather than an edit.
+
+A/B compare is a slot beside it: the first press stores the live pair and leaves it playing,
+and every press after it swaps the two, so two presses of the same button return to where they
+started. The slot is not the bank, a program row or project state - it lives as long as the
+instance - and a swap is pushed like any other edit, so Undo recovers the pair a compare
+replaced. Both buttons sit at the preset strip's right end, the one row with width left, and
+`ProgramCheck` holds them there: the five pieces are inside the window, none touches another,
+and the name keeps 424 px between the arrows. `ProgramCheck` also measures the behaviour - a
+hand gesture's two moves undo one at a time and the axis comes back with the second, an undo
+with nothing waiting changes nothing, a copy's replaced end comes back, the first A/B press
+stores without changing the sound, the next press restores the stored pair's routing cell,
+the press after it returns to the edit, and the swap it made is undone like any other.
+Dropping `applyPair` from `undo()` fails the value and the axis lines, dropping the store from
+the first compare press fails the store and the swap, and dropping the swap's `applyPair`
+fails the restored pair.

@@ -2226,12 +2226,16 @@ bool PluginProcessor::copyEnd(char from, char to)
         return false;
     }
 
+    // The copy is an edit: the pair before it is what undo puts back.
+    pushUndo();
     applyEnd(to, snapshotEnd(from));
     return true;
 }
 
 void PluginProcessor::swapEnds()
 {
+    pushUndo();
+
     // Both ends are read before either is written: a copy in each direction through one
     // snapshot, so the second write cannot read what the first already replaced.
     const EndSnapshot a = snapshotEnd('a');
@@ -2306,6 +2310,8 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
     // delay paths weighted by Position, so an end alone plays one path. Handing the same values
     // to both ends leaves that crossfade exactly as it was, which is what makes the pair go on
     // playing the blend instead of a copy of one of its sides.
+    // The pair before the capture is what undo puts back.
+    pushUndo();
     applyEnd('a', captured);
     applyEnd('b', captured);
     return true;
@@ -2405,6 +2411,88 @@ void PluginProcessor::applyEnd(char side, const EndSnapshot& snapshot)
 
     m_registerForSide[static_cast<std::size_t>(which)].store(-1, std::memory_order_relaxed);
     m_importedEnd[static_cast<std::size_t>(which)] = false;
+}
+
+PluginProcessor::PairSnapshot PluginProcessor::snapshotPair() const
+{
+    PairSnapshot snapshot;
+    snapshot.a = snapshotEnd('a');
+    snapshot.b = snapshotEnd('b');
+    snapshot.position = m_positionValue->load(std::memory_order_relaxed);
+    snapshot.curve = m_curveValue->load(std::memory_order_relaxed);
+    return snapshot;
+}
+
+void PluginProcessor::applyPair(const PairSnapshot& snapshot)
+{
+    // Both ends through applyEnd, so the routing and the module set travel with the values and
+    // the host is told once for each end.
+    applyEnd('a', snapshot.a);
+    applyEnd('b', snapshot.b);
+
+    const auto write = [this](MorphFX::ParameterId id, float value) {
+        if (auto* parameter = m_state.getParameter(parameterId(id)))
+        {
+            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+        }
+    };
+    write(MorphFX::ParameterId::MorphPosition, snapshot.position);
+    write(MorphFX::ParameterId::MorphCurve, snapshot.curve);
+}
+
+void PluginProcessor::pushUndo()
+{
+    m_undoStack.push_back(snapshotPair());
+    if (m_undoStack.size() > kUndoDepth)
+    {
+        m_undoStack.erase(m_undoStack.begin());
+    }
+}
+
+void PluginProcessor::beginUndoEdit()
+{
+    pushUndo();
+}
+
+bool PluginProcessor::canUndo() const
+{
+    return !m_undoStack.empty();
+}
+
+bool PluginProcessor::undo()
+{
+    if (m_undoStack.empty())
+    {
+        return false;
+    }
+
+    const PairSnapshot snapshot = m_undoStack.back();
+    m_undoStack.pop_back();
+    applyPair(snapshot);
+    return true;
+}
+
+void PluginProcessor::comparePair()
+{
+    if (!m_comparePair.has_value())
+    {
+        // Nothing to swap with yet: the press stores the pair and leaves it playing, which is
+        // the only reading of A/B that does not change what is heard.
+        m_comparePair = snapshotPair();
+        return;
+    }
+
+    // A swap is an edit, so the pair it replaces can be put back with Undo as well.
+    pushUndo();
+    const PairSnapshot live = snapshotPair();
+    const PairSnapshot stored = *m_comparePair;
+    m_comparePair = live;
+    applyPair(stored);
+}
+
+bool PluginProcessor::hasComparePair() const
+{
+    return m_comparePair.has_value();
 }
 
 void PluginProcessor::syncProgramsFromParameters()
@@ -2515,6 +2603,9 @@ void PluginProcessor::scramble(std::uint32_t seed)
     // than guarding: a set the engine refused could never reach a project through a
     // scramble.
     jassert(MorphFX::validateTopology(patch.topology) == MorphFX::GraphError::None);
+
+    // A scramble is an edit: the pair before the draw is what undo puts back.
+    pushUndo();
 
     // Only the ids a patch owns are written: the Classic and Modern lists are the per-end
     // values, and each is written through the same parameter a hand or a host turns, so the
@@ -2937,6 +3028,10 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         return false;
     }
 
+    // An import is an edit: the pair before it is what undo puts back. Pushed after the
+    // refusal above, because a refused document changes nothing.
+    pushUndo();
+
     // A document is an explicit write, so it lands at once even while a program change's glide
     // is still travelling; a refused document changes nothing, glide included.
     m_programGlide.store(ProgramGlide::cancel, std::memory_order_relaxed);
@@ -3162,6 +3257,35 @@ std::vector<PluginProcessor::PresetEntry>
                   return left.name.compareIgnoreCase(right.name) < 0;
               });
     return entries;
+}
+
+int PluginProcessor::stepPresetEntry(const std::vector<PresetEntry>& entries,
+                                     const juce::File& current, int step)
+{
+    const int count = static_cast<int>(entries.size());
+    if (count == 0)
+    {
+        return -1;
+    }
+
+    int at = -1;
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].file == current)
+        {
+            at = static_cast<int>(i);
+        }
+    }
+
+    if (at < 0)
+    {
+        // A file the folder no longer holds is no row, so the first step forward opens the
+        // first row and the first step back the last.
+        return step < 0 ? count - 1 : 0;
+    }
+
+    // A step wraps, so the folder's ends are as reachable as its middle.
+    return ((at + step) % count + count) % count;
 }
 
 juce::String PluginProcessor::bankAsJson() const
@@ -3421,6 +3545,11 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // A restored project is not a program change: the sound it names is there when the first
     // block runs, rather than gliding in from whatever was playing (3.2).
     m_programGlide.store(ProgramGlide::cancel, std::memory_order_relaxed);
+
+    // A loaded project is a new starting point rather than an edit: the history that led to
+    // the old pair is not this session's, and the compare slot held the old one (5.4).
+    m_undoStack.clear();
+    m_comparePair.reset();
 
     // The bank is lifted out of the tree below and starts as the unit ships, so a state
     // written before it existed - or by a version this build does not know - leaves every
