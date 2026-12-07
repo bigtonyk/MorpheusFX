@@ -133,6 +133,10 @@ juce::String toJson(const Preset& preset)
         sequencer->setProperty("steps", juce::var(steps));
         morph->setProperty("sequencer", juce::var(sequencer));
         root->setProperty("morph", juce::var(morph));
+
+        // The pair's duck depth (version 13), at the root rather than under "morph":
+        // it is a pair control, not part of the axis. A one-end document carries none.
+        root->setProperty("ducking", static_cast<double>(preset.ducking));
     }
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
@@ -475,6 +479,17 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                 }
                 preset.sequencerSteps[i] = static_cast<float>(number);
             }
+        }
+
+        // The pair's duck depth (version 13). A document older than the control carried no
+        // duck, and a patch that never asks for one plays at 0, so 0 is what an older
+        // document translates to. From version 13 the field is required, like every other
+        // value the pair carries.
+        if (version >= kDuckingVersion &&
+            !readRanged(document, "ducking", "ducking", ParameterId::Ducking,
+                        preset.ducking, error))
+        {
+            return std::nullopt;
         }
     }
 

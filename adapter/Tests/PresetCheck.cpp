@@ -448,6 +448,62 @@ int main()
         writeMorph(processor, MorphFX::ParameterId::SequencerOn, 0.0f);
     }
 
+    // The pair's duck depth (schema version 13). Freeze and the previews are performance
+    // actions, so a preset carries neither; the duck is a depth the patch is played at, like
+    // Mix, so it travels. One wet return means one value, which is why it sits beside the
+    // axis rather than in either end's block.
+    {
+        writeMorph(processor, MorphFX::ParameterId::Ducking, 0.6f);
+        const float storedDuck = morphValue(processor, MorphFX::ParameterId::Ducking);
+        const juce::String duckText = processor.presetAsJson();
+        const juce::var duckDocument = documentFrom(duckText);
+        check(!duckDocument.getProperty("ducking", {}).isVoid() &&
+                  sameValue(static_cast<float>(numberProperty(duckDocument, "ducking")),
+                            storedDuck),
+              "a pair writes its duck depth");
+
+        // Round trip from a pair that does not duck, so a reader that ignored the field
+        // would leave the 0 it was given rather than pass on the value it had.
+        writeMorph(processor, MorphFX::ParameterId::Ducking, 0.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(duckText, reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::Ducking), storedDuck),
+              "the duck depth round trips through the document");
+
+        // A version-12 document has no duck: it was written by a build that could not duck,
+        // and 0 is the depth such a patch plays at.
+        juce::var older = documentFrom(duckText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kDuckingVersion - 1);
+        older.getDynamicObject()->removeProperty(juce::Identifier("ducking"));
+        writeMorph(processor, MorphFX::ParameterId::Ducking, 1.0f);
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::Ducking), 0.0f),
+              "a version-12 document loads with no duck");
+
+        // From version 13 the field is required, so a current document without it is
+        // refused by name like every other required value.
+        juce::var missing = documentFrom(duckText);
+        missing.getDynamicObject()->removeProperty(juce::Identifier("ducking"));
+        check(!processor.applyPresetJson(textOf(missing), reason) &&
+                  reason.contains("ducking"),
+              "a version-13 document without a duck depth is refused by name");
+
+        // A one-end document is one end's, so it carries none and its import leaves the
+        // pair's depth where it was.
+        writeMorph(processor, MorphFX::ParameterId::Ducking, 0.75f);
+        const juce::String endText = processor.endAsJson('a');
+        check(documentFrom(endText).getProperty("ducking", {}).isVoid(),
+              "a one-end document carries no duck depth");
+        writeMorph(processor, MorphFX::ParameterId::Ducking, 0.25f);
+        juce::String endReason;
+        check(processor.applyPresetJson(endText, endReason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::Ducking), 0.25f),
+              "a one-end import leaves the pair's duck alone");
+
+        writeMorph(processor, MorphFX::ParameterId::Ducking, 0.0f);
+    }
+
     // One end's own document (schema version 11). The axis and the other end are not the end's,
     // so an end document carries that end alone, and importing it writes that end alone - its
     // values, its routing and its module set - while the pair keeps its position and timing and

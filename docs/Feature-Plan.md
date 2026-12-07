@@ -431,3 +431,11 @@ duck takes that row's right-hand cell at the width of a Modern rotary. `ProgramC
 the knob and reads the host parameter back, then measures the chooser against the page's
 content box: the pair figure ends 12 px above it. A row added without one being reclaimed
 leaves every chooser control collapsed at the page's edge, and that line fails.
+
+A preset carries the depth from schema version 13: it is a value the patch is played at,
+unlike Freeze and the previews, which are actions, and one wet return means one value rather
+than one per end. `ducking` sits at the document's root beside the axis, a one-end document
+carries none, and a document that predates it loads with no duck - the depth such a build
+played at. `PresetCheck` round-trips a depth of 0.6 from a pair that does not duck, loads a
+version-12 document at 0, refuses a version-13 document that omits the field, and checks a
+one-end import leaves the pair's depth alone.

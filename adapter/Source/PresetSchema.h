@@ -8,12 +8,12 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 12.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 13.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values,
 /// the morph's five values (position, curve, family, and the duration in milliseconds and
-/// in beats), and - from version 12 - the sequencer's pattern, in engine units. It is not
-/// host state and not the user bank:
+/// in beats), the sequencer's pattern (version 12) and the pair's duck depth (version 13),
+/// in engine units. It is not host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
@@ -22,8 +22,8 @@
 /// the four tap-structure ids, version 4 the modulation matrix, version 5 the filter type,
 /// version 6 the reverb's four ids, version 7 the shifter's two, version 8 the morph curve
 /// family, version 9 the module set per end, version 10 the morph's beat length, version 11 the
-/// one-end document, version 12 the morph sequencer. An older
-/// document is still read, and its faithful translation is the ids and
+/// one-end document, version 12 the morph sequencer, version 13 the pair's duck depth. An
+/// older document is still read, and its faithful translation is the ids and
 /// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
 /// - because that is the sound the document described. The bump is deliberate: an older reader
@@ -32,7 +32,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 12;
+inline constexpr int kVersion = 13;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
 /// end, and a one-end document is applied to one end alone - its own unless the importer asks
@@ -56,6 +56,10 @@ inline constexpr int kBeatsVersion = 10;
 /// they translate to off - the switch's default - with the step length and the ramp the
 /// controls ship with; nothing they could have written is lost, because they had no pattern.
 inline constexpr int kSequencerVersion = 12;
+/// The version that added the pair's duck depth (4.2). Earlier documents were written by a
+/// build that could not duck, and 0 - the depth a patch that never asks for it plays at - is
+/// what they translate to.
+inline constexpr int kDuckingVersion = 13;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.
@@ -86,6 +90,9 @@ struct Preset
     /// is the pair's musical duration; the tempo it resolves against belongs to the session, so
     /// a document stores the count and keeps durationMs for the glide a tempo-less one plays.
     float beats{};
+    /// The pair's duck depth (schema version 13): one value, because there is one wet return
+    /// to lower, and a one-end document carries none - it is not either end's.
+    float ducking{};
     /// The morph sequencer's pattern (schema version 12): whether it runs, how long a step is
     /// held in beats, and the eight Positions it plays. A pattern is the pair's, like the axis,
     /// so a one-end document carries none; a document older than the control played no pattern,
@@ -123,7 +130,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 11, translating what a version predates to its default.
+/// Accepts versions 1 to 13, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside

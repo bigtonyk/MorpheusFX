@@ -2730,6 +2730,10 @@ juce::String PluginProcessor::presetAsJson() const
         preset.sequencerSteps[i] = m_sequencer[i + 2]->load(std::memory_order_relaxed);
     }
 
+    // The duck depth (4.2) is a depth the patch is played at rather than a performance
+    // action, so the document carries it: one wet return means one value, not one per end.
+    preset.ducking = m_ducking->load(std::memory_order_relaxed);
+
     // The curve family is a morph control like the curve, and the shape it names is part of the
     // sound a preset describes (schema version 8). The document gets the family the engine
     // plays - the choice, not a fractional automation value - so a file reopens as it exported.
@@ -2833,30 +2837,32 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // The family is written with the curve it refines, including for a document that predates
     // it: such a document is Power, which is what its build played. The beat length comes with
     // the millisecond duration it stands in for; a document that predates it says 0 there.
-    // The pair's controls: the axis's five, then the sequencer's ten (version 12). A document
-    // that predates the sequencer has already been translated to off and the default pattern,
-    // so applying all fifteen is what makes an old file load as the sound it described.
-    constexpr std::size_t kPairControls = 5 + kSequencerParameterCount;
+    // The pair's controls: the axis's five, the duck depth (4.2), then the sequencer's ten
+    // (version 12). A document that predates the sequencer has already been translated to
+    // off and the default pattern, and one that predates the duck to 0, so applying all
+    // sixteen is what makes an old file load as the sound it described.
+    constexpr std::size_t kPairControls = 6 + kSequencerParameterCount;
     const std::array<MorphFX::ParameterId, kPairControls> morphIds{
         MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
         MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs,
-        MorphFX::ParameterId::MorphDurationBeats, MorphFX::ParameterId::SequencerOn,
-        MorphFX::ParameterId::SequencerLengthBeats, MorphFX::ParameterId::SequencerStep1,
-        MorphFX::ParameterId::SequencerStep2, MorphFX::ParameterId::SequencerStep3,
-        MorphFX::ParameterId::SequencerStep4, MorphFX::ParameterId::SequencerStep5,
-        MorphFX::ParameterId::SequencerStep6, MorphFX::ParameterId::SequencerStep7,
-        MorphFX::ParameterId::SequencerStep8};
+        MorphFX::ParameterId::MorphDurationBeats, MorphFX::ParameterId::Ducking,
+        MorphFX::ParameterId::SequencerOn, MorphFX::ParameterId::SequencerLengthBeats,
+        MorphFX::ParameterId::SequencerStep1, MorphFX::ParameterId::SequencerStep2,
+        MorphFX::ParameterId::SequencerStep3, MorphFX::ParameterId::SequencerStep4,
+        MorphFX::ParameterId::SequencerStep5, MorphFX::ParameterId::SequencerStep6,
+        MorphFX::ParameterId::SequencerStep7, MorphFX::ParameterId::SequencerStep8};
     std::array<float, kPairControls> morphValues{};
     morphValues[0] = preset->position;
     morphValues[1] = preset->curve;
     morphValues[2] = static_cast<float>(preset->curveFamily);
     morphValues[3] = preset->durationMs;
     morphValues[4] = preset->beats;
-    morphValues[5] = static_cast<float>(preset->sequencerOn);
-    morphValues[6] = preset->sequencerLengthBeats;
+    morphValues[5] = preset->ducking;
+    morphValues[6] = static_cast<float>(preset->sequencerOn);
+    morphValues[7] = preset->sequencerLengthBeats;
     for (std::size_t i = 0; i < kSequencerStepCount; ++i)
     {
-        morphValues[7 + i] = preset->sequencerSteps[i];
+        morphValues[8 + i] = preset->sequencerSteps[i];
     }
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {

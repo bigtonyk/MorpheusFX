@@ -205,17 +205,18 @@ roughly a third of a second after the last sound. The echo lines keep the audio 
 while the wet is down, so letting go brings the repeats back at the level they would have had,
 not at a hole the duck left. Ducking is a pair control, not one end's value - there is one wet
 return to lower - and a morph does not move it. The knob is on the **Modern** page, at the right
-end of the row that holds each end's **Filter Type** chooser. A host project saves it; a preset
-does not carry it, like Freeze.
+end of the row that holds each end's **Filter Type** chooser. A host project and a preset both
+carry it; Freeze and the previews are performance actions, and neither does.
 
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
 the whole pair, including the Modern controls, the matrix cells, both of the morph's
-durations - the milliseconds and the beat length - and the sequencer's pattern, and it carries
-a version so older files still load. **Export** can also write one end on its own; importing that file asks which end to write
-it into, so a B end saved for another patch can become this patch's A without a copy, and only
-that end changes - the other end, the position and the two durations stay as they were. The
+durations - the milliseconds and the beat length - the sequencer's pattern and the pair's
+duck depth, and it carries a version so older files still load. **Export** can also write one
+end on its own; importing that file asks which end to write it into, so a B end saved for
+another patch can become this patch's A without a copy, and only that end changes - the
+other end, the position and the two durations stay as they were. The
 format is documented in the source download, in `docs/Preset-Schema.md`.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.

@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 12.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 13.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -9,8 +9,9 @@ four ids (Phase 4 S2); version 4 the modulation matrix's cells (Phase 4 S4); ver
 filter type (Phase 4 S5a); version 6 the reverb's four ids (Phase 4 S5b); version 7 the
 shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10); version 9 the module
 set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); version 11 the
-one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3). Older
-files still load - see "Versioning" - and are written no longer.
+one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3);
+version 13 the pair's duck depth (Feature Plan 4.2). Older files still load - see
+"Versioning" - and are written no longer.
 
 ---
 
@@ -19,8 +20,10 @@ files still load - see "Versioning" - and are written no longer.
 A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
 seventeen Classic values and thirteen Modern values (feedback damping, the tap structure, the
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
-position, curve, curve family, and the duration in milliseconds and in beats - and, from
-version 12, the sequencer's pattern: its switch, a step's length in beats and eight Positions.
+position, curve, curve family, and the duration in milliseconds and in beats; from
+version 12 the sequencer's pattern: its switch, a step's length in beats and eight
+Positions; and from version 13 the pair's duck depth: how far the wet is lowered while
+the input plays.
 An end is that
 end's seventeen and thirteen values, its routing and its module set, with no axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
@@ -41,7 +44,7 @@ never a display name, a widget position or a panel reading.
 ```json
 {
     "schema": "morphfx-engine-preset",
-    "version": 12,
+    "version": 13,
     "mode": "classic",
     "end": "pair",
     "modules": {
@@ -64,6 +67,7 @@ never a display name, a widget position or a panel reading.
                       0.571429, 0.714286, 0.857143, 1.0]
         }
     },
+    "ducking": 0.35,
     "matrix": {
         "a": [
             {
@@ -152,7 +156,7 @@ side's blocks and no `morph`.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `11` for documents this build writes; `1` to `10` are read and
+- **`version`** (integer) - `13` for documents this build writes; `1` to `12` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
@@ -190,6 +194,12 @@ side's blocks and no `morph`.
   no pattern and translates to `on` 0, a one-beat step and the ramp the controls ship with.
   Freeze A and Freeze B are performance switches rather than patch values: a document does not
   carry them.
+- **`ducking`** (number) - The pair's duck depth, 0 to 1: how far the wet is lowered while
+  the input plays (`Ducking`, Feature Plan 4.2). Required from version 13, and one value
+  for the pair, because there is one wet return to lower, so a one-end document carries
+  none. A document that predates the control was written by a build that could not duck,
+  and 0 - the depth such a patch plays at - is what it translates to. Where Freeze is a
+  performance hold, the depth is part of the sound, which is why it is stored.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
   one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
@@ -255,13 +265,14 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `12`, or `1` to `11` (not `12.0`, not a string);
+3. `version` is the integer `13`, or `1` to `12` (not `13.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
    - from version 10 - a numeric `beats` in 0 to 32, and - from version 12 - a `sequencer`
    object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the
-   nearest division the page offers) and `steps`, an array of exactly eight numbers in 0 to 1;
+   nearest division the page offers) and `steps`, an array of exactly eight numbers in 0 to
+   1, and - in a pair document, from version 13 - a numeric `ducking` in 0 to 1;
 6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
    names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
    parameter's range. A version-1 document is exempt from all
@@ -308,8 +319,9 @@ one bad value cannot leave a half-imported pair.
 
 ## Import and export in the adapter
 
-- `PluginProcessor::presetAsJson()` captures the pair: the morph's five values and both ends'
-  values read from the live parameter tree (the same atomics the host and the DSP read).
+- `PluginProcessor::presetAsJson()` captures the pair: the morph's five values, the duck
+  depth and both ends' values read from the live parameter tree (the same atomics the host and
+  the DSP read).
   `endAsJson('a'/'b')` captures one end as a one-end document, and `applyEnd()` is the path its
   import takes, so a set or a grid cannot travel differently from a copy.
 - `PluginProcessor::applyPresetJson()` validates and writes them, then clears the register
@@ -404,8 +416,13 @@ pattern, so it reads with the switch off, a one-beat step and the ramp the contr
 the state in which it played; the translated document is never written back, and the next
 export carries the pattern.
 
-The current implementation is one reader that accepts versions 1 to 12, and one writer at
-version 12.
+**Version 12 to 13.** The only addition is the pair's `ducking`. A version-12 document was
+written by a build that could not duck, and a depth of 0 is what such a patch plays at, so it
+reads with no duck; the translated document is never written back, and the next export
+carries the depth.
+
+The current implementation is one reader that accepts versions 1 to 13, and one writer at
+version 13.
 
 ## Verification
 
@@ -431,6 +448,9 @@ rather than audio:
   round trip of the pattern and the length, a version-11 document loading with the sequencer off
   and a one-beat step, and a current document refused when its `sequencer` block is missing or
   its `steps` array does not name eight values;
+- the duck depth (version 13): a pair writing it, a round trip from a pair that does not duck,
+  a version-12 document loading with no duck, a current document without the field refused by
+  name, and a one-end document carrying none and leaving the pair's depth alone;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2
