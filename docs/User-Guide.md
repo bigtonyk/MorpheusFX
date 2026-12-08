@@ -12,9 +12,9 @@ Download the Windows package from the releases page at
 <https://github.com/bigtonyk/MorpheusFX/releases> and extract it. It holds the plug-in, the
 standalone, this guide, the licence texts and the source offer.
 
-- **Plug-in.** Copy `MorphFX.vst3` into your VST3 directory (`C:\Program Files\Common
-  Files\VST3` for an all-users install), then rescan in your host. Your own VST3 folder works
-  too, as long as the host scans it.
+- **Plug-in.** Copy `MorphFX.vst3` into your VST3 directory for an all-users install
+  (`C:\Program Files\Common Files\VST3`), or into your own VST3 folder, then rescan in your
+  host.
 - **Standalone.** Run `MorphFX.exe` from the extracted folder. It opens the saved audio device,
   or the system default on first run, and remembers the device and the last patch between
   launches; Ctrl+, or a right-click anywhere in the window opens the device settings.

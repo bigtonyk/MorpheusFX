@@ -576,10 +576,10 @@ Refusals are the other half of reading a file: not JSON, a root that is not
 a reason, and nothing changes. `RegisterCheck` writes a slot 287 ms long, reads the bank
 into a second instance and plays the slot back at 287 ms; a slot the writer never stored
 comes back provisional; a newer version, a preset and an absent file are each refused and
-the reason printed (`bank refusals: newer bank version 9 is not one this build reads, preset
-not a MorpheusFX user bank, absent no file at ...`). Writing every slot as `stored` fails
-the seed fact, and skipping the value loop fails the play fact, so each half of the rule is
-held on its own. The result line grows a field: `RESULT registers=ok audio=ok bank=ok`.
+the reason printed: `bank refusals: newer bank version 9 is not one this build reads`, and
+the same line goes on to name the other two. Writing every slot as `stored` fails the seed
+fact, and skipping the value loop fails the play fact, so each half of the rule is held on
+its own. The result line grows a field: `RESULT registers=ok audio=ok bank=ok`.
 
 5.2 is the housekeeping a library needs the day it can be carried: `moveRegister()` takes one
 slot to another, and the destination holds the values and the store, so an effect that moves
@@ -682,9 +682,10 @@ along - A at its left end, B at its right, the straight line a curve of a half d
 shaped line the curve in force draws over it, and a marker where Position stands on that line.
 It is a drawing rather than a control: nothing in it takes a press or writes a parameter, so it
 needs no undo entry and no host notification of its own. The strip takes the 26 px the panels
-had left rather than a row of its own, so the window keeps its 942 px: the Classic panels' seven
-rows, their heading and the register row come to the 720 px the lane leaves them, and the
-matrix, Modern and sequencer pages sit inside that as they sat inside 746. The three values are
+had left rather than a row of its own, so the window kept the 942 px it had at the time - the
+height 6.2 later cut to 768: the Classic panels' seven rows, their heading and the register
+row come to the 720 px the lane leaves them, and the matrix, Modern and sequencer pages sit
+inside that as they sat inside 746. The three values are
 read from the parameter tree on the editor's 10 Hz timer and after any copy, swap, undo or
 capture, because a hand, a glide, the sequencer and a host's lane all write those parameters
 and the drawing follows whichever of them moved the pair. The curve is the controller's own
@@ -767,8 +768,8 @@ Ctrl+W, Alt+F4 or a cross in the title row's spare 44 px closes it - that width 
 place the row leaves free, so the close costs no height. The strip carries the name too, small,
 because nothing else on the window does. The menu the right-click opens now holds the audio
 settings alone, as Ctrl+, does: a second close in it would be a fourth way to shut a window
-with three. It opens a named WASAPI input rather than DirectSound's `Primary
-Sound Capture Driver`, a name that stands for whatever the default recording device is; and it
-writes what it opened - the device type, both names and the live input and output channels - to
-MorphFX-standalone.log beside the executable, which is what answers an input that is not the
-microphone.
+with three. It opens a named WASAPI input rather than DirectSound's
+`Primary Sound Capture Driver`, a name that stands for whatever the default recording device
+is; and it writes what it opened - the device type, both names and the live input and output
+channels - to MorphFX-standalone.log beside the executable, which is what answers an input that
+is not the microphone.

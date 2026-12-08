@@ -5,6 +5,9 @@ the plugin itself needs, ranked by what a player notices first. Each entry says 
 now, what the change is, and what it costs. Status is honest: only what a check or a build
 confirmed counts as done.
 
+Re-read 2026-12-08, before `v0.2.0`: items 7 and 8 shipped after this was written and are
+recorded as done below, so the ranking now points at the items that are still open.
+
 ## Ranking
 
 | # | Item | Value | Effort | Status |
@@ -15,8 +18,8 @@ confirmed counts as done.
 | 4 | Output meter and clip indicator | medium | small | done |
 | 5 | Edit an end without moving Position | medium | medium | not started |
 | 6 | Fit a 1366x768 laptop | medium | small | done (6.2) |
-| 7 | Preset browsing | medium | medium | not started |
-| 8 | Undo and A/B compare | medium | medium | not started |
+| 7 | Preset browsing | medium | medium | done |
+| 8 | Undo and A/B compare | medium | medium | done |
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
 | 10 | Real DAW in the release gate | medium | licence | blocked on a licence |
 
@@ -154,15 +157,32 @@ figures and the two mutations are in `docs/Feature-Plan.md`'s Phase 6.
 
 ## 7. Preset browsing
 
-Presets exist as `.mfxp` files behind Import and Export, so every recall is a file dialog. A
-preset folder with previous/next and the current name in the window would make them usable in
-a session, and is the natural companion to the program list rather than a replacement.
+Presets existed only as `.mfxp` files behind Import and Export, so every recall was a file
+dialog. The strip under the program row is now a browser: the presets in `MorpheusFX Presets`
+in the documents folder, the current name between two arrows that wrap at either end, and a
+press on the name loads what it shows. A file it cannot read is not listed, a one-end preset
+asks which end to write it to when it loads, as Import does, and Export starts in that folder,
+so a preset written with its default name becomes a row.
+
+Done, and measured: `MorphFXPresetCheck` lists the folder the browser opens and checks that
+every row names the file the browser opens, with the one-end pairing pinned beside it. The
+strip cost a row the window did not have until 6.2's 64 px cell, which is what paid for it.
+Nothing here calls the folder a library yet: there is one folder, no search or tags, and a
+preset saved outside it still opens with Import.
 
 ## 8. Undo and A/B compare
 
-Nothing in the editor undoes a parameter move, and there is no way to compare an edit against
-what you had. For an instrument shaped by many small moves, that is the difference between
-exploring and being careful.
+Neither existed: nothing undid a parameter move, and there was no way to compare an edit with
+what you had, which for an instrument shaped by many small moves is the difference between
+exploring and being careful. Undo now puts the pair back as it was before the last edit - both
+ends' values, their routing and module sets, and Position, Curve and Curve Type with them -
+one edit per turn of a rotary, drag on a cell, list choice or module switch, and per copy,
+swap, capture, import, scramble and A/B swap, sixteen edits deep. A value a host wrote through
+automation is not undone, because the plug-in never saw that edit start, and loading a project
+clears the history. A/B stores the pair on the first press and swaps your edit against it on
+the next, carrying Position and Curve with the pair so the stored sound returns where it was
+stored; a swap can be undone like any other edit. `ProgramCheck` pins both paths, and the
+history belongs to the instance rather than to the project or a preset.
 
 ## 9. Accessibility and keyboard control
 
