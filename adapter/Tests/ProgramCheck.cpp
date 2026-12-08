@@ -2959,7 +2959,106 @@ int main()
             setGlobal(drifting, MorphFX::ParameterId::MorphCurveType, 1.0f);
             settle();
             check(lane->shapedAt(0.25f) < 0.2f, "Smooth bends the halfway curve into an S");
-        }
+
+            // Those are the lane's readings; nothing yet said the strip draws them. So the same
+            // paint is drawn offscreen - a lane of the class, at a size with room to read a
+            // pixel row - and the pixels are measured: a paint that ignored Position would put
+            // the marker in a fixed column, and one that ignored the curve would draw the
+            // straight line the curve bends.
+            PluginEditor::MorphLane drawn;
+            drawn.setSize(800, 120);
+            drawn.setValues(0.3f, 1.0f, 0.0f);
+            // A software image: the default one is a Direct2D bitmap on Windows, which asks
+            // for a device this check has no use for, and is not what a pixel read should
+            // depend on.
+            juce::Image canvas(juce::Image::ARGB, drawn.getWidth(), drawn.getHeight(), true,
+                               juce::SoftwareImageType());
+            {
+                juce::Graphics g(canvas);
+                drawn.paint(g);
+            }
+
+            // The curve is the only blue in the strip - the marker is white, and the straight
+            // line, the letters and the bed are grey - so its columns are the axis the drawing
+            // spans, and its row in a column is the height the strip shows there.
+            const auto isCurve = [](juce::Colour at) {
+                return at.getBlue() > 120 && at.getBlue() > at.getRed() + 40;
+            };
+            int axisLeft = -1;
+            int axisRight = -1;
+            for (int x = 0; x < canvas.getWidth(); ++x)
+            {
+                for (int y = 0; y < canvas.getHeight(); ++y)
+                {
+                    if (isCurve(canvas.getPixelAt(x, y)))
+                    {
+                        axisLeft = axisLeft < 0 ? x : axisLeft;
+                        axisRight = x;
+                        break;
+                    }
+                }
+            }
+            check(axisLeft >= 0 && axisRight > axisLeft,
+                  "the strip draws the curve along its axis");
+
+            const auto curveRow = [&canvas, &isCurve](int x) {
+                float weight = 0.0f;
+                float sum = 0.0f;
+                for (int y = 0; y < canvas.getHeight(); ++y)
+                {
+                    const juce::Colour at = canvas.getPixelAt(x, y);
+                    if (isCurve(at))
+                    {
+                        const auto w = static_cast<float>(at.getBlue() - at.getRed());
+                        weight += w;
+                        sum += w * (static_cast<float>(y) + 0.5f);
+                    }
+                }
+                return weight > 0.0f ? sum / weight : -1.0f;
+            };
+
+            // Where a fraction of the axis falls, between the ends the drawing puts the curve's
+            // own ends at.
+            const auto columnAt = [axisLeft, axisRight](float fraction) {
+                return static_cast<float>(axisLeft) +
+                       fraction * static_cast<float>(axisRight - axisLeft);
+            };
+
+            if (axisLeft >= 0 && axisRight > axisLeft)
+            {
+                // The marker: the white column it was drawn in, against where 0.3 of the axis
+                // falls.
+                float whiteSum = 0.0f;
+                float whiteCount = 0.0f;
+                for (int x = axisLeft; x <= axisRight; ++x)
+                {
+                    for (int y = 0; y < canvas.getHeight(); ++y)
+                    {
+                        const juce::Colour at = canvas.getPixelAt(x, y);
+                        if (at.getRed() > 200 && at.getGreen() > 200 && at.getBlue() > 200)
+                        {
+                            whiteSum += static_cast<float>(x) + 0.5f;
+                            whiteCount += 1.0f;
+                        }
+                    }
+                }
+                const float markerColumn = whiteCount > 0.0f ? whiteSum / whiteCount : -1.0f;
+                check(std::abs(markerColumn - columnAt(0.3f)) < 2.0f,
+                      "the drawn marker stands where Position does");
+
+                // The curve's height a quarter along, as a shaped amount: read against the rows
+                // its own ends draw at, 0 at the bottom and 1 at the top. A curve of 1 draws a
+                // straight line at 0.25 where the shape gives 0.68, so a paint that ignored the
+                // curve stands a long way from the shape; a pixel row is 1/116 of the axis.
+                const auto quarterColumn = static_cast<int>(std::lround(columnAt(0.25f)));
+                const float rowAtZero = curveRow(axisLeft);
+                const float rowAtOne = curveRow(axisRight);
+                const float rowAtQuarter = curveRow(quarterColumn);
+                const float drawnQuarter = (rowAtZero - rowAtQuarter) / (rowAtZero - rowAtOne);
+                check(rowAtQuarter > 0.0f &&
+                          std::abs(drawnQuarter - drawn.shapedAt(0.25f)) < 0.05f,
+                      "the drawn curve is the shape a quarter along");
+            }        }
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
