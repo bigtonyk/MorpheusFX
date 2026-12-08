@@ -17,10 +17,14 @@ standalone, this guide, the licence texts and the source offer.
   too, as long as the host scans it.
 - **Standalone.** Run `MorphFX.exe` from the extracted folder. It opens the saved audio device,
   or the system default on first run, and remembers the device and the last patch between
-  launches; the Options button on its title bar opens the device settings.
+  launches; Ctrl+, or a right-click anywhere in the window opens the device settings.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
-taskbar showing.
+taskbar showing. The standalone is the same 620 x 768 with no title bar at all, so its whole
+window is those pixels: drag it by the strip along its top edge (or with Alt held), and close
+it with Ctrl+W or right-click and Close. It writes what it opened to `MorphFX-standalone.log`
+next to `MorphFX.exe` - the device type, the input and output names and the channels that are
+live - which answers an input that is not the microphone.
 
 ## The window at a glance
 
@@ -395,8 +399,9 @@ set back, and the switch with it.
 
 - **No sound in the standalone.** Watch the output meter first. Bars that move while nothing
   is heard put the silence after the plugin, in the device; an empty meter means the plugin is
-  receiving nothing. Then open Options and check the output device and sample rate: the window
-  opens before the device does, so a failed open leaves the editor up and silent.
+  receiving nothing. Then open the audio settings (Ctrl+, or a right-click) and check the
+  output device and sample rate: the window opens before the device does, so a failed open
+  leaves the editor up and silent.
 - **The plug-in is missing from the host.** Confirm the `MorphFX.vst3` folder is in a directory
   the host scans, and rescan.
 - **A newer preset will not load fully.** Presets carry their version, and a build older than

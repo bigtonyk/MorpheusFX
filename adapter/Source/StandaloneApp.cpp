@@ -26,6 +26,9 @@ extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 namespace {
 
 constexpr int kAudioSettings = 1;
+constexpr int kCloseWindow = 2;
+/// The editor's own top margin: the strip a press can move the frame-less window by.
+constexpr int kDragStrip = 8;
 
 class StandaloneWindow final : public juce::DocumentWindow
 {
@@ -37,12 +40,14 @@ public:
                           juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton),
           m_settings (settings)
     {
-        setTitleBarButtonsRequired (juce::DocumentWindow::minimiseButton
-                                        | juce::DocumentWindow::closeButton,
-                                    false);
-
-        juce::Component::addAndMakeVisible (m_options);
-        m_options.onClick = [this] { openOptionsMenu(); };
+        // 6.2: the window has to be 768 px tall on screen, and every frame spends some of it -
+        // the window's own title bar was 26 px, the system one 36. So it has neither: the
+        // editor is the whole window, 620x768, with no border. What the bar gave is at the
+        // edges: the 8 px strip along the top (or Alt-drag anywhere) moves it, and Ctrl+W,
+        // Alt+F4 or the right-click menu closes it.
+        setUsingNativeTitleBar (false);
+        setTitleBarHeight (0);
+        setResizable (false, false);
 
         restoreState();
 
@@ -50,10 +55,13 @@ public:
         if (auto* editor = m_processor->createEditorIfNeeded())
         {
             setContentOwned (editor, true);
-            setResizable (editor->isResizable(), false);
+            editor->addMouseListener (this, true);
             centreWithSize (getWidth(), getHeight());
         }
     }
+
+    /// No 1 px border: ResizableWindow's own would make the window 770 tall.
+    juce::BorderSize<int> getBorderThickness() const override { return {}; }
 
     ~StandaloneWindow() override
     {
@@ -87,10 +95,53 @@ public:
 
     void closeButtonPressed() override { juce::JUCEApplicationBase::quit(); }
 
-    void resized() override
+    /// The window has no title bar to click or drag (6.2), so the menu it gave and the move it
+    /// gave live here: a right-click opens the menu at the pointer, and a press in the top
+    /// strip - the editor's own 8 px margin - or anywhere with Alt held starts a move.
+    void mouseDown (const juce::MouseEvent& event) override
     {
-        DocumentWindow::resized();
-        m_options.setBounds (8, 6, 60, getTitleBarHeight() - 8);
+        if (event.mods.isPopupMenu())
+        {
+            openOptionsMenu (event.getScreenPosition());
+            return;
+        }
+
+        const int y = event.getEventRelativeTo (this).y;
+        if (y < kDragStrip || event.mods.isAltDown() || event.mods.isMiddleButtonDown())
+        {
+            m_dragging = true;
+            m_dragOffset = event.getScreenPosition() - getScreenPosition();
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (m_dragging)
+        {
+            setTopLeftPosition (event.getScreenPosition() - m_dragOffset);
+        }
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { m_dragging = false; }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        static const juce::KeyPress settingsKey (',', juce::ModifierKeys::commandModifier, 0);
+        static const juce::KeyPress closeKey ('w', juce::ModifierKeys::commandModifier, 0);
+
+        if (key == settingsKey)
+        {
+            showAudioSettings();
+            return true;
+        }
+
+        if (key == closeKey)
+        {
+            juce::JUCEApplicationBase::quit();
+            return true;
+        }
+
+        return false;
     }
 
 private:
@@ -106,21 +157,78 @@ private:
                                     {},
                                     nullptr);
 
+        // What the effect hears is the opened device, not the names that were saved, so the
+        // opening is written down before the player is attached.
+        logDevice();
+
         // After the device is running: the player reads the sample rate and block size from it,
         // and its callback asserts that a device is current.
         m_player.setProcessor (m_processor.get());
     }
 
-    void openOptionsMenu()
+    /// Writes what was opened next to the application, so a silent input has an answer: the
+    /// device, its two names, and the channels that are actually live.
+    void logDevice()
+    {
+        const auto file = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                              .getSiblingFile ("MorphFX-standalone.log");
+
+        juce::String text;
+        text << "--- " << juce::Time::getCurrentTime().toString (true, true) << "\n";
+
+        if (auto* device = m_deviceManager.getCurrentAudioDevice())
+        {
+            const auto setup = m_deviceManager.getAudioDeviceSetup();
+            const auto inputs = device->getActiveInputChannels();
+            const auto outputs = device->getActiveOutputChannels();
+
+            text << "type: " << device->getTypeName() << "\n";
+            text << "input: \"" << setup.inputDeviceName << "\" channels "
+                 << inputs.countNumberOfSetBits() << " (" << inputs.toString (2) << ")\n";
+            text << "output: \"" << setup.outputDeviceName << "\" channels "
+                 << outputs.countNumberOfSetBits() << " (" << outputs.toString (2) << ")\n";
+            text << "rate: " << juce::String (device->getCurrentSampleRate(), 0)
+                 << " Hz, buffer " << device->getCurrentBufferSizeSamples() << " samples\n";
+        }
+        else
+        {
+            text << "device: none open\n";
+        }
+
+        text << "effect: " << m_processor->getMainBusNumInputChannels() << " in, "
+             << m_processor->getMainBusNumOutputChannels() << " out\n";
+
+        file.appendText (text);
+    }
+
+    /// Opens at a point when a click asked for it, and against the window when Ctrl+, did.
+    void openOptionsMenu (juce::Point<int> at = {})
     {
         juce::PopupMenu menu;
         menu.addItem (kAudioSettings, "Audio/MIDI Settings...");
+        menu.addSeparator();
+        menu.addItem (kCloseWindow, "Close window");
 
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (m_options),
+        auto options = juce::PopupMenu::Options().withTargetComponent (this);
+        if (at != juce::Point<int>())
+        {
+            options = options.withTargetScreenArea (juce::Rectangle<int> (at.x, at.y, 1, 1));
+        }
+
+        menu.showMenuAsync (options,
                             [safe = juce::Component::SafePointer<StandaloneWindow> (this)] (int result) {
-                                if (safe != nullptr && result == kAudioSettings)
+                                if (safe == nullptr)
+                                {
+                                    return;
+                                }
+
+                                if (result == kAudioSettings)
                                 {
                                     safe->showAudioSettings();
+                                }
+                                else if (result == kCloseWindow)
+                                {
+                                    juce::JUCEApplicationBase::quit();
                                 }
                             });
     }
@@ -192,7 +300,8 @@ private:
         std::unique_ptr<juce::AudioProcessor> (createPluginFilter())};
     juce::AudioDeviceManager m_deviceManager;
     juce::AudioProcessorPlayer m_player;
-    juce::TextButton m_options{"Options"};
+    bool m_dragging = false;
+    juce::Point<int> m_dragOffset;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StandaloneWindow)
 };

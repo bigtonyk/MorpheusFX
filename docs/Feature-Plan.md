@@ -757,3 +757,13 @@ its rotaries through a look and feel that grows the bounds by the difference, gi
 ring - the share of its space the dial had at the larger cell - and leaving the labels, the
 values, the six morph buttons and every cell where they were. A picture says what the layout
 facts cannot: a 22 px ring reads as a dot beside the 10 px number under it.
+
+The standalone application had the same window and one more cost: it drew its own 26 px title
+bar inside the window, so the 620x768 editor became a 796 px window; the system title bar it
+moved to added 36 px outside it, 804 in all. The window now has no frame of either kind, and
+what the system measures is 620x768: the editor is the whole window. The title bar's two jobs
+moved to the edges: an 8 px strip along the top, or Alt-drag anywhere, moves the window, and
+Ctrl+W, Alt+F4 or the right-click menu closes it; the menu also opens the audio settings, as
+Ctrl+, does. The application writes what it opened - the device type, both names and the live
+input and output channels - to MorphFX-standalone.log beside the executable, which is what
+answers an input that is not the microphone.
