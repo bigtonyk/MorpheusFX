@@ -101,3 +101,29 @@ jobs:
           path: build/render-check
           if-no-files-found: warn
           retention-days: 14
+
+      # Every check above drives the plugin through this project's own code, so none of them
+      # can say whether another host's assumptions hold. State restoration, parameter
+      # automation, bus layouts and block sizes are the plugin's contract with a host, not with
+      # itself: pluginval is that host here. It is downloaded rather than built, so it costs no
+      # compile and carries no patch against the adapter's JUCE.
+      # The tag is pinned because releases/latest now resolves to 2.0.0, whose command line was
+      # restructured (pluginval validate <plugin>); v1.0.4 is the newest stable release. Level 5
+      # is the level pluginval recommends for host compatibility. The GUI tests are skipped
+      # because the runner has no desktop session, and a failure is the step's exit code.
+      - name: Check the plugin contract in a third-party host
+        shell: bash
+        run: |
+          set -euo pipefail
+          dst=build/pluginval
+          zip=$dst/pluginval.zip
+          tag=v1.0.4
+          url=https://github.com/Tracktion/pluginval/releases/download/$tag
+          mkdir -p "$dst/logs"
+          curl -fsSL "$url/pluginval_Windows.zip" -o "$zip"
+          # Git Bash ships no unzip; Expand-Archive is what the Windows runner has.
+          powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
+          # Output goes under build/, which the repository does not carry.
+          "$dst/pluginval.exe" --strictness-level 5 --skip-gui-tests \
+            --output-dir "$dst/logs" \
+            "build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
