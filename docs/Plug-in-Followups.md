@@ -21,7 +21,7 @@ recorded as done below, so the ranking now points at the items that are still op
 | 7 | Preset browsing | medium | medium | done |
 | 8 | Undo and A/B compare | medium | medium | done |
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
-| 10 | Real DAW in the release gate | medium | licence | blocked on a licence |
+| 10 | A DAW render in the release gate | medium | licence/beta | pluginval in; render open |
 
 ## 1. Fill the sixteen pair programs
 
@@ -190,12 +190,41 @@ The editor draws its own labels and rotaries; there is no evidence of a focus or
 screen-reader names or a contrast guarantee. Audit before 1.0 rather than after, since a custom
 look-and-feel makes retrofitting expensive.
 
-## 10. Real DAW in the release gate
+## 10. A DAW render in the release gate
 
-The release notes' host evidence is a harness plus a manual REAPER session, and the batch-render
-half is blocked by an unlicensed evaluation dialog. A licensed host on a machine that can run
-unattended would let the parameter-driven renders happen inside a DAW, which is the last honest
-gap in what the notes claim.
+The release notes' host evidence is a harness plus a manual REAPER session. The third-party
+half of that gap closed without a DAW: `pluginval validate` runs in `checks.yml` on every push
+and pull request (v1.0.4, pinned tag, level 5, `--skip-gui-tests`), so state restoration,
+parameter automation, bus layouts and block sizes are now checked by a host this project does
+not own. It downloads 2.4 MB and compiles nothing. What it cannot do is render a project and
+compare the audio, which is the remaining half, and the reason this item stays open.
+
+The engine route was tried and dropped, and the measurements are here so nobody re-walks it.
+Tracktion Engine was pinned at a commit (`a0d03c5`: the newest tag, `v3.2.0`, predates the
+JUCE 8.0.9 audio-format-writer API and does not compile), patched in eight files and 183 lines
+to build at all, and linked into a `MorphFXDawCheck` target that hosted the VST3 in an `Edit`
+and rendered the render check's fixture offline at 48 kHz in 512-frame blocks through a hosted
+stereo device. Its cost: 123 MB of engine source, 29 objects and 400 MB for that one target,
+and about four more minutes on every CI run. What it proved: two renders were bit-identical,
+so the engine's path is deterministic. What it did not: the engine's render never carried the
+fixture. With 88 parameters set on the engine's plugin it measured peak 0.101461 and rms
+0.016201 - equal to six decimals to a direct render of the untouched plugin, so the default
+patch - while against this project's own harness it measured peak 0.151459 and rms 0.022472,
+uncorrelated. Nothing in that said the plugin was right; it said Tracktion's graph and this
+harness do not put the same audio through a plugin, which is not a statement a gate should
+make. Even with the state reaching the graph it would have pinned Tracktion's render path, at
+the price of a patch re-ported at every JUCE bump. It was removed on 2026-12-08: the fetch,
+the patch and the target are gone, and the cache no longer knows the engine.
+
+So the slot is now a decision about a render, not about an engine. REAPER's
+`-renderproject project.rpp` renders a committed project and exits; the project format is text,
+so the fixture travels with the repository, and the comparison is the WAV and level code
+`CheckSupport.h` already has. The licence is $60 discounted while yearly gross revenue stays
+under $20k and $225 above it, with a 60-day evaluation first, so the cost is a decision rather
+than a build. The alternative is pluginval's acceptance testing, which renders a config's
+state and input against a checked-in reference WAV and exits 1 on a mismatch: v2.0.0 carries
+it, but 2.0.0 is still a beta, so that is the route once it ships - and either one still
+leaves the editor unexercised in CI, since the gate skips GUI tests.
 
 ## 11. Orbits' B end is silent
 

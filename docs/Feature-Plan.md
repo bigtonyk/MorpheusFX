@@ -132,8 +132,12 @@ than a dialog, and it comes after the window work rather than instead of it.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 7.1 | Sweep render from the standalone | RenderCheck: a sweep matches its own reference | M |
-| 7.2 | A licensed DAW in the release gate (follow-ups #10) | manual, blocked on a licence | L |
+| 7.2 | A DAW render in the release gate (follow-ups #10); pluginval is in, the audio render is not | checks.yml: a committed REAPER project renders and matches its reference, or pluginval acceptance once 2.0.0 ships | M |
 | 7.3 | Installer layout and dependencies | manual, design work | M |
+
+7.2 is M rather than L because the host contract is now a downloaded binary: what is left is a
+committed project, the step that renders it and the comparison against a reference, and the
+licence or the 2.0.0 beta is a decision rather than work.
 
 ## Sequencing
 
