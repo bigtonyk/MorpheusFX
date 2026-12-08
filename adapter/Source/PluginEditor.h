@@ -40,6 +40,38 @@ public:
     /// slot says so in its heading. Public for the same reason as refreshRegisterItems().
     void refreshPanelHeadings();
 
+    /// @brief The morph lane (6.1): the strip under the morph row that draws the axis the pair
+    ///        moves along - A at its left end, B at its right, the curve's shape between them
+    ///        and a marker where Position stands.
+    ///
+    /// It reads the three morph parameters rather than a press, because a hand, a glide, the
+    /// sequencer and a host's lane all write those: the drawing follows whichever of them moved
+    /// the pair. A drawing and nothing else - no control is inside it, so it writes nothing and
+    /// takes no press.
+    class MorphLane final : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        MorphLane();
+
+        void paint(juce::Graphics& g) override;
+
+        /// @brief Take the three values the drawing follows: Position and Curve in 0..1 and the
+        ///        curve family as the parameter's own value.
+        void setValues(float position, float curve, float family);
+
+        /// @return where the marker stands along the axis: Position, 0 at A and 1 at B
+        float markerFraction() const { return m_position; }
+
+        /// @return the shaped amount at `fraction` of the axis: what the curve maps it to, and
+        ///         the height the drawn line and the marker take there
+        float shapedAt(float fraction) const;
+
+    private:
+        float m_position{};
+        float m_curve{};
+        MorphFX::MorphCurveFamily m_family{MorphFX::MorphCurveFamily::Power};
+    };
+
 private:
     /// Which surface the panels' area shows: one of the four at a time (S13, 3.3).
     enum class Page { classic, matrix, modern, sequencer };
@@ -122,6 +154,10 @@ private:
     /// @brief Put the master button in step with the two switches: it is on while either end is
     ///        live, so automation that mutes one end shows there rather than in a stale state.
     void refreshMuteButtons();
+
+    /// @brief Draw the lane from the three morph parameters, so a hand, a glide, the sequencer
+    ///        and a host's automation all move it.
+    void refreshMorphLane();
 
     /// @brief Redraw what a copy or a swap changes outside the parameters: the routing page,
     ///        the module chooser and the panel headings, which name the slot an end plays.
@@ -354,6 +390,9 @@ private:
     /// The meter sits at the title row's right end: the window has no spare row, and a meter
     /// belongs where it is glanced at rather than scrolled to.
     PeakMeter m_meter;
+    /// The morph lane (6.1), between the morph row and the working area: the strip takes the
+    /// height the panels had left, so no surface loses a row for it.
+    MorphLane m_morphLane;
 
     /// One chooser at a time: the asynchronous callback owns the dialog, so the editor keeps
     /// it alive until the user has answered it.

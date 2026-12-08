@@ -2902,6 +2902,66 @@ int main()
         }
     }
 
+    // 6.1's morph lane: the strip under the morph row draws the axis the pair moves along. Its
+    // three values are parameters, so the check writes the tree a host automates rather than a
+    // press, and the lane's own reading is what says it followed - the marker stands where
+    // Position does, and the shape at a fraction of the axis is what the curve gives there.
+    {
+        PluginProcessor drifting;
+        const auto editor = std::make_unique<PluginEditor>(drifting);
+        auto* const lane =
+            dynamic_cast<PluginEditor::MorphLane*>(editor->findChildWithID("morphLane"));
+        auto* const position = editor->findChildWithID(
+            PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition));
+        auto* const heading = editor->findChildWithID("panelHeadingA");
+        check(lane != nullptr, "the window has a morph lane");
+        if (lane != nullptr)
+        {
+            check(lane->getWidth() > 400 && lane->getHeight() >= 16 &&
+                      position != nullptr && heading != nullptr &&
+                      lane->getY() >= position->getBottom() &&
+                      lane->getBottom() <= heading->getY(),
+                  "the lane fills the strip between the morph row and the panels");
+
+            // The lane is redrawn on the editor's 10 Hz timer, so a reading is taken after a
+            // few ticks. Waiting for the value itself would not do: a lane still showing the
+            // last write can satisfy the very condition the new one is meant to make, and one
+            // of these lines passed that way before the ticks were used - with the family
+            // ignored it read a curve of 0 left over from the line above and looked right.
+            juce::MessageManager& messages = *juce::MessageManager::getInstance();
+            const auto settle = [&messages] {
+                for (int tick = 0; tick < 40; ++tick)
+                {
+                    messages.runDispatchLoopUntil(10);
+                }
+            };
+
+            setGlobal(drifting, MorphFX::ParameterId::MorphPosition, 0.3f);
+            setGlobal(drifting, MorphFX::ParameterId::MorphCurve, 0.5f);
+            settle();
+            check(sameValue(lane->markerFraction(), 0.3f),
+                  "the lane's marker stands where Position does");
+
+            // The curve's ends bend the same axis opposite ways, and a half is the straight
+            // line the drawing puts under it.
+            check(sameValue(lane->shapedAt(0.5f), 0.5f),
+                  "a curve of a half draws the straight line");
+            setGlobal(drifting, MorphFX::ParameterId::MorphCurve, 1.0f);
+            settle();
+            check(lane->shapedAt(0.5f) > 0.9f, "a curve at 1 crosses the middle near B");
+            setGlobal(drifting, MorphFX::ParameterId::MorphCurve, 0.0f);
+            settle();
+            check(lane->shapedAt(0.5f) < 0.1f, "and a curve at 0 keeps the middle near A");
+
+            // The family is the third value: the same half is a straight line in Power and an S
+            // in Smooth, which is the one thing the chooser changes on its own.
+            setGlobal(drifting, MorphFX::ParameterId::MorphCurve, 0.5f);
+            setGlobal(drifting, MorphFX::ParameterId::MorphCurveType, 1.0f);
+            settle();
+            check(lane->shapedAt(0.25f) < 0.2f, "Smooth bends the halfway curve into an S");
+        }
+    }
+
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),

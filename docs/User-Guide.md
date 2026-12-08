@@ -28,7 +28,9 @@ From the top down:
 1. **Program row** - the program box, Import and Export, and the four page buttons
    (Classic, Matrix, Modern, Seq).
 2. **Morph row** - Position, Curve, Curve Type and Duration, with Morph to A and Morph to B.
-3. **The working area** - either the two Classic panels (A end on the left, B end on the right),
+3. **Morph lane** - the strip under the morph row showing where the pair sits between A and B,
+   and the shape the curve gives the move.
+4. **The working area** - either the two Classic panels (A end on the left, B end on the right),
    or the Matrix, Modern or Seq page. One of the four is up at a time; the page buttons switch
    between them, and pressing the button for the page already up returns to Classic.
 
@@ -52,6 +54,13 @@ plugin is passing nothing - see Troubleshooting.
 hand, by the host or by automation is adopted on the next block rather than glided: a move only
 takes Duration when one of the two buttons starts it. Both panels are live, so the usual shape
 is Position at 0 while editing end A, then Position at 1 while editing end B.
+
+The **lane** under the morph row shows the axis the move runs along: A at its left end, B at its
+right, the straight line a half curve gives, the bent line the curve in force gives over it, and
+a marker where Position stands. It follows Position, Curve and Curve Type whichever way they
+move - a knob, a glide, the sequencer or the host's own automation - so where the pair sits and
+how the move is bent are one glance while the hands are busy. It is a display: a press on it
+does nothing, and the controls above it are where a move is made.
 
 **Beats** changes what Duration means. At 0 a glide takes the Duration in milliseconds; at any
 other value it takes that many quarter notes of the tempo in force - the host's, or the one

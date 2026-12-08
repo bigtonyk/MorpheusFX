@@ -674,3 +674,29 @@ fails the restored pair, dropping the cell's `onDragStart`,
 the chooser's wrapper or the toggle's snapshot fails its own line, leaving the curve family
 out of the snapshot fails the family line, leaving the axis out of a swap fails both axis
 lines, and latching the light on the press fails the swap's light line.
+
+## Phase 6 progress
+
+6.1 is the morph lane: a 20 px strip under the morph row that draws the axis the pair moves
+along - A at its left end, B at its right, the straight line a curve of a half draws, the
+shaped line the curve in force draws over it, and a marker where Position stands on that line.
+It is a drawing rather than a control: nothing in it takes a press or writes a parameter, so it
+needs no undo entry and no host notification of its own. The strip takes the 26 px the panels
+had left rather than a row of its own, so the window keeps its 942 px: the Classic panels' seven
+rows, their heading and the register row come to the 720 px the lane leaves them, and the
+matrix, Modern and sequencer pages sit inside that as they sat inside 746. The three values are
+read from the parameter tree on the editor's 10 Hz timer and after any copy, swap, undo or
+capture, because a hand, a glide, the sequencer and a host's lane all write those parameters
+and the drawing follows whichever of them moved the pair. The curve is the controller's own
+`applyMorphCurve`, so the drawing cannot disagree with what sounds.
+
+`ProgramCheck` finds the lane by id and measures both halves: the strip sits between the morph
+row and the panel headings, written 0.3 through the tree the marker stands at 0.3, a curve of a
+half draws the straight line, 1 crosses the middle near B and 0 keeps it near A, and with the
+curve left at a half, choosing Smooth turns that line into the S the family names - 0.1 at a
+quarter of the axis where Power gives 0.25. Ignoring Position in `setValues` fails the marker
+line, drawing the fraction straight fails both curve lines and the S, and forcing the family to
+Power fails the S alone. The readings are taken after forty 10 ms ticks rather than by waiting
+for the value: the first version waited, and a lane still showing the curve of 0 from the line
+above satisfied the S check while the family was being ignored, so that mutation passed until
+the ticks replaced the wait.

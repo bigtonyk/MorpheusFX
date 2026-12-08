@@ -37,6 +37,9 @@ constexpr int kRegisterStoreHeight = 20;
 constexpr int kCopyButtonWidth = 58;
 
 constexpr int kMeterWidth = 196;
+/// The morph lane's strip (6.1): the panels' spare 26 px, so the drawing costs the window and
+/// every page nothing.
+constexpr int kMorphLaneHeight = 20;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
 constexpr int kMeterClipWidth = 24;
@@ -435,6 +438,13 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     addAndMakeVisible(m_meter);
     m_processor.takeOutputPeak();
 
+    // The morph lane (6.1): the axis the pair moves along, drawn where the controls that shape
+    // the move are above it and the surfaces it changes are below.
+    m_morphLane.setComponentID("morphLane");
+    m_morphLane.setInterceptsMouseClicks(false, false);
+    addAndMakeVisible(m_morphLane);
+    refreshMorphLane();
+
     // The source's user bank: each end names the register it is playing, and Store writes
     // the end's current effect back into it. The chooser is the stand-in for the unit's
     // register display, so an end loaded from a factory program says so rather than naming
@@ -729,6 +739,18 @@ void PluginEditor::refreshMuteButtons()
     m_effect.setToggleState(!(endMuted(0) && endMuted(1)), juce::dontSendNotification);
 }
 
+void PluginEditor::refreshMorphLane()
+{
+    const auto read = [this](MorphFX::ParameterId id) {
+        const auto* value = m_processor.getValueTreeState().getRawParameterValue(
+            PluginProcessor::parameterId(id));
+        return value != nullptr ? value->load() : 0.0f;
+    };
+    m_morphLane.setValues(read(MorphFX::ParameterId::MorphPosition),
+                          read(MorphFX::ParameterId::MorphCurve),
+                          read(MorphFX::ParameterId::MorphCurveType));
+}
+
 void PluginEditor::captureBlend()
 {
     juce::String refusal;
@@ -751,6 +773,8 @@ void PluginEditor::refreshProgramSurfaces()
     refreshMatrixPage();
     refreshModuleChooser();
     refreshPanelHeadings();
+    // A swap, an undo and a capture write Curve and its family, and the lane draws both.
+    refreshMorphLane();
 }
 
 void PluginEditor::rebuildProgramList()
@@ -808,6 +832,10 @@ void PluginEditor::timerCallback()
     // the window is open: the buttons read it back rather than remembering a press.
     refreshPreviewButtons();
     refreshMuteButtons();
+
+    // The lane is drawn from the three morph parameters, so a glide, the sequencer or a host's
+    // lane moves it while the window is untouched.
+    refreshMorphLane();
 
     // The block's peak, not a paint's: the meter shows the window since the last poll, and
     // the clip hold measures from now.
@@ -1093,6 +1121,82 @@ void PluginEditor::placeChoice(Choice& choice, juce::Rectangle<int> cell)
         cell.withSizeKeepingCentre(cell.getWidth() - kChoiceInset, kChoiceHeight));
 }
 
+PluginEditor::MorphLane::MorphLane()
+{
+    setTooltip("Where the pair sits between A and B, and the curve the move follows");
+    // A drawing, not a surface: a press here would be a control nobody asked for.
+    setInterceptsMouseClicks(false, false);
+}
+
+void PluginEditor::MorphLane::setValues(float position, float curve, float family)
+{
+    m_position = juce::jlimit(0.0f, 1.0f, position);
+    m_curve = juce::jlimit(0.0f, 1.0f, curve);
+    m_family = MorphFX::morphCurveFamilyFromValue(family);
+    repaint();
+}
+
+float PluginEditor::MorphLane::shapedAt(float fraction) const
+{
+    // The controller's own mapping, so the drawing cannot disagree with what sounds.
+    return MorphFX::applyMorphCurve(juce::jlimit(0.0f, 1.0f, fraction), m_curve, m_family);
+}
+
+void PluginEditor::MorphLane::paint(juce::Graphics& g)
+{
+    g.setColour(juce::Colour(0xff23232e));
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), 3.0f);
+
+    auto track = getLocalBounds().reduced(4, 1);
+    auto aCell = track.removeFromLeft(12);
+    auto bCell = track.removeFromRight(12);
+
+    g.setFont(juce::FontOptions(9.0f));
+    g.setColour(juce::Colours::lightgrey);
+    g.drawText("A", aCell, juce::Justification::centred);
+    g.drawText("B", bCell, juce::Justification::centred);
+
+    // Where a shaped amount sits in the strip: A along the bottom, B along the top.
+    const auto pointAt = [&track](float fraction, float shaped) {
+        return juce::Point<float>(
+            static_cast<float>(track.getX()) +
+                fraction * static_cast<float>(track.getWidth()),
+            static_cast<float>(track.getBottom()) - 1.0f -
+                shaped * (static_cast<float>(track.getHeight()) - 2.0f));
+    };
+
+    // The straight line a curve of a half draws, under the shaped one: the two together are what
+    // says how far the move bends rather than only where it ends.
+    g.setColour(juce::Colour(0xff3c3c4a));
+    g.drawLine(juce::Line<float>(pointAt(0.0f, 0.0f), pointAt(1.0f, 1.0f)), 1.0f);
+
+    juce::Path curve;
+    for (int i = 0; i <= 32; ++i)
+    {
+        const float fraction = static_cast<float>(i) / 32.0f;
+        const juce::Point<float> at = pointAt(fraction, shapedAt(fraction));
+        if (i == 0)
+        {
+            curve.startNewSubPath(at);
+        }
+        else
+        {
+            curve.lineTo(at);
+        }
+    }
+    g.setColour(juce::Colour(0xff8fb8ff));
+    g.strokePath(curve, juce::PathStrokeType(1.5f));
+
+    // The marker: where Position stands, on the line the curve draws for it.
+    const juce::Point<float> marker = pointAt(m_position, shapedAt(m_position));
+    g.setColour(juce::Colours::white);
+    g.drawLine(juce::Line<float>(
+                   juce::Point<float>(marker.x, static_cast<float>(track.getY())),
+                   juce::Point<float>(marker.x, static_cast<float>(track.getBottom()))),
+               1.0f);
+    g.fillEllipse(marker.x - 3.0f, marker.y - 3.0f, 6.0f, 6.0f);
+}
+
 PluginEditor::PeakMeter::PeakMeter()
 {
     setComponentID("outputMeter");
@@ -1331,6 +1435,12 @@ void PluginEditor::resized()
     placeControl(m_duration, morphRow.removeFromLeft(morphWidth));
     placeControl(m_durationBeats, morphRow);
 
+    area.removeFromTop(kRowGap);
+
+    // The morph lane (6.1) takes the height the panels had left rather than a row of its own:
+    // the window keeps its 942 px, no page loses a row it measures, and the drawing sits between
+    // the controls that shape the move and the surfaces it changes.
+    m_morphLane.setBounds(area.removeFromTop(kMorphLaneHeight));
     area.removeFromTop(kRowGap);
 
     // A page takes the two panels' place rather than growing the window: 48 routing cells need
