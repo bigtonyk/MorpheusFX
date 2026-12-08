@@ -2,6 +2,8 @@
 
 #include <memory>
 
+#include "PluginEditor.h"
+
 extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
 /// @file StandaloneApp.cpp
@@ -26,9 +28,30 @@ extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 namespace {
 
 constexpr int kAudioSettings = 1;
-constexpr int kCloseWindow = 2;
 /// The editor's own top margin: the strip a press can move the frame-less window by.
 constexpr int kDragStrip = 8;
+/// The name is as tall as that strip plus the 2 px the title row's buttons leave above them.
+constexpr int kNameHeight = 10;
+/// A thumb-sized square in the title row's leftover width, which is 44 px.
+constexpr int kCloseSize = 20;
+
+/// The frame-less window's close (6.2): a cross, in the title row's free gap where a title
+/// bar's button would be, so the 620x768 window keeps its height. A cross rather than a
+/// labelled button because two strokes read as close at 20 px and need no room for a word.
+class CloseButton final : public juce::Button
+{
+public:
+    CloseButton() : Button ("Close window") { setTooltip ("Close the window (Ctrl+W)"); }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto cross = getLocalBounds().toFloat().reduced (6.0f);
+        g.setColour (down || over ? juce::Colours::white.withAlpha (0.9f)
+                                  : juce::Colours::lightgrey.withAlpha (0.65f));
+        g.drawLine (cross.getX(), cross.getY(), cross.getRight(), cross.getBottom(), 1.5f);
+        g.drawLine (cross.getX(), cross.getBottom(), cross.getRight(), cross.getY(), 1.5f);
+    }
+};
 
 class StandaloneWindow final : public juce::DocumentWindow
 {
@@ -37,14 +60,14 @@ public:
         : DocumentWindow ("MorphFX",
                           juce::LookAndFeel::getDefaultLookAndFeel().findColour (
                               juce::ResizableWindow::backgroundColourId),
-                          juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton),
+                          0), // no bar buttons: the bar is 0 px, the cross below is the close
           m_settings (settings)
     {
         // 6.2: the window has to be 768 px tall on screen, and every frame spends some of it -
         // the window's own title bar was 26 px, the system one 36. So it has neither: the
         // editor is the whole window, 620x768, with no border. What the bar gave is at the
-        // edges: the 8 px strip along the top (or Alt-drag anywhere) moves it, and Ctrl+W,
-        // Alt+F4 or the right-click menu closes it.
+        // edges: the 8 px strip along the top (or Alt-drag anywhere) moves it, and the cross
+        // in the title row, Ctrl+W or Alt+F4 closes it.
         setUsingNativeTitleBar (false);
         setTitleBarHeight (0);
         setResizable (false, false);
@@ -54,9 +77,40 @@ public:
         // The plugin has an editor of its own, so there is no generic one to fall back to.
         if (auto* editor = m_processor->createEditorIfNeeded())
         {
+            m_editor = static_cast<PluginEditor*> (editor);
             setContentOwned (editor, true);
             editor->addMouseListener (this, true);
             centreWithSize (getWidth(), getHeight());
+        }
+
+        // 6.2: what the title bar gave, without the height it cost. The name is painted over
+        // the editor's own 8 px top margin - the strip that moves the window - so a press
+        // there still starts a drag; the close is a child of the window, so a press on it
+        // closes instead.
+        m_name.setText ("MorphFX", juce::dontSendNotification);
+        m_name.setFont (juce::FontOptions (9.0f));
+        m_name.setJustificationType (juce::Justification::centred);
+        m_name.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa8));
+        m_name.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (&m_name);
+
+        m_close.onClick = [] { juce::JUCEApplicationBase::quit(); };
+        addAndMakeVisible (&m_close);
+    }
+
+    void resized() override
+    {
+        // The content first: the close goes in the title row's own leftover, so the editor's
+        // layout has to have run before that leftover can be read.
+        juce::DocumentWindow::resized();
+
+        m_name.setBounds (getLocalBounds().removeFromTop (kNameHeight));
+
+        if (m_editor != nullptr)
+        {
+            const auto gap = getLocalArea (m_editor, m_editor->getTitleRowGap());
+            const auto size = juce::jmin (kCloseSize, gap.getHeight());
+            m_close.setBounds (gap.withSizeKeepingCentre (size, size));
         }
     }
 
@@ -77,6 +131,7 @@ public:
             m_processor->editorBeingDeleted (editor);
         }
 
+        m_editor = nullptr;
         clearContentComponent();
     }
 
@@ -96,8 +151,8 @@ public:
     void closeButtonPressed() override { juce::JUCEApplicationBase::quit(); }
 
     /// The window has no title bar to click or drag (6.2), so the menu it gave and the move it
-    /// gave live here: a right-click opens the menu at the pointer, and a press in the top
-    /// strip - the editor's own 8 px margin - or anywhere with Alt held starts a move.
+    /// gave live here: a right-click opens the settings menu at the pointer, and a press in the
+    /// top strip - the editor's own 8 px margin - or anywhere with Alt held starts a move.
     void mouseDown (const juce::MouseEvent& event) override
     {
         if (event.mods.isPopupMenu())
@@ -107,7 +162,7 @@ public:
         }
 
         const int y = event.getEventRelativeTo (this).y;
-        if (y < kDragStrip || event.mods.isAltDown() || event.mods.isMiddleButtonDown())
+        if (y < kDragStrip || event.mods.isAltDown())
         {
             m_dragging = true;
             m_dragOffset = event.getScreenPosition() - getScreenPosition();
@@ -150,9 +205,11 @@ private:
         m_deviceManager.addAudioCallback (&m_player);
 
         auto savedSetup = m_settings.getXmlValue ("audioSetup");
+        auto setup = preferredSetup (savedSetup.get());
+
         m_deviceManager.initialise (m_processor->getMainBusNumInputChannels(),
                                     m_processor->getMainBusNumOutputChannels(),
-                                    savedSetup.get(),
+                                    setup.get(),
                                     true,
                                     {},
                                     nullptr);
@@ -164,6 +221,105 @@ private:
         // After the device is running: the player reads the sample rate and block size from it,
         // and its callback asserts that a device is current.
         m_player.setProcessor (m_processor.get());
+    }
+
+    /// The setup to open. A saved one that already names a WASAPI input is used as it is, so a
+    /// choice made in the settings survives; otherwise WASAPI is chosen and its microphone
+    /// named. The default DirectSound capture is "Primary Sound Capture Driver", which stands
+    /// for whatever the default recording device is - loopback included - and names nothing a
+    /// user can confirm against their hardware.
+    std::unique_ptr<juce::XmlElement> preferredSetup (const juce::XmlElement* saved)
+    {
+        auto* wasapi = findWasapiType();
+        if (wasapi == nullptr)
+        {
+            return saved != nullptr ? std::make_unique<juce::XmlElement> (*saved) : nullptr;
+        }
+
+        const auto savedType =
+            saved != nullptr ? saved->getStringAttribute ("deviceType") : juce::String();
+        const auto savedInput =
+            saved != nullptr ? saved->getStringAttribute ("audioInputDeviceName")
+                             : juce::String();
+
+        if (savedType == wasapi->getTypeName() && savedInput.isNotEmpty())
+        {
+            return std::make_unique<juce::XmlElement> (*saved);
+        }
+
+        wasapi->scanForDevices();
+        const auto inputs = wasapi->getDeviceNames (true);
+        const auto outputs = wasapi->getDeviceNames (false);
+
+        auto xml = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+        xml->setAttribute ("deviceType", wasapi->getTypeName());
+
+        const auto mic = microphoneName (inputs);
+        if (mic.isNotEmpty())
+        {
+            xml->setAttribute ("audioInputDeviceName", mic);
+        }
+
+        // The output the user last chose, when WASAPI offers it; otherwise its default output.
+        const auto savedOutput =
+            saved != nullptr ? saved->getStringAttribute ("audioOutputDeviceName")
+                             : juce::String();
+        if (outputs.contains (savedOutput))
+        {
+            xml->setAttribute ("audioOutputDeviceName", savedOutput);
+        }
+
+        xml->setAttribute ("audioDeviceInChans", "11");
+        xml->setAttribute ("audioDeviceOutChans", "11");
+        return xml;
+    }
+
+    /// "Windows Audio" is WASAPI's shared mode. The exclusive mode is a type of its own and
+    /// takes the endpoint from other applications, so it is not a fallback here.
+    juce::AudioIODeviceType* findWasapiType()
+    {
+        for (auto* type : m_deviceManager.getAvailableDeviceTypes())
+        {
+            if (type->getTypeName() == "Windows Audio")
+            {
+                return type;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// The capture endpoint that is a microphone rather than a loopback of the output: a name
+    /// that mentions the microphone wins, then the first endpoint that is not a loopback.
+    static juce::String microphoneName (const juce::StringArray& names)
+    {
+        const auto isLoopback = [] (const juce::String& name)
+        {
+            return name.containsIgnoreCase ("stereo mix")
+                   || name.containsIgnoreCase ("what u hear")
+                   || name.containsIgnoreCase ("loopback")
+                   || name.containsIgnoreCase ("cable");
+        };
+
+        for (int i = 0; i < names.size(); ++i)
+        {
+            const auto name = names[i];
+            if (!isLoopback (name)
+                && (name.containsIgnoreCase ("microphone") || name.containsIgnoreCase ("mic")))
+            {
+                return name;
+            }
+        }
+
+        for (int i = 0; i < names.size(); ++i)
+        {
+            if (!isLoopback (names[i]))
+            {
+                return names[i];
+            }
+        }
+
+        return {};
     }
 
     /// Writes what was opened next to the application, so a silent input has an answer: the
@@ -195,19 +351,16 @@ private:
             text << "device: none open\n";
         }
 
-        text << "effect: " << m_processor->getMainBusNumInputChannels() << " in, "
-             << m_processor->getMainBusNumOutputChannels() << " out\n";
-
         file.appendText (text);
     }
 
     /// Opens at a point when a click asked for it, and against the window when Ctrl+, did.
+    /// The title bar's menu, which now holds the settings alone: the close is the cross in the
+    /// title row, Ctrl+W or Alt+F4, and a menu item would make it a fourth way to do one thing.
     void openOptionsMenu (juce::Point<int> at = {})
     {
         juce::PopupMenu menu;
         menu.addItem (kAudioSettings, "Audio/MIDI Settings...");
-        menu.addSeparator();
-        menu.addItem (kCloseWindow, "Close window");
 
         auto options = juce::PopupMenu::Options().withTargetComponent (this);
         if (at != juce::Point<int>())
@@ -215,22 +368,16 @@ private:
             options = options.withTargetScreenArea (juce::Rectangle<int> (at.x, at.y, 1, 1));
         }
 
-        menu.showMenuAsync (options,
-                            [safe = juce::Component::SafePointer<StandaloneWindow> (this)] (int result) {
-                                if (safe == nullptr)
-                                {
-                                    return;
-                                }
+        auto opened =
+            [safe = juce::Component::SafePointer<StandaloneWindow> (this)] (int result)
+            {
+                if (safe != nullptr && result == kAudioSettings)
+                {
+                    safe->showAudioSettings();
+                }
+            };
 
-                                if (result == kAudioSettings)
-                                {
-                                    safe->showAudioSettings();
-                                }
-                                else if (result == kCloseWindow)
-                                {
-                                    juce::JUCEApplicationBase::quit();
-                                }
-                            });
+        menu.showMenuAsync (options, opened);
     }
 
     void showAudioSettings()
@@ -300,6 +447,9 @@ private:
         std::unique_ptr<juce::AudioProcessor> (createPluginFilter())};
     juce::AudioDeviceManager m_deviceManager;
     juce::AudioProcessorPlayer m_player;
+    PluginEditor* m_editor = nullptr;
+    juce::Label m_name;
+    CloseButton m_close;
     bool m_dragging = false;
     juce::Point<int> m_dragOffset;
 

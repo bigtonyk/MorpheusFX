@@ -21,10 +21,14 @@ standalone, this guide, the licence texts and the source offer.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
 taskbar showing. The standalone is the same 620 x 768 with no title bar at all, so its whole
-window is those pixels: drag it by the strip along its top edge (or with Alt held), and close
-it with Ctrl+W or right-click and Close. It writes what it opened to `MorphFX-standalone.log`
-next to `MorphFX.exe` - the device type, the input and output names and the channels that are
-live - which answers an input that is not the microphone.
+window is those pixels: drag it by the strip along its top edge (or with Alt held) and close
+it with Ctrl+W, Alt+F4 or the cross beside the Effect switch. The strip also
+carries the name, which is the one thing a title bar said that the window itself still has to.
+On Windows it opens a named input over WASAPI rather
+than DirectSound's `Primary Sound Capture Driver`, whose name stands for whatever the default
+recording device happens to be. It writes what it opened to `MorphFX-standalone.log` next to
+`MorphFX.exe` - the device type, the input and output names and the channels that are live -
+which answers an input that is not the microphone.
 
 ## The window at a glance
 

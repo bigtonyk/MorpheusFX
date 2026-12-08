@@ -1352,7 +1352,8 @@ void PluginEditor::paint(juce::Graphics& g)
 
     // No name is painted here: the title row holds more controls than 620 px can space with a
     // name between them, so a painted one was covered by the buttons and only the letters that
-    // fell in the two 4 px gaps showed through. The window's own title bar names the plugin.
+    // fell in the two 4 px gaps showed through. A host's title bar names the plug-in, and the
+    // standalone's strip names the application, so neither reads this editor for a name.
 
     // The panel backdrops belong to the Classic page: while a page is up, two empty rounded
     // rectangles behind it would read as panels that failed to draw. The sequencer page is a
@@ -1399,6 +1400,11 @@ void PluginEditor::resized()
     titleRow.removeFromRight(kRegisterGap);
     m_tap.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
                         .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+
+    // What the row did not use, kept for a standalone window's own controls: it has no title
+    // bar to hold a close, and the window is exactly this size, so the layout's leftover is
+    // the only place one fits without taking height (6.2).
+    m_titleRowGap = titleRow;
 
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));

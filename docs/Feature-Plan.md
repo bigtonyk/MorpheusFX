@@ -763,7 +763,12 @@ bar inside the window, so the 620x768 editor became a 796 px window; the system 
 moved to added 36 px outside it, 804 in all. The window now has no frame of either kind, and
 what the system measures is 620x768: the editor is the whole window. The title bar's two jobs
 moved to the edges: an 8 px strip along the top, or Alt-drag anywhere, moves the window, and
-Ctrl+W, Alt+F4 or the right-click menu closes it; the menu also opens the audio settings, as
-Ctrl+, does. The application writes what it opened - the device type, both names and the live
-input and output channels - to MorphFX-standalone.log beside the executable, which is what
-answers an input that is not the microphone.
+Ctrl+W, Alt+F4 or a cross in the title row's spare 44 px closes it - that width is the only
+place the row leaves free, so the close costs no height. The strip carries the name too, small,
+because nothing else on the window does. The menu the right-click opens now holds the audio
+settings alone, as Ctrl+, does: a second close in it would be a fourth way to shut a window
+with three. It opens a named WASAPI input rather than DirectSound's `Primary
+Sound Capture Driver`, a name that stands for whatever the default recording device is; and it
+writes what it opened - the device type, both names and the live input and output channels - to
+MorphFX-standalone.log beside the executable, which is what answers an input that is not the
+microphone.

@@ -36,6 +36,14 @@ public:
     /// the register check has to read the text a user would see without opening a modal list.
     void refreshRegisterItems(std::size_t side);
 
+    /// @brief The part of the title row no control occupies, in the editor's coordinates.
+    ///
+    /// A standalone window has no title bar to hold its own controls (6.2), and the window is
+    /// exactly the editor, so they have to go where the layout already left room. This is
+    /// that room: 44 px wide between the effect switch and the tap, which is enough for a
+    /// close at a thumb's size and costs the row no height.
+    juce::Rectangle<int> getTitleRowGap() const { return m_titleRowGap; }
+
     /// Put each panel's heading in step with the bank: an end playing a provisional factory
     /// slot says so in its heading. Public for the same reason as refreshRegisterItems().
     void refreshPanelHeadings();
@@ -456,6 +464,8 @@ private:
     /// The whole effect on and off (4.6): both ends' switches at once, so it is on while either
     /// end is live and there is no third state to keep in step with the pair.
     juce::TextButton m_effect{"Effect"};
+    /// The title row's leftover width, filled in by resized(); getTitleRowGap() reads it.
+    juce::Rectangle<int> m_titleRowGap;
     /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
     /// against the tapped quarter note until the host's next tempo change.
     juce::TextButton m_tap{"Tap"};
