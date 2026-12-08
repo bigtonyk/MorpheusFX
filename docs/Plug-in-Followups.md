@@ -5,8 +5,10 @@ the plugin itself needs, ranked by what a player notices first. Each entry says 
 now, what the change is, and what it costs. Status is honest: only what a check or a build
 confirmed counts as done.
 
-Re-read 2026-12-08, before `v0.2.0`: items 7 and 8 shipped after this was written and are
-recorded as done below, so the ranking now points at the items that are still open.
+Re-read 2026-12-08, before `v0.2.0`: items 7 and 8 shipped after this was written, item 5's
+per-end preview shipped without the row being told, item 11's B end needed a second repair,
+and item 10 was closed by decision rather than by a build. All four are recorded below, so
+the ranking points only at what is still open.
 
 ## Ranking
 
@@ -16,12 +18,12 @@ recorded as done below, so the ranking now points at the items that are still op
 | 2 | Tracked parameter-driven check | high | small | done |
 | 3 | Parameter identity in a host | high | small | done |
 | 4 | Output meter and clip indicator | medium | small | done |
-| 5 | Edit an end without moving Position | medium | medium | not started |
+| 5 | Edit an end without moving Position | medium | medium | done |
 | 6 | Fit a 1366x768 laptop | medium | small | done (6.2) |
 | 7 | Preset browsing | medium | medium | done |
 | 8 | Undo and A/B compare | medium | medium | done |
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
-| 10 | A DAW render in the release gate | medium | licence/beta | pluginval in; render open |
+| 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval only |
 
 ## 1. Fill the sixteen pair programs
 
@@ -142,10 +144,15 @@ reading is a display with nothing in the audio path depending on it.
 
 ## 5. Edit an end without moving Position
 
-The morph row is the instrument, and it also makes editing awkward: to shape the A end you
-set Position to 0, edit, then set it to 1 for B. A per-end preview (hear this end while
-editing) would remove the step without adding a second control surface. Needs care with the
-program list, which writes both ends at once.
+The morph row is the instrument, and it also made editing awkward: to shape the A end you set
+Position to 0, edit, then set it to 1 for B. A per-end preview (hear this end while editing)
+removed the step without adding a second control surface, and it shipped: **Hear A** and
+**Hear B** latch one end into the audio path while Position keeps its value, pressing the
+held one again returns to the pair, and starting a glide releases the latch so the two
+cannot fight over what sounds. The latch is the host's **Preview** parameter (Off, A, B), so
+automation and a restored project reach it, and `MorphFXHostCheck` reads it back as
+`preview=ok`. The program list still writes both ends at once, which is what the preview was
+careful about: it changes what sounds, not what is stored.
 
 ## 6. Fit a 1366x768 laptop
 
@@ -197,7 +204,7 @@ half of that gap closed without a DAW: `pluginval validate` runs in `checks.yml`
 and pull request (v1.0.4, pinned tag, level 5, `--skip-gui-tests`), so state restoration,
 parameter automation, bus layouts and block sizes are now checked by a host this project does
 not own. It downloads 2.4 MB and compiles nothing. What it cannot do is render a project and
-compare the audio, which is the remaining half, and the reason this item stays open.
+compare the audio, which was the remaining half - and the half `v0.2.0` ships without.
 
 The engine route was tried and dropped, and the measurements are here so nobody re-walks it.
 Tracktion Engine was pinned at a commit (`a0d03c5`: the newest tag, `v3.2.0`, predates the
@@ -225,6 +232,14 @@ than a build. The alternative is pluginval's acceptance testing, which renders a
 state and input against a checked-in reference WAV and exits 1 on a mismatch: v2.0.0 carries
 it, but 2.0.0 is still a beta, so that is the route once it ships - and either one still
 leaves the editor unexercised in CI, since the gate skips GUI tests.
+
+**Decision, 2026-12-08: no DAW render in the `v0.2.0` gate.** The release ships on
+pluginval's evidence: a host this project does not own loads the bundle, walks its programs
+and state, automates its parameters, and exercises bus layouts and block sizes, while the
+render check pins this build's own audio against a committed WAV. What stays unproven is a
+third-party graph rendering a project, and the editor inside a host, since the gate skips
+GUI tests. The REAPER-licence and pluginval-2.0.0 routes above stay recorded for whoever
+wants that proof; neither is needed to publish this tag.
 
 ## 11. Orbits' B end was silent
 
