@@ -1983,6 +1983,11 @@ void PluginEditor::applyModuleChange(std::size_t side, MorphFX::ModuleType modul
     }
     else
     {
+        // A module set is program data with no parameter of its own, so nothing else writes
+        // a snapshot for a press of it: the toggle is an edit like a copy, and the pair
+        // before it is what Undo puts back. Pushed ahead of the write, so the snapshot holds
+        // the set the press replaced rather than the one it made.
+        m_processor.beginUndoEdit();
         m_processor.setModuleSet(side == 0 ? 'a' : 'b', candidate);
         m_moduleRefusals[side].clear();
     }

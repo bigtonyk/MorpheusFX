@@ -2664,9 +2664,10 @@ int main()
     }
 
     // The surfaces that edit program data without a rotary push the same snapshot (5.4): a
-    // routing cell is a drag, and a chooser writes its parameter from a list. Each is pressed
-    // through the control itself, so a control that lost its wiring is what fails - the
-    // snapshot being written by hand would pass whatever the window did.
+    // routing cell is a drag, a chooser writes its parameter from a list, and a module toggle
+    // writes that end's set. Each is pressed through the control itself, so a control that
+    // lost its wiring is what fails - the snapshot being written by hand would pass whatever
+    // the window did.
     {
         PluginProcessor fixed;
         const auto window = std::make_unique<PluginEditor>(fixed);
@@ -2685,9 +2686,13 @@ int main()
             MorphFX::ParameterId::EnvelopeDestination, 'a'));
         auto* const family = findBox(
             PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurveType));
+        auto* const tapToggle = dynamic_cast<juce::ToggleButton*>(
+            findOnModernPage(*window, "moduleA_tapDelay"));
         check(cell != nullptr && cell->onDragStart != nullptr && undo != nullptr &&
-                  mode != nullptr && destination != nullptr && family != nullptr,
-              "the window offers a routing cell that opens an edit and three choosers");
+                  mode != nullptr && destination != nullptr && family != nullptr &&
+                  tapToggle != nullptr,
+              "the window offers a routing cell that opens an edit, three choosers and a "
+              "module toggle");
 
         // A press reaches the processor through a posted message - a slider's default
         // notification is the asynchronous one - so the pump is the wait, as it is for the
@@ -2761,6 +2766,23 @@ int main()
             undo->onClick();
             check(sameValue(familyValue(), before),
                   "Undo puts back the curve family a chooser replaced");
+        }
+
+        // A module set has no parameter of its own, so the press is where its snapshot has to
+        // come from. The light is read back after the undo as well, because the window draws
+        // the set the processor holds rather than the state a press left the switch in.
+        if (tapToggle != nullptr && undo != nullptr)
+        {
+            const MorphFX::GraphTopology before = fixed.getMorphController().getTopologyA();
+            tapToggle->setToggleState(false, juce::sendNotification);
+            check(before.has(MorphFX::ModuleType::TapDelay) &&
+                      !fixed.getMorphController().getTopologyA().has(
+                          MorphFX::ModuleType::TapDelay),
+                  "a module toggle writes that end's set");
+            undo->onClick();
+            check(fixed.getMorphController().getTopologyA() == before &&
+                      tapToggle->getToggleState(),
+                  "Undo puts back the module set a toggle replaced, and the light with it");
         }
     }
 

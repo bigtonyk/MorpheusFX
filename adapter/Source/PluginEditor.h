@@ -293,6 +293,9 @@ private:
     /// The validator and the budget are asked before the write, so a refusal shows its reason
     /// in the figure's place and leaves the set as it was rather than writing a set the next
     /// prepare would refuse into the log.
+    ///
+    /// An accepted press pushes the pair onto the undo stack before it writes (5.4), so a
+    /// module set comes back with an Undo the way the values, the routing and the axis do.
     void applyModuleChange(std::size_t side, MorphFX::ModuleType module, bool on);
 
     /// @return why the engine cannot take this set for an end, or empty when it can

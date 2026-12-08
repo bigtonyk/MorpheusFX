@@ -638,14 +638,15 @@ a session keeps, and a performance gesture is not an edit. `beginUndoEdit()` pus
 the processor pushes one itself before every edit it performs - a copy, a swap, a capture, an
 import, a scramble and a compare swap - so a press after any of them puts the pair back. The
 editor calls it from each rotary's and each routing cell's `onDragStart`, which is the burst
-of moves a hand actually makes, and from a chooser's `onChange` in front of its write, so a
-routing mode, an envelope destination and a curve family are edits of the same kind; a
-host's automation opens no gesture, so it is not undoable, and the guide states that
-rather than the check pretending otherwise. The stack holds sixteen edits, oldest dropped,
-and `undo()` pops one and applies it through `applyEnd`, so routing and module sets travel
-with the values and the host is told; it pushes nothing itself, so the next press steps
-further back rather than toggling. A loaded project clears the stack and the compare slot,
-because a restore is a new starting point rather than an edit.
+of moves a hand actually makes, from a chooser's `onChange` in front of its write, and from a
+module toggle in front of the set it writes, so a routing mode, an envelope destination, a
+curve family and a module set are edits of the same kind; a host's automation opens no
+gesture, so it is not undoable, and the guide states that rather than the check pretending
+otherwise. The stack holds sixteen edits, oldest dropped, and `undo()` pops one and applies
+it through `applyEnd`, so routing and module sets travel with the values and the host is
+told; it pushes nothing itself, so the next press steps further back rather than toggling.
+A loaded project clears the stack and the compare slot, because a restore is a new starting
+point rather than an edit.
 
 A/B compare is a slot beside it: the first press stores the live pair and leaves it playing,
 and every press after it swaps the two, so two presses of the same button return to where they
@@ -663,12 +664,13 @@ with nothing waiting changes nothing, a copy's replaced end comes back, the firs
 stores without changing the sound, the next press restores the stored pair's routing cell,
 the press after it returns to the edit, and the swap it made is undone like any other. The
 controls that edit program data without a rotary are pressed through the window itself: a
-routing cell's drag, a routing mode, an envelope destination and a curve family each come
-back when the same control's press is undone. The compare light is measured too: dark with no
-pair stored, lit after the first press and still lit after a swap, and dark again when a
-saved state is loaded over it. Dropping `applyPair` from `undo()` fails the value and the
-axis lines, dropping the store from the first compare press fails the store and the swap,
-dropping the swap's `applyPair` fails the restored pair, dropping the cell's `onDragStart`
-or the chooser's wrapper fails its own line, leaving the curve family out of the snapshot
-fails the family line, leaving the axis out of a swap fails both axis lines, and latching
-the light on the press fails the swap's light line.
+routing cell's drag, a routing mode, an envelope destination, a curve family and a module
+toggle each come back when the same control's press is undone, the toggle's own light with
+the set. The compare light is measured too: dark with no pair stored, lit after the first
+press and still lit after a swap, and dark again when a saved state is loaded over it.
+Dropping `applyPair` from `undo()` fails the value and the axis lines, dropping the store
+from the first compare press fails the store and the swap, dropping the swap's `applyPair`
+fails the restored pair, dropping the cell's `onDragStart`,
+the chooser's wrapper or the toggle's snapshot fails its own line, leaving the curve family
+out of the snapshot fails the family line, leaving the axis out of a swap fails both axis
+lines, and latching the light on the press fails the swap's light line.

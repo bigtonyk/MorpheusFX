@@ -313,9 +313,10 @@ Saving the host project stores everything too, so a reopened session comes back 
 
 **Undo** puts the pair back as it was before the last edit: both ends' values, their routing
 and their module sets, and Position, Curve and Curve Type with them. One turn of a rotary, one
-drag on a routing cell and one choice in a list are each one edit, and a copy, a swap, a
-capture, an import, a scramble and an A/B swap are each one edit, so a press after any of them
-puts the pair back; a second press steps further back, sixteen edits deep. A value a host
+drag on a routing cell, one choice in a list and one switch in the module chooser are each one
+edit, and a copy, a swap, a capture, an import, a scramble and an A/B swap are each one edit,
+so a press after any of them puts the pair back; a second press steps further back, sixteen
+edits deep. A value a host
 wrote through automation is not an edit the plugin saw the start of, so Undo does not put that
 back - move the control in the window, or reload the project. Loading a project clears the
 history.
@@ -377,7 +378,8 @@ the **Scramble** press, described under Scramble below.
 Under the controls, a line names the end the chooser applies to, then the **module chooser**:
 one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
 Pitch) for each end. A module switched off is not allocated at all, so a patch that leaves the
-reverb and the shifter out never pays for them.
+reverb and the shifter out never pays for them. Switching one is an edit: **Undo** puts the
+set back, and the switch with it.
 
 ## Troubleshooting
 
