@@ -60,6 +60,12 @@ jobs:
           if git rev-parse "$TAG" > /dev/null 2>&1; then
             echo "$TAG already exists"
           else
+            # An annotated tag is a commit object, and the runner checks out without an
+            # identity, so git refuses to write one until this is set. The actor who
+            # dispatched is credited, at the noreply address GitHub derives from the id; the
+            # first real dispatch failed here, because the dry run never creates a tag.
+            git config user.name "${{ github.actor }}"
+            git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
             git tag -a "$TAG" -m "MorphFX ${TAG#v}"
             git push origin "$TAG"
           fi
