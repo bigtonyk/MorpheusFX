@@ -3,18 +3,24 @@ name: release
 # A release is built and packaged from one tag by this job, so the download, the source
 # archive, the offer and the checksums in the notes cannot describe different commits.
 #
-# Two ways in: push a tag, or run this with a version and let it create the tag. The
-# packaging step then reads the commit from the tag itself and refuses to run if the
-# checkout is anything else.
+# Three ways in: push a tag; dispatch with dry_run on (the default), which builds the nine
+# Release targets and runs every check against that build while the tag, the packaging and the
+# publish stay skipped, so the gate can be exercised before a real release; or dispatch with
+# dry_run off and a version, which creates the tag. The packaging step then reads the commit
+# from the tag itself and refuses to run if the checkout is anything else.
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: Build and run every check without tagging, packaging or publishing
+        type: boolean
+        default: true
       version:
-        description: Version without the leading v
-        required: true
+        description: Version without the leading v, needed only when publishing
+        required: false
 
 permissions:
   contents: write
@@ -32,9 +38,14 @@ jobs:
           fetch-depth: 0
 
       - name: Decide the tag
+        if: github.event_name == 'push' || inputs.dry_run == false
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ -z "${{ inputs.version }}" ]; then
+              echo "::error::Publishing from a dispatch needs a version"
+              exit 1
+            fi
             tag="v${{ inputs.version }}"
           else
             tag="${GITHUB_REF_NAME}"
@@ -43,7 +54,7 @@ jobs:
           echo "tag is $tag"
 
       - name: Create the tag
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false
         shell: bash
         run: |
           if git rev-parse "$TAG" > /dev/null 2>&1; then
@@ -95,7 +106,6 @@ jobs:
       # compared rather than one that only loads. The standalone player is then checked against
       # that same render, which is the path the zip's MorphFX.exe runs.
       - name: Check the render against the reference
-        id: render
         shell: bash
         run: |
           bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
@@ -126,7 +136,11 @@ jobs:
             --output-dir "$dst/logs" \
             "build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
 
+      # These two gates are a whitelist, not a dry_run test: a tag push, or a dispatch with
+      # dry_run turned off. Any other event has no inputs, so it must not fall through to
+      # publishing, and shortening them to "dry_run is not true" would let it.
       - name: Package from the tag
+        if: github.event_name == 'push' || inputs.dry_run == false
         shell: bash
         run: |
           python tools/make_release.py \
@@ -135,6 +149,7 @@ jobs:
             --out build/dist
 
       - name: Publish
+        if: github.event_name == 'push' || inputs.dry_run == false
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
