@@ -22,6 +22,10 @@ permissions:
 jobs:
   release:
     runs-on: windows-2022
+    # Nine targets in Release, their checks, pluginval and the packaging. Release optimisation
+    # makes a cold build longer than the Debug job checks.yml bounds at 60, and a hung plug-in
+    # load or a stalled validation would otherwise wait out the six-hour default.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +60,8 @@ jobs:
         run: >
           cmake --build build/adapter --config Release
           --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck MorphFXParamCheck
-          MorphFXRegisterCheck
+          MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck MorphFXRenderCheck
+          MorphFXStandaloneCheck
 
       - name: Smoke load the bundle
         shell: bash
@@ -74,6 +79,52 @@ jobs:
         shell: bash
         run: |
           "build/adapter/MorphFXRegisterCheck_artefacts/Release/MorphFXRegisterCheck.exe"
+
+      # The two below compare data and documents rather than an audio pin, so they run here in
+      # Release, against the build this tag ships, as well as in Debug on every push.
+      - name: Check the program rows
+        shell: bash
+        run: "build/adapter/MorphFXProgramCheck_artefacts/Release/MorphFXProgramCheck.exe"
+
+      - name: Check the presets
+        shell: bash
+        run: "build/adapter/MorphFXPresetCheck_artefacts/Release/MorphFXPresetCheck.exe"
+
+      # The render pin holds in Release on this runner: against the Release bundle it prints the
+      # same cf6591b260cd19ed the Debug check pins, so the tag ships a build whose audio was
+      # compared rather than one that only loads. The standalone player is then checked against
+      # that same render, which is the path the zip's MorphFX.exe runs.
+      - name: Check the render against the reference
+        id: render
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXRenderCheck_artefacts/Release/MorphFXRenderCheck.exe" \
+            "$bundle" build/release-check
+
+      - name: Check the standalone's audio path against the render
+        shell: bash
+        run: |
+          dir=build/adapter/MorphFXStandaloneCheck_artefacts/Release
+          "$dir/MorphFXStandaloneCheck.exe" build/release-check
+
+      # The zip ships this Release bundle, and pluginval is the only host that is not this
+      # repository's own code. checks.yml has it against Debug on every push; here it validates
+      # the binary a user downloads, at the same pinned tag and strictness level.
+      - name: Check the plugin contract in a third-party host
+        shell: bash
+        run: |
+          set -euo pipefail
+          dst=build/pluginval
+          zip=$dst/pluginval.zip
+          tag=v1.0.4
+          url=https://github.com/Tracktion/pluginval/releases/download/$tag
+          mkdir -p "$dst/logs"
+          curl -fsSL "$url/pluginval_Windows.zip" -o "$zip"
+          powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
+          "$dst/pluginval.exe" --strictness-level 5 --skip-gui-tests \
+            --output-dir "$dst/logs" \
+            "build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
 
       - name: Package from the tag
         shell: bash
