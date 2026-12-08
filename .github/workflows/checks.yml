@@ -3,8 +3,9 @@ name: checks
 # The checks are the only place several shipped things are measured: the program rows
 # against Programs.txt, the bank's 544 values against BankValues.txt and its audio, the
 # preset documents, the built VST3 through JUCE's hosting, the render a Stereo end makes
-# against the one taken before the routing mode existed, and that same render reached through
-# the standalone application's player. Each has been red on
+# against the one taken before the routing mode existed, that same render reached through
+# the standalone application's player, and the version the download reports against the two
+# project() lines that declare it. Each has been red on
 # master with nothing to catch it - the register check for four commits after the sheet
 # repair - because the only workflow runs on a tag. Every push to master and every pull
 # request now builds and runs them, so the commit that breaks one is the commit that
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   checks:
     runs-on: windows-2022
-    # A cold build of eight targets plus the checks; a hung VST3 load would otherwise wait
+    # A cold build of nine targets plus the checks; a hung VST3 load would otherwise wait
     # out the six-hour default.
     timeout-minutes: 60
     steps:
@@ -42,6 +43,17 @@ jobs:
           cmake --build build/adapter --config Debug
           --target MorphFX_VST3 MorphFXStandaloneCheck MorphFXHostCheck MorphFXParamCheck
           MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck MorphFXRenderCheck
+          MorphFXVersionCheck
+
+      # The tag's number and the binary's own resource are two statements of one fact, and
+      # v0.2.0 nearly published a download that said 0.1.0, because an incremental build reused
+      # the generated .rc and nothing read the FileVersion back. This reads it, against the two
+      # project() lines and the committed golden.
+      - name: Check the bundle's version against the project
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXVersionCheck_artefacts/Debug/MorphFXVersionCheck.exe" "$bundle"
 
       - name: Check the register bank
         shell: bash

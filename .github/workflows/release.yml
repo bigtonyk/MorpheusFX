@@ -72,7 +72,22 @@ jobs:
           cmake --build build/adapter --config Release
           --target MorphFX_VST3 MorphFX_Standalone MorphFXHostCheck MorphFXParamCheck
           MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck MorphFXRenderCheck
-          MorphFXStandaloneCheck
+          MorphFXStandaloneCheck MorphFXVersionCheck
+
+      # First, because it is the cheapest way for a release to be wrong: the two project()
+      # lines, the committed golden, the FileVersion of the Release bundle this job just built
+      # and the tag's own name have to say one number, and the step names the reading that
+      # moved. A dry run decides no tag, so the check reports that reading as skipped.
+      - name: Check the bundle's version against the project
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
+          check="build/adapter/MorphFXVersionCheck_artefacts/Release/MorphFXVersionCheck.exe"
+          if [ -n "${TAG:-}" ]; then
+            "$check" "$bundle" "$TAG"
+          else
+            "$check" "$bundle"
+          fi
 
       - name: Smoke load the bundle
         shell: bash

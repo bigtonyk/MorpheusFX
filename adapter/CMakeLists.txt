@@ -153,6 +153,30 @@ target_sources(MorphFXRegisterCheck PRIVATE
     Source/PluginEditor.cpp
     Source/PresetSchema.cpp)
 
+# Version check: the two project() versions, the committed golden and the built bundle's PE
+# FileVersion, compared rather than one of them trusted. v0.2.0 nearly shipped a download whose
+# resource still said 0.1.0, because an incremental build reused the generated .rc and nothing
+# read the binary back. It links no plugin code: the bundle is a file, and the version is a
+# property of that file.
+juce_add_console_app(MorphFXVersionCheck PRODUCT_NAME "MorphFXVersionCheck")
+
+target_sources(MorphFXVersionCheck PRIVATE Tests/VersionCheck.cpp)
+
+target_compile_definitions(MorphFXVersionCheck PRIVATE
+    # The golden and both CMakeLists are read from the source tree, so the check compares what
+    # a reviewer sees rather than a value baked into the check at configure time.
+    MORPHFX_VERSION_FILE="${CMAKE_CURRENT_SOURCE_DIR}/Tests/BundleVersion.txt"
+    MORPHFX_ROOT_CMAKE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt"
+    MORPHFX_ADAPTER_CMAKE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(MorphFXVersionCheck PRIVATE
+    juce::juce_core
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
 # Preset check: the document is built and read by the processor, and a file round trip is the
 # user-facing path, so the check drives the processor rather than a copy of the schema. Linking
 # the editor is what keeps the processor's createEditor() resolvable, as in the other checks.

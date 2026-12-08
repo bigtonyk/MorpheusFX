@@ -1,0 +1,12 @@
+# The version this build must report, and the number both project() lines must declare.
+#
+# MorphFXVersionCheck reads this line, the project() line of the core and of the adapter, and
+# the PE FileVersion of the bundle it is given, then fails unless all four agree. The check
+# exists because nothing read the resource back: v0.2.0 nearly shipped a download whose
+# FileVersion and ProductVersion still said 0.1.0, as an incremental build had reused the
+# generated .rc while the tag's number moved.
+#
+# A release is a diff here. Change this line and both project() versions in one commit, and
+# the tag, the notes and the binary cannot describe different builds. Compared, never
+# regenerated.
+0.2.0
