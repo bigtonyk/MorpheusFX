@@ -17,7 +17,7 @@ Reflexion b 0.044693
 Atmosphere a 0.501865
 Atmosphere b 0.516832
 Orbits a 2.013231
-Orbits b 1.967842
+Orbits b 1.974561
 Centrifuge a 2.212734
 Centrifuge b 1.746387
 Aerosol a 0.508286

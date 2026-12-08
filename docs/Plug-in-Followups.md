@@ -226,20 +226,20 @@ state and input against a checked-in reference WAV and exits 1 on a mismatch: v2
 it, but 2.0.0 is still a beta, so that is the route once it ships - and either one still
 leaves the editor unexercised in CI, since the gate skips GUI tests.
 
-## 11. Orbits' B end is silent
+## 11. Orbits' B end was silent
 
-Program 4 (Orbits) plays nothing at its B end: `MorphFXHostCheck` measures that end's response
-energy as exactly 0 while its A end measures 2.013 against the name-layer metric. The sheet
-states `Echo FX Level: 1` for 03B, the level law takes panel 1 to 0.0, and the end's mix is
+Program 4 (Orbits) played nothing at its B end: `MorphFXHostCheck` measured that end's response
+energy as exactly 0 while its A end measured 2.013 against the name-layer metric. The sheet
+stated `Echo FX Level: 1` for 03B, the level law takes panel 1 to 0.0, and the end's mix is
 fully wet, so the engine's morph (`output = levelA + (levelB - levelA) * morph`, with
-`levelB = outB * echoLevel`) multiplies the whole echo path by zero. Nothing else is needed to
-explain the silence, and no source states a different level: the whole sheet is a provisional
+`levelB = outB * echoLevel`) multiplied the whole echo path by zero. Nothing else was needed to
+explain the silence, and no source stated a different level: the whole sheet is a provisional
 estimate.
 
-One value is not enough to repair the end. Writing a level back leaves it 300 times quieter
-than its A end, because the same row's `Depth 2` panel value of 56 is a 568.7 ms modulation
-against a 260 ms delay: the read pointer is pushed past the write position, clamps to one
-sample and the echo collapses into a comb. Measured at the B end, echo level by LFO 2 depth:
+One value was not enough to repair the end. Writing a level back left it 300 times quieter than
+its A end, because the same row's `Depth 2` panel value of 56 was a 568.7 ms modulation against
+a 260 ms delay: the read pointer was pushed past the write position, clamped to one sample and
+the echo collapsed into a comb. Measured at the B end, echo level by LFO 2 depth:
 
 | echo level | 568.7 ms | 20 ms |
 | --- | --- | --- |
@@ -247,17 +247,24 @@ sample and the echo collapses into a comb. Measured at the B end, echo level by 
 | 0.111 | 0.000003 | 0.001287 |
 | 0.0 | 0.000000 | 0.000000 |
 
-`MorphFXHostCheck` now fails such an end by name rather than letting it pass as "unchanged",
-since `waveformDifference()` divides by its reference's energy and returns 0 for a silent one.
-It prints `program ends silent: 1 end - Orbits B (mix 1.00, echo 0.00)` and `ends=FAILED`, and
-an end zeroed in the harness is caught the same way. The end was then repaired in the sheet
-rather than excused: `03B`'s `Echo FX Level` moves from 1 to 8 and its `Depth 2` from 56 to
-48, the two cells its own A end states, so the level sits above the floor and the 161.7 ms
-modulation inside the end's 260 ms delay. Two more ends were starved the same way - Reflexion
-B measured 0.013 and Choir B 0.004, their name layer barely audible at their own echo level -
-so those move to 18 (the pair's A end) and 48. The ends then measure Reflexion 0.0447, Orbits
-1.9678 and Choir 0.0431, the quietest end in the table is 0.0431 against the 0.02 bar, and
-`ends` passes with no silent end. `Programs.txt` and the preset CSV were regenerated from the
-running plugin. `NameLayer.txt` now pins both ends of every row, thirty-two numbers, because
-the pair's larger end hid the other: Orbits' B end was covered by its A end's 2.013 while it
-rendered nothing.
+`MorphFXHostCheck` failed such an end by name rather than letting it pass as "unchanged", since
+`waveformDifference()` divides by its reference's energy and returns 0 for a silent one. It
+printed `program ends silent: 1 end - Orbits B (mix 1.00, echo 0.00)` and `ends=FAILED`, and an
+end zeroed in the harness was caught the same way. The first repair was in the sheet: `03B`'s
+`Echo FX Level` moved from 1 to 8 and its `Depth 2` from 56 to 48, the two cells its own A end
+states, and two more starved ends moved with it - Reflexion B at 18 and Choir B at 48.
+
+That repair made the end non-zero, not audible. It measured 0.000109 rms: 18 dB below its own A
+end, and lower than every other end in the bank, the quietest being Centrifuge B at 0.000259.
+The difference metric cannot see that, because the sheet-only render it is compared with is
+nearly dead too and the two therefore agree, and `sumSquares == 0` cannot either. `03B`'s
+`Echo FX Level` is therefore 24 (0.365), and its `Depth 2` is 40 - a 46.0 ms modulation inside
+the end's 260 ms line, where 48 was 161.7 ms - and the end now measures 0.000400 rms, above the
+quietest end the factory has.
+
+The check now holds every end to an absolute floor as well as to the difference bar: each of
+the thirty-two ends must measure at least 0.0002 rms (-74 dBFS) of the impulse response, and
+`program ends rms:` prints all thirty-two readings, so a quiet end is a named failure with a
+reviewable number rather than only an exact zero. `BankValues.txt`, `Programs.txt` and
+`NameLayer.txt` record the two changed cells and the moved layer metric; compared, never
+regenerated, so this retune is a diff.

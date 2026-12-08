@@ -2152,6 +2152,69 @@ int main(int argc, char** argv)
             }
         }
 
+        // A relative difference cannot say whether an end is audible at all: an end a
+        // thousandth of its sibling sits under the bar and is caught, but an end that is
+        // nearly silent against a nearly silent sheet-only version differs by almost nothing
+        // and reads as identical. Energy is the absolute measure, so every end is held to a
+        // floor too, and every end's rms is printed as the evidence. -74 dBFS sits between the
+        // two cases this table has already shown: Orbits' B end at its provisional seed was
+        // 0.000109, inaudible against its own A end, and the quietest end the factory has now
+        // is Centrifuge B at 0.000259.
+        constexpr float kEndEnergyFloor = 2.0e-4f;
+        const auto rmsOf = [](const std::vector<float>& samples) {
+            double total = 0.0;
+            for (const float sample : samples)
+            {
+                total += static_cast<double>(sample) * sample;
+            }
+            return samples.empty() ? 0.0f
+                                   : static_cast<float>(std::sqrt(total / samples.size()));
+        };
+        float quietestRms = 1.0e9f;
+        juce::String quietestEnd;
+        int deadEnds = 0;
+        juce::String deadNames;
+        juce::String endRmsText;
+        for (std::size_t row = 0; row < rowResponses.size() && row < rowResponsesB.size();
+             ++row)
+        {
+            for (std::size_t side = 0; side < 2; ++side)
+            {
+                const std::vector<float>& samples =
+                    side == 0 ? rowResponses[row] : rowResponsesB[row];
+                const juce::String end =
+                    rowNames[static_cast<int>(row)] + (side == 0 ? " A" : " B");
+                const float rms = rmsOf(samples);
+                endRmsText << (endRmsText.isEmpty() ? "" : " ") << end << "="
+                           << juce::String(static_cast<double>(rms), 5);
+                if (rms < quietestRms)
+                {
+                    quietestRms = rms;
+                    quietestEnd = end;
+                }
+                if (!(rms >= kEndEnergyFloor))
+                {
+                    ++deadEnds;
+                    deadNames << (deadNames.isEmpty() ? "" : " ") << end << "="
+                              << juce::String(static_cast<double>(rms), 5);
+                }
+            }
+        }
+        if (!rowNames.isEmpty())
+        {
+            juce::String deadDetail;
+            if (!deadNames.isEmpty())
+            {
+                deadDetail = " - " + deadNames;
+            }
+            std::printf("program ends energy: quietest %s %.6f (%.1f dBFS), %d under the"
+                        " floor%s\n",
+                        quietestEnd.toRawUTF8(), static_cast<double>(quietestRms),
+                        20.0 * std::log10(juce::jmax(1.0e-9f, quietestRms)), deadEnds,
+                        deadDetail.toRawUTF8());
+            std::printf("program ends rms: %s\n", endRmsText.toRawUTF8());
+        }
+
         // A host's program list picks a row while another is loaded, and every capture above
         // starts from Init instead. Each row is therefore picked straight from a different row,
         // after checking that the pre-pick landed by the A delay the instance then holds. The
@@ -2204,7 +2267,7 @@ int main(int argc, char** argv)
                     static_cast<double>(worstMiddle), collapsedRows,
                     collapsedDetail.toRawUTF8());
         programEndsAudible = rowsHeard == 16 && quietEnds == 0 && silentEnds == 0 &&
-                             worstNull <= 1.0e-6f &&
+                             deadEnds == 0 && worstNull <= 1.0e-6f &&
                              worstDirect <= 1.0e-6f && directStartedElsewhere &&
                              worstMiddle >= kEndsApartBar &&
                              nameParameters.size() == kNameSettings.size();

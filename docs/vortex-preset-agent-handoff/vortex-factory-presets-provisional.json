@@ -207,7 +207,7 @@
         "Echo 2": 24,
         "Envelope": 28,
         "Morph A/B": 48,
-        "Echo FX Level": 8,
+        "Echo FX Level": 24,
         "Mod FX Level": 64,
         "Output": 48,
         "Mix": 64,
@@ -217,7 +217,7 @@
         "Depth 1": 46,
         "Resonance 1": 18,
         "Rate 2": 17,
-        "Depth 2": 48,
+        "Depth 2": 40,
         "Resonance 2": 18
       },
       "description": "Rotating/spatial modulation effect; service manual identifies this as a 100% wet-intended effect.",
