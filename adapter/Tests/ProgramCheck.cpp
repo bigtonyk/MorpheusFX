@@ -1127,6 +1127,13 @@ int main()
         check(placed, "the morph row holds five controls, left to right and inside the window");
         check(fits, "every morph cell holds its label and its control's own text");
         check(even, "the five morph cells share the row evenly");
+
+        // 6.2: a 1366x768 laptop is where a delay gets opened first, and a window taller than
+        // the screen is a window whose last row sits under the taskbar. The editor this block
+        // built is the measurement: the size it gives itself is the fact, and the layout facts
+        // around this one are what say the height was taken from something no page needed.
+        std::printf("window: %d x %d\n", editor->getWidth(), editor->getHeight());
+        check(editor->getHeight() <= 768, "the window is at most 768 tall");
     }
 
     // Phase 4 S1/S13: Modern parameters are a surface of their own. The Classic panel is drawn
@@ -3058,7 +3065,51 @@ int main()
                 check(rowAtQuarter > 0.0f &&
                           std::abs(drawnQuarter - drawn.shapedAt(0.25f)) < 0.05f,
                       "the drawn curve is the shape a quarter along");
-            }        }
+            }
+        }
+    }
+
+    // The beds belong to the Classic page (6.2): a page that draws no surface of its own must
+    // not leave the two panels behind it, and the sequencer page shares their space. The probe
+    // is a point inside panel A below every page's content, and the reference is a point below
+    // the bed in the same image, so neither the bed's colour nor the window's is written here:
+    // a bed drawn behind the page makes the two points differ, and a bed that stopped being
+    // drawn at all makes them equal on the Classic page instead. A software image for the
+    // reason the lane's offscreen paint gives (6.1).
+    {
+        // Both on the heap, as the editor blocks above do: this frame is already close to the
+        // 1 MB a console app gets, and a processor on it overflowed the stack before the
+        // check printed anything.
+        const auto paged = std::make_unique<PluginProcessor>();
+        const auto editor = std::make_unique<PluginEditor>(*paged);
+        auto* const sequencer =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("sequencerPage"));
+        check(sequencer != nullptr, "the window offers the sequencer page");
+
+        const auto shot = [&editor] {
+            juce::Image image(juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true,
+                              juce::SoftwareImageType());
+            juce::Graphics g(image);
+            editor->paintEntireComponent(g, true);
+            return image;
+        };
+        constexpr int inPanelX = 10;
+        constexpr int inPanelY = 400;
+        constexpr int belowBedX = 20;
+        constexpr int belowBedY = 730;
+
+        const juce::Image classic = shot();
+        check(classic.getPixelAt(inPanelX, inPanelY) !=
+                  classic.getPixelAt(belowBedX, belowBedY),
+              "the Classic page paints its bed where the pages are read");
+
+        if (sequencer != nullptr)
+        {
+            sequencer->setToggleState(true, juce::sendNotification);
+            const juce::Image page = shot();
+            check(page.getPixelAt(inPanelX, inPanelY) == page.getPixelAt(belowBedX, belowBedY),
+                  "the sequencer page leaves no panel bed behind it");
+        }
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "

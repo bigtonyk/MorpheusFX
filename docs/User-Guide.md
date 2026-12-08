@@ -19,7 +19,8 @@ standalone, this guide, the licence texts and the source offer.
   or the system default on first run, and remembers the device and the last patch between
   launches; the Options button on its title bar opens the device settings.
 
-The plug-in window is 620 x 918 pixels and not resizable.
+The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
+taskbar showing.
 
 ## The window at a glance
 

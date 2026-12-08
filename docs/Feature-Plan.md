@@ -700,3 +700,59 @@ Power fails the S alone. The readings are taken after forty 10 ms ticks rather t
 for the value: the first version waited, and a lane still showing the curve of 0 from the line
 above satisfied the S check while the family was being ignored, so that mutation passed until
 the ticks replaced the wait.
+
+Those readings are the lane's own numbers, so the strip is drawn as well: a lane of the class is
+painted into an offscreen image at 800x120 and the pixels are read. The white column the marker
+lands in has to sit within two pixels of where 0.3 of the axis falls, and the curve's row a
+quarter along is turned back into a shaped amount - read against the rows its own ends draw at,
+0 at the bottom and 1 at the top - that has to be within 0.05 of `shapedAt(0.25f)` on a 116 px
+axis. A curve of 1 gives 0.68 at a quarter where the fraction itself gives 0.25, so a paint that
+ignored the curve is a fifth of the axis out rather than a pixel. The axis is found from the
+curve's own pixels - the only blue in the strip, the marker white and the rest grey - so the
+measurement carries no copy of `paint`'s insets. Drawing the marker at a fixed 0.5 fails the
+marker line, and drawing the fraction straight in place of the shape fails the quarter line.
+
+6.2 fits the window into the 1366x768 laptop the plan asks for: the editor is 620x768 where it
+was 620x942, and what gave way is the cell every surface is built from - 96 px to 66, with the
+dial's box at 42 and the name above and the number below at 12 rather than 14. No row could
+pay for it instead. The Modern page is the tallest surface at five cell rows plus the module
+chooser, and at 66 px it asks for eight more than the working area has, which the pair
+figure's own line pays for at half its height; a row fewer on any page would take a control
+off the window - the panels' seventh row is the routing mode and the trim, the sequencer's
+second is its eight steps. The six morph buttons were three rows of 26 with 8 px between them,
+94 px inside a row that was 96 and is now 66; they are three rows of 20 with 3 between, the
+height the register row and the edit buttons already use. The panels' bed ends one row gap past
+its last row: of the working area's 576 px the seven rows, their heading and the register row
+come to 510, so a box drawn down to the area's bottom would read as a row that failed to draw.
+The frame adds up: 16 px of margin, 24 px each for the title, program and preset rows, the
+cell-tall morph row, the 20 px lane and three 6 px gaps are 192, and the 576 px below them is
+what the four surfaces share.
+
+`ProgramCheck` prints the size it measures and requires the window to be at most 768 tall.
+Writing 942 back fails that line and nothing else, which is what says the height is a fact
+rather than a by-product of the pages. Putting the 96 px cell back under the 768 window fails
+three: the Modern page's module chooser no longer sits inside it, and both of the panels' last
+rows - the routing mode and the trim - fall outside the bed. Every layout fact the pages
+already had passes at the new size unchanged: the five morph cells against the text they draw,
+every Modern label against its cell, the routing cells inside their page, the lane between the
+morph row and the panels.
+
+The size was then looked at rather than only measured: the editor is painted offscreen at
+620x768 into a software image, and the four pages were read from the picture. Three things
+were wrong. The name painted across the title row sat behind that row's buttons, with only the
+letters that fell in the two 4 px gaps showing through, so it is no longer painted; the
+window's own title bar names the plugin. The sequencer page left the two Classic panel beds
+behind it, because the paint's condition named the matrix and Modern pages only, so a page
+that draws no surface of its own showed two empty panels. And the bed's bottom edge ended
+flush on the last row's value boxes; it now closes one row gap below them. A pixel fact holds
+the sequencer page's space to the window's background - inside panel A below every page's
+content, against a point below the bed - and putting the paint's clause back fails that fact
+and nothing else.
+
+The dials were the other loss. V4 insets a rotary by a fixed 10 px a side, which is a tenth of
+a large knob's frame but most of the height a 66 px cell gives it: the ring drew at 22 px
+where the 96 px cell drew 48. The editor now draws its rotaries through a look and feel that
+grows the bounds by the difference, giving a 34 px ring - the share of its space the dial had
+at the larger cell - and leaving the labels, the values, the six morph buttons and every cell
+where they were. A picture says what the layout facts cannot: a 22 px ring reads as a dot
+beside the 10 px number under it.

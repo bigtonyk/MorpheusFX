@@ -14,7 +14,7 @@ confirmed counts as done.
 | 3 | Parameter identity in a host | high | small | done |
 | 4 | Output meter and clip indicator | medium | small | done |
 | 5 | Edit an end without moving Position | medium | medium | not started |
-| 6 | Fit a 1366x768 laptop | medium | small | not started |
+| 6 | Fit a 1366x768 laptop | medium | small | done (6.2) |
 | 7 | Preset browsing | medium | medium | not started |
 | 8 | Undo and A/B compare | medium | medium | not started |
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
@@ -146,9 +146,11 @@ program list, which writes both ends at once.
 
 ## 6. Fit a 1366x768 laptop
 
-The window is 622x946 points at 1.5x on a 1500x1000 screen; 946 does not fit 768. Either a
-collapsible morph row or a zoom factor fixes it. Small change, and the difference between "runs"
-and "usable" on a laptop, which is where a delay plugin often gets opened first.
+The window was 622x946 points at 1.5x on a 1500x1000 screen; 946 does not fit 768, and the
+difference between "runs" and "usable" on a laptop is where a delay plugin often gets opened
+first. Done in 6.2, and neither the collapsible morph row nor a zoom factor was needed: the
+height came out of the cell every surface is built from, so every page kept its rows - the
+figures and the two mutations are in `docs/Feature-Plan.md`'s Phase 6.
 
 ## 7. Preset browsing
 

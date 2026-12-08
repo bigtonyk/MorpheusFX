@@ -7,11 +7,17 @@
 
 namespace {
 
-constexpr int kLabelHeight = 14;
-constexpr int kTextBoxHeight = 14;
+// The cell is the unit every surface is built from: a name, the dial and the number under it.
+// 6.2 fits the window into a 1366x768 laptop, and what gave way is this cell, 96 to 66: the
+// Modern page is the tallest surface at five cell rows plus the module chooser, so a row fewer
+// anywhere would take a control off the window, while a shorter cell keeps every page's rows.
+// The dial's box is the 42 left under the name and above the number, and the ring draws in 34
+// of them: a cell that narrow still holds a name, a dial and its value at the width it had.
+constexpr int kLabelHeight = 12;
+constexpr int kTextBoxHeight = 12;
 constexpr int kRowGap = 6;
-constexpr int kSliderHeight = 62;
-constexpr int kCellHeight = kLabelHeight + kSliderHeight + kTextBoxHeight + kRowGap;
+constexpr int kDialHeight = 42;
+constexpr int kCellHeight = kLabelHeight + kDialHeight + kTextBoxHeight;
 constexpr int kPanelHeading = 18;
 constexpr int kColumns = 3;
 constexpr int kButtonWidth = 52;
@@ -20,8 +26,11 @@ constexpr int kPresetStepWidth = 30;
 // The page selector's buttons: four of them share the program row now, so each is the width
 // of the file pair rather than the wider one three buttons could afford. "Classic" still fits.
 constexpr int kPageButtonWidth = 52;
-constexpr int kButtonHeight = 26;
-constexpr int kButtonGap = 8;
+// Every small button is 20 px tall: the register row's store, the title row's, the page
+// selector's, the edit pair's and the six morph buttons'. The morph buttons are three to a
+// column beside the row's five cells, so 3 x 20 + 2 x 3 has to fit the cell's 66.
+constexpr int kButtonHeight = 20;
+constexpr int kMorphButtonGap = 3;
 constexpr int kTextPadding = 6;
 constexpr int kProgramRowHeight = 24;
 constexpr int kProgramLabelWidth = 64;
@@ -33,12 +42,11 @@ constexpr int kRegisterLabelWidth = 44;
 constexpr int kRegisterChoiceWidth = 190;
 constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
-constexpr int kRegisterStoreHeight = 20;
 constexpr int kCopyButtonWidth = 58;
 
 constexpr int kMeterWidth = 196;
-/// The morph lane's strip (6.1): the panels' spare 26 px, so the drawing costs the window and
-/// every page nothing.
+/// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
+/// the window's height the drawing is one of the rows the frame spends.
 constexpr int kMorphLaneHeight = 20;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
@@ -119,6 +127,36 @@ juce::String matrixSourceName(std::uint32_t source)
     case 2: return "Envelope";
     }
     return {};
+}
+
+/// @brief The V4 rotary, drawn for the dial a 66 px cell leaves it.
+///
+/// V4 insets the dial by a fixed 10 px on every side. That is a tenth of the frame a large
+/// knob has, but half of the 42 px a cell leaves once the name above and the number below
+/// have theirs: the 96 px cell drew a 48 px ring where this one drew 22. Growing the bounds
+/// by the difference gives the dial the share of its space it had at 96 px - a 34 px ring -
+/// without adopting a look of its own.
+class RotaryLookAndFeel final : public juce::LookAndFeel_V4
+{
+public:
+    void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
+                          float position, float rotaryStartAngle, float rotaryEndAngle,
+                          juce::Slider& slider) override
+    {
+        const int room = juce::jmax(2, juce::jmin(width, height) / 10);
+        const int grown = 10 - room;
+        LookAndFeel_V4::drawRotarySlider(g, x - grown, y - grown, width + 2 * grown,
+                                         height + 2 * grown, position, rotaryStartAngle,
+                                         rotaryEndAngle, slider);
+    }
+};
+
+/// One instance for every rotary here: the drawing reads nothing from it that changes, and a
+/// static one cannot be destroyed before a slider still pointing at it.
+juce::LookAndFeel& rotaryLookAndFeel()
+{
+    static RotaryLookAndFeel look;
+    return look;
 }
 
 /// The font the label is drawn with, and the one used to measure it.
@@ -480,14 +518,17 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // page now, so the window keeps this height and the strip's rows become the page's. Six
     // rotaries a row still, because a narrower cell cannot show "Reverb Damping" and its
     // value, and each end's filter-type chooser keeps a row to itself.
-    // 918 is the tallest of the three surfaces and they share it: a page replaces the two
-    // panels rather than sitting under them, so the rows the matrix grid once pushed the
-    // window down by are spent inside it. At this height the panels still fit their six rows,
-    // the matrix grid has room to spare, and the Modern page's pair figure ends 12 px above
-    // its content box - ProgramCheck measures that.
+    // 768 is the standing height now (6.2): a 1366x768 laptop is where a delay often gets
+    // opened first, and 942 put the panels' last row off the screen. The 16 px of margin, the
+    // 24 px title, program and preset rows, the cell-tall morph row, the 20 px lane and three
+    // 6 px gaps come to 192, which leaves the working area 576. The panels' seven rows, their
+    // heading and the register row come to 510 of it, the Modern page to 560, the matrix grid
+    // to 366 and the sequencer to 162 - the Modern page is still the tallest surface and still
+    // the one that decides how tall the window has to be. Every page is laid out inside that
+    // one area rather than under the panels, so nothing below the lane moved.
     // The preset strip under the program row costs the window one row of its own, so the
     // surfaces below it keep the height this comment's figures describe.
-    setSize(620, 942);
+    setSize(620, 768);
 }
 
 void PluginEditor::exportPreset()
@@ -890,6 +931,9 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     addAndMakeVisible(control.label);
 
     control.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    // The dial fills the space the cell leaves it (6.2): the stock V4 inset was drawn for a
+    // knob twice this cell's dial area and leaves a ring that reads as a dot.
+    control.slider.setLookAndFeel(&rotaryLookAndFeel());
     // The parameter's id, as the destination boxes carry theirs: a control can then be named
     // without reaching into the editor's members.
     control.slider.setComponentID(parameterId);
@@ -1103,7 +1147,7 @@ void PluginEditor::placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<i
     // A store is one line of text, not a dial: keep it centred in the row's height.
     choice.store.setBounds(row.removeFromLeft(kRegisterStoreWidth)
                                .withSizeKeepingCentre(kRegisterStoreWidth,
-                                                      kRegisterStoreHeight));
+                                                      kButtonHeight));
 }
 
 void PluginEditor::placeControl(Control& control, juce::Rectangle<int> cell)
@@ -1306,14 +1350,15 @@ void PluginEditor::paint(juce::Graphics& g)
 {
     g.fillAll(juce::Colour(0xff1a1a20));
 
-    g.setColour(juce::Colours::white);
-    g.setFont(juce::FontOptions(15.0f));
-    g.drawText("MorphFX - prototype", getLocalBounds().removeFromTop(30),
-               juce::Justification::centred);
+    // No name is painted here: the title row holds more controls than 620 px can space with a
+    // name between them, so a painted one was covered by the buttons and only the letters that
+    // fell in the two 4 px gaps showed through. The window's own title bar names the plugin.
 
-    // The panel backdrops belong to the Classic page: while either page is up, two empty
-    // rounded rectangles behind it would read as panels that failed to draw.
-    if (!m_matrixPage.isVisible() && !m_modernPage.isVisible())
+    // The panel backdrops belong to the Classic page: while a page is up, two empty rounded
+    // rectangles behind it would read as panels that failed to draw. The sequencer page is a
+    // page like the others, even though it draws no surface of its own.
+    if (!m_matrixPage.isVisible() && !m_modernPage.isVisible() &&
+        !m_sequencerPage->page.isVisible())
     {
         g.setColour(juce::Colour(0xff23232e));
         g.fillRoundedRectangle(m_panelA.expanded(2).toFloat(), 4.0f);
@@ -1327,42 +1372,42 @@ void PluginEditor::paint(juce::Graphics& g)
 void PluginEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
-    auto titleRow = area.removeFromTop(24); // title, drawn in paint
+    auto titleRow = area.removeFromTop(24); // the master, the tap, the copies and the meter
     // The pair's master sits at the title row's left end, where a window's on/off belongs and
-    // where nothing else is drawn: the title is painted across the row's middle. It is the one
-    // switch here rather than on a panel because a page takes the panels' place, and the
-    // effect's state belongs to the pair rather than to whichever surface is showing. The row
-    // has no width for the two per-end switches as well: the copies, the tap and the meter
-    // already fill it, and the meter is a level a player reads at a glance.
+    // where nothing else is drawn. It is the one switch here rather than on a panel because a
+    // page takes the panels' place, and the effect's state belongs to the pair rather than to
+    // whichever surface is showing. The row has no width for the two per-end switches as well:
+    // the copies, the tap and the meter already fill it, and the meter is a level a player
+    // reads at a glance.
     m_effect.setBounds(titleRow.removeFromLeft(kCopyButtonWidth)
-                           .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+                           .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
     m_meter.setBounds(titleRow.removeFromRight(kMeterWidth)
                           .withSizeKeepingCentre(kMeterWidth, kMeterHeight));
     // The two copies sit beside the meter: the controls that build a second end belong on the
     // row a player looks at before reaching for a panel.
     m_swapEnds.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                             .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+                             .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
     m_copyBToA.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                             .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+                             .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
     m_copyAToB.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                             .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+                             .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
     m_captureBlend.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                                 .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+                                 .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
     m_tap.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                        .withSizeKeepingCentre(kCopyButtonWidth, kRegisterStoreHeight));
+                        .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
 
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));
     m_programChoice.setBounds(programRow.removeFromLeft(kProgramChoiceWidth));
     m_importPreset.setBounds(programRow.removeFromRight(kButtonWidth)
-                                 .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+                                 .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
     programRow.removeFromRight(kRegisterGap);
     m_exportPreset.setBounds(programRow.removeFromRight(kButtonWidth)
-                                 .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+                                 .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
     programRow.removeFromRight(kRegisterGap);
 
     // The page selector takes the row's right end: three equal buttons, so which surface is up
@@ -1374,7 +1419,7 @@ void PluginEditor::resized()
     {
         m_pageButtons[i].setBounds(selector.removeFromLeft(kPageButtonWidth)
                                        .withSizeKeepingCentre(kPageButtonWidth,
-                                                              kRegisterStoreHeight));
+                                                              kButtonHeight));
         selector.removeFromLeft(kRegisterGap);
     }
 
@@ -1384,22 +1429,22 @@ void PluginEditor::resized()
     auto presetRow = area.removeFromTop(kProgramRowHeight);
     m_presetPrevious.setBounds(presetRow.removeFromLeft(kPresetStepWidth)
                                    .withSizeKeepingCentre(kPresetStepWidth,
-                                                          kRegisterStoreHeight));
+                                                          kButtonHeight));
     presetRow.removeFromLeft(kRegisterGap);
     // The two edit buttons take the right end (5.4): undo is about what was just done, and
     // A/B about hearing it against what it replaced, so both belong beside the recall row.
     m_compareSlot.setBounds(presetRow.removeFromRight(kButtonWidth)
-                                .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+                                .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
     presetRow.removeFromRight(kRegisterGap);
     m_undo.setBounds(presetRow.removeFromRight(kButtonWidth)
-                         .withSizeKeepingCentre(kButtonWidth, kRegisterStoreHeight));
+                         .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
     presetRow.removeFromRight(kRegisterGap);
     m_presetNext.setBounds(presetRow.removeFromRight(kPresetStepWidth)
                                .withSizeKeepingCentre(kPresetStepWidth,
-                                                      kRegisterStoreHeight));
+                                                      kButtonHeight));
     presetRow.removeFromRight(kRegisterGap);
     m_presetName.setBounds(
-        presetRow.withSizeKeepingCentre(presetRow.getWidth(), kRegisterStoreHeight));
+        presetRow.withSizeKeepingCentre(presetRow.getWidth(), kButtonHeight));
     area.removeFromTop(kRowGap);
 
     // The morph row's right end holds six buttons, two cells wide and three tall: the glides
@@ -1410,14 +1455,14 @@ void PluginEditor::resized()
     const int buttonColumn = 2 * kRegisterStoreWidth + kRegisterGap;
     auto buttons = morphRow.removeFromRight(buttonColumn);
     buttons =
-        buttons.withSizeKeepingCentre(buttonColumn, 3 * kButtonHeight + 2 * kButtonGap);
+        buttons.withSizeKeepingCentre(buttonColumn, 3 * kButtonHeight + 2 * kMorphButtonGap);
     auto glideRow = buttons.removeFromTop(kButtonHeight);
-    buttons.removeFromTop(kButtonGap);
+    buttons.removeFromTop(kMorphButtonGap);
     m_morphToA.setBounds(glideRow.removeFromLeft(kRegisterStoreWidth));
     glideRow.removeFromLeft(kRegisterGap);
     m_morphToB.setBounds(glideRow.removeFromLeft(kRegisterStoreWidth));
     auto freezeRow = buttons.removeFromTop(kButtonHeight);
-    buttons.removeFromTop(kButtonGap);
+    buttons.removeFromTop(kMorphButtonGap);
     m_freezeA.setBounds(freezeRow.removeFromLeft(kRegisterStoreWidth));
     freezeRow.removeFromLeft(kRegisterGap);
     m_freezeB.setBounds(freezeRow.removeFromLeft(kRegisterStoreWidth));
@@ -1437,9 +1482,9 @@ void PluginEditor::resized()
 
     area.removeFromTop(kRowGap);
 
-    // The morph lane (6.1) takes the height the panels had left rather than a row of its own:
-    // the window keeps its 942 px, no page loses a row it measures, and the drawing sits between
-    // the controls that shape the move and the surfaces it changes.
+    // The morph lane (6.1) takes a strip of its own between the morph row and the panels: the
+    // Modern page has no height to spare for it, and the drawing has to sit between the
+    // controls that shape the move and the surfaces it changes.
     m_morphLane.setBounds(area.removeFromTop(kMorphLaneHeight));
     area.removeFromTop(kRowGap);
 
@@ -1456,6 +1501,18 @@ void PluginEditor::resized()
     m_panelA = area.removeFromLeft(panelWidth);
     area.removeFromLeft(kRowGap);
     m_panelB = area;
+
+    // The panels' bed ends one row gap past their last row: the Modern page is the taller
+    // surface (6.2), so the working area has room below the seven rows, and a rounded box drawn
+    // down to it would read as a row that failed to draw. The gap keeps the last row's number
+    // off the bed's edge, where the bed sat flush against it. The rows are placed from the
+    // panel's top, so cutting the bed's height leaves them where they are; lastRow is the
+    // envelope pair's row, and the routing row after it makes the count two more than that.
+    const int lastRow = static_cast<int>(kDestinationIndex / kColumns);
+    const int bedHeight = kPanelHeading + kRegisterRowHeight + kRowGap +
+                          (lastRow + 2) * kCellHeight + kRowGap;
+    m_panelA = m_panelA.withHeight(juce::jmin(m_panelA.getHeight(), bedHeight));
+    m_panelB = m_panelB.withHeight(juce::jmin(m_panelB.getHeight(), bedHeight));
 
     for (std::size_t side = 0; side < 2; ++side)
     {
@@ -1485,7 +1542,6 @@ void PluginEditor::resized()
                                               kCellHeight));
         }
 
-        const int lastRow = static_cast<int>(kDestinationIndex / kColumns);
         auto envelopeRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + lastRow * kCellHeight,
                                                 panel.getWidth(), kCellHeight);
@@ -1495,7 +1551,7 @@ void PluginEditor::resized()
         // The routing mode (4.4) takes the row under the envelope pair: a mode is a choice, so
         // it is a list like the destination rather than a dial, and two cells hold
         // "Ping-pong". The panels' spare height pays for the row - seven rows, their heading
-        // and the register row come to 720 px of the 746 the page has at the window's size.
+        // and the register row come to 510 px of the 576 the page has at the window's size.
         auto routingRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + (lastRow + 1) * kCellHeight,
                                                 panel.getWidth(), kCellHeight);
@@ -1728,12 +1784,12 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
     // The heading's row also holds the Scramble press: the button is 20 px inside the 24 px
     // the heading and its gap took, so the row and the page keep their heights.
     constexpr int kScrambleWidth = 76;
-    auto headerRow = page.removeFromTop(kRegisterStoreHeight);
+    auto headerRow = page.removeFromTop(kButtonHeight);
     m_scramble.setBounds(headerRow.removeFromRight(kScrambleWidth)
-                             .withSizeKeepingCentre(kScrambleWidth, kRegisterStoreHeight));
+                             .withSizeKeepingCentre(kScrambleWidth, kButtonHeight));
     headerRow.removeFromRight(kRegisterGap);
     m_modernHeading.setBounds(headerRow);
-    page.removeFromTop(kPanelHeading + kRowGap - kRegisterStoreHeight);
+    page.removeFromTop(kPanelHeading + kRowGap - kButtonHeight);
 
     constexpr int kModernPerRow = 6;
     constexpr int kModernRotaries = static_cast<int>(kModernRotaryCount);
