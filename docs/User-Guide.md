@@ -17,7 +17,9 @@ standalone, this guide, the licence texts and the source offer.
   host.
 - **Standalone.** Run `MorphFX.exe` from the extracted folder. It opens the saved audio device,
   or the system default on first run, and remembers the device and the last patch between
-  launches; Ctrl+, or a right-click anywhere in the window opens the device settings.
+  launches; Ctrl+, or a right-click anywhere in the window opens the device settings: the
+  device type, then the input, the output, the sample rate and the buffer size, which are
+  saved for the next launch as they are set.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
 taskbar showing. The standalone is the same 620 x 768 with no title bar at all, so its whole
@@ -34,12 +36,18 @@ which answers an input that is not the microphone.
 
 From the top down:
 
-1. **Program row** - the program box, Import and Export, and the four page buttons
+1. **Title row** - the **Effect** switch at the left, and at the right the output meter with
+   its CLIP lamp, then Swap, B to A, A to B, Capture and Tap.
+2. **Program row** - the program box, Import and Export, and the four page buttons
    (Classic, Matrix, Modern, Seq).
-2. **Morph row** - Position, Curve, Curve Type and Duration, with Morph to A and Morph to B.
-3. **Morph lane** - the strip under the morph row showing where the pair sits between A and B,
+3. **Preset strip** - the preset browser's two arrows and the name between them, with Undo
+   and A/B at its right end.
+4. **Morph row** - Position, Curve, Curve Type, Duration and Beats, with a column of six
+   buttons at its right end: Morph to A and Morph to B, Freeze A and Freeze B under them,
+   and Hear A and Hear B at the bottom.
+5. **Morph lane** - the strip under the morph row showing where the pair sits between A and B,
    and the shape the curve gives the move.
-4. **The working area** - either the two Classic panels (A end on the left, B end on the right),
+6. **The working area** - either the two Classic panels (A end on the left, B end on the right),
    or the Matrix, Modern or Seq page. One of the four is up at a time; the page buttons switch
    between them, and pressing the button for the page already up returns to Classic.
 
@@ -47,6 +55,25 @@ At the title row's right end sits the **output meter**: one bar per channel, the
 channel's peak in dBFS, and a CLIP lamp. The lamp lights when a sample reaches full scale,
 holds for two seconds, and clears early on a click. An empty meter while audio plays means the
 plugin is passing nothing - see Troubleshooting.
+
+## Controls and gestures
+
+The dials, lists and switches share one set of gestures.
+
+- **Dials.** Drag up or down to turn one, or sideways; the wheel over it moves it too. The
+  number under a dial is a box: click it, type the value, and press Enter to commit or Escape
+  to leave it as it was. A unit, where the control has one, is in the name above the dial, so
+  the box holds the number alone.
+- **Lists.** Curve Type, Filter Type, Routing Mode, the envelope's destination, Step Division,
+  and the program and register boxes all open on a click and take one choice.
+- **Switches.** A press latches it and the lit state is the state, so a host automating the
+  same parameter moves the button. The **Effect** switch is a press on both ends' **Mute**
+  switches at once rather than a third state of its own.
+- **Matrix cells.** Each cell is a bar: drag it right for a positive weight and left for a
+  negative one, and the number in the bar is the value.
+- **Undo counts gestures, not values.** A whole drag of a dial or a cell, one choice in a
+  value list and one switch in the module chooser are each one edit, so one press of **Undo**
+  puts the pair back before the gesture began rather than one step of it.
 
 ## Morphing
 
@@ -56,13 +83,15 @@ plugin is passing nothing - see Troubleshooting.
 | Curve | 0 to 1 | How the blend is distributed from one end to the other. |
 | Curve Type | Power, Smooth | Power skews towards one end; Smooth is slow-fast-slow. |
 | Duration | 1 to 30000 ms | Travel time used by the two morph buttons. |
-| Beats | 0 to 32 beats | Duration as musical time: 0 uses the milliseconds, anything else is that many quarter notes of the tempo. |
+| Beats | 0 to 32 beats | 0 uses the milliseconds, otherwise this many quarter notes. |
 | Preview | Off, A, B | Holds one end's sound while Position keeps its value. |
 
 **Morph to A** and **Morph to B** glide Position to that end over Duration. Position written by
 hand, by the host or by automation is adopted on the next block rather than glided: a move only
-takes Duration when one of the two buttons starts it. Both panels are live, so the usual shape
-is Position at 0 while editing end A, then Position at 1 while editing end B.
+takes Duration when one of the two buttons starts it. A press of either button also releases
+**Hear A** or **Hear B**, because a glide and a preview cannot both decide what sounds. Both
+panels are live, so the usual shape is Position at 0 while editing end A, then Position at 1
+while editing end B.
 
 The **lane** under the morph row shows the axis the move runs along: A at its left end, B at its
 right, the straight line a half curve gives, the bent line the curve in force gives over it, and
@@ -171,8 +200,12 @@ saved with the project, so a project saved after a tap reopens at that tempo, an
 automate it like any other parameter, the newest write winning over the host's own tempo.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
-slots, each holding one effect - the seventeen values plus a rate for that end. Store writes the
-current end into the chosen slot; the slots you never stored keep the preset they shipped with.
+slots, each holding one effect - the seventeen values plus a rate for that end - and choosing
+a slot loads that effect into the end at once. The list says what each slot holds: a slot still
+carrying the seed the build ships says `provisional`, one at Init says `empty`, a stored
+effect shows its two echo times in milliseconds, and a rate that had to be clamped into range
+says so on the same line. **Store** writes the current end into the chosen slot and is only
+live once a slot is chosen; the slots you never stored keep the preset they shipped with.
 
 The whole bank is also a file of its own (`.mfxb`, described in `docs/Bank-Schema.md`), so a
 library can be written once and read into another instance. A slot you never stored travels
@@ -207,6 +240,14 @@ is audible without editing it first. While the sequencer runs it owns Position: 
 control and a host's automation are replaced in the same block, and the pattern's steps are
 what sounds. Turning it off leaves Position on the step it reached.
 
+The page keeps **Step Division** at its left end with **Sequencer On** beside it, and the
+eight **Step** dials across the row below, labelled Step 1 to Step 8 and each set from 0 (end
+A) to 1 (end B). The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
+bars - so a step always lands on a musical length rather than a time. Every dial is a
+parameter, so a host can automate a pattern, and the switch, the division and the eight
+steps are saved with the project and in a preset, which is what makes a programmed pattern
+part of the patch.
+
 ## Freeze
 
 **Freeze A** and **Freeze B**, under the glide buttons, hold one echo path each: A is the path
@@ -216,8 +257,8 @@ one. The frozen path's read head stops too, so the held texture does not drift w
 Freeze is a performance action, not part of the patch: a preset does not carry it and a morph
 does not move it. The tap and the reverb sit after the two echo paths: the tap still hears
 the input, and the reverb is fed the wet blend that includes the tap, so they keep answering
-while an echo path is frozen. Freeze holds the echoes and only the echoes: a frozen end's loop is
-stationary, its whole output is not.
+while an echo path is frozen. Freeze holds the echoes and only the echoes: a frozen end's
+loop is stationary, its whole output is not.
 
 ## Ducking
 
@@ -236,12 +277,13 @@ carry it; Freeze and the previews are performance actions, and neither does.
 ## Routing modes
 
 Each end has a **Routing Mode**: **Stereo** leaves each channel as it arrived and is what every
-patch before the control played; **Ping-pong** returns that end's repeat on the other channel, so
-the echo answers from the far side and the one after it comes back to the first; **Mono** sums
-the two channels of the return, so the end sits in the middle. The mode is the end's own, so A
-and B can route differently, and a morph switches from one to the other halfway rather than
-sliding through a routing that does not exist. It applies to what the delay paths return, not to
-the tap or the room, which keep their own placement; a Stereo end is bit-identical to the same
+patch before the control played; **Ping-pong** returns that end's repeat on the other
+channel, so the echo answers from the far side and the one after it comes back to the first;
+**Mono** sums the two channels of the return, so the end sits in the middle. The mode is the
+end's own, so A and B can route differently, and a morph switches from one to the other
+halfway rather than sliding through a routing that does not exist. It applies to what the
+delay paths return, not to the tap or the room, which keep their own placement; a Stereo end
+is bit-identical to the same
 patch before the control existed. The list sits in each panel under the envelope pair, and a
 project and a preset both carry it. Freezing an end suspends its mode: a frozen loop makes no
 new repeats, and the mode decides where a new repeat returns, so the crossing stops where it
@@ -307,23 +349,29 @@ project saves the patch a press produced, not the seed.
 
 ## Presets
 
-**Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. A preset is
-the whole pair, including the Modern controls, the matrix cells, both of the morph's
-durations - the milliseconds and the beat length - the sequencer's pattern and the pair's
-duck depth, and it carries a version so older files still load. **Export** can also write one
-end on its own; importing that file asks which end to write it into, so a B end saved for
-another patch can become this patch's A without a copy, and only that end changes - the
-other end, the position and the two durations stay as they were. The format is documented in
-the source download, in `docs/Preset-Schema.md`.
+**Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. Export asks
+what to write - **Whole pair**, **End A only** or **End B only** - and starts in the preset
+folder with a name to match (`MorphFX.mfxp`, `MorphFX-A.mfxp`, `MorphFX-B.mfxp`); a name typed
+without the extension gets it, an existing file is only replaced after the dialog's warning,
+and the file just written becomes what the strip shows. A preset is the whole pair: the
+Classic values of both ends, the Modern controls, the module sets, the matrix cells, both of
+the morph's durations - the milliseconds and the beat length - the sequencer's pattern and
+the pair's duck depth, and it carries a version so older files still load. **Export** can
+also write one end on its own; importing that file asks which end to write it into, so a B
+end saved for another patch can become this patch's A without a copy, and only that end
+changes - the other end, the position and the two durations stay as they were. The format is
+documented in the source download, in `docs/Preset-Schema.md`.
 
 Under the program row is the **preset browser**: the presets in `MorpheusFX Presets` in your
-documents folder, with the current preset's name between two arrows. The arrows step through
-the folder and wrap at either end, and pressing the name loads what it shows, so recalling a
-preset in a session is one press rather than a dialog. **Undo** and **A/B** sit at the
-strip's right end. A file the plugin cannot read is not
-listed, and a one-end preset asks which end to write it to when it is loaded, as Import does.
-**Export** starts in that folder, so a preset written with its default name becomes a row;
-a preset saved anywhere else still opens with **Import**.
+documents folder - `%USERPROFILE%\Documents\MorpheusFX Presets` - with the current preset's
+name between two arrows. The arrows step through the folder and wrap at either end, and
+pressing the name loads what it shows, so recalling a preset in a session is one press rather
+than a dialog. The folder is read again on each step and after an export, so a file dropped
+into it appears without a restart, and one deleted from it goes. **Undo** and **A/B** sit at
+the strip's right end. A file the plugin cannot read is not listed, and a one-end preset asks
+which end to write it to when it is loaded, as Import does. **Export** starts in that folder,
+so a preset written with its default name becomes a row; a preset saved anywhere else still
+opens with **Import**. There is no delete button: a preset is a file, removed in Explorer.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.
 
@@ -365,10 +413,24 @@ eight destinations per end, named across the top of each block in this order:
 | 7 | Echo FX |
 | 8 | Mod FX |
 
-They are the same eight the envelope can be pointed at, without None. Each cell is a signed
-percent of its destination's span and 0 means no cell; edit a cell and the engine routes with
-it immediately. The grid is per end, so A's routing and B's routing can differ and morph with
-the rest of the patch.
+They are the same eight the envelope can be pointed at, without None, and the two forms add:
+the panel's own **Envelope**, **Envelope Destination** and **Envelope Amount** move one
+destination from the follower, and a matrix cell moves a destination by its own percent, so
+what a destination receives is the sum of both.
+
+The page holds two blocks of the same grid, end A's above end B's, with the sources down the
+left - LFO 1, LFO 2 and Envelope - and the eight destinations across the top of each block.
+To route, drag a cell's bar right for a positive weight or left for a negative one: the
+number drawn in the bar is the percent of that destination's span the source moves it, from
+-100 to 100 in steps of one, and 0 is no routing at all. The engine reads the cells every
+block, so a drag is heard while it happens; a whole drag is one edit for **Undo**, and a host
+project and a preset both carry the grid.
+
+The grid is per end, so A's routing and B's routing can differ, and a move between them takes
+the weights with everything else: cells are program values like the panel's, so a morph
+travels from A's routing to B's rather than switching at the end of the travel. It is not a
+parameter list, so a host cannot automate a cell: a preset and the project are how a routing
+travels from one session to the next.
 
 ## Modern page
 
@@ -389,15 +451,64 @@ Thirteen further controls per end. The modules they belong to can be left out of
 | Pitch | -12 to 12 semitones | Transposition applied to the echoes. |
 | Pitch Level | 0 to 1 | How much of the shifted signal is heard; 0 bypasses it. |
 
-After the two ends' rows, one row holds A's and B's **Filter Type** choosers and the pair-wide
-**Ducking** knob, the pair control described under Ducking above. The row above them holds
-the **Scramble** press, described under Scramble below.
+Each end gets a block of twelve dials, six to a row and in the table's order: **Damping A**,
+**Damping B**, **Tap Delay**, **Tap Head**, **Tap Feedback**, **Tap Level**, then **Reverb
+Decay**, **Reverb Damping**, **Reverb Width**, **Reverb Level**, **Pitch** and **Pitch Level**.
+They are labelled with the end they belong to and the unit, so a dial reads
+`A: Damping A (Hz)`. An end carries a damping for each of its two delay lines, which is why
+its block has both; the **Filter Type** chooser for each end is the thirteenth control, on the
+row below the blocks.
 
-Under the controls, a line names the end the chooser applies to, then the **module chooser**:
-one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
-Pitch) for each end. A module switched off is not allocated at all, so a patch that leaves the
-reverb and the shifter out never pays for them. Switching one is an edit: **Undo** puts the
-set back, and the switch with it.
+That row also holds the pair-wide **Ducking** knob, the pair control described under Ducking
+above, at its right-hand end.
+
+Under the controls sits the **module chooser**: a line naming what the engine is running,
+then one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
+Pitch) for each end, four to a row. A module switched off is not allocated at all, so a patch
+that leaves the reverb and the shifter out never pays for them. Switching one is an edit:
+**Undo** puts the set back, and the switch with it.
+
+Each end's switches are followed by a figure giving the bytes its set takes and the ceiling it
+is measured against at the format in force, and the pair's own figure below does the same for
+both ends against the budget a change of set may use. A switch that would break a rule is
+refused, and its figure line says why in place of the memory: no modules at all, cross
+feedback without both delay lines, the LFO with no delay to modulate, or a set that would not
+fit the budget. Nothing changes when a press is refused, and the next
+set that is accepted clears the message.
+
+The line above the switches names what the engine is running: `Playing A and B` while the two
+ends share a set, `Playing A` or `Playing B` while they differ, and `Changing to B` during the
+short crossfade a set change makes. It is a readout; the switches are where a set is chosen.
+
+## Using it in a host
+
+The plug-in is a VST3 effect with one bus in and one out, mono or stereo with the two
+matching, and no MIDI: everything it does is driven by the audio, the host's transport and
+its parameters. It reports no latency while the pitch shifter is idle and 50 ms once a
+**Pitch Level** above 0 engages it, so a host's delay compensation stays in step.
+
+- **Parameters.** The dials and the switches are parameters with the names the window
+  shows, and so are the five lists that pick a value: Curve Type, Filter Type, Routing Mode,
+  the envelope's destination and Step Division. A per-end control is prefixed with its end,
+  so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`, `A: Pitch Level` and so
+  on. The pair's controls are unprefixed: Morph Position, Morph Curve, Morph Curve Type,
+  Morph Duration, Morph Beats, Preview, Tap Tempo, Sequencer On, Step Division, Steps 1 to 8,
+  Freeze A and B, Mute A and B, and Ducking. The matrix cells and the module sets are the
+  exceptions: the preset and the project carry them, a host lane cannot.
+- **Programs.** The 18 programs are the host's program list too, so the host's preset menu
+  and this window's program box change the same thing.
+- **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
+  Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
+  choice rather than passing through what lies between, and a value a host writes is not an
+  edit Undo can put back.
+- **Tempo.** The host's tempo drives the beat-based durations and every division. The **Tap
+  Tempo** parameter reads the tempo in force, so a project saved after a tap reopens at it,
+  and the host's next tempo change takes over again.
+- **Saving.** The host's project stores the whole pair, the Modern controls, the matrix, the
+  sequencer, the module sets and what the performance switches were set to, so a reopened
+  session is as it was. Loading a project clears the Undo history and the A/B slot.
+- **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch
+  inside the window is the softer version that keeps the delay lines running.
 
 ## Troubleshooting
 
@@ -410,6 +521,20 @@ set back, and the switch with it.
   the host scans, and rescan.
 - **A newer preset will not load fully.** Presets carry their version, and a build older than
   the file cannot know controls it did not have; open it in the build that wrote it.
+- **Position will not stay where it is put.** The sequencer owns Position while it runs:
+  switch **Sequencer On** off on the Seq page, and the pattern leaves Position on the step it
+  reached.
+- **A module switch will not stay on, or will not stay off.** The figure line under the
+  switches says why: a set needs at least one module, cross feedback needs both delay lines,
+  the LFO needs a delay, and the set has to fit the engine's budget at the format in force.
+- **A preset is not in the strip.** The browser lists `MorpheusFX Presets` in your documents
+  folder and nothing else; a file saved elsewhere opens with **Import**, and a file this
+  build cannot read is left out rather than shown.
+- **Tap did nothing.** Two presses make a tempo and the first only starts the count; a
+  second press between 40 ms and 28 s after it is a tap, and anything else starts again.
+- **The reverb or the pitch is silent.** Both are off at level 0, which is where a patch that
+  has not used them sits; raise **Reverb Level** or **Pitch Level**, and set **Pitch** to the
+  shift wanted.
 
 ## Licence and credits
 
