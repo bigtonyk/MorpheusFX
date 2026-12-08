@@ -10,6 +10,11 @@
 // about what was rendered. The document is applied through the processor's own preset path, the
 // input is the file the reference was rendered from, and the result is measured against the
 // VST3 reference with the tolerance `docs/Phase-5-Render-Comparison.md` states.
+//
+// Every exit prints one RESULT line, including the ones that never reach a measurement: the
+// schema version is printed beside the path so a binary built against an older document is
+// visible in the log, and a state this build cannot read ends as `RESULT state=FAILED` with the
+// reason above it rather than as a diagnostic with no result after it.
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -18,6 +23,7 @@
 
 #include "CheckSupport.h"
 #include "PluginProcessor.h"
+#include "PresetSchema.h"
 
 #include <array>
 #include <cmath>
@@ -146,17 +152,24 @@ int main(int argc, char** argv)
 
     const juce::ScopedJuceInitialiser_GUI juceInit;
 
+    // Every exit prints one RESULT line naming the stage that failed, so a run that cannot
+    // measure reads as a failure rather than as a log with no result in it.
+    const auto refuse = [](const char* stage, int code) {
+        std::printf("RESULT %s=FAILED\n", stage);
+        return code;
+    };
+
     if (argc != 2)
     {
         std::printf("usage: MorphFXStandaloneCheck <render check output directory>\n");
-        return 2;
+        return refuse("arguments", 2);
     }
 
     const juce::File directory{juce::String::fromUTF8(argv[1])};
     if (!directory.isDirectory())
     {
         std::printf("no such directory: %s\n", directory.getFullPathName().toRawUTF8());
-        return 2;
+        return refuse("directory", 2);
     }
 
     const juce::File stateFile = directory.getChildFile("morphfx-render-state.json");
@@ -168,19 +181,22 @@ int main(int argc, char** argv)
         {
             std::printf("missing: %s (run MorphFXRenderCheck on this directory first)\n",
                         file.getFullPathName().toRawUTF8());
-            return 2;
+            return refuse("files", 2);
         }
     }
 
-    std::printf("path: AudioProcessorPlayer -> PluginProcessor, %.0f Hz, %d-frame blocks\n",
-                kSampleRate, kBlockSize);
+    // The schema version this build reads, next to the one the render check wrote: a stale
+    // binary and a document from a newer build then look different in the log, not alike.
+    std::printf("path: AudioProcessorPlayer -> PluginProcessor, %.0f Hz, %d-frame "
+                "blocks, preset schema %d\n",
+                kSampleRate, kBlockSize, MorphFX::PresetSchema::kVersion);
 
     juce::String error;
     MorphFXChecks::WavData input;
     if (!MorphFXChecks::readWav(inputFile, input, error))
     {
         std::printf("input: %s\n", error.toRawUTF8());
-        return 1;
+        return refuse("input", 1);
     }
     if (!shapeOf(input, "the input", -1, error) || input.frames % kBlockSize != 0)
     {
@@ -188,19 +204,19 @@ int main(int argc, char** argv)
                     (error.isNotEmpty() ? error
                                         : "the input is not a whole number of blocks")
                         .toRawUTF8());
-        return 1;
+        return refuse("input", 1);
     }
 
     MorphFXChecks::WavData reference;
     if (!MorphFXChecks::readWav(referenceFile, reference, error))
     {
         std::printf("reference: %s\n", error.toRawUTF8());
-        return 1;
+        return refuse("reference", 1);
     }
     if (!shapeOf(reference, "the reference", input.frames, error))
     {
         std::printf("reference: %s\n", error.toRawUTF8());
-        return 1;
+        return refuse("reference", 1);
     }
 
     // The document is the portable preset form (`docs/Preset-Schema.md`), and applying it is
@@ -213,7 +229,7 @@ int main(int argc, char** argv)
                 stateFile.getFileName().toRawUTF8());
     if (!stateApplied)
     {
-        return 1;
+        return refuse("state", 1);
     }
 
     juce::AudioBuffer<float> output;
