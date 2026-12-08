@@ -2,8 +2,9 @@ name: checks
 
 # The checks are the only place several shipped things are measured: the program rows
 # against Programs.txt, the bank's 544 values against BankValues.txt and its audio, the
-# preset documents, the built VST3 through JUCE's hosting, and the render a Stereo end makes
-# against the one taken before the routing mode existed. Each has been red on
+# preset documents, the built VST3 through JUCE's hosting, the render a Stereo end makes
+# against the one taken before the routing mode existed, and that same render reached through
+# the standalone application's player. Each has been red on
 # master with nothing to catch it - the register check for four commits after the sheet
 # repair - because the only workflow runs on a tag. Every push to master and every pull
 # request now builds and runs them, so the commit that breaks one is the commit that
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   checks:
     runs-on: windows-2022
-    # A cold build of seven targets plus the checks; a hung VST3 load would otherwise wait
+    # A cold build of eight targets plus the checks; a hung VST3 load would otherwise wait
     # out the six-hour default.
     timeout-minutes: 60
     steps:
@@ -39,7 +40,7 @@ jobs:
       - name: Build the plugin and the checks
         run: >-
           cmake --build build/adapter --config Debug
-          --target MorphFX_VST3 MorphFXHostCheck MorphFXParamCheck
+          --target MorphFX_VST3 MorphFXStandaloneCheck MorphFXHostCheck MorphFXParamCheck
           MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck MorphFXRenderCheck
 
       - name: Check the register bank
@@ -89,6 +90,18 @@ jobs:
           msvc=$(grep -m1 '^set(CMAKE_CXX_COMPILER_VERSION' "$meta" | cut -d'"' -f2)
           echo "toolchain: CMake $cmake_version, $compiler_id $msvc"
           "$check" "$bundle" build/render-check
+
+      # The standalone application's audio path is AudioProcessorPlayer over the same processor,
+      # which a load through the VST3 wrapper does not exercise. It reads the directory the
+      # render check just wrote - its state document, its input and its VST3 render - so it runs
+      # here and compares its own render against that same reference, within the tolerance the
+      # phase 5 document states. It was run by hand until now; a check nothing builds or runs
+      # measures nothing.
+      - name: Check the standalone's audio path against the render
+        shell: bash
+        run: |
+          exe=build/adapter/MorphFXStandaloneCheck_artefacts/Debug/MorphFXStandaloneCheck.exe
+          "$exe" build/render-check
 
       # A mismatch is one number in the log; the state, the input and the render are what it can
       # be diffed against, sample by sample. They are kept only when this step fails, so a green
