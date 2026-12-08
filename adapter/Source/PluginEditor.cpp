@@ -8,15 +8,15 @@
 namespace {
 
 // The cell is the unit every surface is built from: a name, the dial and the number under it.
-// 6.2 fits the window into a 1366x768 laptop, and what gave way is this cell, 96 to 66: the
+// 6.2 fits the window into a 1366x768 laptop, and what gave way is this cell, 96 to 64: the
 // Modern page is the tallest surface at five cell rows plus the module chooser, so a row fewer
 // anywhere would take a control off the window, while a shorter cell keeps every page's rows.
-// The dial's box is the 42 left under the name and above the number, and the ring draws in 34
+// The dial's box is the 40 left under the name and above the number, and the ring draws in 32
 // of them: a cell that narrow still holds a name, a dial and its value at the width it had.
 constexpr int kLabelHeight = 12;
 constexpr int kTextBoxHeight = 12;
 constexpr int kRowGap = 6;
-constexpr int kDialHeight = 42;
+constexpr int kDialHeight = 40;
 constexpr int kCellHeight = kLabelHeight + kDialHeight + kTextBoxHeight;
 constexpr int kPanelHeading = 18;
 constexpr int kColumns = 3;
@@ -28,9 +28,9 @@ constexpr int kPresetStepWidth = 30;
 constexpr int kPageButtonWidth = 52;
 // Every small button is 20 px tall: the register row's store, the title row's, the page
 // selector's, the edit pair's and the six morph buttons'. The morph buttons are three to a
-// column beside the row's five cells, so 3 x 20 + 2 x 3 has to fit the cell's 66.
+// column beside the row's five cells, so 3 x 20 + 2 x 2 has to fit the cell's 64.
 constexpr int kButtonHeight = 20;
-constexpr int kMorphButtonGap = 3;
+constexpr int kMorphButtonGap = 2;
 constexpr int kTextPadding = 6;
 constexpr int kProgramRowHeight = 24;
 constexpr int kProgramLabelWidth = 64;
@@ -129,12 +129,12 @@ juce::String matrixSourceName(std::uint32_t source)
     return {};
 }
 
-/// @brief The V4 rotary, drawn for the dial a 66 px cell leaves it.
+/// @brief The V4 rotary, drawn for the dial a 64 px cell leaves it.
 ///
 /// V4 insets the dial by a fixed 10 px on every side. That is a tenth of the frame a large
-/// knob has, but half of the 42 px a cell leaves once the name above and the number below
+/// knob has, but half of the 40 px a cell leaves once the name above and the number below
 /// have theirs: the 96 px cell drew a 48 px ring where this one drew 22. Growing the bounds
-/// by the difference gives the dial the share of its space it had at 96 px - a 34 px ring -
+/// by the difference gives the dial the share of its space it had at 96 px - a 32 px ring -
 /// without adopting a look of its own.
 class RotaryLookAndFeel final : public juce::LookAndFeel_V4
 {
@@ -521,8 +521,8 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // 768 is the standing height now (6.2): a 1366x768 laptop is where a delay often gets
     // opened first, and 942 put the panels' last row off the screen. The 16 px of margin, the
     // 24 px title, program and preset rows, the cell-tall morph row, the 20 px lane and three
-    // 6 px gaps come to 192, which leaves the working area 576. The panels' seven rows, their
-    // heading and the register row come to 510 of it, the Modern page to 560, the matrix grid
+    // 6 px gaps come to 190, which leaves the working area 578. The panels' seven rows, their
+    // heading and the register row come to 496 of it, the Modern page to 562, the matrix grid
     // to 366 and the sequencer to 162 - the Modern page is still the tallest surface and still
     // the one that decides how tall the window has to be. Every page is laid out inside that
     // one area rather than under the panels, so nothing below the lane moved.
@@ -1551,7 +1551,7 @@ void PluginEditor::resized()
         // The routing mode (4.4) takes the row under the envelope pair: a mode is a choice, so
         // it is a list like the destination rather than a dial, and two cells hold
         // "Ping-pong". The panels' spare height pays for the row - seven rows, their heading
-        // and the register row come to 510 px of the 576 the page has at the window's size.
+        // and the register row come to 496 px of the 578 the page has at the window's size.
         auto routingRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + (lastRow + 1) * kCellHeight,
                                                 panel.getWidth(), kCellHeight);

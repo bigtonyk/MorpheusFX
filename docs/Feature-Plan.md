@@ -713,29 +713,30 @@ measurement carries no copy of `paint`'s insets. Drawing the marker at a fixed 0
 marker line, and drawing the fraction straight in place of the shape fails the quarter line.
 
 6.2 fits the window into the 1366x768 laptop the plan asks for: the editor is 620x768 where it
-was 620x942, and what gave way is the cell every surface is built from - 96 px to 66, with the
-dial's box at 42 and the name above and the number below at 12 rather than 14. No row could
+was 620x942, and what gave way is the cell every surface is built from - 96 px to 64, with the
+dial's box at 40 and the name above and the number below at 12 rather than 14. No row could
 pay for it instead. The Modern page is the tallest surface at five cell rows plus the module
-chooser, and at 66 px it asks for eight more than the working area has, which the pair
-figure's own line pays for at half its height; a row fewer on any page would take a control
-off the window - the panels' seventh row is the routing mode and the trim, the sequencer's
-second is its eight steps. The six morph buttons were three rows of 26 with 8 px between them,
-94 px inside a row that was 96 and is now 66; they are three rows of 20 with 3 between, the
-height the register row and the edit buttons already use. The panels' bed ends one row gap past
-its last row: of the working area's 576 px the seven rows, their heading and the register row
-come to 510, so a box drawn down to the area's bottom would read as a row that failed to draw.
-The frame adds up: 16 px of margin, 24 px each for the title, program and preset rows, the
-cell-tall morph row, the 20 px lane and three 6 px gaps are 192, and the 576 px below them is
-what the four surfaces share.
+chooser, and at 64 px it asks 558 of the 562 its content box has, so the pair figure keeps the
+line the end figures get; a row fewer on any page would take a control off the window - the
+panels' seventh row is the routing mode and the trim, the sequencer's second is its eight
+steps. The six morph buttons were three rows of 26 with 8 px between them, 94 px inside a row
+that was 96 and is now 64; they are three rows of 20 with 2 between, the height the register
+row and the edit buttons already use. The panels' bed ends one row gap past its last row: of
+the working area's 578 px the seven rows, their heading and the register row come to 496, so a
+box drawn down to the area's bottom would read as a row that failed to draw. The frame adds
+up: 16 px of margin, 24 px each for the title, program and preset rows, the cell-tall morph
+row, the 20 px lane and three 6 px gaps are 190, and the 578 px below them is what the four
+surfaces share.
 
 `ProgramCheck` prints the size it measures and requires the window to be at most 768 tall.
 Writing 942 back fails that line and nothing else, which is what says the height is a fact
 rather than a by-product of the pages. Putting the 96 px cell back under the 768 window fails
-three: the Modern page's module chooser no longer sits inside it, and both of the panels' last
-rows - the routing mode and the trim - fall outside the bed. Every layout fact the pages
-already had passes at the new size unchanged: the five morph cells against the text they draw,
-every Modern label against its cell, the routing cells inside their page, the lane between the
-morph row and the panels.
+five: the Modern page's module chooser no longer sits inside it, the pair figure loses the
+line the end figures get, both of the panels' last rows - the routing mode and the trim - fall
+outside the bed, and the bed runs to the area's bottom, so the point that should be bare page
+below it is inside the bed. Every layout fact the pages already had passes at the new size
+unchanged: the five morph cells against the text they draw, every Modern label against its
+cell, the routing cells inside their page, the lane between the morph row and the panels.
 
 The size was then looked at rather than only measured: the editor is painted offscreen at
 620x768 into a software image, and the four pages were read from the picture. Three things
@@ -750,9 +751,9 @@ content, against a point below the bed - and putting the paint's clause back fai
 and nothing else.
 
 The dials were the other loss. V4 insets a rotary by a fixed 10 px a side, which is a tenth of
-a large knob's frame but most of the height a 66 px cell gives it: the ring drew at 22 px
-where the 96 px cell drew 48. The editor now draws its rotaries through a look and feel that
-grows the bounds by the difference, giving a 34 px ring - the share of its space the dial had
-at the larger cell - and leaving the labels, the values, the six morph buttons and every cell
-where they were. A picture says what the layout facts cannot: a 22 px ring reads as a dot
-beside the 10 px number under it.
+a large knob's frame but half of the 40 px a cell leaves once the name above and the number
+below have theirs: the ring drew at 22 px where the 96 px cell drew 48. The editor now draws
+its rotaries through a look and feel that grows the bounds by the difference, giving a 32 px
+ring - the share of its space the dial had at the larger cell - and leaving the labels, the
+values, the six morph buttons and every cell where they were. A picture says what the layout
+facts cannot: a 22 px ring reads as a dot beside the 10 px number under it.

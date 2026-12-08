@@ -1269,7 +1269,9 @@ int main()
         // content box with a height of their own: a row added without one being reclaimed
         // leaves them collapsed to nothing under the page's edge, where a lookup still
         // finds the control but a player cannot. The spare below the pair figure is printed
-        // because it is the room the page has for one more control.
+        // because it is the room the page has for one more control, and the pair figure is
+        // held to the line height the end figures get: a cell too tall for the page collapses
+        // it, which is the cell's cost measured rather than seen.
         const juce::Rectangle<int> content =
             modernPage != nullptr ? modernPage->getLocalBounds().reduced(8)
                                   : juce::Rectangle<int>();
@@ -1301,6 +1303,11 @@ int main()
                     modernPage != nullptr ? modernPage->getHeight() - 16 : 0);
         check(chooserOnPage,
               "the module chooser and the Ducking knob stay inside the Modern page");
+        auto* const figureA =
+            dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigureA"));
+        check(figureA != nullptr && pair != nullptr && pair->getHeight() > 0 &&
+                  figureA->getHeight() == pair->getHeight(),
+              "the pair figure gets the line the end figures do");
 
         // The separation is the lists, not the layout: a Modern id must never also be a
         // Classic program parameter, or it would appear in the panel, a program row, a
