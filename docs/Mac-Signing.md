@@ -118,7 +118,8 @@ in `adapter/CMakeLists.txt`:
 2. `git tag v0.2.2 && git push origin v0.2.2`. Two jobs start: `release` on Windows writes the
    release and its notes, `mac` builds and attaches the zip.
 3. In the `mac` run: `Prove the build is the tag's commit` prints `building <sha>, the commit
-   of v0.2.2`; then the build, the four checks, the signature, the notary verdict and the staple.
+   of v0.2.2`; then the build, the four checks, the signature, the notary verdict and the
+   staple.
 4. `Publish` waits for the Windows job to make the release, then attaches
    `MorphFX-0.2.2-macos.zip` to it.
 
