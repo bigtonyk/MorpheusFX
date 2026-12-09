@@ -1469,8 +1469,21 @@ int main()
               "the destination's title is its label");
         check(destination != nullptr &&
                   descriptionOf(destination) ==
-                      "One of " + juce::String(destination->getNumItems()) + " choices",
-              "the destination's description names its set");
+                      "One of " + juce::String(destination->getNumItems()) + " choices, now " +
+                          destination->getText(),
+              "the destination's description names the item and its set");
+        if (destination != nullptr)
+        {
+            // A hand picks the next item. The description must name it at once, not on a timer
+            // or at the next read.
+            const int before = destination->getSelectedItemIndex();
+            destination->setSelectedItemIndex((before + 1) % destination->getNumItems(),
+                                              juce::sendNotificationSync);
+            std::printf("chooser moved: %s | %s\n", destination->getText().toRawUTF8(),
+                        descriptionOf(destination).toRawUTF8());
+            check(descriptionOf(destination).endsWith(destination->getText()),
+                  "the destination's description follows the item");
+        }
 
         // The description carries the value and the range, and follows the value when it moves.
         const juce::String delayWords = descriptionOf(delay);

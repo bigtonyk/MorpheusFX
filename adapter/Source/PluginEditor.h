@@ -330,6 +330,10 @@ private:
     ///        range it sits in. The title is the panel's own label, which names the end.
     static juce::String describeRotary(juce::Slider& slider);
 
+    /// @brief The words a screen reader reads for a chooser (K7): the item the list is on and
+    ///        the set it belongs to. The title is the panel's label, which names the end.
+    static juce::String describeChoice(const juce::ComboBox& box);
+
     /// @brief Give every button that has no title one, from the text it draws or the tooltip
     ///        the surface already wrote for a hand (K7). Called once, after the build.
     void nameButtons();

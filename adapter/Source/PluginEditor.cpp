@@ -1005,6 +1005,13 @@ juce::String PluginEditor::describeRotary(juce::Slider& slider)
            slider.getTextFromValue(slider.getMaximum());
 }
 
+juce::String PluginEditor::describeChoice(const juce::ComboBox& box)
+{
+    const juce::String item = box.getText().isNotEmpty() ? box.getText()
+                                                       : juce::String("nothing");
+    return "One of " + juce::String(box.getNumItems()) + " choices, now " + item;
+}
+
 void PluginEditor::nameButtons()
 {
     const std::function<void(juce::Component&)> visit = [&](juce::Component& parent) {
@@ -1054,10 +1061,11 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
         choice.box.addItem(itemName(i), i + 1);
     }
     choice.box.setComponentID(parameterId);
-    // What a screen reader says (K7): the label as the title, and the set it belongs to as the
-    // description. The item it is on is the list's own value, which its handler reads.
+    // What a screen reader says (K7): the label as the title, and the item the list is on with
+    // the set it belongs to as the description. The description is refreshed from the two paths
+    // an item can arrive by, a hand and a host, so it never names the item before last.
     choice.box.setTitle(text);
-    choice.box.setDescription("One of " + juce::String(itemCount) + " choices");
+    choice.box.setDescription(describeChoice(choice.box));
     addAndMakeVisible(choice.box);
 
     if (auto* parameter = m_processor.getValueTreeState().getParameter(parameterId))
@@ -1067,15 +1075,17 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
         // front of the write. One writer, so the pair Undo puts back is the one before the
         // choice rather than after it.
         choice.attachment = std::make_unique<juce::ParameterAttachment>(
-            *parameter, [&box = choice.box](float value) {
+            *parameter,             [&box = choice.box](float value) {
                 box.setSelectedItemIndex(static_cast<int>(std::lround(value)),
                                          juce::dontSendNotification);
+                box.setDescription(describeChoice(box));
             });
         choice.attachment->sendInitialUpdate();
         choice.box.onChange = [this, &box = choice.box, parameter] {
             m_processor.beginUndoEdit();
             parameter->setValueNotifyingHost(
                 parameter->convertTo0to1(static_cast<float>(box.getSelectedItemIndex())));
+            box.setDescription(describeChoice(box));
         };
     }
 }
