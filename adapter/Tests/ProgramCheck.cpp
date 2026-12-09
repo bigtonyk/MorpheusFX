@@ -922,10 +922,11 @@ int main()
                   keyHint->getTooltip().containsIgnoreCase("user guide"),
               "the line's tooltip says where the keys are written down");
 
-        // The line's clearance: the strip it sits in has to clear the lowest control on each
-        // of the four pages, or it would cover one. Every leaf belongs to one page - the page
-        // components own their controls and the rest are the panels' (Classic) - and the pages
-        // are laid out whether or not they are showing, so this reads them as they are.
+        // The line's clearance: it has to clear the lowest control on each page by 2 px at
+        // least, or it would touch one and read as part of it. Every leaf belongs to one page:
+        // the page components own theirs, the rest are the panels' (Classic). The pages are
+        // laid out whether or not they show, so this reads them as they are. Equality is not
+        // enough: the first version sat flush on the Modern page's bottom row.
         const juce::Rectangle<int> lineArea =
             keyHint != nullptr ? editor.getLocalArea(keyHint, keyHint->getLocalBounds())
                                : juce::Rectangle<int>();
@@ -964,11 +965,11 @@ int main()
         for (int page = 0; page < 4; ++page)
         {
             lowestText << (page == 0 ? "" : ", ") << pageNames[page] << " " << lowest[page];
-            clears = clears && lineArea.getY() >= lowest[page];
+            clears = clears && lineArea.getY() >= lowest[page] + 2;
         }
         std::printf("key line: top %d, lowest control %s\n", lineArea.getY(),
                     lowestText.toRawUTF8());
-        check(clears, "the key line sits below the lowest control on every page");
+        check(clears, "the key line clears the lowest control by 2 px on every page");
 
         // The order is measured, not named: six stops, each printed with the corner it sits at,
         // and every step has to move right on its row or down to the next one.
