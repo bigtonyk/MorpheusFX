@@ -78,8 +78,8 @@ short run to do that by hand, once with NVDA and once with VoiceOver.
 | Routing page, the LFO 1 row, a cell | `LFO 1 to LFO Depth (A)` | the value and its span, as `0, from -100 to 100` |
 
 Every control also answers with its kind - slider, combo box, button - and that word comes
-from the control's role, not from the window. Press Alt+2 for the Routing page, since the cell is not on
-Classic.
+from the control's role, not from the window. Press Alt+2 for the Routing page, since the
+cell is not on Classic.
 
 A pass is every row saying its title and its description, and the two moving descriptions
 following the value. A fail is a row that says nothing, says `unknown`, or reads the panel's
