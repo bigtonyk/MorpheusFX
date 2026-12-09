@@ -1,0 +1,107 @@
+# Keyboard access: the plan
+
+Written 2026-12-09, after `v0.2.0`. This is the old plan's slice 6.3 and the follow-ups' item 9,
+split into pieces small enough to land one at a time. The audit comes before the names: what
+cannot be reached with a keyboard cannot be described to a screen reader either, so reach comes
+first and labelling second.
+
+## What is wrong today
+
+The editor is drawn from JUCE components - rotaries, lists, buttons - but nothing in it takes
+keyboard focus. `juce::Slider` calls `setWantsKeyboardFocus(false)` in its own constructor, so
+no rotary can be reached at all; the buttons and lists could be, but the editor never moves
+focus to one, never draws where the focus is, and never handles Tab. A player who cannot use a
+mouse can change nothing in the window. The host's generic parameter list is the only route,
+and it names parameters rather than the panel a player is working on.
+
+Two details decide the design. A VST3 editor receives keys only while it holds focus, and a
+host keeps several keys for itself (Tab in some, space everywhere, Ctrl+Z for the host's undo),
+so the keys chosen here are the ones a host does not take. And every surface is measured by
+`ProgramCheck` offscreen with no window, so the focus model has to work without a peer: the
+editor holds the current stop itself and asks the component for focus as well, rather than
+reading focus back from the window.
+
+## Slices
+
+| # | Slice | Change | Proven by | Size | Status |
+| --- | --- | --- | --- | --- | --- |
+| K1 | A focus model | Every control takes focus; Tab and Shift-Tab walk the surface in reading order and wrap; opening the window puts the keyboard on the first control; a mouse press moves the stop there too | ProgramCheck: a six-stop walk starts in the top rows and never goes up or left, a backward step returns, both wraps hold, Tab alone visits every control on the page showing, a press moves the stop, and a press on a label moves it to the named control | M | done |
+| K2 | A ring that shows where the keyboard is | A 2 px high-contrast outline over the focused control, drawn after the children so nothing covers it | ProgramCheck: 600 ring pixels inside the focused control, 0 after the keyboard moves on | S | done |
+| K3 | Steps a keyboard can use | Plain arrows keep the parameter's own step; Shift+arrow takes ten of them, Page Up and Page Down a tenth of the range, Home and End the ends | ProgramCheck: an arrow up one step, Shift ten steps, Home and End the ends, Page Down a tenth, and Ctrl+arrow refused | S | done |
+| K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
+| K5 | Lists and buttons from the keyboard | Enter and space press a focused button; a list opens with space and moves with the arrows; the browser's name loads its file | ProgramCheck and PresetCheck: a preset loads with keys only | S | open |
+| K6 | Type a value | A letter or a digit on a focused rotary opens its value box, Return commits, Escape abandons | ProgramCheck: a typed delay is the value the parameter holds | M | open |
+| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title and description for four controls | M | open |
+| K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
+| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
+
+K1 to K3 land together because a focus the player cannot see, or cannot move a value from, is
+not reach (K2 and K3 are cheap once K1 exists). K4 to K6 are the rest of the surface. K7 is the
+screen-reader half and depends on K1 being complete for every control. K9 is last so it
+describes keys that exist.
+
+## How focus is ordered
+
+A stop is any visible child that wants keyboard focus. The order is reading order: the top of
+the control first, then the left of it, so the whole window reads left to right and top to
+bottom - title row, program row, preset row, morph row, the edit buttons, the page selector,
+then the surface that is showing. The list is rebuilt at every step, so a hidden page's controls
+are not stops and a page change moves the keyboard to the surface it just showed. The order is
+measured from bounds, not kept by hand: a slice that moves a control moves its stop with it,
+which is the property the lane and the panels already rely on.
+
+## What this plan does not do
+
+- No visual theme change, and no high-contrast theme: the ring is the contrast work.
+- No music keyboard input, no MIDI learn. Both are Phase 4 of `docs/Feature-Plan-0.3.md`.
+- No reordering by a player: one reading order, the same on every open.
+
+## Why the ring is drawn by the editor
+
+The rotaries already use a look and feel, but buttons and lists do not, so painting in one
+place would still cover one control type. The editor draws the outline in
+`paintOverChildren()`, after every child has drawn: one function, one colour, every control
+type, and a reading `ProgramCheck` can take by painting the window into an image.
+
+## What K1 to K3 found
+
+Three things in the way, each one a check that failed first:
+
+- **Two mouse listeners.** The editor is a Component, and a Component already is a
+  `MouseListener`, so deriving from `juce::MouseListener` as well made `this` ambiguous to
+  convert and the build stopped. The press that moves the stop is a small `PressFocus` member
+  that holds the editor by reference.
+- **The editor is 166 KB, and `ProgramCheck` runs on a 1 MB stack.** A second editor on the
+  frame, or the same one in a bare block, overflowed the stack and the program died before it
+  printed a line. The check builds the editor on the heap and runs its body in a lambda, and
+  `ProgramCheck` now sets stdout unbuffered, so a crash leaves the lines before it in the log.
+- **`showPage()` focuses the page's button while the pages are built.** The constructor's first
+  step from there landed one stop past the first, on `matrixPage` instead of `effectOn`. The
+  constructor clears the pointer, then steps.
+
+## What K4 found
+
+Two things, both found by the check before it passed:
+
+- **The routing cells were not stops.** `juce::Slider` refuses keyboard focus in its own
+  constructor, and K1 gave the rotaries focus through `prepareControl()` only. The matrix cells
+  are built by hand, so a page key on Alt+2 could reach the page's button and nothing else. Each
+  cell now asks for focus where it is built.
+- **JUCE's `findChildWithID()` reads one level of children.** A page's controls are children of
+  the page, so the first version of the check found only the editor's own children and reported
+  every page as "outside". The check walks the tree itself now.
+- **A slider's value box was a stop.** It asks for the keyboard on its own, has no id, and is
+  not the control a hand works, so Tab landed on one after each row of rotaries and the walk
+  stopped there. `prepareControl()` turns focus off in each slider's children; a typed value
+  reaches the box through the slider, which is where K6 puts it.
+
+## Why the keys are these keys
+
+| Key | Why not something else |
+| --- | --- |
+| Tab, Shift-Tab | Every desktop toolkit uses them, and JUCE's own traversal is replaced rather than added to, so the order is the window's and not the component tree's. |
+| Arrows | A rotary's own step, the amount a hand expects. JUCE refuses arrows that carry a modifier, so Shift is free. |
+| Shift+arrow | Ten steps, for a long parameter (a 30 s duration, a 1500 ms delay). |
+| Page Up, Page Down | A tenth of the range, for the parameters with no useful step size. |
+| Home, End | The ends, in one press. |
+| Alt+1 to Alt+4 | A host does not use Alt with digits, and it leaves the plain digits for a value box. |

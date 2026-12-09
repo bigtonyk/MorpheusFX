@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace {
 
@@ -153,6 +154,14 @@ public:
 
 /// One instance for every rotary here: the drawing reads nothing from it that changes, and a
 /// static one cannot be destroyed before a slider still pointing at it.
+/// The keyboard's ring (K2): one colour, drawn over every control type in
+/// paintOverChildren(). Yellow is unused on this surface, so a check can name it in a
+/// screenshot without confusing it with the green and red latches.
+juce::Colour focusRingColour()
+{
+    return juce::Colour(0xfff2c14b);
+}
+
 juce::LookAndFeel& rotaryLookAndFeel()
 {
     static RotaryLookAndFeel look;
@@ -225,6 +234,11 @@ int textBoxWidthFor(const juce::Slider& slider)
 PluginEditor::PluginEditor(PluginProcessor& processor)
     : juce::AudioProcessorEditor(&processor), m_processor(processor)
 {
+    // The keyboard belongs to this window (K1): the editor can hold it when no child does, and
+    // a press on any descendant moves the stop, so the ring and the keys agree.
+    setWantsKeyboardFocus(true);
+    addMouseListener(&m_pressFocus, true);
+
     prepareControl(m_position,
                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::MorphPosition));
@@ -529,6 +543,15 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // The preset strip under the program row costs the window one row of its own, so the
     // surfaces below it keep the height this comment's figures describe.
     setSize(620, 768);
+
+    // The keyboard starts on the window's first control, in reading order (K1). Set at the end
+    // of this constructor rather than in resized() or in a refresh: the layout runs half way
+    // through, before the pages exist, so the list of stops is complete only now. The first
+    // build of this slice put the call in refreshMuteButtons and the keyboard then started on
+    // the morph row. The pointer is cleared first: showPage() put it on the page's button while
+    // the pages were built, and a step from there lands one past the first stop.
+    m_focusedControl = nullptr;
+    focusStep(true);
 }
 
 void PluginEditor::exportPreset()
@@ -937,6 +960,9 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     // The parameter's id, as the destination boxes carry theirs: a control can then be named
     // without reaching into the editor's members.
     control.slider.setComponentID(parameterId);
+    // juce::Slider turns keyboard focus off in its own constructor, so a rotary is unreachable
+    // by Tab until this line exists (K1).
+    control.slider.setWantsKeyboardFocus(true);
     addAndMakeVisible(control.slider);
 
     // A drag is one edit (5.4): the pair before it is what Undo puts back. A host's automation
@@ -949,6 +975,14 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     // After the attachment: the slider knows its range only once it is bound.
     control.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false,
                                    textBoxWidthFor(control.slider), kTextBoxHeight);
+
+    // A slider's value box is a child that asks for the keyboard on its own. It is not a stop:
+    // the slider is the control a hand works, and a stop with no id cannot be named to a screen
+    // reader. A typed value reaches the box through the slider, which keeps the keys (K6).
+    for (juce::Component* const child : control.slider.getChildren())
+    {
+        child->setWantsKeyboardFocus(false);
+    }
 }
 
 void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parameterId,
@@ -1658,6 +1692,10 @@ void PluginEditor::buildMatrixPage()
                 // A bar rather than a dial: a cell is 66 pixels wide, and the value is the
                 // thing to read back, not a pointer's angle.
                 cell.setSliderStyle(juce::Slider::LinearBar);
+                // A cell is a control like a rotary, so it is a stop: without this the routing
+                // page has no place for the keyboard and a page key could only reach its button
+                // (K4). juce::Slider refuses focus in its own constructor.
+                cell.setWantsKeyboardFocus(true);
                 cell.setRange(-static_cast<double>(MorphFX::kMatrixWeightMax),
                               static_cast<double>(MorphFX::kMatrixWeightMax), 1.0);
                 // The number inside the bar. A bar draws no text of its own, and JUCE gives a
@@ -2266,4 +2304,270 @@ void PluginEditor::showPage(Page page)
         m_pageButtons[i].setToggleState(static_cast<Page>(i) == page,
                                         juce::dontSendNotification);
     }
+
+    // The page that was showing took its controls' stops with it, so a keyboard that was on one
+    // of them lands on the button for the page now showing rather than on nothing.
+    if (m_focusedControl == nullptr || !isOnShownSurface(m_focusedControl))
+    {
+        setFocusedControl(&m_pageButtons[static_cast<std::size_t>(page)]);
+    }
+}
+
+void PluginEditor::showPageFromKey(Page page)
+{
+    showPage(page);
+
+    // The key's promise is the page and a place to work in it (K4): the first control on the
+    // surface now showing, in reading order. Not the page's button, which showPage() falls back
+    // to when the control under the keyboard goes away with the page that was up.
+    rebuildFocusStops();
+    for (juce::Component* const stop : m_focusStops)
+    {
+        if (isOnPage(page, stop))
+        {
+            setFocusedControl(stop);
+            return;
+        }
+    }
+}
+
+bool PluginEditor::isOnPage(Page page, const juce::Component* control) const
+{
+    if (control == nullptr)
+    {
+        return false;
+    }
+
+    // The Classic panels are the editor's own members rather than a container, so they are
+    // named by the list showPage() hides; the other three pages own their controls.
+    if (page == Page::classic)
+    {
+        return std::find(m_classicControls.begin(), m_classicControls.end(), control) !=
+               m_classicControls.end();
+    }
+
+    const juce::Component* const area = page == Page::matrix   ? &m_matrixPage
+                                        : page == Page::modern ? &m_modernPage
+                                                               : &m_sequencerPage->page;
+    for (const juce::Component* c = control; c != nullptr; c = c->getParentComponent())
+    {
+        if (c == area)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PluginEditor::keyPressed(const juce::KeyPress& key)
+{
+    // Alt and a digit shows a page (K4): Alt+1 Classic, Alt+2 Routing, Alt+3 Modern, Alt+4
+    // Sequencer, which is the selector's order. A host does not take Alt with a digit, and the
+    // plain digits stay free for a value box. Ctrl and Command are refused, as every key here
+    // is (K8).
+    if (key.getModifiers().isAltDown() && !key.getModifiers().isCtrlDown() &&
+        !key.getModifiers().isCommandDown() && !key.getModifiers().isShiftDown())
+    {
+        const int digit = key.getKeyCode();
+        if (digit >= '1' && digit <= '4')
+        {
+            showPageFromKey(static_cast<Page>(digit - '1'));
+            return true;
+        }
+    }
+
+    if (key.isKeyCode(juce::KeyPress::tabKey) && !key.getModifiers().isCtrlDown() &&
+        !key.getModifiers().isAltDown() && !key.getModifiers().isCommandDown())
+    {
+        focusStep(!key.getModifiers().isShiftDown());
+        return true;
+    }
+
+    // Everything below is a rotary's value. A host keeps several keys for itself, so a key that
+    // carries Ctrl, Alt or Command is left alone (K8): the editor has no shortcut beyond Tab.
+    auto* const slider = dynamic_cast<juce::Slider*>(m_focusedControl);
+    if (slider == nullptr || !slider->isEnabled() ||
+        key.getModifiers().isCtrlDown() || key.getModifiers().isAltDown() ||
+        key.getModifiers().isCommandDown())
+    {
+        return false;
+    }
+
+    // A plain arrow is normally consumed by the slider first, at its own step. These are the
+    // keys it refuses: a modifier, and anything that is not an arrow (K3).
+    const double range = slider->getRange().getLength();
+    const double named = slider->getInterval();
+    const double plainStep = named > 0.0 ? named : range / 100.0;
+    double delta = 0.0;
+    if (key.isKeyCode(juce::KeyPress::upKey) || key.isKeyCode(juce::KeyPress::rightKey))
+    {
+        delta = key.getModifiers().isShiftDown() ? plainStep * 10.0 : plainStep;
+    }
+    else if (key.isKeyCode(juce::KeyPress::downKey) ||
+             key.isKeyCode(juce::KeyPress::leftKey))
+    {
+        delta = key.getModifiers().isShiftDown() ? -plainStep * 10.0 : -plainStep;
+    }
+    else if (key.isKeyCode(juce::KeyPress::pageUpKey))
+    {
+        delta = range / 10.0;
+    }
+    else if (key.isKeyCode(juce::KeyPress::pageDownKey))
+    {
+        delta = -range / 10.0;
+    }
+    else if (key.isKeyCode(juce::KeyPress::homeKey))
+    {
+        slider->setValue(slider->getMinimum());
+        return true;
+    }
+    else if (key.isKeyCode(juce::KeyPress::endKey))
+    {
+        slider->setValue(slider->getMaximum());
+        return true;
+    }
+    else
+    {
+        return false;
+    }
+
+    slider->setValue(juce::jlimit(slider->getMinimum(), slider->getMaximum(),
+                                  slider->getValue() + delta));
+    return true;
+}
+
+void PluginEditor::paintOverChildren(juce::Graphics& g)
+{
+    if (m_focusedControl == nullptr || !isOnShownSurface(m_focusedControl))
+    {
+        return;
+    }
+
+    const juce::Rectangle<int> bounds =
+        getLocalArea(m_focusedControl, m_focusedControl->getLocalBounds());
+    g.setColour(focusRingColour());
+    g.drawRoundedRectangle(bounds.toFloat().expanded(1.0f), 3.0f, 2.0f);
+}
+
+juce::String PluginEditor::focusedControlId() const
+{
+    return m_focusedControl != nullptr ? m_focusedControl->getComponentID() : juce::String();
+}
+
+bool PluginEditor::focusControlWithId(const juce::String& id)
+{
+    rebuildFocusStops();
+    for (juce::Component* const stop : m_focusStops)
+    {
+        if (stop->getComponentID() == id)
+        {
+            setFocusedControl(stop);
+            return true;
+        }
+    }
+    return false;
+}
+
+void PluginEditor::focusFromPress(juce::Component* pressed)
+{
+    juce::Component* target = pressed;
+    while (target != nullptr && target != this && !target->getWantsKeyboardFocus())
+    {
+        target = target->getParentComponent();
+    }
+    if (target != nullptr && target != this)
+    {
+        setFocusedControl(target);
+        return;
+    }
+
+    // A label is a control's sibling, not its parent, so a press on it would stop at the window.
+    // Every label takes its control's id and the word Label, so the name leads to the control: a
+    // press on "Delay A" puts the keys on the delay beside it.
+    if (pressed != nullptr && pressed->getComponentID().endsWith("Label"))
+    {
+        focusControlWithId(pressed->getComponentID().dropLastCharacters(5));
+    }
+}
+
+void PluginEditor::rebuildFocusStops()
+{
+    m_focusStops.clear();
+    const std::function<void(juce::Component&)> visit = [&](juce::Component& parent) {
+        for (juce::Component* const child : parent.getChildren())
+        {
+            if (child == nullptr || !child->isVisible() || !child->isEnabled())
+            {
+                continue;
+            }
+            if (child->getWantsKeyboardFocus())
+            {
+                m_focusStops.push_back(child);
+            }
+            visit(*child);
+        }
+    };
+    visit(*this);
+
+    // Reading order, from the window's own coordinates: the top of a control first, then the
+    // left of it. Measured rather than kept by hand, so a control that moves takes its stop
+    // with it.
+    std::sort(m_focusStops.begin(), m_focusStops.end(),
+              [this](juce::Component* a, juce::Component* b) {
+                  const juce::Point<int> first = getLocalPoint(a, juce::Point<int>());
+                  const juce::Point<int> second = getLocalPoint(b, juce::Point<int>());
+                  return first.y != second.y ? first.y < second.y : first.x < second.x;
+              });
+}
+
+void PluginEditor::focusStep(bool forward)
+{
+    rebuildFocusStops();
+    if (m_focusStops.empty())
+    {
+        setFocusedControl(nullptr);
+        return;
+    }
+
+    const auto current = std::find(m_focusStops.begin(), m_focusStops.end(), m_focusedControl);
+    std::size_t index = 0;
+    if (current == m_focusStops.end())
+    {
+        index = forward ? 0 : m_focusStops.size() - 1;
+    }
+    else
+    {
+        const auto position =
+            static_cast<std::size_t>(std::distance(m_focusStops.begin(), current));
+        index = forward ? (position + 1) % m_focusStops.size()
+                        : (position + m_focusStops.size() - 1) % m_focusStops.size();
+    }
+    setFocusedControl(m_focusStops[index]);
+}
+
+bool PluginEditor::isOnShownSurface(const juce::Component* control) const
+{
+    for (const juce::Component* c = control; c != nullptr && c != this;
+         c = c->getParentComponent())
+    {
+        if (!c->isVisible())
+        {
+            return false;
+        }
+    }
+    return control != nullptr;
+}
+
+void PluginEditor::setFocusedControl(juce::Component* control)
+{
+    if (control == m_focusedControl)
+    {
+        return;
+    }
+    m_focusedControl = control;
+    if (control != nullptr)
+    {
+        control->grabKeyboardFocus();
+    }
+    repaint();
 }
