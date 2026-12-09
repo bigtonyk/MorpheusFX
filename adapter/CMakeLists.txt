@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 # C is required as well as CXX: juce_add_plugin's generated steps reference
 # CMAKE_C_COMPILE_OBJECT, which is only defined when C is an enabled language.
-project(MorphFXAdapter VERSION 0.2.0 LANGUAGES C CXX)
+project(MorphFXAdapter VERSION 0.2.1 LANGUAGES C CXX)
 
 # The bundle's VERSION comes from the project version above, so a tag and the
 # FileVersion a host reports cannot drift apart: both CMakeLists move together.

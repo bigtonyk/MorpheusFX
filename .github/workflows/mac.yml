@@ -138,9 +138,10 @@ jobs:
         run: |
           set -euo pipefail
           # The Windows job creates the release, and on a tag push both jobs start at once,
-          # so this one can reach here first. It waits for that release instead of failing on
-          # the order of two jobs: the Windows build is the longer one, hence the wide wait.
-          for _ in $(seq 1 90); do
+          # so this one can reach here first. It waits up to 40 minutes for that release
+          # instead of failing on the order of two jobs: the Windows build is the longer one
+          # (15 to 18 minutes measured), and this job's own limit is 90 minutes.
+          for _ in $(seq 1 120); do
             if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
               break
             fi
