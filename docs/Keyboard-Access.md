@@ -40,6 +40,24 @@ not reach (K2 and K3 are cheap once K1 exists). K4 to K6 are the rest of the sur
 screen-reader half and depends on K1 being complete for every control. K9 is last so it
 describes keys that exist.
 
+## Where the proof ran
+
+Pull request #6 merged this plan as `ef59e4d`, and its two jobs ran the facts on two systems,
+not only on the Windows machine this file was written on:
+
+- **Windows, `checks`:** pass, 11m 28s. The job builds the plugin and the checks, then runs
+  `MorphFXProgramCheck` there.
+- **macOS, `mac`:** pass, 13m 59s. The job builds Release and runs `MorphFXProgramCheck` on
+  macOS: 294 facts, 0 failures, `RESULT progbox=ok`. That run is the one that says the page
+  keys reach a Mac: `option page keys: 0 -> 52, 1 -> matrixA_0_1, 2 -> scramble, 3 -> 37`.
+  The key line measured the same there: `top 750, lowest control at 748, daylight 2`.
+- Signing, notarising and publishing were skipped on that run: there is no tag and the six
+  secrets are unset. The unsigned zip was packaged and kept.
+
+What these runs do not prove: no hand has pressed Option with a digit on a Mac, because the
+check builds those key presses; no screen reader has read the window; and the signing path
+still has no run with the secrets.
+
 ## How focus is ordered
 
 A stop is any visible child that wants keyboard focus. The order is reading order: the top of
