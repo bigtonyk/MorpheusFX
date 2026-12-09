@@ -10,6 +10,10 @@ name: mac
 # commit that tag names, so a branch build is not published.
 
 on:
+  # A pull request is how this branch first runs: dispatch needs the workflow on the default
+  # branch, and a PR runs the workflow its head branch carries. It is the right trigger for
+  # a Mac change in any case.
+  pull_request:
   workflow_dispatch:
     inputs:
       ref:
