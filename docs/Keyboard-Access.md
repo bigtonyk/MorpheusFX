@@ -58,6 +58,34 @@ What these runs do not prove: no hand has pressed Option with a digit on a Mac, 
 check builds those key presses; no screen reader has read the window; and the signing path
 still has no run with the secrets.
 
+## Try a screen reader by hand
+
+The facts read JUCE's accessibility handler; they do not say what a reader speaks. This is the
+short run to do that by hand, once with NVDA and once with VoiceOver.
+
+1. Open the standalone. Turn the reader on: NVDA with Ctrl+Alt+N, VoiceOver with Command+F5.
+2. Press Tab until the control in the table below has the ring.
+3. Listen for the title, then the description. The order and the extra words differ between
+   readers, so look for the words rather than a whole sentence.
+4. On the rotary and the cell, press Right arrow three times. The description should follow the
+   value, and the reader should not go on saying the old one.
+
+| Where | Title | Description |
+| --- | --- | --- |
+| A end, Delay A (ms), a rotary | `Delay A (ms)` | the value and its span, as `505.00, from 0.00 to 2000.00` |
+| A end, Envelope Destination, a list | `Envelope Destination` | `One of 9 choices, now None`, or the destination the end plays |
+| Title row, Effect, a button | `Effect` | `Turn the whole effect off; the dry input passes untouched` |
+| Routing page, the LFO 1 row, a cell | `LFO 1 to LFO Depth (A)` | the value and its span, as `0, from -100 to 100` |
+
+Every control also answers with its kind - slider, combo box, button - and that word comes
+from the control's role, not from the window. Press Alt+2 for the Routing page, since the cell is not on
+Classic.
+
+A pass is every row saying its title and its description, and the two moving descriptions
+following the value. A fail is a row that says nothing, says `unknown`, or reads the panel's
+label instead of the control's own words. Write down the reader, its version and the row that
+failed; that is the note this plan is missing.
+
 ## How focus is ordered
 
 A stop is any visible child that wants keyboard focus. The order is reading order: the top of
