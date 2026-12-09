@@ -35,6 +35,17 @@ jobs:
     # A cold build of the bundles and four checks, a universal one; a hung check would
     # otherwise wait out the six-hour default.
     timeout-minutes: 90
+    env:
+      # Signing and notarising are a release's, not a branch build's. A tag push without the
+      # certificate stops rather than shipping a download a player has to override Gatekeeper
+      # for; a pull request or a dispatch without them builds and packages unsigned, which is
+      # how the workflow is exercised before the certificate exists. See docs/Mac-Signing.md.
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       # A named tag is what the release is filed under, so the build has to be that commit: the
       # tag wins over the branch input, and the step below proves the checkout is the tag's own
@@ -105,6 +116,20 @@ jobs:
         shell: bash
         run: "build/adapter/MorphFXRegisterCheck_artefacts/Release/MorphFXRegisterCheck"
 
+      # A release a player has to override Gatekeeper for is not the release this plan wants,
+      # so a tag push without the certificate fails here, before the long build is wasted.
+      - name: Refuse a release without a signature
+        if: github.event_name == 'push' && env.MACOS_CERTIFICATE == ''
+        shell: bash
+        run: |
+          echo "::error::a tag build must be signed: set MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY, APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID"
+          exit 1
+
+      - name: Sign the bundles
+        if: env.MACOS_CERTIFICATE != ''
+        shell: bash
+        run: tools/sign_macos.sh build/adapter/MorphFX_artefacts/Release
+
       - name: Package
         shell: bash
         run: |
@@ -119,8 +144,27 @@ jobs:
               "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
             git tag -f "$tag"
           fi
+          echo "PACKAGE_TAG=$tag" >> "$GITHUB_ENV"
           python3 tools/make_release.py --tag "$tag" --platform macos \
-            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist
+            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist \
+            ${{ env.MACOS_CERTIFICATE != '' && '--signed' || '' }}
+
+      - name: Notarise and staple
+        if: env.MACOS_CERTIFICATE != ''
+        shell: bash
+        run: >
+          tools/notarise_macos.sh build/dist/*-macos.zip
+          build/adapter/MorphFX_artefacts/Release
+
+      # The ticket is stapled to the bundles, so the zip is made again: the one the notary
+      # service read carries no ticket, and a player's Mac reads the ticket from the bundle.
+      - name: Package again with the ticket
+        if: env.MACOS_CERTIFICATE != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/make_release.py --tag "$PACKAGE_TAG" --platform macos \
+            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist --signed
 
       - name: Keep the package
         uses: actions/upload-artifact@v4

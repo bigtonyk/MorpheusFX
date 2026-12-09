@@ -121,6 +121,8 @@ def main():
     parser.add_argument("--out", required=True, type=pathlib.Path)
     parser.add_argument("--platform", choices=("windows", "macos"), default="windows",
                         help="which download to build; the source archive is the same")
+    parser.add_argument("--signed", action="store_true",
+                        help="the Mac bundles are signed and notarised, so the notes say so")
     args = parser.parse_args()
 
     root = pathlib.Path.cwd()
@@ -198,15 +200,15 @@ def main():
     zip_digest = sha256(zip_path)
 
     if args.platform == "macos":
-        downloads = """- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into
+        signing = macos_signing(args.signed)
+        downloads = f"""- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into
   `/Library/Audio/Plug-Ins/VST3` (or `~/Library/Audio/Plug-Ins/VST3` for one user), then
   rescan in your host.
 - `MorphFX.app` - the standalone application. Drag it into `Applications`.
 - `User-Guide.md` - installing, every control and its range, programs and registers,
   presets, the matrix, and what to check when there is no sound.
 - `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`.
-- This build is not signed or notarised, so the first launch is Control-click > Open, or
-  System Settings > Privacy & Security > Open Anyway."""
+{signing}"""
     else:
         downloads = """- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
   Files\\VST3` (or your own VST3 folder) and rescan in your host.
@@ -224,6 +226,16 @@ def main():
     print(f"tag      {tag} -> {commit}")
     print(f"{zip_name}   {zip_path.stat().st_size}  {zip_digest}")
     print(f"{archive_name}  {archive.stat().st_size}  {archive_digest}")
+
+
+def macos_signing(signed):
+    """The notes line about the signature: what a player's first launch does."""
+    if signed:
+        return ("- This build is signed with a Developer ID certificate and notarised by\n"
+                "  Apple, so it opens without a Gatekeeper warning.")
+    return ("- This build is not signed or notarised, so the first launch is "
+            "Control-click > Open, or\n  System Settings > Privacy & Security > "
+            "Open Anyway.")
 
 
 def _tree(root):

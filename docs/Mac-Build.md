@@ -11,7 +11,7 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | The close tooltip | "Close the window (Ctrl+W)" | The key is Cmd on a Mac: `keyPressed()` already tests `commandModifier`, which is Cmd there |
 | The version check | Reads the PE FileVersion of `MorphFX.vst3/Contents/x86_64-win/MorphFX.vst3` | A Mac bundle states its version in `Contents/Info.plist`, as `CFBundleShortVersionString`, and `juce::File::getVersion()` reads it from the bundle directory |
 | Packaging | `tools/make_release.py` writes `MorphFX-<v>-windows-x64.zip` with `MorphFX.vst3` and `MorphFX.exe` | A Mac download ships `MorphFX.vst3` and `MorphFX.app`, and a bundle holds symlinks and executable bits that Python's `zipfile` drops. `ditto` keeps them |
-| The offer and the notes | Name `MorphFX.exe` and `C:\Program Files\Common Files\VST3` | Name `MorphFX.app` and `/Library/Audio/Plug-Ins/VST3`, and say the build is unsigned |
+| The offer and the notes | Name `MorphFX.exe` and `C:\Program Files\Common Files\VST3` | Name `MorphFX.app` and `/Library/Audio/Plug-Ins/VST3`, and say whether the build is signed |
 | The checks that pin audio | `MorphFXRenderCheck` pins one hash, and the CPU benchmark prints one machine's figures | Both are a fingerprint of a toolchain and a machine, so they stay Windows-only measurements |
 | CI | `checks.yml` and `release.yml` run on `windows-2022` | A Mac job on `macos-latest`, building a universal binary |
 
@@ -40,11 +40,11 @@ is worth adding, but it is a separate slice with its own failure modes.
 
 ## Signing, and the first launch
 
-The download is not code-signed and not notarised. Gatekeeper therefore refuses the first
+The download is not code-signed and not notarised yet. Gatekeeper therefore refuses the first
 launch of `MorphFX.app` until the user chooses Control-click > Open, or allows it in System
 Settings > Privacy & Security. The release notes say that. Signing needs an Apple Developer
-account, a certificate and a notary credential in the repository's secrets, which is a slice
-of its own.
+account, a certificate and a notary credential in the repository's secrets: the job for it is
+written and waits on those six secrets, and `docs/Mac-Signing.md` is the plan and the list.
 
 The VST3 bundle is loaded by a host rather than opened by the Finder, so Gatekeeper does not
 quarantine it the same way; a host that checks signatures may still refuse it.
