@@ -49,9 +49,9 @@ constexpr int kMeterWidth = 196;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
 /// the window's height the drawing is one of the rows the frame spends.
 constexpr int kMorphLaneHeight = 20;
-/// The keyboard's one line (K9): the strip every surface leaves at the working area's foot.
-/// The tallest surface, the Modern page, comes to 562 of the area's 578, so 12 px of blank is
-/// there wherever the window is showing and the line covers no control.
+/// The keyboard's one line (K9): the strip at the working area's foot, 748 to 760 in a 768 px
+/// window. The Modern page is the tallest surface and its last line ends at 748, so the line
+/// sits flush under it and covers nothing. A check reads each page's lowest control.
 constexpr int kKeyHintHeight = 12;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
@@ -1660,8 +1660,9 @@ void PluginEditor::resized()
     placeModernPage(area);
     placeSequencerPage(area);
 
-    // The keyboard's one line (K9) takes the 12 px every surface leaves at the working area's
-    // foot, so it covers no control on any page.
+    // The keyboard's one line (K9) takes the 12 px at the working area's foot. The Modern
+    // page's last line ends where this strip starts, so the line sits flush under it and
+    // covers nothing.
     m_keyHint.setBounds(
         area.withHeight(kKeyHintHeight).withY(area.getBottom() - kKeyHintHeight));
 

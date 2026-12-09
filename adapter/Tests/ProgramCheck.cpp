@@ -922,6 +922,54 @@ int main()
                   keyHint->getTooltip().containsIgnoreCase("user guide"),
               "the line's tooltip says where the keys are written down");
 
+        // The line's clearance: the strip it sits in has to clear the lowest control on each
+        // of the four pages, or it would cover one. Every leaf belongs to one page - the page
+        // components own their controls and the rest are the panels' (Classic) - and the pages
+        // are laid out whether or not they are showing, so this reads them as they are.
+        const juce::Rectangle<int> lineArea =
+            keyHint != nullptr ? editor.getLocalArea(keyHint, keyHint->getLocalBounds())
+                               : juce::Rectangle<int>();
+        const char* const pageIds[] = {"", "matrixPageArea", "modernPageArea",
+                                       "sequencerPageArea"};
+        const char* const pageNames[] = {"Classic", "Routing", "Modern", "Sequencer"};
+        int lowest[4] = {0, 0, 0, 0};
+        std::function<void(juce::Component&, int)> visit;
+        visit = [&](juce::Component& node, int page) {
+            for (juce::Component* const child : node.getChildren())
+            {
+                if (child == nullptr || child == keyHint)
+                {
+                    continue;
+                }
+                int owner = page;
+                for (int candidate = 1; candidate < 4; ++candidate)
+                {
+                    if (child->getComponentID() == pageIds[candidate])
+                    {
+                        owner = candidate;
+                    }
+                }
+                if (child->getNumChildComponents() == 0)
+                {
+                    lowest[owner] = juce::jmax(
+                        lowest[owner],
+                        editor.getLocalArea(child, child->getLocalBounds()).getBottom());
+                }
+                visit(*child, owner);
+            }
+        };
+        visit(editor, 0);
+        juce::String lowestText;
+        bool clears = keyHint != nullptr;
+        for (int page = 0; page < 4; ++page)
+        {
+            lowestText << (page == 0 ? "" : ", ") << pageNames[page] << " " << lowest[page];
+            clears = clears && lineArea.getY() >= lowest[page];
+        }
+        std::printf("key line: top %d, lowest control %s\n", lineArea.getY(),
+                    lowestText.toRawUTF8());
+        check(clears, "the key line sits below the lowest control on every page");
+
         // The order is measured, not named: six stops, each printed with the corner it sits at,
         // and every step has to move right on its row or down to the next one.
         const juce::String first = editor.focusedControlId();
