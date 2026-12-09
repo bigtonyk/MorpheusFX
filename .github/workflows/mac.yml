@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-14
+    runs-on: macos-latest
     # A cold build of the bundles and four checks, a universal one; a hung check would
     # otherwise wait out the six-hour default.
     timeout-minutes: 90

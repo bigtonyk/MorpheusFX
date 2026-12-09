@@ -13,7 +13,7 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | Packaging | `tools/make_release.py` writes `MorphFX-<v>-windows-x64.zip` with `MorphFX.vst3` and `MorphFX.exe` | A Mac download ships `MorphFX.vst3` and `MorphFX.app`, and a bundle holds symlinks and executable bits that Python's `zipfile` drops. `ditto` keeps them |
 | The offer and the notes | Name `MorphFX.exe` and `C:\Program Files\Common Files\VST3` | Name `MorphFX.app` and `/Library/Audio/Plug-Ins/VST3`, and say the build is unsigned |
 | The checks that pin audio | `MorphFXRenderCheck` pins one hash, and the CPU benchmark prints one machine's figures | Both are a fingerprint of a toolchain and a machine, so they stay Windows-only measurements |
-| CI | `checks.yml` and `release.yml` run on `windows-2022` | A Mac job on `macos-14`, building a universal binary |
+| CI | `checks.yml` and `release.yml` run on `windows-2022` | A Mac job on `macos-latest`, building a universal binary |
 
 ## Slices
 
