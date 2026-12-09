@@ -2477,12 +2477,21 @@ bool PluginEditor::isOnPage(Page page, const juce::Component* control) const
 
 bool PluginEditor::keyPressed(const juce::KeyPress& key)
 {
+    // The shortcut policy (K8), in one place: a host owns Ctrl, Command and every function key,
+    // so a key that carries one is refused before a branch can take it. Undo, Swap and the
+    // copies have no key of their own, because a button a Tab reaches needs none.
+    const juce::ModifierKeys modifiers = key.getModifiers();
+    const int code = key.getKeyCode();
+    if (modifiers.isCtrlDown() || modifiers.isCommandDown() ||
+        (code >= juce::KeyPress::F1Key && code <= juce::KeyPress::F35Key))
+    {
+        return false;
+    }
+
     // Alt and a digit shows a page (K4): Alt+1 Classic, Alt+2 Routing, Alt+3 Modern, Alt+4
     // Sequencer, which is the selector's order. A host does not take Alt with a digit, and the
-    // plain digits stay free for a value box. Ctrl and Command are refused, as every key here
-    // is (K8).
-    if (key.getModifiers().isAltDown() && !key.getModifiers().isCtrlDown() &&
-        !key.getModifiers().isCommandDown() && !key.getModifiers().isShiftDown())
+    // plain digits stay free for a value box.
+    if (modifiers.isAltDown() && !modifiers.isShiftDown())
     {
         const int digit = key.getKeyCode();
         if (digit >= '1' && digit <= '4')
@@ -2492,8 +2501,7 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         }
     }
 
-    if (key.isKeyCode(juce::KeyPress::tabKey) && !key.getModifiers().isCtrlDown() &&
-        !key.getModifiers().isAltDown() && !key.getModifiers().isCommandDown())
+    if (key.isKeyCode(juce::KeyPress::tabKey) && !modifiers.isAltDown())
     {
         focusStep(!key.getModifiers().isShiftDown());
         return true;
@@ -2505,8 +2513,7 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
     // A press is the button's own click, which is the call a mouse makes, and a list opens
     // through its own popup - a menu is the list's surface, not the editor's to draw.
     if (m_focusedControl != nullptr && isOnShownSurface(m_focusedControl) &&
-        !key.getModifiers().isCtrlDown() && !key.getModifiers().isAltDown() &&
-        !key.getModifiers().isCommandDown())
+        !modifiers.isAltDown())
     {
         const bool activate = key.isKeyCode(juce::KeyPress::returnKey) ||
                               key.isKeyCode(juce::KeyPress::spaceKey);
@@ -2531,12 +2538,10 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         }
     }
 
-    // Everything below is a rotary's value. A host keeps several keys for itself, so a key that
-    // carries Ctrl, Alt or Command is left alone (K8): the editor has no shortcut beyond Tab.
+    // Everything below is a rotary's value. Alt is the host's except for the page digits above,
+    // so a key that carries it is left alone here too (K8).
     auto* const slider = dynamic_cast<juce::Slider*>(m_focusedControl);
-    if (slider == nullptr || !slider->isEnabled() ||
-        key.getModifiers().isCtrlDown() || key.getModifiers().isAltDown() ||
-        key.getModifiers().isCommandDown())
+    if (slider == nullptr || !slider->isEnabled() || modifiers.isAltDown())
     {
         return false;
     }

@@ -32,7 +32,7 @@ reading focus back from the window.
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
 | K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, three lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
-| K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
+| K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | ProgramCheck: ten host keys and plain space, on a rotary and on a button, none consumed and nothing moved; the guide's key table | S | done |
 | K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
 
 K1 to K3 land together because a focus the player cannot see, or cannot move a value from, is
@@ -159,6 +159,17 @@ Three things, each one a check that failed first:
 - **The value is the slider's, not the parameter's.** The description reads the slider, which
   the attachment keeps in step with the parameter, so a host lane and a restored project move
   it too. It is refreshed from the slider's own change, not from a timer.
+
+## What K8 found
+
+- **The refusals were in four places.** Each branch tested Ctrl and Command again, so the policy
+  was the shape of the code rather than a rule. A key that carries Ctrl, Command or a function
+  code is now refused once, at the top, and a branch below can only run for a key no host owns.
+- **Space is not a shortcut.** It presses a button that has the keys and is left to the host
+  everywhere else, which is why the check presses it on a rotary and on a button with different
+  hopes: refused on the rotary, taken on the button.
+- **The keys are in the guide now.** `docs/User-Guide.md` has a Keyboard section with the table,
+  so a player finds them without this file.
 
 ## Why the keys are these keys
 

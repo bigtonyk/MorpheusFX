@@ -1587,6 +1587,64 @@ int main()
                   "the cell's description follows the value");
         }
 
+        // The shortcut policy (K8). A host owns Ctrl, Command, the function keys and Alt beyond
+        // the four page digits, so no key that carries one is consumed, and plain space stays
+        // the host's while the keys are on anything other than a button.
+        const auto hostKeys = {
+            juce::KeyPress('z', juce::ModifierKeys::ctrlModifier, 0),
+            juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0),
+            juce::KeyPress('s', juce::ModifierKeys::ctrlModifier, 0),
+            juce::KeyPress('v', juce::ModifierKeys::commandModifier, 0),
+            juce::KeyPress(juce::KeyPress::F1Key),
+            juce::KeyPress(juce::KeyPress::F5Key),
+            juce::KeyPress(juce::KeyPress::F12Key),
+            juce::KeyPress(juce::KeyPress::F35Key),
+            juce::KeyPress(juce::KeyPress::F4Key, juce::ModifierKeys::altModifier, 0),
+            juce::KeyPress('5', juce::ModifierKeys::altModifier, 0),
+        };
+        const auto countEaten = [&editor, &hostKeys](juce::String& first) {
+            int count = 0;
+            for (const juce::KeyPress& key : hostKeys)
+            {
+                if (editor.keyPressed(key))
+                {
+                    ++count;
+                    if (first.isEmpty())
+                    {
+                        first = key.getTextDescription();
+                    }
+                }
+            }
+            return count;
+        };
+
+        editor.focusControlWithId("a0");
+        const double beforeHostKeys = delay->getValue();
+        juce::String firstOnRotary;
+        const int eatenOnRotary = countEaten(firstOnRotary);
+        const bool spaceOnRotary = editor.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+        std::printf("host keys, rotary: %d consumed (%s), space=%d, focus %s, moved=%d\n",
+                    eatenOnRotary, firstOnRotary.isEmpty() ? "none" : firstOnRotary.toRawUTF8(),
+                    spaceOnRotary ? 1 : 0, editor.focusedControlId().toRawUTF8(),
+                    sameValue(static_cast<float>(delay->getValue()),
+                              static_cast<float>(beforeHostKeys))
+                        ? 0
+                        : 1);
+        check(eatenOnRotary == 0 && !spaceOnRotary && editor.focusedControlId() == "a0" &&
+                  sameValue(static_cast<float>(delay->getValue()),
+                            static_cast<float>(beforeHostKeys)),
+              "no host key is consumed while the keys are on a rotary");
+
+        // A button keeps Return and space and nothing a host owns.
+        editor.focusControlWithId("undoEdit");
+        juce::String firstOnButton;
+        const int eatenOnButton = countEaten(firstOnButton);
+        std::printf("host keys on a button: %d consumed (%s), focus %s\n", eatenOnButton,
+                    firstOnButton.isEmpty() ? "none" : firstOnButton.toRawUTF8(),
+                    editor.focusedControlId().toRawUTF8());
+        check(eatenOnButton == 0 && editor.focusedControlId() == "undoEdit",
+              "no host key is consumed while the keys are on a button");
+
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
     };
