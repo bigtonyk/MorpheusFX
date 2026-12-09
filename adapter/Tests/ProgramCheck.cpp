@@ -1452,6 +1452,26 @@ int main()
         check(nameOf(position) == "Morph Position", "the position's title names the axis");
         check(nameOf(curve) == "Morph Curve", "the curve's title names the shape");
 
+        // A button and a chooser too, because a name that is right on a rotary says nothing
+        // about the other two kinds of control the same change touches.
+        auto* const effect = dynamic_cast<juce::Button*>(findByID(editor, "effectOn"));
+        auto* const destination = dynamic_cast<juce::ComboBox*>(findByID(
+            editor, PluginProcessor::programParameterId(
+                        MorphFX::ParameterId::EnvelopeDestination, 'a')));
+        std::printf("button: %s | %s\nchooser: %s | %s\n", nameOf(effect).toRawUTF8(),
+                    descriptionOf(effect).toRawUTF8(), nameOf(destination).toRawUTF8(),
+                    descriptionOf(destination).toRawUTF8());
+        check(effect != nullptr && nameOf(effect) == "Effect",
+              "the effect switch's title is the word it draws");
+        check(effect != nullptr && descriptionOf(effect) == effect->getTooltip(),
+              "the effect switch's description is the tooltip the surface wrote");
+        check(destination != nullptr && nameOf(destination) == "Envelope Destination",
+              "the destination's title is its label");
+        check(destination != nullptr &&
+                  descriptionOf(destination) ==
+                      "One of " + juce::String(destination->getNumItems()) + " choices",
+              "the destination's description names its set");
+
         // The description carries the value and the range, and follows the value when it moves.
         const juce::String delayWords = descriptionOf(delay);
         std::printf("delay description: %s\n", delayWords.toRawUTF8());
