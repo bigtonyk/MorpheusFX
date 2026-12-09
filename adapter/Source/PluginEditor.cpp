@@ -2383,6 +2383,38 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
+    // A button and a list from the keys (K5). Return and space are the two keys a focused
+    // control keeps for itself, and they are taken here only while the stop is on a button or
+    // a list: a host that hands space to the window loses nothing while a rotary has the keys.
+    // A press is the button's own click, which is the call a mouse makes, and a list opens
+    // through its own popup - a menu is the list's surface, not the editor's to draw.
+    if (m_focusedControl != nullptr && isOnShownSurface(m_focusedControl) &&
+        !key.getModifiers().isCtrlDown() && !key.getModifiers().isAltDown() &&
+        !key.getModifiers().isCommandDown())
+    {
+        const bool activate = key.isKeyCode(juce::KeyPress::returnKey) ||
+                              key.isKeyCode(juce::KeyPress::spaceKey);
+        if (auto* const button = dynamic_cast<juce::Button*>(m_focusedControl))
+        {
+            if (activate && button->isEnabled())
+            {
+                button->triggerClick();
+                return true;
+            }
+        }
+        else if (auto* const list = dynamic_cast<juce::ComboBox*>(m_focusedControl))
+        {
+            // The arrows pick from the list itself, at the step it keeps, and Return opens its
+            // menu: the same calls a window makes when the list has the focus. Nothing is
+            // opened here, because a menu belongs to the list and not to the editor, and a
+            // process with no window cannot show one (K5 found the check hanging on it).
+            if (list->keyPressed(key))
+            {
+                return true;
+            }
+        }
+    }
+
     // Everything below is a rotary's value. A host keeps several keys for itself, so a key that
     // carries Ctrl, Alt or Command is left alone (K8): the editor has no shortcut beyond Tab.
     auto* const slider = dynamic_cast<juce::Slider*>(m_focusedControl);

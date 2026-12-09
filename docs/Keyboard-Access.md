@@ -29,7 +29,7 @@ reading focus back from the window.
 | K2 | A ring that shows where the keyboard is | A 2 px high-contrast outline over the focused control, drawn after the children so nothing covers it | ProgramCheck: 600 ring pixels inside the focused control, 0 after the keyboard moves on | S | done |
 | K3 | Steps a keyboard can use | Plain arrows keep the parameter's own step; Shift+arrow takes ten of them, Page Up and Page Down a tenth of the range, Home and End the ends | ProgramCheck: an arrow up one step, Shift ten steps, Home and End the ends, Page Down a tenth, and Ctrl+arrow refused | S | done |
 | K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
-| K5 | Lists and buttons from the keyboard | Enter and space press a focused button; a list opens with space and moves with the arrows; the browser's name loads its file | ProgramCheck and PresetCheck: a preset loads with keys only | S | open |
+| K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A letter or a digit on a focused rotary opens its value box, Return commits, Escape abandons | ProgramCheck: a typed delay is the value the parameter holds | M | open |
 | K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title and description for four controls | M | open |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
@@ -95,6 +95,23 @@ Two things, both found by the check before it passed:
   stopped there. `prepareControl()` turns focus off in each slider's children; a typed value
   reaches the box through the slider, which is where K6 puts it.
 
+## What K5 found
+
+Three things, each one a check that failed first:
+
+- **A menu needs a window.** The first version opened a focused list with space, and
+  `ProgramCheck` hung inside `showPopup()`: the menu is modal and waits for a press that a
+  process with no window can never make. Nothing opens a menu in the editor now. The list
+  keeps its own keys - the arrows and Return - and the check stays on the arrows, which pick
+  an item without a menu. A player without a mouse steps a list rather than opening it,
+  which is also the better reach for automation.
+- **Space is the editor's key, not the button's.** `juce::Button` presses on Return alone, so
+  Return needed no code; space did. It is taken only while the stop is on a button, so a host
+  that hands space to the window keeps it everywhere else (K8).
+- **A list's pick is a message.** `ComboBox::keyPressed()` sends its change rather than
+  applying it, so the arrow's effect arrives after the loop turns. The check pumps between the
+  key and the reading; a check that read the processor on the same line saw nothing move.
+
 ## Why the keys are these keys
 
 | Key | Why not something else |
@@ -105,3 +122,4 @@ Two things, both found by the check before it passed:
 | Page Up, Page Down | A tenth of the range, for the parameters with no useful step size. |
 | Home, End | The ends, in one press. |
 | Alt+1 to Alt+4 | A host does not use Alt with digits, and it leaves the plain digits for a value box. |
+| Return, space | A press on the control under the keyboard. Return is JUCE's own button and list key; space is the editor's, and only while a button has the stop. |

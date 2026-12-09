@@ -1272,6 +1272,96 @@ int main()
                   editor.focusedControlId() == pressedDelay->getComponentID(),
               "a press on a label moves the stop to its control");
 
+        // A button and a list from the keys (K5). Return and space press the focused button, a
+        // focused list opens with them and walks with the arrows, and the browser's name loads
+        // the document under it. Each press is the call a mouse makes, so the message loop is
+        // pumped between the key and the fact it is meant to cause.
+        const auto pump = [](int ms) {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);
+        };
+        juce::PopupMenu::dismissAllActiveMenus();
+
+        // The page button is the press this block can make without moving the pair: Return
+        // shows the matrix page, space puts the panels back.
+        auto* const matrixPageButton =
+            dynamic_cast<juce::Button*>(findByID(editor, "matrixPage"));
+        check(matrixPageButton != nullptr && editor.focusControlWithId("matrixPage") &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)),
+              "Return is taken by a focused button");
+        pump(50);
+        check(matrixPageButton != nullptr && matrixPageButton->getToggleState(),
+              "Return presses the focused button");
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)),
+              "space is taken by a focused button");
+        pump(50);
+        check(matrixPageButton != nullptr && !matrixPageButton->getToggleState(),
+              "space presses the focused button");
+        check(!editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey,
+                                                juce::ModifierKeys::ctrlModifier, 0)),
+              "a host's Ctrl and Return is left alone");
+        pump(20);
+        check(matrixPageButton != nullptr && !matrixPageButton->getToggleState(),
+              "the key a host owns presses nothing");
+
+        // The program list: an arrow moves the selection, at the list's own step. Return is the
+        // list's too, but it opens the list's menu, and a menu needs a window this process has
+        // none of: the check stays on the keys that pick.
+        auto* const programBox =
+            dynamic_cast<juce::ComboBox*>(findByID(editor, "programChoice"));
+        const int programWas = processor.getCurrentProgram();
+        check(programBox != nullptr && editor.focusControlWithId("programChoice") &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::downKey)),
+              "an arrow is taken by a focused list");
+        pump(50);
+        check(processor.getCurrentProgram() != programWas, "an arrow moves the focused list");
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::upKey)),
+              "the other arrow is taken by the list too");
+        pump(50);
+        check(processor.getCurrentProgram() == programWas,
+              "the other arrow walks the list back");
+
+        // The browser's name loads the document under it, from the keys alone, and the arrows
+        // walk the folder to it. The check writes one document of its own into the preset
+        // folder and removes it again: the browser reads the folder a player keeps presets in,
+        // so that folder is the only place this can be measured.
+        const juce::File folder = PluginProcessor::presetFolder();
+        folder.createDirectory();
+        const juce::File document = folder.getChildFile("keyboard-check.mfxp");
+        setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 432.1f);
+        const float savedDelay =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        juce::String writtenWhy;
+        const bool written = processor.savePresetToFile(document, writtenWhy);
+        setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 111.0f);
+
+        editor.refreshPresetBrowser();
+        auto* const presetName = dynamic_cast<juce::Button*>(findByID(editor, "presetName"));
+        const int inFolder = static_cast<int>(PluginProcessor::listPresetsIn(folder).size());
+        bool onIt = false;
+        for (int step = 0; written && presetName != nullptr && step <= inFolder && !onIt;
+             ++step)
+        {
+            onIt = presetName->getButtonText() == document.getFileNameWithoutExtension();
+            if (!onIt)
+            {
+                editor.focusControlWithId("presetNext");
+                editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                pump(20);
+            }
+        }
+        check(onIt, "the arrows walk the folder to the check's document");
+
+        check(editor.focusControlWithId("presetName") &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)),
+              "Return is taken by the browser's name");
+        pump(50);
+        check(onIt &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            savedDelay),
+              "a preset loads with the keys alone");
+        document.deleteFile();
+        editor.refreshPresetBrowser();
+
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
     };

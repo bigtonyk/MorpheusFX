@@ -57,6 +57,19 @@ public:
     /// the register check has to read the text a user would see without opening a modal list.
     void refreshRegisterItems(std::size_t side);
 
+    /// @brief The preset browser (5.3): the folder's documents with the current name between
+    ///        two arrows. It sits under the program row because the program row has no width
+    ///        left at the window's size, and it is a strip rather than a page: a session's
+    ///        recall is one press, not a dialog.
+    ///
+    ///        A press reads the folder again, so a preset exported since the last press is a
+    ///        row, and a step wraps, so the folder's ends are as reachable as its middle. The
+    ///        name is a button: pressing it loads what it shows, and a one-end document asks
+    ///        which end to write it to, exactly as Import does. Public for the register's
+    ///        reason: the keyboard check puts the strip on a document it wrote without
+    ///        pressing Export, which opens a file chooser a windowless process cannot close.
+    void refreshPresetBrowser(int step = 0);
+
     /// @brief The part of the title row no control occupies, in the editor's coordinates.
     ///
     /// A standalone window has no title bar to hold its own controls (6.2), and the window is
@@ -166,17 +179,6 @@ private:
     void importPresetFile(const juce::File& file);
     /// @brief Apply a document, reporting a refusal with the validator's own message.
     void applyPresetText(const juce::String& text, char into);
-
-    /// @brief The preset browser (5.3): the folder's documents with the current name between
-    ///        two arrows. It sits under the program row because the program row has no width
-    ///        left at the window's size, and it is a strip rather than a page: a session's
-    ///        recall is one press, not a dialog.
-    ///
-    ///        A press reads the folder again, so a preset exported since the last press is a
-    ///        row, and a step wraps, so the folder's ends are as reachable as its middle. The
-    ///        name is a button: pressing it loads what it shows, and a one-end document asks
-    ///        which end to write it to, exactly as Import does.
-    void refreshPresetBrowser(int step = 0);
 
     /// @brief Load the preset the browser shows.
     void openBrowsedPreset();
