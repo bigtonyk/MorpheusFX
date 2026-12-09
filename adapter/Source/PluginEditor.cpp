@@ -2425,6 +2425,34 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         return false;
     }
 
+    // A typed value (K6): a printable character on a focused rotary opens its value box and
+    // writes that character into it, so the first key is not lost. The box is the slider's own
+    // - it is not a stop, so the keys stay with the rotary that owns it - and Return commits
+    // and Escape abandons there, which is the box's behaviour and not the editor's.
+    // A key a window delivers carries the character it types; one a caller builds may carry the
+    // key code alone, and both mean the same thing to a value box.
+    const juce::juce_wchar typed =
+        key.getTextCharacter() != 0 ? key.getTextCharacter()
+                                    : static_cast<juce::juce_wchar>(key.getKeyCode());
+    if (typed > ' ' && typed < 127)
+    {
+        slider->showTextBox();
+        for (juce::Component* const child : slider->getChildren())
+        {
+            auto* const box = dynamic_cast<juce::Label*>(child);
+            if (box == nullptr || !box->isBeingEdited())
+            {
+                continue;
+            }
+            if (auto* const entry = box->getCurrentTextEditor())
+            {
+                entry->setText(juce::String::charToString(typed), false);
+                entry->moveCaretToEnd();
+            }
+        }
+        return true;
+    }
+
     // A plain arrow is normally consumed by the slider first, at its own step. These are the
     // keys it refuses: a modifier, and anything that is not an arrow (K3).
     const double range = slider->getRange().getLength();

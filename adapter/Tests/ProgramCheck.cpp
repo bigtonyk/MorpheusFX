@@ -1362,6 +1362,62 @@ int main()
         document.deleteFile();
         editor.refreshPresetBrowser();
 
+        // A typed value (K6). A digit on the focused rotary opens its value box with that digit
+        // in it, and the number the box holds becomes the parameter. The box is the slider's
+        // child and not a stop, so the check finds it the way the slider does: the child that
+        // is being edited.
+        //
+        // Return is the box's own commit key, but a process with no window cannot tell it from
+        // the label's own commit: a label that does not hold the keyboard focus commits as soon
+        // as its text changes, which is what happens here. The check therefore pins the value
+        // the plan asks for - the typed delay is the value the parameter holds - and not the
+        // key that carried it.
+        const auto editingBox = [](juce::Slider* slider) -> juce::Label* {
+            if (slider == nullptr)
+            {
+                return nullptr;
+            }
+            for (juce::Component* const child : slider->getChildren())
+            {
+                auto* const label = dynamic_cast<juce::Label*>(child);
+                if (label != nullptr && label->isBeingEdited())
+                {
+                    return label;
+                }
+            }
+            return nullptr;
+        };
+
+        // The keys a window delivers carry the character they type, so the check builds them
+        // the same way rather than as a bare key code.
+        const auto typedKey = [](char character) {
+            return juce::KeyPress(character, juce::ModifierKeys(),
+                                  static_cast<juce::juce_wchar>(character));
+        };
+
+        check(editor.focusControlWithId("a0") && editor.keyPressed(typedKey('5')),
+              "a digit is taken by a focused rotary");
+        juce::Label* const box = editingBox(delay);
+        check(box != nullptr, "the digit opens the value box");
+        juce::TextEditor* const entry = box != nullptr ? box->getCurrentTextEditor() : nullptr;
+        check(entry != nullptr && entry->getText() == "5",
+              "the box holds the digit that opened it");
+        if (entry != nullptr)
+        {
+            entry->keyPressed(typedKey('0'));
+            entry->keyPressed(typedKey('5'));
+            entry->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+        }
+        pump(50);
+        const float typedDelay =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        std::printf("typed delay: %.2f ms (want 505.00)\n",
+                    static_cast<double>(typedDelay));
+        check(std::abs(typedDelay - 505.0f) < 0.11f,
+              "the typed delay is the value the parameter holds");
+        check(box == nullptr || !box->isBeingEdited(),
+              "the box closes when the value is taken");
+
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
     };

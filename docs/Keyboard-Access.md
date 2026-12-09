@@ -30,7 +30,7 @@ reading focus back from the window.
 | K3 | Steps a keyboard can use | Plain arrows keep the parameter's own step; Shift+arrow takes ten of them, Page Up and Page Down a tenth of the range, Home and End the ends | ProgramCheck: an arrow up one step, Shift ten steps, Home and End the ends, Page Down a tenth, and Ctrl+arrow refused | S | done |
 | K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
-| K6 | Type a value | A letter or a digit on a focused rotary opens its value box, Return commits, Escape abandons | ProgramCheck: a typed delay is the value the parameter holds | M | open |
+| K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
 | K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title and description for four controls | M | open |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
 | K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
@@ -112,6 +112,22 @@ Three things, each one a check that failed first:
   applying it, so the arrow's effect arrives after the loop turns. The check pumps between the
   key and the reading; a check that read the processor on the same line saw nothing move.
 
+## What K6 found
+
+Three things, each one a check that failed first:
+
+- **A built key carries no character.** A key a window delivers carries the character it types;
+  `juce::KeyPress('5')` carries the key code alone, and the first version of the editor read
+  only the character, so the digit did nothing. The editor reads the key code when the
+  character is absent, and the check builds its keys the way a window does.
+- **Return and Escape post their message.** The box answers them on the message loop, not on
+  the key, so a check that read the value on the same line saw nothing move.
+- **A label with no focus commits at once.** `Label::textEditorTextChanged` commits when the
+  label does not hold the keyboard focus, which is every label in a process with no window. So
+  the box takes the typed number on the first turn of the loop, and a windowless check cannot
+  tell Return from that commit, or reach Escape at all. The check pins the value the plan asks
+  for; Return and Escape stay the box's own keys, and a window is where they are seen.
+
 ## Why the keys are these keys
 
 | Key | Why not something else |
@@ -123,3 +139,4 @@ Three things, each one a check that failed first:
 | Home, End | The ends, in one press. |
 | Alt+1 to Alt+4 | A host does not use Alt with digits, and it leaves the plain digits for a value box. |
 | Return, space | A press on the control under the keyboard. Return is JUCE's own button and list key; space is the editor's, and only while a button has the stop. |
+| Digits, letters | A value typed into the box of the rotary under the keyboard. The box belongs to the slider, so the keys stay with the rotary and the box is not a stop. |
