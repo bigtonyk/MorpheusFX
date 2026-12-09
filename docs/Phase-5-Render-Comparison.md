@@ -154,7 +154,11 @@ the figures it measured, so a near miss is visible before it becomes a failure.
 - The tap and the reverb are at their off defaults, so neither is compared.
 - The block cadence. Coefficient refreshes and parameter smoothing are per block, so a
   candidate rendered at another block size is a different test, not a failing one.
-- Sample rate. Another rate rebuilds every coefficient; the reference is 48 kHz only.
+- Sample rate, for the comparison. Another rate rebuilds every coefficient, so the bound
+  below is the 48 kHz test and no other rate is compared with a stored render. The check does
+  render 44.1 and 96 kHz too, but only as a floor: each has to process, two loads have to agree,
+  latency has to be 0, and peak and rms have to stay within 25% of this render's levels. See
+  section 12 of `Plug-in-Followups.md`.
 - Anything outside the plugin: host gain, resampling, dither, an integer file format, or a live
   device path. ASIO is task 12, and this render is offline.
 - Automation, state recall and preset interchange. The other checks own those; this compares one

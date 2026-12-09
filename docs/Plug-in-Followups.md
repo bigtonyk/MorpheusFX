@@ -24,6 +24,7 @@ the ranking points only at what is still open.
 | 8 | Undo and A/B compare | medium | medium | done |
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
 | 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval only |
+| 12 | Cover 44.1 and 96 kHz | high | medium | done |
 
 ## 1. Fill the sixteen pair programs
 
@@ -283,3 +284,31 @@ the thirty-two ends must measure at least 0.0002 rms (-74 dBFS) of the impulse r
 reviewable number rather than only an exact zero. `BankValues.txt`, `Programs.txt` and
 `NameLayer.txt` record the two changed cells and the moved layer metric; compared, never
 regenerated, so this retune is a diff.
+
+## 12. Cover 44.1 and 96 kHz
+
+Every audio check measured at 48 kHz, and the engine sizes its delay lines, module memory and
+LFO periods from the rate a host prepares it with, so 48 kHz alone said nothing about the two
+rates most projects run at. `MorphFXHostCheck` now plays each of the 32 factory ends at three
+rates - 48 kHz as the control, then 44.1 and 96 - in the same 512-frame blocks and the same
+length in seconds, and holds each end to its own 48 kHz reading within a band of 0.30x to
+1.60x. The band is that wide because the level one patch leaves per sample is not the same at
+another rate: 0.97x to 1.33x at 44.1 kHz, 0.45x to 0.70x at 96. The control has to reproduce
+the readings printed above it to 2%, or the sweep is measuring its own setup; the quietest end
+has to stay Centrifuge B at every rate; and no end may read zero. Today the run prints control
+1.000x, 44.1 0.97x to 1.33x, 96 0.45x to 0.70x, 0 silent, and `rates=ok`.
+
+Level cannot say whether a delay line was sized for the rate: prepared at 48 kHz while the
+host asks for 96, the ends read 0.71x to 0.73x, inside any band that accepts 0.45x to 0.70x.
+Time can. A probe sets one end by hand - a 120 ms echo, no feedback or modulation, fully wet,
+Position at A, through the same `prepareWetPatch()` the mix and tempo checks use - and times
+the first echo at all three rates. It reads 120.00 ms at each. Prepared at the wrong rate the
+same probe reads 60.00 ms at 96 kHz and 130.61 ms at 44.1, and `rates=FAILED`.
+
+`MorphFXRenderCheck` renders its state and input at 44.1 and 96 kHz as well: each rate has to
+process, two loads have to agree, latency has to be 0, and peak and rms have to stay within
+25% of the 48 kHz render's (measured 0.88x to 1.05x). Its reference hash stays the 48 kHz one,
+`cf6591b2`, so nothing about the published pin moves.
+
+The per-sample level difference is recorded, not explained. Nothing here says a 96 kHz project
+should be quieter per sample than a 48 kHz one; that is the next thing to measure.

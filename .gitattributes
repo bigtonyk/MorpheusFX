@@ -6,3 +6,7 @@ docs/artwork/** -text
 # download carries.
 LICENSE text eol=lf
 docs/LICENSE-AGPL-3.0.txt text eol=lf
+
+# The Mac scripts run on a Mac, where a CRLF shebang is a bad interpreter. They stay LF in the
+# repository and on every checkout, whatever the machine that edits them does.
+tools/*.sh text eol=lf
