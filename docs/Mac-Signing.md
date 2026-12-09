@@ -59,16 +59,90 @@ make one, so the slice is written and unproven until the six secrets exist.
   binary, so the shortcut is safe here; a bundle with frameworks would need each one signed
   first.
 
-## How to try it
+## The six secrets, exactly
 
-- **Without the secrets:** open a pull request, or dispatch the workflow. The build, the four
-  checks and the package run; the sign and notarise steps are skipped, and the zip stays an
-  artefact. This is how the workflow is exercised today.
-- **With the secrets:** dispatch the workflow on `master`. The sign, notarise and staple steps
-  run, and the artefact is the signed zip. Check the log for `signed and verified:`,
-  `stapler validate` and `accepted`.
-- **A tag:** a tag push without the certificate now fails at "Refuse a release without a
-  signature", before the build. A release cannot ship unsigned by accident.
+Set them in this repository: Settings > Secrets and variables > Actions > New repository
+secret, or with `gh`, which reads the value from the terminal and keeps it out of your shell
+history. No secret can be read back; `gh secret list` shows the names and the dates only. Run
+these on the Mac that holds the certificate, from the repository's folder:
+
+```bash
+# 1. The certificate and its private key, as a .p12 exported from Keychain Access.
+openssl base64 -A -in DeveloperID.p12 -out cert.b64
+gh secret set MACOS_CERTIFICATE < cert.b64
+rm cert.b64
+
+# 2. The password you chose when you exported the .p12.
+gh secret set MACOS_CERTIFICATE_PASSWORD
+
+# 3. The identity, copied exactly from this list, team and brackets included.
+security find-identity -v -p codesigning
+gh secret set MACOS_SIGN_IDENTITY
+
+# 4 to 6. The account, its app-specific password and the team.
+gh secret set APPLE_ID
+gh secret set APPLE_PASSWORD
+gh secret set APPLE_TEAM_ID
+```
+
+- `openssl base64 -A` writes one line with no breaks, which is what `sign_macos.sh` decodes
+  with `openssl base64 -d -A`. A file wrapped every 76 columns fails at the import.
+- `APPLE_PASSWORD` is an app-specific password, made at appleid.apple.com, not the account's
+  own password. It needs two-factor sign-in on the account.
+- The certificate needs a paid Apple Developer Program membership.
+
+## The run, in order
+
+### First, prove the secrets without a release
+
+Dispatch the workflow on `master` (Actions > mac > Run workflow, no inputs). The run signs,
+packages, notarises and staples, and keeps the zip as the `macos-package` artefact. `Publish`
+stays skipped because the event is not a tag push, so the releases page does not change. This
+is the cheapest proof of the six secrets.
+
+| Step | What a good run prints |
+| --- | --- |
+| Refuse a release without a signature | skipped: the event is not a tag push |
+| Sign the bundles | `signed and verified: .../MorphFX.vst3`, then the same for `MorphFX.app` |
+| Notarise and staple | `Processing complete`, `status: Accepted`, `The validate action worked!`, then `accepted` and `source=Notarized Developer ID` from `spctl` |
+| Package again with the ticket | the zip is written a second time, with the ticket in the bundles |
+| Publish | skipped |
+
+### Then the tag
+
+A release is one tag, and the version check reads that tag, so the tag has to name the version
+in `adapter/CMakeLists.txt`:
+
+1. Raise the version on `master`: `project(MorphFXAdapter VERSION 0.2.2 ...)`. A new download
+   needs a new version, because v0.2.1 is published.
+2. `git tag v0.2.2 && git push origin v0.2.2`. Two jobs start: `release` on Windows writes the
+   release and its notes, `mac` builds and attaches the zip.
+3. In the `mac` run: `Prove the build is the tag's commit` prints `building <sha>, the commit
+   of v0.2.2`; then the build, the four checks, the signature, the notary verdict and the staple.
+4. `Publish` waits for the Windows job to make the release, then attaches
+   `MorphFX-0.2.2-macos.zip` to it.
+
+### What a failure means
+
+| Where it fails | What it means |
+| --- | --- |
+| `Refuse a release without a signature` | `MACOS_CERTIFICATE` is empty: the secret is missing, or the tag is in a fork with no secrets |
+| Sign: `unable to build chain` or `no identity found` | the `.p12`, its password or the identity string is wrong; the identity must carry the team in brackets |
+| Notarise: `status: Invalid` | Apple refused it; the log lists the issues, usually a wrong team id or unsigned nested code |
+| `Publish` fails after 40 minutes | the Windows job failed, so there is no release to attach to |
+
+### Check the download on a Mac
+
+1. Download `MorphFX-0.2.2-macos.zip` from the release and unzip it.
+2. `spctl --assess --type execute --verbose=4 MorphFX.app` prints `accepted` and
+   `source=Notarized Developer ID`.
+3. `xcrun stapler validate MorphFX.app` prints `The validate action worked!`.
+4. `codesign -dv --verbose=4 MorphFX.app` prints `Authority=Developer ID Application: ...`.
+5. Open the app from Finder. No warning is the proof a player needs.
+
+Without the secrets, a pull request or a dispatch still builds, checks and packages: the sign
+and notarise steps report as skipped and the zip stays an artefact. That is how the workflow is
+exercised today.
 
 ## What is unverified
 
