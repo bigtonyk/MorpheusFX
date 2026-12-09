@@ -10,6 +10,10 @@ The tag names the commit, and every file that states a commit or a hash is writt
 it: the source archive is `git archive` of the tag, the offer names the tag's commit and
 the archive's digest, and the notes carry both digests. Nothing is typed by hand, which is
 what stops the download, the offer and the notes describing different trees.
+
+The Mac package is built on a Mac, where ditto keeps the bundles' symlinks and executable
+bits: `--platform macos` stages MorphFX.vst3, MorphFX.app and the docs and zips them. The
+source archive is the same either way, so one offer describes both.
 """
 
 import argparse
@@ -17,6 +21,7 @@ import datetime
 import hashlib
 import io
 import pathlib
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -37,11 +42,11 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def offer(version, tag, commit, archive, digest, url, valid_until):
+def offer(version, tag, commit, archive, digest, url, valid_until, standalone):
     return f"""MorphFX {version} - source offer
 
 This download conveys MorphFX {version} as object code: the VST3 plug-in in
-MorphFX.vst3 and the standalone application MorphFX.exe. MorphFX is licensed
+MorphFX.vst3 and the standalone application {standalone}. MorphFX is licensed
 under the GNU Affero General Public License, version 3; the licence text is
 LICENSE-AGPL-3.0.txt beside this file.
 
@@ -71,7 +76,7 @@ Third-party notices travel beside this file as Distribution-Credits.txt.
 """
 
 
-def notes(version, tag, commit, zip_name, zip_digest, archive, archive_digest):
+def notes(version, tag, commit, zip_name, zip_digest, archive, archive_digest, downloads):
     return f"""# MorphFX {version}
 
 A delay that morphs: one patch holds two complete settings - the A end and the B end - and
@@ -84,12 +89,7 @@ Built from tag `{tag}` (`{commit}`).
 
 **`{zip_name}`**
 
-- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
-  Files\\VST3` (or your own VST3 folder) and rescan in your host.
-- `MorphFX.exe` - the standalone application.
-- `User-Guide.md` - installing, every control and its range, programs and registers,
-  presets, the matrix, and what to check when there is no sound.
-- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`.
+{downloads}
 
 **`{archive}`**
 
@@ -119,6 +119,8 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--artefacts", required=True, type=pathlib.Path)
     parser.add_argument("--out", required=True, type=pathlib.Path)
+    parser.add_argument("--platform", choices=("windows", "macos"), default="windows",
+                        help="which download to build; the source archive is the same")
     args = parser.parse_args()
 
     root = pathlib.Path.cwd()
@@ -145,35 +147,77 @@ def main():
         cwd=root, capture_output=True, check=True).stdout)
     archive_digest = sha256(archive)
 
-    zip_name = f"MorphFX-{version}-windows-x64.zip"
-    zip_path = args.out / zip_name
-    staged = f"MorphFX-{version}-windows-x64"
+    standalone = "MorphFX.app" if args.platform == "macos" else "MorphFX.exe"
     offer_text = offer(version, tag, commit, archive_name, archive_digest, download,
-                       valid_until)
+                       valid_until, standalone)
+    if args.platform == "macos":
+        zip_name = f"MorphFX-{version}-macos.zip"
+    else:
+        zip_name = f"MorphFX-{version}-windows-x64.zip"
+    zip_path = args.out / zip_name
 
     # Fixed metadata, so the same tag and binaries give the same archive bytes.
     stamp = tuple(date.timetuple()[:6]) + (0, 0, 0)
 
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as bundle:
-        def add(name, data, executable=False):
-            info = zipfile.ZipInfo(f"{staged}/{name}", date_time=stamp)
-            info.external_attr = (0o755 if executable else 0o644) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            bundle.writestr(info, data)
-
-        for relative in sorted(_tree(args.artefacts / "VST3" / "MorphFX.vst3")):
-            add(str(pathlib.PurePosixPath("MorphFX.vst3") / relative),
-                (args.artefacts / "VST3" / "MorphFX.vst3" / relative).read_bytes())
-        add("MorphFX.exe", (args.artefacts / "Standalone" / "MorphFX.exe").read_bytes(),
-            executable=True)
+    if args.platform == "macos":
+        stage = args.out / f"MorphFX-{version}-macos"
+        if stage.exists():
+            shutil.rmtree(stage)
+        stage.mkdir(parents=True)
+        shutil.copytree(args.artefacts / "VST3" / "MorphFX.vst3",
+                        stage / "MorphFX.vst3", symlinks=True)
+        shutil.copytree(args.artefacts / "Standalone" / "MorphFX.app",
+                        stage / "MorphFX.app", symlinks=True)
         for name in DOCS:
-            add(name, (root / "docs" / name).read_bytes())
-        add("Source-Offer.txt", offer_text.replace("\n", "\r\n").encode("utf-8"))
+            shutil.copy2(root / "docs" / name, stage / name)
+        (stage / "Source-Offer.txt").write_text(offer_text.replace("\n", "\r\n"),
+                                                encoding="utf-8")
+        # ditto, not zipfile: a bundle is symlinks and executable bits, and an archive that
+        # drops either is a bundle macOS refuses to load.
+        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                        str(stage), str(zip_path)], check=True)
+    else:
+        staged = f"MorphFX-{version}-windows-x64"
+
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as bundle:
+            def add(name, data, executable=False):
+                info = zipfile.ZipInfo(f"{staged}/{name}", date_time=stamp)
+                info.external_attr = (0o755 if executable else 0o644) << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                bundle.writestr(info, data)
+
+            for relative in sorted(_tree(args.artefacts / "VST3" / "MorphFX.vst3")):
+                add(str(pathlib.PurePosixPath("MorphFX.vst3") / relative),
+                    (args.artefacts / "VST3" / "MorphFX.vst3" / relative).read_bytes())
+            add("MorphFX.exe", (args.artefacts / "Standalone" / "MorphFX.exe").read_bytes(),
+                executable=True)
+            for name in DOCS:
+                add(name, (root / "docs" / name).read_bytes())
+            add("Source-Offer.txt", offer_text.replace("\n", "\r\n").encode("utf-8"))
 
     zip_digest = sha256(zip_path)
 
+    if args.platform == "macos":
+        downloads = """- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into
+  `/Library/Audio/Plug-Ins/VST3` (or `~/Library/Audio/Plug-Ins/VST3` for one user), then
+  rescan in your host.
+- `MorphFX.app` - the standalone application. Drag it into `Applications`.
+- `User-Guide.md` - installing, every control and its range, programs and registers,
+  presets, the matrix, and what to check when there is no sound.
+- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`.
+- This build is not signed or notarised, so the first launch is Control-click > Open, or
+  System Settings > Privacy & Security > Open Anyway."""
+    else:
+        downloads = """- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
+  Files\\VST3` (or your own VST3 folder) and rescan in your host.
+- `MorphFX.exe` - the standalone application.
+- `User-Guide.md` - installing, every control and its range, programs and registers,
+  presets, the matrix, and what to check when there is no sound.
+- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`."""
+
     (args.out / "RELEASE-NOTES.md").write_text(
-        notes(version, tag, commit, zip_name, zip_digest, archive_name, archive_digest),
+        notes(version, tag, commit, zip_name, zip_digest, archive_name, archive_digest,
+              downloads),
         encoding="utf-8")
     (args.out / "Source-Offer.txt").write_text(offer_text, encoding="utf-8")
 

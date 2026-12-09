@@ -1,8 +1,10 @@
 // The version three places state before a tag makes them one: both project() lines, the
-// committed golden beside them in Tests/, and the PE FileVersion of the bundle this build
-// made. v0.2.0 came close to shipping a download whose resource still said 0.1.0 - an
-// incremental build had reused the generated .rc - and no check read the binary back to
-// notice. This one refuses to guess: it prints all four readings and fails unless they agree.
+// committed golden beside them in Tests/, and the version of the bundle this build made. On
+// Windows that is the PE FileVersion of the module inside the .vst3; on a Mac it is
+// CFBundleShortVersionString in the bundle's Info.plist. v0.2.0 came close to shipping a
+// download whose resource still said 0.1.0 - an incremental build had reused the generated
+// .rc - and no check read the binary back to notice. This one refuses to guess: it prints all
+// four readings and fails unless they agree.
 //
 // It takes a bundle path the way the host checks do, so the same binary answers the same
 // question in Debug on every push and in Release for the tag that ships.
@@ -93,14 +95,17 @@ bool sameVersion(const juce::String& a, const juce::String& b)
     return true;
 }
 
+#if ! JUCE_MAC
 /// The file inside the bundle that carries the version resource. The bundle directory shares
-/// the binary's name, and findFiles returns files only, so the directory itself is not it.
+/// the binary's name, and findFiles returns files only, so the directory itself is not it. A
+/// Mac bundle has no such file: its version is the plist's.
 juce::File binaryIn(const juce::File& bundle)
 {
     juce::Array<juce::File> found;
     bundle.findChildFiles(found, juce::File::findFiles, true, "*.vst3");
     return found.isEmpty() ? juce::File() : found.getFirst();
 }
+#endif
 
 } // namespace
 
@@ -128,9 +133,18 @@ int main(int argc, char** argv)
     const auto root = projectVersion(juce::File{MORPHFX_ROOT_CMAKE_FILE}, error);
     const auto adapter = projectVersion(juce::File{MORPHFX_ADAPTER_CMAKE_FILE}, error);
 
+#if JUCE_MAC
+    // A Mac bundle states its version in Contents/Info.plist, and juce::File reads that from
+    // the bundle directory itself. The executable inside carries no version of its own, so it
+    // is named here only to prove the bundle holds one.
+    const juce::File binary = bundle.getChildFile("Contents/MacOS/MorphFX");
+    const juce::String binaryVersion =
+        bundle.isDirectory() ? bundle.getVersion() : juce::String();
+#else
     const juce::File binary = binaryIn(bundle);
     const juce::String binaryVersion =
         binary.existsAsFile() ? binary.getVersion() : juce::String();
+#endif
 
     // A tag is the fourth statement of the same number, and the one a release is filed under:
     // v0.2.0 says what the download must report, so it is compared rather than trusted to
@@ -170,7 +184,7 @@ int main(int argc, char** argv)
           "the adapter project declares " + adapter.value_or("(unreadable)") +
               ", the committed " + wanted);
     check(binary.existsAsFile() && sameVersion(binaryVersion, wanted),
-          "the bundle's FileVersion is " +
+          "the bundle's version is " +
               (binaryVersion.isEmpty() ? juce::String("(none)") : binaryVersion) +
               ", the committed " + wanted);
 
