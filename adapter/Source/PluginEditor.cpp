@@ -1017,8 +1017,17 @@ juce::String PluginEditor::describeRotary(juce::Slider& slider)
 
 juce::String PluginEditor::describeChoice(const juce::ComboBox& box)
 {
-    const juce::String item = box.getText().isNotEmpty() ? box.getText()
-                                                       : juce::String("nothing");
+    // The words the list shows: its item, or the words it shows with no item. getText() is
+    // empty when nothing is selected, so "No register" has to be asked for by name.
+    juce::String item = box.getText();
+    if (item.isEmpty())
+    {
+        item = box.getTextWhenNothingSelected();
+    }
+    if (item.isEmpty())
+    {
+        item = "nothing";
+    }
     return "One of " + juce::String(box.getNumItems()) + " choices, now " + item;
 }
 

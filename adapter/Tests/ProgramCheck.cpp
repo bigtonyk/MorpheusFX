@@ -1516,6 +1516,44 @@ int main()
                   "a host's program change reaches the description");
         }
 
+        // One register box too: it is built by hand like the program list and named by the same
+        // pass, so the box that carries both a title and a poll gets a fact (K7).
+        auto* const registerA = dynamic_cast<juce::ComboBox*>(findByID(editor, "registerA"));
+        // The words the box shows: its item, or the ones it shows with no item. getText() alone
+        // is empty then, which is why the placeholder is asked for by name.
+        const auto shownWords = [](const juce::ComboBox& box) {
+            return box.getText().isNotEmpty() ? box.getText()
+                                              : box.getTextWhenNothingSelected();
+        };
+        std::printf("register A: %s | %s\n", nameOf(registerA).toRawUTF8(),
+                    descriptionOf(registerA).toRawUTF8());
+        check(registerA != nullptr && nameOf(registerA) == "Register A",
+              "the A register box's title names the end");
+        check(registerA != nullptr &&
+                  descriptionOf(registerA) ==
+                      "One of " + juce::String(registerA->getNumItems()) + " choices, now " +
+                          shownWords(*registerA),
+              "the A register box names the register it is on");
+        if (registerA != nullptr)
+        {
+            registerA->setSelectedItemIndex(0, juce::sendNotificationSync);
+            std::printf("register A picked: %s | %s\n", registerA->getText().toRawUTF8(),
+                        descriptionOf(registerA).toRawUTF8());
+            check(descriptionOf(registerA).endsWith(shownWords(*registerA)),
+                  "the A register box's description follows the pick");
+
+            // The reset clears the pairing and the poll puts the box back: the words must come
+            // back with it, as the placeholder the box draws, not keep naming the register that
+            // is gone and not say "nothing" over a box that says "No register".
+            processor.setCurrentProgram(0);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            std::printf("register A restored: %s | %s\n", shownWords(*registerA).toRawUTF8(),
+                        descriptionOf(registerA).toRawUTF8());
+            check(shownWords(*registerA) == "No register" &&
+                      descriptionOf(registerA).endsWith("No register"),
+                  "the words come back when the pairing is cleared");
+        }
+
         // The description carries the value and the range, and follows the value when it moves.
         const juce::String delayWords = descriptionOf(delay);
         std::printf("delay description: %s\n", delayWords.toRawUTF8());
