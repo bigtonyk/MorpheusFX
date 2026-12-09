@@ -922,54 +922,50 @@ int main()
                   keyHint->getTooltip().containsIgnoreCase("user guide"),
               "the line's tooltip says where the keys are written down");
 
-        // The line's clearance: it has to clear the lowest control on each page by 2 px at
-        // least, or it would touch one and read as part of it. Every leaf belongs to one page:
-        // the page components own theirs, the rest are the panels' (Classic). The pages are
-        // laid out whether or not they show, so this reads them as they are. Equality is not
-        // enough: the first version sat flush on the Modern page's bottom row.
+        // The line's clearance: nothing in the window may sit under it, and the nearest thing
+        // is the Modern page's bottom row. Every leaf is one number - the lowest bottom - so
+        // the four pages are read in the one measurement, and a page cannot quietly grow into
+        // the line, whether it is showing or not. Equality is not enough: the first version
+        // sat flush on that row.
         const juce::Rectangle<int> lineArea =
             keyHint != nullptr ? editor.getLocalArea(keyHint, keyHint->getLocalBounds())
                                : juce::Rectangle<int>();
-        const char* const pageIds[] = {"", "matrixPageArea", "modernPageArea",
-                                       "sequencerPageArea"};
-        const char* const pageNames[] = {"Classic", "Routing", "Modern", "Sequencer"};
-        int lowest[4] = {0, 0, 0, 0};
-        std::function<void(juce::Component&, int)> visit;
-        visit = [&](juce::Component& node, int page) {
+        juce::Component* lowest = nullptr;
+        juce::Rectangle<int> lowestArea;
+        std::function<void(juce::Component&)> visit;
+        visit = [&](juce::Component& node) {
             for (juce::Component* const child : node.getChildren())
             {
                 if (child == nullptr || child == keyHint)
                 {
                     continue;
                 }
-                int owner = page;
-                for (int candidate = 1; candidate < 4; ++candidate)
-                {
-                    if (child->getComponentID() == pageIds[candidate])
-                    {
-                        owner = candidate;
-                    }
-                }
                 if (child->getNumChildComponents() == 0)
                 {
-                    lowest[owner] = juce::jmax(
-                        lowest[owner],
-                        editor.getLocalArea(child, child->getLocalBounds()).getBottom());
+                    const juce::Rectangle<int> bounds =
+                        editor.getLocalArea(child, child->getLocalBounds());
+                    if (lowest == nullptr || bounds.getBottom() > lowestArea.getBottom())
+                    {
+                        lowest = child;
+                        lowestArea = bounds;
+                    }
                 }
-                visit(*child, owner);
+                visit(*child);
             }
         };
-        visit(editor, 0);
-        juce::String lowestText;
-        bool clears = keyHint != nullptr;
-        for (int page = 0; page < 4; ++page)
-        {
-            lowestText << (page == 0 ? "" : ", ") << pageNames[page] << " " << lowest[page];
-            clears = clears && lineArea.getY() >= lowest[page] + 2;
-        }
-        std::printf("key line: top %d, lowest control %s\n", lineArea.getY(),
-                    lowestText.toRawUTF8());
-        check(clears, "the key line clears the lowest control by 2 px on every page");
+        visit(editor);
+        std::printf("key line: top %d, lowest control %s at %d, daylight %d\n",
+                    lineArea.getY(),
+                    lowest != nullptr ? lowest->getComponentID().toRawUTF8() : "<none>",
+                    lowestArea.getBottom(), lineArea.getY() - lowestArea.getBottom());
+        check(keyHint != nullptr && lowest != nullptr &&
+                  lineArea.getY() >= lowestArea.getBottom() + 2,
+              "the key line clears every control by 2 px");
+        const int lineHeight = keyHint != nullptr ? keyHint->getHeight() : 0;
+        const float lineFont = keyHint != nullptr ? keyHint->getFont().getHeight() : 0.0f;
+        std::printf("key line: height %d, font %.1f\n", lineHeight, lineFont);
+        check(keyHint != nullptr && lineHeight >= lineFont,
+              "the line's font fits its height, so no letter is cut");
 
         // The order is measured, not named: six stops, each printed with the corner it sits at,
         // and every step has to move right on its row or down to the next one.

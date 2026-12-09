@@ -49,13 +49,10 @@ constexpr int kMeterWidth = 196;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
 /// the window's height the drawing is one of the rows the frame spends.
 constexpr int kMorphLaneHeight = 20;
-/// The keyboard's one line (K9): 12 px at the working area's foot, 748 to 760 in a 768 px
-/// window, with 2 px of daylight above it. The gap over the pages gives that daylight, so the
-/// tallest surface's last control stops at 746; a check reads each page's lowest control.
-constexpr int kKeyHintHeight = 12;
-/// The daylight between the line and the pages above it: the Modern page's bottom row is the
-/// window's tightest edge, and a line that touched it would read as part of it.
-constexpr int kKeyHintGap = 2;
+/// The keyboard's one line (K9): 10 px at the working area's foot, 750 to 760 in a 768 px
+/// window, which is its font's own height. The Modern page's bottom row ends at 748, so the
+/// line has 2 px of daylight and no control or gap gives anything up for it.
+constexpr int kKeyHintHeight = 10;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
 constexpr int kMeterClipWidth = 24;
@@ -565,8 +562,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // 768 is the standing height now (6.2): a 1366x768 laptop is where a delay often gets
     // opened first, and 942 put the panels' last row off the screen. The 16 px of margin, the
     // 24 px title, program and preset rows, the cell-tall morph row, the 20 px lane and three
-    // gaps come to 186, which leaves the working area 574 - the last gap is 4 rather than 6
-    // because the keyboard's line takes its 2 px of daylight from it (K9). The panels' seven
+    // gaps come to 188, which leaves the working area 572. The panels' seven
     // heading and the register row come to 496 of it, the Modern page to 562, the matrix grid
     // to 366 and the sequencer to 162 - the Modern page is still the tallest surface and still
     // the one that decides how tall the window has to be. Every page is laid out inside that
@@ -1653,18 +1649,16 @@ void PluginEditor::resized()
     // Modern page has no height to spare for it, and the drawing has to sit between the
     // controls that shape the move and the surfaces it changes.
     m_morphLane.setBounds(area.removeFromTop(kMorphLaneHeight));
-    // The gap above the pages gives the keyboard's line its daylight (K9): a gap is space,
-    // where a control or a drawing asked for the same 2 px would lose part of itself.
-    area.removeFromTop(kRowGap - kKeyHintGap);
+    area.removeFromTop(kRowGap);
 
     // A page takes the two panels' place rather than growing the window: 48 routing cells need
     // a grid, and the Modern controls need more room than a strip had. Both pages are laid out
     // whether or not they are showing, so a page a check has not put up still has bounds (the
     // Modern labels' width check measures them with the panels up). Nothing here depends on
     // which page is up, so showPage() changes visibility and does not resize.
-    // The keyboard's one line (K9) takes the 12 px at the working area's foot. The pages stop
-    // 2 px above it because the gap above them gave those 2 px back (K9), so the Modern page's
-    // bottom row clears the line rather than touching it.
+    // The keyboard's one line (K9) takes the 10 px at the working area's foot. The tallest
+    // surface, the Modern page, ends its bottom row 2 px above that strip, so the line has its
+    // daylight without taking 2 px from any page or gap.
     placeMatrixPage(area);
     placeModernPage(area);
     placeSequencerPage(area);

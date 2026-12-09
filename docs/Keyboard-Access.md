@@ -33,7 +33,7 @@ reading focus back from the window.
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
 | K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, four lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | ProgramCheck: eleven host keys and plain space, on a rotary and on a button, none consumed and nothing moved; the guide's key table | S | done |
-| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | ProgramCheck: the line is up when the window opens and names Tab and Alt+1, its tooltip names the guide's Keyboard section, the first key that works takes the line away, and the line clears the lowest control by 2 px on all four pages; the guide's Keyboard section | S | done |
+| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | ProgramCheck: the line is up when the window opens and names Tab and Alt+1, its tooltip names the guide's Keyboard section, the first key that works takes the line away, the line clears every control in the window by 2 px (read as one lowest bottom, so all four pages are covered), and its height holds its font; the guide's Keyboard section | S | done |
 
 K1 to K3 land together because a focus the player cannot see, or cannot move a value from, is
 not reach (K2 and K3 are cheap once K1 exists). K4 to K6 are the rest of the surface. K7 is the
@@ -180,13 +180,17 @@ Three things, each one a check that failed first:
 
 ## What K9 found
 
-- **The window has no spare height for a row.** The working area is 574 px and the Modern page
-  fills all but 2 of them, so the line cannot have a row of its own without taking it from a
-  page. The gap over the pages gives the line its 2 px of daylight instead, which costs nothing
-  a player sees: the lowest control is at 676 on Classic, 554 on Routing, 746 on Modern and 346
-  on Sequencer, while the line's strip starts at 748. A check reads those four numbers against
-  the line's top and fails under 2 px of daylight, which is how the flush first version was
-  caught. The window stays at 768 (6.2).
+- **The window has no spare height for a row.** The working area is 572 px and the Modern page
+  fills all but 2 of them, so a 12 px line could not have a row of its own: it would take 2 px
+  from a page. Two ways to find them were tried and rejected - trimming the pages, which moved
+  the pair figure off the 16 px line its own check holds, and taking 2 px from the gap over the
+  pages, which left one gap at 4 where its siblings are 6. The line is 10 px instead, which is
+  its font's own height: the Modern page's bottom row ends at 748 and the line runs to the
+  foot, from 750 to 760. The lowest control is at 678 on Classic, 556 on Routing, 748 on Modern
+  and 348 on Sequencer. A check reads the one lowest bottom in the window against the line's
+  top and fails under 2 px, which is how the flush first version was caught, and a second fact
+  holds the line's height at its font's so a shorter line cannot clip the letters. The window
+  stays at 768 (6.2).
 - **A key that works is the key that hides it.** The line goes on the first key the editor
   takes, and on nothing else, so a player who never touches the keys keeps it until they do.
 - **The tooltip is the way to the rest.** The line is short by design; the tooltip names the
