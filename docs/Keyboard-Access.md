@@ -31,7 +31,7 @@ reading focus back from the window.
 | K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
-| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title and description for four controls | M | open |
+| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four controls, and the A delay's description carrying its value and range and following the value | M | done |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
 | K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
 
@@ -127,6 +127,20 @@ Three things, each one a check that failed first:
   the box takes the typed number on the first turn of the loop, and a windowless check cannot
   tell Return from that commit, or reach Escape at all. The check pins the value the plan asks
   for; Return and Escape stay the box's own keys, and a window is where they are seen.
+
+## What K7 found
+
+Three things, each one a check that failed first:
+
+- **A windowless process has no handler.** `Component::getAccessibilityHandler()` answers null
+  without a window handle, so a check that asked the control for its handler got nothing. The
+  check builds the handler with `createAccessibilityHandler()`, which is the call a window makes
+  one step earlier, so the title and the description are the ones a screen reader would read.
+- **`getTextFromValue()` is not const.** The description is built from the slider's own text, so
+  the helper takes the slider by reference rather than by const reference.
+- **The value is the slider's, not the parameter's.** The description reads the slider, which
+  the attachment keeps in step with the parameter, so a host lane and a restored project move
+  it too. It is refreshed from the slider's own change, not from a timer.
 
 ## Why the keys are these keys
 

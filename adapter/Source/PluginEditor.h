@@ -326,6 +326,14 @@ private:
     void prepareControl(Control& control, const juce::String& parameterId,
                         const juce::String& text);
 
+    /// @brief The words a screen reader reads for a rotary (K7): the value it holds and the
+    ///        range it sits in. The title is the panel's own label, which names the end.
+    static juce::String describeRotary(juce::Slider& slider);
+
+    /// @brief Give every button that has no title one, from the text it draws or the tooltip
+    ///        the surface already wrote for a hand (K7). Called once, after the build.
+    void nameButtons();
+
     /// @brief Build a chooser over a stepped parameter: one item per value, in enum order,
     ///        named by `itemName` and bound to the numeric parameter through the state tree.
     ///

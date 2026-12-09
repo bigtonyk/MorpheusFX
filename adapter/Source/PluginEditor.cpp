@@ -524,6 +524,10 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // program that is no longer loaded.
     startTimerHz(10);
 
+    // Every button the surface built is named once it exists (K7), from the words it already
+    // draws and the tooltip it already carries.
+    nameButtons();
+
     // Eighteen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
     // getting narrower, so the text-box measurement still holds. The register row costs
@@ -983,6 +987,52 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     {
         child->setWantsKeyboardFocus(false);
     }
+
+    // What a screen reader says (K7): the panel's label as the title, which names the end, and
+    // the value with its range as the description. The description is refreshed from the
+    // slider's own change, so a read-out follows a hand, a host lane and a restored project.
+    control.slider.setTitle(text);
+    control.slider.setDescription(describeRotary(control.slider));
+    control.slider.onValueChange = [&control] {
+        control.slider.setDescription(describeRotary(control.slider));
+    };
+}
+
+juce::String PluginEditor::describeRotary(juce::Slider& slider)
+{
+    return slider.getTextFromValue(slider.getValue()) + ", from " +
+           slider.getTextFromValue(slider.getMinimum()) + " to " +
+           slider.getTextFromValue(slider.getMaximum());
+}
+
+void PluginEditor::nameButtons()
+{
+    const std::function<void(juce::Component&)> visit = [&](juce::Component& parent) {
+        for (juce::Component* const child : parent.getChildren())
+        {
+            if (child == nullptr)
+            {
+                continue;
+            }
+            if (auto* const button = dynamic_cast<juce::Button*>(child))
+            {
+                // A toggle with no text of its own - a module in a set - is named by the
+                // tooltip the page wrote for it, which is the only words it has.
+                if (button->getTitle().isEmpty())
+                {
+                    button->setTitle(button->getButtonText().isNotEmpty()
+                                         ? button->getButtonText()
+                                         : button->getTooltip());
+                }
+                if (button->getDescription().isEmpty() && button->getTooltip().isNotEmpty())
+                {
+                    button->setDescription(button->getTooltip());
+                }
+            }
+            visit(*child);
+        }
+    };
+    visit(*this);
 }
 
 void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parameterId,
@@ -1004,6 +1054,10 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
         choice.box.addItem(itemName(i), i + 1);
     }
     choice.box.setComponentID(parameterId);
+    // What a screen reader says (K7): the label as the title, and the set it belongs to as the
+    // description. The item it is on is the list's own value, which its handler reads.
+    choice.box.setTitle(text);
+    choice.box.setDescription("One of " + juce::String(itemCount) + " choices");
     addAndMakeVisible(choice.box);
 
     if (auto* parameter = m_processor.getValueTreeState().getParameter(parameterId))

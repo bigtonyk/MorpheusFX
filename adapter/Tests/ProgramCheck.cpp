@@ -1418,6 +1418,53 @@ int main()
         check(box == nullptr || !box->isBeingEdited(),
               "the box closes when the value is taken");
 
+        // Names for a screen reader (K7). Each control answers with a title and a description
+        // through JUCE's accessibility handler: the panel's label as the title, which names the
+        // end, and the value with the range it sits in as the description. Four controls,
+        // because a name that is right on one says nothing about the next.
+        // getAccessibilityHandler() answers null in a process with no window, because it wants
+        // a window handle, so the check builds the handler a window would build: the same call,
+        // one step earlier.
+        const auto nameOf = [](juce::Component* control) {
+            const auto handler =
+                control != nullptr ? control->createAccessibilityHandler() : nullptr;
+            return handler != nullptr ? handler->getTitle() : juce::String("<none>");
+        };
+        const auto descriptionOf = [](juce::Component* control) {
+            const auto handler =
+                control != nullptr ? control->createAccessibilityHandler() : nullptr;
+            return handler != nullptr ? handler->getDescription() : juce::String("<none>");
+        };
+
+        auto* const feedbackB = dynamic_cast<juce::Slider*>(findByID(
+            editor, PluginProcessor::programParameterId(MorphFX::ParameterId::FeedbackB, 'b')));
+        auto* const position = dynamic_cast<juce::Slider*>(findByID(
+            editor, PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)));
+        auto* const curve = dynamic_cast<juce::Slider*>(findByID(
+            editor, PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurve)));
+
+        std::printf("names: %s | %s | %s | %s\n", nameOf(delay).toRawUTF8(),
+                    nameOf(feedbackB).toRawUTF8(), nameOf(position).toRawUTF8(),
+                    nameOf(curve).toRawUTF8());
+        check(nameOf(delay) == "Delay A (ms)",
+              "the A delay's title names the end and its unit");
+        check(nameOf(feedbackB) == "Feedback B", "the B feedback's title names the end");
+        check(nameOf(position) == "Morph Position", "the position's title names the axis");
+        check(nameOf(curve) == "Morph Curve", "the curve's title names the shape");
+
+        // The description carries the value and the range, and follows the value when it moves.
+        const juce::String delayWords = descriptionOf(delay);
+        std::printf("delay description: %s\n", delayWords.toRawUTF8());
+        check(delay != nullptr && delayWords.contains("from") &&
+                  delayWords.contains(delay->getTextFromValue(delay->getValue())),
+              "the A delay's description carries its value and range");
+        if (delay != nullptr)
+        {
+            delay->setValue(250.0, juce::sendNotificationSync);
+            check(descriptionOf(delay).contains(delay->getTextFromValue(250.0)),
+                  "the description follows the value");
+        }
+
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
     };
