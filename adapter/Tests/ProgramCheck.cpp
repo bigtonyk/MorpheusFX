@@ -1184,6 +1184,35 @@ int main()
         check(sequencerKey, "Alt and 4 show the sequencer page and land inside it");
         check(classicKey, "Alt and 1 show the Classic panels and land inside them");
 
+        // A Mac types another character with Option and a digit - an inverted exclamation mark
+        // for 1, and one each for 2 to 4 - so a check cannot assume a page key hands over a
+        // digit. Those characters name the four pages too, and the checks after this one start
+        // where the digits left the window: on Classic.
+        const auto optionPress = [&editor](juce::juce_wchar typed) {
+            const juce::KeyPress press(static_cast<int>(typed),
+                                       juce::ModifierKeys::altModifier, typed);
+            return editor.keyPressed(press);
+        };
+        const juce::juce_wchar optionForms[] = {0x00a1, 0x2122, 0x00a3, 0x00a2};
+        const char* const optionAreas[] = {nullptr, "matrixPageArea", "modernPageArea",
+                                           "sequencerPageArea"};
+        bool optionPages = true;
+        juce::String optionLands;
+        for (int page = 0; page < 4; ++page)
+        {
+            const bool pressed = optionPress(optionForms[page]);
+            const bool on = page == 0 ? !areaShown("matrixPageArea") &&
+                                            !areaShown("modernPageArea") &&
+                                            !areaShown("sequencerPageArea")
+                                      : areaShown(optionAreas[page]);
+            optionLands << (page == 0 ? "" : ", ") << page << " -> "
+                        << editor.focusedControlId();
+            optionPages = optionPages && pressed && on;
+        }
+        optionPages = optionPress(optionForms[0]) && optionPages;
+        std::printf("option page keys: %s\n", optionLands.toRawUTF8());
+        check(optionPages, "the page keys work when Option hands over another character");
+
         // The digit carries a host's modifier in this check: the page stays and the keyboard
         // does not move, because a host that keeps the key is not to be fought (K8).
         const juce::String beforeCtrl = editor.focusedControlId();

@@ -2519,6 +2519,32 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
     return taken;
 }
 
+/// The page a key names (K4): a digit, or the character a Mac types for Option and that digit.
+/// Called only when Alt is down and Shift is not.
+static int pageFromKey(const juce::KeyPress& key)
+{
+    const int code = key.getKeyCode();
+    if (code >= '1' && code <= '4')
+    {
+        return code - '1';
+    }
+
+    // A Mac types another character with Option and a digit, so a key that carries one of the
+    // four names the same page. JUCE asks the Mac for the character without the modifiers and
+    // so already hands over the digit, but the page must not depend on which one arrives.
+    const auto typed = static_cast<juce::juce_wchar>(
+        key.getTextCharacter() != 0 ? key.getTextCharacter() : code);
+    switch (typed)
+    {
+        case 0x00a1: return 0;  // Option+1 types an inverted exclamation mark
+        case 0x2122: return 1;  // Option+2 types a trade mark sign
+        case 0x00a3: return 2;  // Option+3 types a pound sign
+        case 0x00a2: return 3;  // Option+4 types a cent sign
+        default: break;
+    }
+    return -1;
+}
+
 bool PluginEditor::takeKey(const juce::KeyPress& key)
 {
     // The shortcut policy (K8), in one place: a host owns Ctrl, Command and every function key,
@@ -2539,9 +2565,10 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
     // value box.
     if (modifiers.isAltDown())
     {
-        if (!modifiers.isShiftDown() && code >= '1' && code <= '4')
+        const int page = modifiers.isShiftDown() ? -1 : pageFromKey(key);
+        if (page >= 0)
         {
-            showPageFromKey(static_cast<Page>(code - '1'));
+            showPageFromKey(static_cast<Page>(page));
             return true;
         }
         return false;
