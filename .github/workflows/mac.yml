@@ -17,9 +17,8 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch or tag to build
+        description: Branch or tag to build (empty builds the branch the dispatch names)
         required: false
-        default: MacBuild
       tag:
         description: Release tag to attach the zip to (empty keeps it an artefact)
         required: false

@@ -62,6 +62,23 @@ In CI, a branch build that publishes nothing:
 
     gh workflow run mac.yml --ref MacBuild
 
+## What the first run measured
+
+Run 48214333177, on the newest macOS image with Xcode 26.6, from a pull request of this
+branch:
+
+- `MorphFXVersionCheck`: `RESULT golden=ok projects=ok bundle=ok tag=skipped`
+- `MorphFXProgramCheck`: `RESULT progbox=ok`
+- `MorphFXRegisterCheck`: `RESULT registers=ok audio=ok bank=ok`
+- `MorphFXPresetCheck`: passed
+- the package: `MorphFX-0.2.0-macbuild-macos.zip`, 14,469,096 bytes, sha256
+  `6035bfafae34716bdb694e0cebe0c23816a7a9b5ac9922fa6577cc746ad49cf8`
+- both executables in it are universal (two architectures), mode 0755, and the bundle's 14
+  symlinks survived the zip
+
+The package was a pull request build, so `Publish` was skipped: a branch build must not sit
+under the v0.2.0 release. The publish step runs on a tag push.
+
 A tag push builds the Mac package and attaches it to that tag's release. The Windows job
 creates the release and writes the notes, so the Mac job only adds its zip; it never creates
 the release itself, and the two cannot overwrite each other's notes.
