@@ -2603,8 +2603,10 @@ int main()
 
     // Tapping from the window (2.2): the press is the only surface the taps have, so two
     // presses have to reach the processor and move the row's divided lines. The button reads
-    // the real clock, so the assertion is the band a hand's interval lands in rather than a
-    // figure the check could name in advance.
+    // the real clock, so the interval is whatever the machine made of the two presses: the
+    // tempo that interval sets is read back from the parameter the tap publishes, and the row's
+    // delay is held to that tempo rather than to a band around a 120 ms press. The fixed band
+    // is what failed the mac runner, where the sleep between the presses ran long.
     {
         auto tapper = std::make_unique<PluginProcessor>();
         tapper->setHostTempo(120.0);
@@ -2624,7 +2626,18 @@ int main()
             tap->onClick();
             const float tapped =
                 parameterValue(*tapper, MorphFX::ParameterId::DelayTimeAMs, 'a');
-            check(tapped < before && tapped > 8.0f && tapped < 30.0f,
+            // A division scales with the tempo in force, so the tapped delay is the 120 bpm
+            // delay times the ratio of the two tempos. The tempo is the one the tap wrote,
+            // which is the interval this machine produced - a slow runner's overshoot cannot
+            // turn a right tap into a wrong reading.
+            const float bpm = globalValue(*tapper, MorphFX::ParameterId::TapTempoBpm);
+            const float expected =
+                before * static_cast<float>(120.0 / static_cast<double>(bpm));
+            std::printf("tap: tempo %.1f bpm, delay %.2f ms (want %.2f from %.2f at 120)\n",
+                        static_cast<double>(bpm), static_cast<double>(tapped),
+                        static_cast<double>(expected), static_cast<double>(before));
+            check(tapped < before && bpm > 121.0f &&
+                      std::abs(tapped - expected) <= 0.02f * before,
                   "the second press sets the echoes to the tapped tempo");
         }
     }
