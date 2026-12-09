@@ -2034,9 +2034,10 @@ void PluginEditor::buildSequencerPage()
     sequence.length.box.setComponentID(lengthId);
     sequence.length.box.setTooltip("How long a step holds: a note value at the tempo in force");
     // What a screen reader says (K7): the label's words as the title, and the division the list
-    // is on as the description. This list is built by hand, so it takes both here.
-    sequence.length.box.setTitle("Step Division");
-    nameList(sequence.length.box);
+    // is on as the description. The label is the only place the words are written, so a rename
+    // cannot leave the title behind, and the description comes from the attachment below, which
+    // runs on sendInitialUpdate; the naming pass covers a missing parameter.
+    sequence.length.box.setTitle(sequence.length.label.getText());
     sequence.page.addAndMakeVisible(sequence.length.box);
 
     if (auto* const parameter = m_processor.getValueTreeState().getParameter(lengthId))
@@ -2494,22 +2495,24 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         return false;
     }
 
-    // Alt and a digit shows a page (K4): Alt+1 Classic, Alt+2 Routing, Alt+3 Modern, Alt+4
-    // Sequencer, which is the selector's order. A host does not take Alt with a digit, and the
-    // plain digits stay free for a value box.
-    if (modifiers.isAltDown() && !modifiers.isShiftDown())
+    // Alt is the host's for every key but the four page digits (K4): Alt+1 Classic, Alt+2
+    // Routing, Alt+3 Modern, Alt+4 Sequencer, which is the selector's order. This block is the
+    // whole of what the editor does with Alt, so no branch below tests it, and a Ctrl+Alt digit
+    // never arrives here because the gate above refused it. A plain digit stays free for a
+    // value box.
+    if (modifiers.isAltDown())
     {
-        const int digit = key.getKeyCode();
-        if (digit >= '1' && digit <= '4')
+        if (!modifiers.isShiftDown() && code >= '1' && code <= '4')
         {
-            showPageFromKey(static_cast<Page>(digit - '1'));
+            showPageFromKey(static_cast<Page>(code - '1'));
             return true;
         }
+        return false;
     }
 
-    if (key.isKeyCode(juce::KeyPress::tabKey) && !modifiers.isAltDown())
+    if (key.isKeyCode(juce::KeyPress::tabKey))
     {
-        focusStep(!key.getModifiers().isShiftDown());
+        focusStep(!modifiers.isShiftDown());
         return true;
     }
 
@@ -2518,8 +2521,7 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
     // a list: a host that hands space to the window loses nothing while a rotary has the keys.
     // A press is the button's own click, which is the call a mouse makes, and a list opens
     // through its own popup - a menu is the list's surface, not the editor's to draw.
-    if (m_focusedControl != nullptr && isOnShownSurface(m_focusedControl) &&
-        !modifiers.isAltDown())
+    if (m_focusedControl != nullptr && isOnShownSurface(m_focusedControl))
     {
         const bool activate = key.isKeyCode(juce::KeyPress::returnKey) ||
                               key.isKeyCode(juce::KeyPress::spaceKey);
@@ -2544,10 +2546,10 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         }
     }
 
-    // Everything below is a rotary's value. Alt is the host's except for the page digits above,
-    // so a key that carries it is left alone here too (K8).
+    // Everything below is a rotary's value, and a key that reaches here carries nothing the
+    // host owns (K8).
     auto* const slider = dynamic_cast<juce::Slider*>(m_focusedControl);
-    if (slider == nullptr || !slider->isEnabled() || modifiers.isAltDown())
+    if (slider == nullptr || !slider->isEnabled())
     {
         return false;
     }

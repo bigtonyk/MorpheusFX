@@ -1601,6 +1601,10 @@ int main()
             juce::KeyPress(juce::KeyPress::F35Key),
             juce::KeyPress(juce::KeyPress::F4Key, juce::ModifierKeys::altModifier, 0),
             juce::KeyPress('5', juce::ModifierKeys::altModifier, 0),
+            // Alt with Shift is the host's too: only a lone Alt and a digit shows a page.
+            juce::KeyPress('1',
+                           juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier,
+                           0),
         };
         const auto countEaten = [&editor, &hostKeys](juce::String& first) {
             int count = 0;
@@ -1648,11 +1652,16 @@ int main()
         // The sequencer page is built by hand like the matrix cells (K7): its eight steps go
         // through prepareControl and its switch through the naming pass, but the step-division
         // chooser is named where it is made, so it is the one that gets a fact.
-        auto* const division = dynamic_cast<juce::ComboBox*>(findByID(
-            editor, PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats)));
+        const juce::String lengthId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats);
+        auto* const division = dynamic_cast<juce::ComboBox*>(findByID(editor, lengthId));
+        auto* const divisionLabel =
+            dynamic_cast<juce::Label*>(findByID(editor, lengthId + "Label"));
         std::printf("sequencer division: %s | %s\n", nameOf(division).toRawUTF8(),
                     descriptionOf(division).toRawUTF8());
-        check(division != nullptr && nameOf(division) == "Step Division",
+        check(division != nullptr && divisionLabel != nullptr &&
+                  nameOf(division) == divisionLabel->getText() &&
+                  nameOf(division) == "Step Division",
               "the step division's title is the word its label draws");
         check(division != nullptr &&
                   descriptionOf(division) ==
