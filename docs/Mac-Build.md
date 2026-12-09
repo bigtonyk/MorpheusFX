@@ -79,6 +79,10 @@ branch:
 The package was a pull request build, so `Publish` was skipped: a branch build must not sit
 under the v0.2.0 release. The publish step runs on a tag push.
 
+A dispatch that names a tag builds that tag's commit, not the branch, so a release can only
+hold what the tag points at. The job proves the checkout is the tag's commit before it builds,
+and `tools/make_release.py` refuses again if `HEAD` is not the tag.
+
 A tag push builds the Mac package and attaches it to that tag's release. The Windows job
 creates the release and writes the notes, so the Mac job only adds its zip; it never creates
 the release itself, and the two cannot overwrite each other's notes.

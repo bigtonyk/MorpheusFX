@@ -20,7 +20,7 @@ on:
         description: Branch or tag to build (empty builds the branch the dispatch names)
         required: false
       tag:
-        description: Release tag to attach the zip to (empty keeps it an artefact)
+        description: Release tag to build and attach to; it wins over the branch (empty keeps the build an artefact)
         required: false
   push:
     tags:
@@ -36,10 +36,13 @@ jobs:
     # otherwise wait out the six-hour default.
     timeout-minutes: 90
     steps:
+      # A named tag is what the release is filed under, so the build has to be that commit: the
+      # tag wins over the branch input, and the step below proves the checkout is the tag's own
+      # commit before a long build starts. A release then holds only what its tag points at.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.tag || inputs.ref || github.ref }}
 
       - name: Decide the tag
         shell: bash
@@ -49,6 +52,19 @@ jobs:
           else
             echo "RELEASE_TAG=${{ inputs.tag }}" >> "$GITHUB_ENV"
           fi
+
+      - name: Prove the build is the tag's commit
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          want=$(git rev-parse "$RELEASE_TAG^{commit}")
+          have=$(git rev-parse HEAD)
+          if [ "$want" != "$have" ]; then
+            echo "::error::the checkout is $have, tag $RELEASE_TAG is $want"
+            exit 1
+          fi
+          echo "building $have, the commit of $RELEASE_TAG"
 
       # Xcode, the generator the Windows job's Visual Studio is the counterpart of: it is
       # multi-config, so the artefacts under MorphFX_artefacts/Release are the paths the
