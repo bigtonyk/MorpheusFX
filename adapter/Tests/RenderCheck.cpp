@@ -66,7 +66,7 @@ using MorphFXChecks::levelsOf;
 // and the burst reach the delays, the feedback and the filter; the silence after them lets the
 // tail and the envelope's release happen inside the render.
 constexpr float kImpulse = 0.5f;
-constexpr int kBurstFrames = 12000;  // 250 ms
+constexpr double kBurstSeconds = 0.25;  // 250 ms of sine, at whatever rate the render runs
 constexpr float kBurstLevel = 0.1f;
 constexpr std::array<double, kChannels> kBurstHz{1000.0, 1500.0};
 
@@ -113,7 +113,7 @@ double dbfs(double gain)
 /// FNV-1a 64 over the samples as they are stored: each channel's frames in order, the bytes of
 /// each float as this machine holds them. The channels are hashed one after the other rather
 /// than interleaved, so the figure does not depend on how a buffer is laid out in memory.
-std::uint64_t renderHash(const juce::AudioBuffer<float>& audio)
+std::uint64_t renderHash(const juce::AudioBuffer<float>& audio, int frames)
 {
     constexpr std::uint64_t kOffset = 1469598103934665603ull;
     constexpr std::uint64_t kPrime = 1099511628211ull;
@@ -122,7 +122,7 @@ std::uint64_t renderHash(const juce::AudioBuffer<float>& audio)
     {
         const auto* const bytes = reinterpret_cast<const unsigned char*>(
             audio.getReadPointer(channel));
-        for (std::size_t i = 0; i < static_cast<std::size_t>(kFrames) * sizeof(float); ++i)
+        for (std::size_t i = 0; i < static_cast<std::size_t>(frames) * sizeof(float); ++i)
         {
             hash ^= bytes[i];
             hash *= kPrime;
@@ -186,18 +186,22 @@ bool buildState(KnownState& built, juce::String& error)
     return true;
 }
 
-juce::AudioBuffer<float> makeInput()
+juce::AudioBuffer<float> makeInput(double sampleRate, int frames)
 {
-    juce::AudioBuffer<float> input(kChannels, kFrames);
+    juce::AudioBuffer<float> input(kChannels, frames);
     input.clear();
 
+    // The burst is a length in time and its two tones are frequencies, so both follow the
+    // rate: the same second of input reaches a patch prepared at another rate.
+    const int burstFrames = juce::jmin(
+        frames, static_cast<int>(std::lround(kBurstSeconds * sampleRate)));
     for (int channel = 0; channel < kChannels; ++channel)
     {
         input.setSample(channel, 0, kImpulse);
-        for (int frame = 0; frame < kBurstFrames; ++frame)
+        for (int frame = 0; frame < burstFrames; ++frame)
         {
             const double phase = 2.0 * juce::MathConstants<double>::pi * kBurstHz[channel] *
-                                 static_cast<double>(frame) / kSampleRate;
+                                 static_cast<double>(frame) / sampleRate;
             input.addSample(channel, frame, kBurstLevel * static_cast<float>(std::sin(phase)));
         }
     }
@@ -241,13 +245,15 @@ struct Render
 /// does: prepare, hand over the project state, reset, then process. `state` null leaves the
 /// wrapper's own state, which is the default patch - the comparison that says the state below
 /// reached the DSP. Nothing is automated and no playhead is attached, so the adapter keeps its
-/// default tempo and resolves nothing.
+/// default tempo and resolves nothing. `sampleRate` and `frames` are the caller's, because a
+/// patch is a length in time: the reference is 48 kHz, and the other rates are the same
+/// number of seconds sampled differently.
 bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundle,
-                const KnownState* state, const juce::AudioBuffer<float>& input, Render& render,
-                juce::String& error)
+                const KnownState* state, const juce::AudioBuffer<float>& input,
+                double sampleRate, int frames, Render& render, juce::String& error)
 {
     std::unique_ptr<juce::AudioPluginInstance> plugin =
-        MorphFXChecks::instantiate(formats, bundle, kSampleRate, kBlockSize, error);
+        MorphFXChecks::instantiate(formats, bundle, sampleRate, kBlockSize, error);
     if (plugin == nullptr)
     {
         return false;
@@ -269,21 +275,21 @@ bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundl
                                     static_cast<int>(projectState.getSize()));
     }
 
-    plugin->prepareToPlay(kSampleRate, kBlockSize);
+    plugin->prepareToPlay(sampleRate, kBlockSize);
     plugin->reset();
 
-    render.output.setSize(kChannels, kFrames);
+    render.output.setSize(kChannels, frames);
     render.output.clear();
 
     juce::MidiBuffer midi;
-    for (int offset = 0; offset < kFrames; offset += kBlockSize)
+    for (int offset = 0; offset < frames; offset += kBlockSize)
     {
-        const int frames = juce::jmin(kBlockSize, kFrames - offset);
+        const int blockFrames = juce::jmin(kBlockSize, frames - offset);
         juce::AudioBuffer<float> block(render.output.getArrayOfWritePointers(), kChannels,
-                                       offset, frames);
+                                       offset, blockFrames);
         for (int channel = 0; channel < kChannels; ++channel)
         {
-            std::copy_n(input.getReadPointer(channel, offset), frames,
+            std::copy_n(input.getReadPointer(channel, offset), blockFrames,
                         block.getWritePointer(channel));
         }
         plugin->processBlock(block, midi);
@@ -387,7 +393,7 @@ int main(int argc, char** argv)
         filesWritten = false;
     }
 
-    const juce::AudioBuffer<float> input = makeInput();
+    const juce::AudioBuffer<float> input = makeInput(kSampleRate, kFrames);
     const juce::File inputFile = directory.getChildFile("morphfx-render-input.wav");
     if (MorphFXChecks::writeWav(inputFile, input, kSampleRate, error))
     {
@@ -403,7 +409,7 @@ int main(int argc, char** argv)
     formats.addDefaultFormats();
 
     Render reference;
-    if (!renderOnce(formats, bundle, &state, input, reference, error))
+    if (!renderOnce(formats, bundle, &state, input, kSampleRate, kFrames, reference, error))
     {
         std::printf("render: %s\n", error.toRawUTF8());
         return 1;
@@ -414,7 +420,7 @@ int main(int argc, char** argv)
     // state and input", so a sample that differs between them is a difference the tolerance
     // would otherwise be blamed for.
     Render repeated;
-    if (!renderOnce(formats, bundle, &state, input, repeated, error))
+    if (!renderOnce(formats, bundle, &state, input, kSampleRate, kFrames, repeated, error))
     {
         std::printf("second render: %s\n", error.toRawUTF8());
         return 1;
@@ -424,7 +430,7 @@ int main(int argc, char** argv)
     // the same input, has to render something else. A wrapper that refused the envelope would
     // render the default patch twice and this render would still look healthy without it.
     Render defaults;
-    if (!renderOnce(formats, bundle, nullptr, input, defaults, error))
+    if (!renderOnce(formats, bundle, nullptr, input, kSampleRate, kFrames, defaults, error))
     {
         std::printf("default render: %s\n", error.toRawUTF8());
         return 1;
@@ -465,7 +471,7 @@ int main(int argc, char** argv)
     // The routing mode (4.4) is the one change to the return path, and Stereo is the setting it
     // claims leaves every earlier patch alone. That claim is measured here: the samples are the
     // ones the check rendered on 2026-12-03, before the mode existed.
-    const std::uint64_t hash = renderHash(reference.output);
+    const std::uint64_t hash = renderHash(reference.output, kFrames);
     const bool referenceMatches = hash == kStereoReferenceHash;
     std::printf("reference: %016llx %s (the render before the routing mode existed)\n",
                 static_cast<unsigned long long>(hash),
@@ -501,14 +507,78 @@ int main(int argc, char** argv)
         std::printf("compare: skipped, no candidate named\n");
     }
 
+    // The rate is a condition the reference fixes at 48 kHz, and the engine sizes its delay
+    // lines, module memory and LFO periods from the rate a host prepares it with. The same
+    // state and the same input, as a length in time and in whole 512-frame blocks, are
+    // therefore rendered at two more rates. What each has to show is that the plugin processes
+    // at that rate, that two loads agree, that no latency appears, and that the level stays
+    // within a band of the 48 kHz render's: a delay whose read pointer or buffer length
+    // ignored the rate moves the level or the timing far wider than the band, and a rate the
+    // adapter dropped renders silence. The patch's own timing - echo times and the 500 ms glide
+    // in milliseconds - is pinned, so the levels should agree closely; the band is wide enough
+    // for the bandwidth a different rate does carry and narrow enough to fail the above.
+    struct RateCase
+    {
+        double rate;
+        int blocks;
+    };
+    // 3.008 s at each rate in whole blocks, which is the span the 48 kHz reference covers.
+    constexpr RateCase kRates[] = {{44100.0, 259}, {96000.0, 564}};
+    constexpr double kRateLevelBand = 0.25;  // peak and rms within 25% of the reference's
+    bool ratesMatch = true;
+    for (const RateCase& test : kRates)
+    {
+        const int rateFrames = test.blocks * kBlockSize;
+        const juce::AudioBuffer<float> rateInput = makeInput(test.rate, rateFrames);
+        Render first;
+        Render second;
+        juce::String rateError;
+        if (!renderOnce(formats, bundle, &state, rateInput, test.rate, rateFrames, first,
+                        rateError) ||
+            !renderOnce(formats, bundle, &state, rateInput, test.rate, rateFrames, second,
+                        rateError))
+        {
+            std::printf("rate %.0f: %s\n", test.rate, rateError.toRawUTF8());
+            ratesMatch = false;
+            continue;
+        }
+
+        bool identical = true;
+        for (int channel = 0; channel < kChannels && identical; ++channel)
+        {
+            identical = std::memcmp(first.output.getReadPointer(channel),
+                                    second.output.getReadPointer(channel),
+                                    static_cast<std::size_t>(rateFrames) * sizeof(float)) == 0;
+        }
+        const Levels atRate = levelsOf(first.output);
+        const double peakRatio = levels.peak > 0.0 ? atRate.peak / levels.peak : 0.0;
+        const double rmsRatio = levels.rms > 0.0 ? atRate.rms / levels.rms : 0.0;
+        const bool withinBand = std::abs(peakRatio - 1.0) <= kRateLevelBand &&
+                                std::abs(rmsRatio - 1.0) <= kRateLevelBand;
+        const bool audible = atRate.finite && atRate.peak > 0.0;
+        const bool thisRateOk =
+            identical && audible && withinBand && first.latency == 0;
+        std::printf("rate %.0f: peak %.6f (%.2fx), rms %.6f (%.2fx), two loads %s, latency"
+                    " %d%s\n",
+                    test.rate, atRate.peak, peakRatio, atRate.rms, rmsRatio,
+                    identical ? "identical" : "DIFFERENT", first.latency,
+                    thisRateOk ? "" : " MISMATCH");
+        ratesMatch = ratesMatch && thisRateOk;
+    }
+    std::printf("rates: 48000 and %d more rendered, band %.0f%% of the 48 kHz levels\n",
+                static_cast<int>(sizeof(kRates) / sizeof(kRates[0])),
+                kRateLevelBand * 100.0);
+
     const bool ok = stateArrived && deterministic && processes && referenceMatches &&
-                    reference.latency == 0 && filesWritten && within.value_or(true);
+                    reference.latency == 0 && filesWritten && ratesMatch &&
+                    within.value_or(true);
     std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
-                " compare=%s\n",
+                " rates=%s compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
                 processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
                 reference.latency == 0 ? "ok" : "FAILED",
                 filesWritten ? "ok" : "FAILED",
+                ratesMatch ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
 }

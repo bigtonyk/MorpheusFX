@@ -1,0 +1,176 @@
+# Feature plan 0.3: what the plugin sells next
+
+Written 2026-12-09, after `v0.2.0` was published and the checks moved to every push. The
+previous plan (`docs/Feature-Plan.md`) covered phases 1 to 6; all of them shipped except 6.3
+(accessibility) and 6.4 (MIDI), which move here with their numbers. Phase 7's delivery work is
+partly here too: `v0.2.0` ships on pluginval's evidence, not on a DAW render.
+
+Nothing here ships by being written. A slice is done when a measurement in `adapter/Tests/`
+fails without it, and when the guide describes it the way the window and the host show it.
+
+## Where the plugin is
+
+Two complete ends per patch, 88 host parameters, 32 register slots, 18 factory programs, eight
+modules per end, a 15-version preset document and a `.mfxb` bank file. It builds as a VST3 and
+a standalone on Windows x64, and `v0.2.0` is the first release that reads its own version back
+and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
+allocation benchmark (printed, not compared), pluginval 1.0.4 at level 5 with GUI tests skipped,
+and the render pin `cf6591b260cd19ed`. The audio checks now play the 32 factory ends at 48,
+44.1 and 96 kHz, and time a 120 ms echo at each rate.
+
+What the plugin does not yet do: run on a Mac, mount in an Apple host, ship signed, install
+itself, let a player own a program name, morph between two presets that are not a program, or
+hear a MIDI controller.
+
+## Principles
+
+- **A slice is a sound, not a control.** It changes what a player hears or can reach, and
+  arrives with an assertion that fails before it.
+- **The host contract moves deliberately.** A new parameter id goes at the end of its list, and
+  `adapter/Tests/ParameterIds.txt` grows in the same commit. A preset field goes behind a schema
+  version, with the reader accepting every older one.
+- **Goldens are compared, never regenerated.** A slice that moves a measured number says why in
+  the commit that moves it.
+- **The rate is part of every audio claim.** A new sound path is measured at 44.1, 48 and 96 kHz
+  before it is called done, because two of the three are where a project actually runs.
+
+## Ranking
+
+| # | Item | Why it matters | Size |
+| --- | --- | --- | --- |
+| 1 | A macOS build (`1.1`, `1.2`) | The download runs on Windows only, and an AU is what many Mac hosts open. | L |
+| 2 | Morph any two presets (`3.3`) | The plugin's promise is travelling between two sounds; today only a stored program can be that pair. | M |
+| 3 | One level across rates (`2.1`) | A 96 kHz project measures up to 7 dB quieter than the same patch at 48. | M |
+| 4 | Programs a player can own (`3.1`) | Eighteen names are fixed and read-only; a sound worth keeping has nowhere to get a name. | M |
+| 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
+| 6 | A browser that can be searched (`3.2`) | One folder with a name and two arrows is a list, not a library. | M |
+| 7 | MIDI learn and program change (`4.1`, `4.2`) | A morphed delay is played with a hand on a knob; no controller can reach it today. | L |
+| 8 | Tempo-synced LFO (`4.3`) | Modulation that sits against the beat is what makes a delay part of the music. | S |
+| 9 | Record the morph (`4.4`) | A gesture found by hand is lost when the hand leaves. | M |
+| 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
+| 11 | A/B/C/D snapshots (`3.4`) | One stored pair is enough to compare an edit, not enough to choose between four ideas. | S |
+| 12 | Master output trim (`6.2`) | Two ends can be levelled; the pair as a whole cannot. | S |
+| 13 | Tail display (`5.3`) | The meter says how loud; nothing says how long. | S |
+| 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
+| 15 | An editor that scales (`5.2`) | A 4K screen at 200% draws the same 620x768 and the same small numbers. | M |
+| 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
+| 17 | Undo a list, not a value (`5.4`) | Sixteen steps exist and a player cannot see them. | S |
+| 18 | Position as a matrix destination (`6.3`) | The morph is the instrument, and no modulation source can move it. | M |
+| 19 | pluginval acceptance tests (`2.3`) | A committed state and input, rendered by a host this project does not own. | S |
+| 20 | MIDI program change (`4.2`) | A live set changes sounds from the keyboard, not the window. | S |
+
+The order is what a player notices first, then what the tree can measure cheaply. A row that
+depends on another is placed after it, not before.
+
+## Phase 1: reach
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 1.1 | A universal macOS VST3 build | checks.yml on a macOS runner builds both slices; a load in JUCE's host renders the 48 kHz reference | L |
+| 1.2 | An AU (Audio Unit) on macOS | the same load through the AU wrapper restores the same state | M |
+| 1.3 | Sign and notarise both platforms | a downloaded, installed bundle carries a valid signature; the notary log is the evidence | S |
+| 1.4 | An installer that places the files | a fresh machine installs and a host finds the plugin without a hand copy | M |
+
+1.1 first, because every other Mac slice rides on it. The render pin is not portable: a second
+toolchain produces its own fingerprint, so the macOS check compares the plugin against the same
+state and input through its own reference, recorded once from the first build and labelled with
+its toolchain, as `docs/Phase-5-Render-Comparison.md` already requires.
+
+1.3 needs a certificate and a notary account, so it is a decision before it is a slice; the
+builds are already reproducible enough to sign.
+
+## Phase 2: trust
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading, tightened from the 0.30x-1.60x band | M |
+| 2.2 | A mono host hears the patch | HostCheck: a mono instance renders the same energy as the stereo one at one channel | S |
+| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 renders the committed state and input and matches the reference | S |
+
+2.1 is the open question from the 0.2.0 work: the ends measure 0.45x to 0.70x of their
+per-sample 48 kHz level at 96 kHz, the delay time is right, and nothing yet says why. The slice
+is a measurement first - damping, the level law and the module memory are the candidates - and
+a fix only after one of them is named.
+
+2.3 is already scoped in the previous plan's 7.2: it waits on pluginval 2.0.0 leaving beta.
+
+## Phase 3: library
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 3.1 | Programs a player can own | ProgramCheck: a renamed row survives save and reopen; a saved pair recalls | M |
+| 3.2 | Tag, search and favourite presets | PresetCheck: a tag filters the list; a search finds a file the arrows would not show first | M |
+| 3.3 | Morph any two presets | PresetCheck: two `.mfxp` files become the pair, and the blend renders their middle | M |
+| 3.4 | Snapshots A, B, C and D | ProgramCheck: four stored pairs each return the sound they stored | S |
+
+3.1 is the smallest step that makes the library personal, and it needs a place to live: the
+factory rows are program data inside the plugin, so a user row is a document, which is why
+3.1 and 3.3 share the file the browser already reads.
+
+3.3 is the one to watch for scope. Loading a file into an end already exists (3.1 of the old
+plan); the new part is a pair the player picks, stored with the state so a project reopens on
+it, and a rule for what the program list shows while a pair is loaded.
+
+## Phase 4: play
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 4.1 | MIDI CC learn | HostCheck: a CC moves the parameter it was learned on, through the host's MIDI input | L |
+| 4.2 | Program change selects a row | HostCheck: a program change arrives at the row it names | S |
+| 4.3 | LFO rates as divisions | HostCheck: a tempo change moves the modulation, as the echoes already move | S |
+| 4.4 | Record a morph gesture | HostCheck: a recorded Position sweep plays back at the tempo it was recorded at | M |
+
+4.1 changes `NEEDS_MIDI_INPUT`, which a host reads at scan time, so it is a surface change and
+not a dialog. The learned map belongs to the state, not to the plugin, or a project would sound
+different on another machine.
+
+4.4 reuses the sequencer's clock and the morph's own duration; what is new is a buffer of
+positions and the transport that replays it.
+
+## Phase 5: surface
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 5.1 | Accessibility and keyboard control | audit first, then names, focus order and a contrast floor, each pinned by a check | M |
+| 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
+| 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback | S |
+| 5.4 | An undo list | ProgramCheck: the history names each step and restores any of them | S |
+
+5.1 is the old plan's 6.3 and the follow-ups' item 9. The audit comes first because a custom
+look and feel decides how much this costs.
+
+## Phase 6: engine
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 6.1 | A sidechain key for the duck | HostCheck: a signal on the key lowers the wet without reaching the output | M |
+| 6.2 | Master output trim | HostCheck: the pair's level moves and both ends keep their balance | S |
+| 6.3 | Position as a matrix destination | HostCheck: an LFO source moves Position and the ends cross | M |
+
+6.1 adds a second bus, which is the largest host-surface change in this plan after MIDI. It
+comes last for that reason, and because the duck already answers the common case.
+
+## Sequencing
+
+Phase 1 and 2 are independent. Phase 3's 3.1 must land before 3.2 and 3.3, because both write
+to the same folder and the same document. Phase 4 is independent of the library and can run in
+parallel with it, unless 3.1 lands first and the learned map travels in the state it introduces.
+Phase 5 is independent throughout. Phase 6.3 depends on the matrix path, not on the window.
+
+## Not in this plan
+
+- Linux. A third toolchain and a third package, for a share no measurement here can see yet.
+- AAX. The SDK is licensed per developer and the audio path is the same one; nothing in it
+  would teach this project anything about its own sound.
+- Oversampling. The engine has no aliasing report against it, and the benchmark would have to
+  carry a second figure for every case.
+- Mobile. The editor is a desk instrument, and every gesture in the guide assumes a mouse.
+
+## How a slice lands
+
+1. A measurement that fails today, in an existing check where one fits, or a new console target
+   where none does.
+2. The change, with the guide and the plan updated in the same commit.
+3. The pinned numbers that move: `ParameterIds.txt` for a new id, the preset schema for a new
+   field, the goldens for a new reading.
+4. `checks.yml` green, with the benchmark's table in the log.

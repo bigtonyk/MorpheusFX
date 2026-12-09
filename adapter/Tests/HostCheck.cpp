@@ -1911,6 +1911,7 @@ int main(int argc, char** argv)
     // phase or drift would show here rather than in a setting. The click makes each capture
     // that end's impulse response, 176 blocks of it, 1.88 s, past Fractal's 900 ms echo.
     bool programEndsAudible = false;
+    bool sampleRatesMatch = false;
     bool programRowsDistinct = false;
     bool nameLayerPinned = false;
     if (mixPosition != nullptr)
@@ -2170,6 +2171,10 @@ int main(int argc, char** argv)
             return samples.empty() ? 0.0f
                                    : static_cast<float>(std::sqrt(total / samples.size()));
         };
+        // The 48 kHz reading of every end, in the order the loop below walks them - row by
+        // row, A then B - so the two other rates can be held to it rather than to a number
+        // copied out of a log.
+        std::vector<float> endRms48;
         float quietestRms = 1.0e9f;
         juce::String quietestEnd;
         int deadEnds = 0;
@@ -2185,6 +2190,7 @@ int main(int argc, char** argv)
                 const juce::String end =
                     rowNames[static_cast<int>(row)] + (side == 0 ? " A" : " B");
                 const float rms = rmsOf(samples);
+                endRms48.push_back(rms);
                 endRmsText << (endRmsText.isEmpty() ? "" : " ") << end << "="
                            << juce::String(static_cast<double>(rms), 5);
                 if (rms < quietestRms)
@@ -2459,6 +2465,305 @@ int main(int argc, char** argv)
         {
             std::printf("no pinned name-layer table at %s\n",
                         golden.getFullPathName().toRawUTF8());
+        }
+
+        // Every audio measurement above holds the rate at 48 kHz, and the engine sizes its
+        // delay lines, module memory and LFO periods from the rate a host prepares it with.
+        // Two more rates are therefore loaded and each of the 32 factory ends played again: the
+        // same click, the same 512-frame blocks, and the same length in seconds, because the
+        // tail of a fixed patch is fixed in time and not in samples. The 48 kHz pass is the
+        // control: a fresh instance must print what the block above printed, or this sweep is
+        // measuring its own setup rather than the rate. The other two are read against the same
+        // numbers with a wide band, because the level one patch leaves per sample is not the
+        // same at another rate - measured today, 0.45 to 0.70 of the 48 kHz reading at 96 kHz
+        // while an end that a wrongly sized delay or a misplaced read pointer collapses reads 0
+        // at any rate, and the end that is quietest must stay the same end at every rate.
+        {
+            struct RateCase
+            {
+                double rate;
+            };
+            constexpr RateCase kRates[] = {{48000.0}, {44100.0}, {96000.0}};
+            constexpr float kControlBand = 0.02f;
+            constexpr float kRateBandLow = 0.30f;
+            constexpr float kRateBandHigh = 1.60f;
+            constexpr int kRateCount = static_cast<int>(sizeof(kRates) / sizeof(kRates[0]));
+            int ratesPlayed = 0;
+            int endsMoved = 0;
+            juce::String movedText;
+
+            for (const RateCase& test : kRates)
+            {
+                juce::String loadError;
+                std::unique_ptr<juce::AudioPluginInstance> atRate =
+                    MorphFXChecks::instantiate(formats, bundle, test.rate, kBlockSize,
+                                               loadError);
+                if (atRate == nullptr)
+                {
+                    ++endsMoved;
+                    movedText << (movedText.isEmpty() ? "" : " ") << juce::String(test.rate, 0)
+                              << " Hz: " << loadError;
+                    continue;
+                }
+
+                atRate->enableAllBuses();
+                atRate->prepareToPlay(test.rate, kBlockSize);
+                auto* const ratePosition =
+                    MorphFXChecks::findParameter(*atRate, "9", "Morph Position");
+                if (ratePosition == nullptr)
+                {
+                    ++endsMoved;
+                    movedText << (movedText.isEmpty() ? "" : " ") << juce::String(test.rate, 0)
+                              << " Hz: no Morph Position";
+                    continue;
+                }
+
+                // The 1.88 s the 48 kHz capture covers, in whole blocks of the same size, so
+                // both readings average over the same span of the tail.
+                const int blocks = static_cast<int>(std::lround(
+                    static_cast<double>(kImpulseBlocks) * test.rate / kSampleRate));
+                juce::AudioBuffer<float> rateBuffer(click.getNumChannels(), kBlockSize);
+                juce::MidiBuffer rateMidi;
+                const auto rateDeliver = [&]() {
+                    rateBuffer.clear();
+                    atRate->processBlock(rateBuffer, rateMidi);
+                };
+
+                float lowest = 1.0e9f;
+                float highest = 0.0f;
+                float quietestAtRate = 1.0e9f;
+                juce::String quietestName;
+                int dead = 0;
+                juce::String rateDead;
+                std::size_t index = 0;
+                for (int program = 2; program < atRate->getNumPrograms(); ++program)
+                {
+                    for (int side = 0; side < 2; ++side)
+                    {
+                        // The same reset and delivery the 48 kHz capture makes: a program
+                        // change and a parameter write are queued for the next block, and a
+                        // reset starts the tail from nothing.
+                        atRate->setCurrentProgram(0);
+                        rateDeliver();
+                        atRate->setCurrentProgram(program);
+                        rateDeliver();
+                        ratePosition->setValueNotifyingHost(side == 0 ? 0.0f : 1.0f);
+                        rateDeliver();
+                        atRate->reset();
+
+                        double total = 0.0;
+                        std::size_t count = 0;
+                        for (int block = 0; block < blocks; ++block)
+                        {
+                            rateBuffer.clear();
+                            if (block == 0)
+                            {
+                                rateBuffer.makeCopyOf(click);
+                            }
+                            atRate->processBlock(rateBuffer, rateMidi);
+                            const float* const samples = rateBuffer.getReadPointer(0);
+                            for (int frame = 0; frame < kBlockSize; ++frame)
+                            {
+                                total += static_cast<double>(samples[frame]) * samples[frame];
+                                ++count;
+                            }
+                        }
+
+                        const float rms =
+                            static_cast<float>(std::sqrt(total / static_cast<double>(count)));
+                        const juce::String end =
+                            atRate->getProgramName(program) + (side == 0 ? " A" : " B");
+                        if (rms < quietestAtRate)
+                        {
+                            quietestAtRate = rms;
+                            quietestName = end;
+                        }
+                        if (index < endRms48.size())
+                        {
+                            const float reference = endRms48[index];
+                            const float ratio = rms / juce::jmax(1.0e-9f, reference);
+                            lowest = juce::jmin(lowest, ratio);
+                            highest = juce::jmax(highest, ratio);
+                            const bool control = test.rate == 48000.0;
+                            const bool ok = control ? std::abs(ratio - 1.0f) <= kControlBand
+                                                    : ratio >= kRateBandLow &&
+                                                          ratio <= kRateBandHigh;
+                            if (!ok)
+                            {
+                                ++endsMoved;
+                                movedText << (movedText.isEmpty() ? "" : " ")
+                                          << juce::String(test.rate, 0) << " Hz " << end << "="
+                                          << juce::String(static_cast<double>(rms), 6)
+                                          << " against "
+                                          << juce::String(static_cast<double>(reference), 6)
+                                          << " (" << juce::String(ratio, 2) << "x)";
+                            }
+                        }
+                        else
+                        {
+                            ++endsMoved;
+                            movedText << (movedText.isEmpty() ? "" : " ")
+                                      << juce::String(test.rate, 0) << " Hz " << end
+                                      << " has no 48 kHz reading";
+                        }
+                        if (rms <= 0.0f)
+                        {
+                            ++dead;
+                            rateDead << (rateDead.isEmpty() ? "" : " ") << end;
+                        }
+                        ++index;
+                    }
+                }
+
+                juce::String deadDetail;
+                if (!rateDead.isEmpty())
+                {
+                    deadDetail = " - " + rateDead;
+                }
+                if (test.rate == 48000.0)
+                {
+                    std::printf("sample rate 48000 (control): %d ends, levels %.3fx to %.3fx of"
+                                " the reading above, %d silent%s\n",
+                                static_cast<int>(index), static_cast<double>(lowest),
+                                static_cast<double>(highest), dead, deadDetail.toRawUTF8());
+                }
+                else
+                {
+                    std::printf("sample rate %.0f: %d ends, levels %.2fx to %.2fx of the 48 kHz"
+                                " reading, quietest %s, %d silent%s\n",
+                                test.rate, static_cast<int>(index),
+                                static_cast<double>(lowest), static_cast<double>(highest),
+                                quietestName.toRawUTF8(), dead, deadDetail.toRawUTF8());
+                    if (quietestName != quietestEnd)
+                    {
+                        ++endsMoved;
+                        movedText << (movedText.isEmpty() ? "" : " ")
+                                  << juce::String(test.rate, 0) << " Hz quietest is "
+                                  << quietestName << ", not " << quietestEnd;
+                    }
+                }
+                ++ratesPlayed;
+                atRate->releaseResources();
+            }
+
+            sampleRatesMatch =
+                ratesPlayed == kRateCount && endsMoved == 0;
+            juce::String movedDetail;
+            if (!movedText.isEmpty())
+            {
+                movedDetail = " - " + movedText;
+            }
+            std::printf("sample rates: 48 kHz and %d more played, %d ends outside the band%s\n",
+                        ratesPlayed, endsMoved, movedDetail.toRawUTF8());
+        }
+
+        // The level sweep above cannot say whether a delay line was sized for the rate: with
+        // the plugin prepared at 48 kHz while the host says 96 kHz, the ends read 0.71x to
+        // 0.73x of their 48 kHz level, and prepared at 96 kHz they read 0.45x to 0.70x, so a
+        // band wide enough for one passes the other. Time can say it. One end is set by hand to
+        // a patch with a 120 ms echo, no feedback, no modulation and a fully wet mix, and the
+        // first echo is timed at each rate: 120 ms is 120 ms at any rate, and a delay length in
+        // samples that ignored the rate lands at 60 ms or 240 ms.
+        {
+            constexpr double kProbeDelayMs = 120.0;
+            constexpr double kProbeToleranceMs = 1.0;
+            constexpr double kProbeThreshold = 1.0e-4;  // the first echo is far above this
+            int probeFailed = 0;
+            juce::String probeText;
+            for (const double rate : {48000.0, 44100.0, 96000.0})
+            {
+                juce::String loadError;
+                std::unique_ptr<juce::AudioPluginInstance> probe =
+                    MorphFXChecks::instantiate(formats, bundle, rate, kBlockSize, loadError);
+                if (probe == nullptr)
+                {
+                    ++probeFailed;
+                    probeText << (probeText.isEmpty() ? "" : ", ") << juce::String(rate, 0)
+                              << " Hz: " << loadError;
+                    continue;
+                }
+
+                probe->enableAllBuses();
+                probe->prepareToPlay(rate, kBlockSize);
+                probe->setCurrentProgram(0);
+
+                // The program change is queued for the next block and would land on top of the
+                // writes below, so it is delivered first: Init is loaded, then the patch is
+                // written over it, then delivered in turn.
+                juce::AudioBuffer<float> probeBuffer(click.getNumChannels(), kBlockSize);
+                juce::MidiBuffer probeMidi;
+                probeBuffer.clear();
+                probe->processBlock(probeBuffer, probeMidi);
+
+                // The recipe the mix and tempo checks already use for one wet repeat with no
+                // feedback or modulation, Position at the A end: it writes both ends and the
+                // morph pair's own controls, which is more than a delay probe needs, but it is
+                // the patch those checks have measured, so a failure here is the rate's.
+                prepareWetPatch(*probe);
+                setSideParameter(*probe, 'a', MorphFX::ParameterId::DelayTimeAMs,
+                                 static_cast<float>(kProbeDelayMs));
+
+                probeBuffer.clear();
+                probe->processBlock(probeBuffer, probeMidi);  // hand the writes over
+                probe->reset();
+
+                const int probeBlocks =
+                    static_cast<int>(std::lround(0.35 * rate / kBlockSize)) + 2;
+                double probePeak = 0.0;
+                int found = -1;
+                for (int block = 0; block < probeBlocks && found < 0; ++block)
+                {
+                    probeBuffer.clear();
+                    if (block == 0)
+                    {
+                        probeBuffer.makeCopyOf(click);
+                    }
+                    probe->processBlock(probeBuffer, probeMidi);
+                    for (int frame = 0; frame < kBlockSize; ++frame)
+                    {
+                        const double sample = probeBuffer.getSample(0, frame);
+                        probePeak = juce::jmax(probePeak, std::abs(sample));
+                        if (found < 0 && std::abs(sample) > kProbeThreshold)
+                        {
+                            found = block * kBlockSize + frame;
+                        }
+                    }
+                }
+
+                const double timeMs = found < 0 ? -1.0 : 1000.0 * found / rate;
+                const bool heard =
+                    found >= 0 && std::abs(timeMs - kProbeDelayMs) <= kProbeToleranceMs;
+                if (!heard)
+                {
+                    ++probeFailed;
+                    probeText << (probeText.isEmpty() ? "" : ", ") << juce::String(rate, 0)
+                              << " Hz: "
+                              << (found < 0 ? juce::String("no echo")
+                                            : juce::String(timeMs, 2) + " ms");
+                }
+                const auto textOf = [&probe](const char* name) {
+                    auto* const parameter = MorphFXChecks::findParameter(*probe, name, name);
+                    return parameter != nullptr
+                               ? parameter->getText(parameter->getValue(), 32)
+                               : juce::String("?");
+                };
+                std::printf("delay time %.0f Hz: %.2f ms%s - delay %s, echo %s, mix %s,"
+                            " position %s, peak %.6f\n",
+                            rate, timeMs, heard ? "" : " MISMATCH",
+                            textOf("A: Delay A").toRawUTF8(),
+                            textOf("A: Echo FX").toRawUTF8(), textOf("A: Mix").toRawUTF8(),
+                            textOf("Morph Position").toRawUTF8(), probePeak);
+                probe->releaseResources();
+            }
+
+            sampleRatesMatch = sampleRatesMatch && probeFailed == 0;
+            juce::String probeDetail;
+            if (!probeText.isEmpty())
+            {
+                probeDetail = " - " + probeText;
+            }
+            std::printf("delay time: %.0f ms at 48, 44.1 and 96 kHz, %d wrong%s\n",
+                        kProbeDelayMs, probeFailed, probeDetail.toRawUTF8());
         }
 
         plugin->setCurrentProgram(0);
@@ -3979,7 +4284,8 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
-                " ends=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s desttext=%s"
+                " ends=%s rates=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s"
+                " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s"
                 " trim=%s mutes=%s\n",
@@ -3994,6 +4300,7 @@ int main(int argc, char** argv)
                 programGlides ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED",
                 programEndsAudible ? "ok" : "FAILED",
+                sampleRatesMatch ? "ok" : "FAILED",
                 programRowsDistinct ? "ok" : "FAILED",
                 nameLayerPinned ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 programIndexSurvives ? "ok" : "FAILED",
@@ -4010,6 +4317,7 @@ int main(int argc, char** argv)
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
             programGlides && programEnvelopeWorks && programEndsAudible &&
+            sampleRatesMatch &&
             programRowsDistinct &&
             nameLayerPinned && recallsState &&
             programIndexSurvives &&
