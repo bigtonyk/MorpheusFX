@@ -402,8 +402,12 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
 
     rebuildProgramList();
     m_programChoice.setComponentID("programChoice");
+    // What a screen reader says (K7): the label's word as the title, and the program the list
+    // is on as the description. This list is built by hand, so it takes the words here.
+    m_programChoice.setTitle("Program");
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
+    m_programChoice.setDescription(describeChoice(m_programChoice));
     m_programChoice.onChange = [this] {
         const int index = m_programChoice.getSelectedItemIndex();
         if (index >= 0 && index != m_processor.getCurrentProgram())
@@ -411,6 +415,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
             m_shownProgram = index;
             m_processor.setCurrentProgram(index);
         }
+        m_programChoice.setDescription(describeChoice(m_programChoice));
     };
     addAndMakeVisible(m_programChoice);
 
@@ -524,9 +529,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // program that is no longer loaded.
     startTimerHz(10);
 
-    // Every button the surface built is named once it exists (K7), from the words it already
+    // Every control the surface built is named once it exists (K7), from the words it already
     // draws and the tooltip it already carries.
-    nameButtons();
+    nameControls();
 
     // Eighteen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
@@ -855,6 +860,7 @@ void PluginEditor::rebuildProgramList()
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
     m_shownProgram = m_processor.getCurrentProgram();
+    m_programChoice.setDescription(describeChoice(m_programChoice));
 }
 
 void PluginEditor::timerCallback()
@@ -893,6 +899,20 @@ void PluginEditor::timerCallback()
             choice.store.setEnabled(slot >= 0);
         }
     }
+
+    // The three lists built by hand are named from the values polled above, so a host's change
+    // reaches a screen reader too (K7). A comparison keeps an unchanged list from sending an
+    // accessibility event ten times a second.
+    const auto nameList = [](juce::ComboBox& box) {
+        const juce::String words = describeChoice(box);
+        if (box.getDescription() != words)
+        {
+            box.setDescription(words);
+        }
+    };
+    nameList(m_programChoice);
+    nameList(m_registerChoices[0].box);
+    nameList(m_registerChoices[1].box);
 
     refreshPanelHeadings();
 
@@ -1012,7 +1032,7 @@ juce::String PluginEditor::describeChoice(const juce::ComboBox& box)
     return "One of " + juce::String(box.getNumItems()) + " choices, now " + item;
 }
 
-void PluginEditor::nameButtons()
+void PluginEditor::nameControls()
 {
     const std::function<void(juce::Component&)> visit = [&](juce::Component& parent) {
         for (juce::Component* const child : parent.getChildren())
@@ -1034,6 +1054,16 @@ void PluginEditor::nameButtons()
                 if (button->getDescription().isEmpty() && button->getTooltip().isNotEmpty())
                 {
                     button->setDescription(button->getTooltip());
+                }
+            }
+            else if (auto* const list = dynamic_cast<juce::ComboBox*>(child))
+            {
+                // A list built by hand - the program list and the two register boxes - carries
+                // its title already and gets its item here, which is the words a screen reader
+                // would otherwise read as nothing (K7).
+                if (list->getDescription().isEmpty())
+                {
+                    list->setDescription(describeChoice(*list));
                 }
             }
             visit(*child);

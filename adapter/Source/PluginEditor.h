@@ -334,9 +334,10 @@ private:
     ///        the set it belongs to. The title is the panel's label, which names the end.
     static juce::String describeChoice(const juce::ComboBox& box);
 
-    /// @brief Give every button that has no title one, from the text it draws or the tooltip
-    ///        the surface already wrote for a hand (K7). Called once, after the build.
-    void nameButtons();
+    /// @brief Give every control that has no name one, from the words it already shows: a
+    ///        button its text or tooltip, and a list its item (K7). Called once, after the
+    ///        build, so a list built by hand is named with the ones a page builds.
+    void nameControls();
 
     /// @brief Build a chooser over a stepped parameter: one item per value, in enum order,
     ///        named by `itemName` and bound to the numeric parameter through the state tree.

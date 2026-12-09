@@ -1485,6 +1485,27 @@ int main()
                   "the destination's description follows the item");
         }
 
+        // A list built by hand too: the program list is not made by the page code that names
+        // the others, so it is the one that proves the pass reaches the rest (K7).
+        auto* const programs = dynamic_cast<juce::ComboBox*>(findByID(editor, "programChoice"));
+        std::printf("program list: %s | %s\n", nameOf(programs).toRawUTF8(),
+                    descriptionOf(programs).toRawUTF8());
+        check(programs != nullptr && nameOf(programs) == "Program",
+              "the program list's title is the word its label draws");
+        check(programs != nullptr &&
+                  descriptionOf(programs) ==
+                      "One of " + juce::String(programs->getNumItems()) + " choices, now " +
+                          programs->getText(),
+              "the program list names the program it is on");
+        if (programs != nullptr)
+        {
+            programs->setSelectedItemIndex(1, juce::sendNotificationSync);
+            std::printf("program list moved: %s | %s\n", programs->getText().toRawUTF8(),
+                        descriptionOf(programs).toRawUTF8());
+            check(descriptionOf(programs).endsWith(programs->getText()),
+                  "the program list's description follows the program");
+        }
+
         // The description carries the value and the range, and follows the value when it moves.
         const juce::String delayWords = descriptionOf(delay);
         std::printf("delay description: %s\n", delayWords.toRawUTF8());

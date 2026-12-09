@@ -31,7 +31,7 @@ reading focus back from the window.
 | K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
-| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button and a chooser, the chooser's description naming its item and following a pick, and the A delay's description carrying its value and range and following the value | M | done |
+| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button and two choosers, both chooser descriptions naming their item and following a pick, and the A delay's description carrying its value and range and following the value | M | done |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
 | K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
 
@@ -138,6 +138,10 @@ Three things, each one a check that failed first:
   one step earlier, so the title and the description are the ones a screen reader would read.
 - **`getTextFromValue()` is not const.** The description is built from the slider's own text, so
   the helper takes the slider by reference rather than by const reference.
+- **The pass runs after the surface is built, not inside it.** The program list and the two
+  register boxes are made by hand, outside the page code that names the others, so a pass that
+  ran as each page was built missed them. It now runs once at the end, over every control, and
+  the lists it names there are kept in step by the poll that already reads their values.
 - **An item reaches a chooser by two paths.** A hand picks it through the list's own change,
   and a host writes it through the parameter attachment. The description is refreshed on both,
   because either path can move the item.
