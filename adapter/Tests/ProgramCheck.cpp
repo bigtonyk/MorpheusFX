@@ -1504,6 +1504,16 @@ int main()
                         descriptionOf(programs).toRawUTF8());
             check(descriptionOf(programs).endsWith(programs->getText()),
                   "the program list's description follows the program");
+
+            // A host's program change does not touch the list. The poll moves the list, and it
+            // must say the new words too, or a reader behind the window hears the program
+            // before last (K7).
+            processor.setCurrentProgram(0);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            std::printf("program list after a host change: %s | %s\n",
+                        programs->getText().toRawUTF8(), descriptionOf(programs).toRawUTF8());
+            check(programs->getText() == "Init" && descriptionOf(programs).endsWith("Init"),
+                  "a host's program change reaches the description");
         }
 
         // The description carries the value and the range, and follows the value when it moves.

@@ -141,7 +141,11 @@ Three things, each one a check that failed first:
 - **The pass runs after the surface is built, not inside it.** The program list and the two
   register boxes are made by hand, outside the page code that names the others, so a pass that
   ran as each page was built missed them. It now runs once at the end, over every control, and
-  the lists it names there are kept in step by the poll that already reads their values.
+  the lists it names there are kept in step where their values move.
+- **One helper writes a list's words, and only where the value moves.** The first cut built the
+  words ten times a second to catch a change. Now each place that moves a list's item writes
+  them, through one helper that skips a write that would repeat, so no timer carries a name and
+  no two paths can say different words.
 - **An item reaches a chooser by two paths.** A hand picks it through the list's own change,
   and a host writes it through the parameter attachment. The description is refreshed on both,
   because either path can move the item.

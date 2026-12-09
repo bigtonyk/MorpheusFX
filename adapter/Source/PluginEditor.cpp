@@ -407,7 +407,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_programChoice.setTitle("Program");
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
-    m_programChoice.setDescription(describeChoice(m_programChoice));
+    nameList(m_programChoice);
     m_programChoice.onChange = [this] {
         const int index = m_programChoice.getSelectedItemIndex();
         if (index >= 0 && index != m_processor.getCurrentProgram())
@@ -415,7 +415,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
             m_shownProgram = index;
             m_processor.setCurrentProgram(index);
         }
-        m_programChoice.setDescription(describeChoice(m_programChoice));
+        nameList(m_programChoice);
     };
     addAndMakeVisible(m_programChoice);
 
@@ -860,7 +860,7 @@ void PluginEditor::rebuildProgramList()
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
     m_shownProgram = m_processor.getCurrentProgram();
-    m_programChoice.setDescription(describeChoice(m_programChoice));
+    nameList(m_programChoice);
 }
 
 void PluginEditor::timerCallback()
@@ -881,6 +881,7 @@ void PluginEditor::timerCallback()
     {
         m_shownProgram = program;
         m_programChoice.setSelectedItemIndex(program, juce::dontSendNotification);
+        nameList(m_programChoice);
     }
 
     refreshEditButtons();
@@ -897,22 +898,11 @@ void PluginEditor::timerCallback()
             choice.shown = slot;
             choice.box.setSelectedItemIndex(slot, juce::dontSendNotification);
             choice.store.setEnabled(slot >= 0);
+            // The poll is the only path a host's change to a register takes, so the words are
+            // said here as well as where a hand picks one (K7).
+            nameList(choice.box);
         }
     }
-
-    // The three lists built by hand are named from the values polled above, so a host's change
-    // reaches a screen reader too (K7). A comparison keeps an unchanged list from sending an
-    // accessibility event ten times a second.
-    const auto nameList = [](juce::ComboBox& box) {
-        const juce::String words = describeChoice(box);
-        if (box.getDescription() != words)
-        {
-            box.setDescription(words);
-        }
-    };
-    nameList(m_programChoice);
-    nameList(m_registerChoices[0].box);
-    nameList(m_registerChoices[1].box);
 
     refreshPanelHeadings();
 
@@ -1032,6 +1022,15 @@ juce::String PluginEditor::describeChoice(const juce::ComboBox& box)
     return "One of " + juce::String(box.getNumItems()) + " choices, now " + item;
 }
 
+void PluginEditor::nameList(juce::ComboBox& box)
+{
+    const juce::String words = describeChoice(box);
+    if (box.getDescription() != words)
+    {
+        box.setDescription(words);
+    }
+}
+
 void PluginEditor::nameControls()
 {
     const std::function<void(juce::Component&)> visit = [&](juce::Component& parent) {
@@ -1063,7 +1062,7 @@ void PluginEditor::nameControls()
                 // would otherwise read as nothing (K7).
                 if (list->getDescription().isEmpty())
                 {
-                    list->setDescription(describeChoice(*list));
+                    nameList(*list);
                 }
             }
             visit(*child);
@@ -1095,7 +1094,7 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
     // the set it belongs to as the description. The description is refreshed from the two paths
     // an item can arrive by, a hand and a host, so it never names the item before last.
     choice.box.setTitle(text);
-    choice.box.setDescription(describeChoice(choice.box));
+    nameList(choice.box);
     addAndMakeVisible(choice.box);
 
     if (auto* parameter = m_processor.getValueTreeState().getParameter(parameterId))
@@ -1108,14 +1107,14 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
             *parameter,             [&box = choice.box](float value) {
                 box.setSelectedItemIndex(static_cast<int>(std::lround(value)),
                                          juce::dontSendNotification);
-                box.setDescription(describeChoice(box));
+                nameList(box);
             });
         choice.attachment->sendInitialUpdate();
         choice.box.onChange = [this, &box = choice.box, parameter] {
             m_processor.beginUndoEdit();
             parameter->setValueNotifyingHost(
                 parameter->convertTo0to1(static_cast<float>(box.getSelectedItemIndex())));
-            box.setDescription(describeChoice(box));
+            nameList(box);
         };
     }
 }
@@ -1225,6 +1224,7 @@ void PluginEditor::prepareRegisterChoice(std::size_t side)
         picked.shown = slot;
         m_processor.selectRegister(side == 0 ? 'a' : 'b', slot);
         picked.store.setEnabled(true);
+        nameList(picked.box);
     };
 
     choice.store.setComponentID(isA ? "storeA" : "storeB");
@@ -1265,6 +1265,8 @@ void PluginEditor::refreshRegisterItems(std::size_t side)
                     slot + 1);
     }
     box.setSelectedItemIndex(selected, juce::dontSendNotification);
+    // The summaries are part of the words a reader hears, so a rebuilt list says them now (K7).
+    nameList(box);
 }
 
 void PluginEditor::placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row)

@@ -334,6 +334,11 @@ private:
     ///        the set it belongs to. The title is the panel's label, which names the end.
     static juce::String describeChoice(const juce::ComboBox& box);
 
+    /// @brief Keep a list's description on the item it is on (K7), and write it only when the
+    ///        words changed, so an unchanged list sends no accessibility event. One helper, so
+    ///        the words cannot differ from one path to the next.
+    static void nameList(juce::ComboBox& box);
+
     /// @brief Give every control that has no name one, from the words it already shows: a
     ///        button its text or tooltip, and a list its item (K7). Called once, after the
     ///        build, so a list built by hand is named with the ones a page builds.
