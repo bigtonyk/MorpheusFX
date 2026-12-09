@@ -242,6 +242,10 @@ bool readGoldenPrograms(const juce::File& file, std::vector<GoldenEnd>& ends,
 
 int main()
 {
+    // Unbuffered, as the host check is: a check that crashes must still leave the lines before
+    // it in the log, and the keyboard block's first version crashed with an empty file.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
     juce::ScopedJuceInitialiser_GUI gui;
 
     int failures = 0;
@@ -893,6 +897,475 @@ int main()
                   "the delay control shows Init's value again");
         }
     }
+
+    // Keyboard access (K1 to K3, docs/Keyboard-Access.md). The window has to be usable with no
+    // mouse: a stop in reading order, a ring that shows which one, and keys that move a value.
+    //
+    // A lambda, not a block: main's frame already sits near the 1 MB stack, and a scope adds
+    // nothing to the frame it lives in. The first version of this check was a block and the
+    // program died with a stack overflow before printing a line. The editor is on the heap for
+    // the reason the lane check gives: one is 166 KB.
+    const auto keyboardChecks = [&processor, &check]() {
+        const auto owned = std::make_unique<PluginEditor>(processor);
+        PluginEditor& editor = *owned;
+
+        // The order is measured, not named: six stops, each printed with the corner it sits at,
+        // and every step has to move right on its row or down to the next one.
+        const juce::String first = editor.focusedControlId();
+        juce::String order;
+        juce::Point<int> previous{-1, -1};
+        bool readingOrder = true;
+        for (int step = 0; step < 6; ++step)
+        {
+            if (step > 0 && !editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)))
+            {
+                readingOrder = false;
+                break;
+            }
+            juce::Component* const stop = editor.findChildWithID(editor.focusedControlId());
+            if (stop == nullptr)
+            {
+                readingOrder = false;
+                break;
+            }
+            const juce::Rectangle<int> area = editor.getLocalArea(stop, stop->getLocalBounds());
+            const juce::Point<int> here{area.getX(), area.getY()};
+            order << (order.isEmpty() ? "" : ", ") << editor.focusedControlId() << " @"
+                  << here.x << "," << here.y;
+            readingOrder = readingOrder &&
+                           (here.y > previous.y ||
+                            (here.y == previous.y && here.x >= previous.x));
+            previous = here;
+        }
+        std::printf("focus order: %s\n", order.toRawUTF8());
+        check(readingOrder, "six stops follow reading order");
+        check(previous.y < 80, "the walk starts in the window's top rows");
+
+        // The backward step from where the walk ended lands on the stop before it.
+        const juce::String sixth = editor.focusedControlId();
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)) &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey,
+                                                   juce::ModifierKeys::shiftModifier, 0)) &&
+                  editor.focusedControlId() == sixth,
+              "Shift-Tab returns from a stop to the one before it");
+
+        check(editor.focusControlWithId(first),
+              "the keyboard can be put back on the first stop");
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey,
+                                                juce::ModifierKeys::shiftModifier, 0)) &&
+                  editor.focusedControlId() != first,
+              "Shift-Tab at the first stop wraps to the last");
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)) &&
+                  editor.focusedControlId() == first,
+              "Tab at the last stop wraps to the first");
+
+        auto* const delay = dynamic_cast<juce::Slider*>(editor.findChildWithID(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a')));
+        check(delay != nullptr, "the editor has the A delay control");
+        check(editor.focusControlWithId("a0"), "the keyboard can be put on a named control");
+
+        if (delay != nullptr)
+        {
+            // The ring, read from a picture: the focus colour only inside the focused control.
+            const auto ringPixels = [&editor](juce::Rectangle<int> area) {
+                // The same offscreen paint the page check uses, rather than
+                // createComponentSnapshot(): that call builds its own graphics context, and
+                // this console process has no desktop.
+                juce::Image image(juce::Image::ARGB, editor.getWidth(), editor.getHeight(),
+                                  true, juce::SoftwareImageType());
+                juce::Graphics g(image);
+                editor.paintEntireComponent(g, true);
+                int count = 0;
+                for (int y = area.getY(); y < area.getBottom(); ++y)
+                {
+                    for (int x = area.getX(); x < area.getRight(); ++x)
+                    {
+                        if (!image.getBounds().contains(x, y))
+                        {
+                            continue;
+                        }
+                        const juce::Colour colour = image.getPixelAt(x, y);
+                        if (colour.getRed() > 200 && colour.getGreen() > 150 &&
+                            colour.getBlue() < 120)
+                        {
+                            ++count;
+                        }
+                    }
+                }
+                return count;
+            };
+            const juce::Rectangle<int> delayArea =
+                editor.getLocalArea(delay, delay->getLocalBounds()).expanded(3);
+            const int withRing = ringPixels(delayArea);
+            editor.focusControlWithId("effectOn");
+            const int withoutRing = ringPixels(delayArea);
+            std::printf("focus ring: %d pixels on the focused control, %d after moving on\n",
+                        withRing, withoutRing);
+            check(withRing > 100 && withoutRing == 0,
+                  "the ring is drawn on the focused control and nowhere else");
+
+            // The keys a hand would use on a rotary. The arrows are the slider's own step, so
+            // they are sent to it; the keys it refuses reach the editor, as a host delivers
+            // them through the parent chain.
+            editor.focusControlWithId("a0");
+            const double start = delay->getValue();
+            const bool plain = delay->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+            const double afterPlain = delay->getValue();
+            const bool coarse = editor.keyPressed(juce::KeyPress(
+                juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier, 0));
+            const double afterCoarse = delay->getValue();
+            check(plain && afterPlain > start, "an arrow steps the focused rotary up");
+            check(coarse && (afterCoarse - afterPlain) >= 9.0 * (afterPlain - start),
+                  "Shift and an arrow take ten steps");
+
+            const bool home = editor.keyPressed(juce::KeyPress(juce::KeyPress::homeKey));
+            const bool atMinimum =
+                sameValue(static_cast<float>(delay->getValue()),
+                          static_cast<float>(delay->getMinimum()));
+            const bool end = editor.keyPressed(juce::KeyPress(juce::KeyPress::endKey));
+            const bool atMaximum =
+                sameValue(static_cast<float>(delay->getValue()),
+                          static_cast<float>(delay->getMaximum()));
+            check(home && atMinimum, "Home puts the rotary at its minimum");
+            check(end && atMaximum, "End puts the rotary at its maximum");
+
+            const bool page = editor.keyPressed(juce::KeyPress(juce::KeyPress::pageDownKey));
+            const double tenth = delay->getRange().getLength() / 10.0;
+            std::printf("page down: %.2f ms below the top (a tenth is %.2f)\n",
+                        delay->getMaximum() - delay->getValue(), tenth);
+            check(page && std::abs(delay->getMaximum() - delay->getValue() - tenth) < 0.5,
+                  "Page Down takes a tenth of the range");
+
+            // The editor's own keys do not touch a control that carries a host's modifiers.
+            const double before = delay->getValue();
+            check(!editor.keyPressed(juce::KeyPress(juce::KeyPress::upKey,
+                                                    juce::ModifierKeys::ctrlModifier, 0)) &&
+                      sameValue(static_cast<float>(delay->getValue()),
+                                static_cast<float>(before)),
+                  "a host's Ctrl and an arrow is left alone");
+        }
+
+        // K4: Alt and a digit show one page and put the keyboard on its first control. The
+        // three pages are checked first and the Classic panels last, from another page, so the
+        // classic key is a real move rather than a key on the page already up.
+        const auto pressPageKey = [&editor](char digit) {
+            return editor.keyPressed(juce::KeyPress(static_cast<int>(digit),
+                                                    juce::ModifierKeys::altModifier, 0));
+        };
+        // JUCE's findChildWithID() reads one level of children only, and a page's controls are
+        // its own children, so the check walks the tree itself.
+        std::function<juce::Component*(juce::Component&, const juce::String&)> findByID;
+        findByID = [&findByID](juce::Component& node, const juce::String& id)
+            -> juce::Component* {
+            if (node.getComponentID() == id)
+            {
+                return &node;
+            }
+            for (juce::Component* const child : node.getChildren())
+            {
+                if (child != nullptr)
+                {
+                    if (juce::Component* const found = findByID(*child, id))
+                    {
+                        return found;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        const auto areaShown = [&editor, &findByID](const char* id) {
+            const juce::Component* const area = findByID(editor, id);
+            return area != nullptr && area->isVisible();
+        };
+        // The panels and the three pages share one area, so a stop inside it is on the surface
+        // showing: the page's own component holds its controls, and the panels are laid out in
+        // the same rectangle.
+        // Up to the editor, not past it: this console run has no window, so the editor's own
+        // visible flag is false and its children would all read as hidden.
+        const auto shown = [&editor](const juce::Component* c) {
+            for (; c != nullptr && c != &editor; c = c->getParentComponent())
+            {
+                if (!c->isVisible())
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto insideArea = [&editor, &findByID, &shown](const char* id) {
+            const juce::Component* const area = findByID(editor, id);
+            juce::Component* const stop = findByID(editor, editor.focusedControlId());
+            if (area == nullptr || stop == nullptr || !shown(stop))
+            {
+                return false;
+            }
+            const juce::Rectangle<int> outer =
+                editor.getLocalArea(area, area->getLocalBounds());
+            return outer.contains(editor.getLocalArea(stop, stop->getLocalBounds()));
+        };
+
+        juce::String pageLands;
+        const auto pageReport = [&](char digit, const char* areaId, bool wantShown) {
+            const bool pressed = pressPageKey(digit);
+            const bool shownNow = areaShown(areaId);
+            const bool inside = insideArea(areaId);
+            pageLands << (pageLands.isEmpty() ? "" : ", ") << digit << " -> "
+                      << editor.focusedControlId() << (inside ? "" : " (outside)");
+            return pressed && shownNow == wantShown && inside;
+        };
+
+        const bool routingKey = pageReport('2', "matrixPageArea", true);
+        const bool modernKey = pageReport('3', "modernPageArea", true);
+        const bool sequencerKey = pageReport('4', "sequencerPageArea", true);
+        const bool classicKey = pageReport('1', "matrixPageArea", false);
+        std::printf("page keys: %s\n", pageLands.toRawUTF8());
+        check(routingKey, "Alt and 2 show the routing page and land inside it");
+        check(modernKey, "Alt and 3 show the Modern page and land inside it");
+        check(sequencerKey, "Alt and 4 show the sequencer page and land inside it");
+        check(classicKey, "Alt and 1 show the Classic panels and land inside them");
+
+        // The digit carries a host's modifier in this check: the page stays and the keyboard
+        // does not move, because a host that keeps the key is not to be fought (K8).
+        const juce::String beforeCtrl = editor.focusedControlId();
+        check(!editor.keyPressed(juce::KeyPress('3', juce::ModifierKeys::ctrlModifier, 0)) &&
+                  editor.focusedControlId() == beforeCtrl &&
+                  !areaShown("modernPageArea"),
+              "a host's Ctrl with a digit is left alone");
+
+        // Tab after a page change (K1 and K4): the list of stops is rebuilt on every step, so
+        // the walk follows the page showing. Each page is walked with Tab alone, from the first
+        // control its key lands on, and the walk must visit every control the page holds: the
+        // panels and the pages share one area, so the area tells which stops belong to it.
+        const auto focusableInside = [&](const char* areaId) {
+            const juce::Component* const area = findByID(editor, areaId);
+            if (area == nullptr)
+            {
+                return 0;
+            }
+            const juce::Rectangle<int> outer =
+                editor.getLocalArea(area, area->getLocalBounds());
+            int count = 0;
+            std::function<void(juce::Component&)> walk;
+            walk = [&walk, &count, &editor, &outer, &shown](juce::Component& node) {
+                for (juce::Component* const child : node.getChildren())
+                {
+                    if (child == nullptr || !child->isVisible() || !child->isEnabled())
+                    {
+                        continue;
+                    }
+                    if (child->getWantsKeyboardFocus() && shown(child) &&
+                        outer.contains(editor.getLocalArea(child, child->getLocalBounds())))
+                    {
+                        ++count;
+                    }
+                    walk(*child);
+                }
+            };
+            walk(editor);
+            return count;
+        };
+        const auto tabWalk = [&editor, &insideArea](const char* areaId) {
+            int visited = 0;
+            while (insideArea(areaId) && visited < 200)
+            {
+                ++visited;
+                if (!editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)))
+                {
+                    break;
+                }
+            }
+            return visited;
+        };
+        const auto walkPage = [&](char digit, const char* name) {
+            pressPageKey(digit);
+            const int expected = focusableInside("matrixPageArea");
+            const int visited = tabWalk("matrixPageArea");
+            std::printf("tab walk on %s: %d of %d controls\n", name, visited, expected);
+            return expected > 0 && visited == expected;
+        };
+        check(walkPage('1', "Classic"), "Tab reaches every control on the Classic panels");
+        check(walkPage('2', "routing"), "Tab reaches every control on the routing page");
+        check(walkPage('3', "Modern"), "Tab reaches every control on the Modern page");
+        check(walkPage('4', "sequencer"), "Tab reaches every control on the sequencer page");
+
+        // A hidden page holds no stops: with the panels up, every control on the Modern page is
+        // refused, which is the same list the Tab walk reads.
+        pressPageKey('1');
+        int hiddenReachable = 0;
+        if (juce::Component* const modernArea = findByID(editor, "modernPageArea"))
+        {
+            std::function<void(juce::Component&)> walk;
+            walk = [&walk, &hiddenReachable, &editor](juce::Component& node) {
+                for (juce::Component* const child : node.getChildren())
+                {
+                    if (child == nullptr || !child->isVisible() ||
+                        !child->getWantsKeyboardFocus())
+                    {
+                        continue;
+                    }
+                    if (editor.focusControlWithId(child->getComponentID()))
+                    {
+                        ++hiddenReachable;
+                    }
+                    walk(*child);
+                }
+            };
+            walk(*modernArea);
+        }
+        std::printf("hidden Modern controls the keyboard can reach: %d\n", hiddenReachable);
+        check(hiddenReachable == 0, "a hidden page's controls are not stops");
+
+        // One full cycle of Tab: every stop it lands on is on a surface showing, and the walk
+        // comes back to where it started.
+        pressPageKey('3');
+        const juce::String cycleStart = editor.focusedControlId();
+        int cycle = 0;
+        bool everyStopShown = true;
+        do
+        {
+            const juce::Component* const stop = findByID(editor, editor.focusedControlId());
+            everyStopShown = everyStopShown && stop != nullptr && shown(stop);
+            ++cycle;
+        } while (editor.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)) &&
+                 editor.focusedControlId() != cycleStart && cycle < 400);
+        std::printf("tab cycle: %d stops, all on a shown surface=%d\n", cycle,
+                    everyStopShown ? 1 : 0);
+        check(everyStopShown && editor.focusedControlId() == cycleStart,
+              "a full cycle of Tab lands on no hidden control");
+
+        // A press moves the keyboard's stop (K1), through the listener that hears every press
+        // in the window. A mouse event needs a window, so the check builds one and calls the
+        // listener by hand: the same call JUCE makes for a press on this control.
+        pressPageKey('1');
+        auto* const pressedDelay = dynamic_cast<juce::Slider*>(findByID(
+            editor,
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a')));
+        const auto pressOn = [&editor](juce::Component* target) {
+            if (target == nullptr)
+            {
+                return false;
+            }
+            const juce::Point<float> where = target->getLocalBounds().toFloat().getCentre();
+            const juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(),
+                                         where, juce::ModifierKeys::leftButtonModifier, 1.0f,
+                                         0.0f, 0.0f, 0.0f, 0.0f, target, target,
+                                         juce::Time::getCurrentTime(), where,
+                                         juce::Time::getCurrentTime(), 1, false);
+            editor.pressListenerForCheck().mouseDown(event);
+            return true;
+        };
+
+        editor.focusControlWithId("effectOn");
+        check(pressedDelay != nullptr && pressOn(pressedDelay) &&
+                  editor.focusedControlId() == pressedDelay->getComponentID(),
+              "a press moves the keyboard's stop to the pressed control");
+
+        // The label is a sibling of the control it names, so the press cannot climb to it. It
+        // has to be led there by name, which is the case this check holds in place.
+        juce::Component* const delayLabel =
+            pressedDelay != nullptr
+                ? findByID(editor, pressedDelay->getComponentID() + "Label")
+                : nullptr;
+        editor.focusControlWithId("effectOn");
+        check(delayLabel != nullptr && delayLabel->getParentComponent() != pressedDelay &&
+                  pressOn(delayLabel) &&
+                  editor.focusedControlId() == pressedDelay->getComponentID(),
+              "a press on a label moves the stop to its control");
+
+        // A button and a list from the keys (K5). Return and space press the focused button, a
+        // focused list opens with them and walks with the arrows, and the browser's name loads
+        // the document under it. Each press is the call a mouse makes, so the message loop is
+        // pumped between the key and the fact it is meant to cause.
+        const auto pump = [](int ms) {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);
+        };
+        juce::PopupMenu::dismissAllActiveMenus();
+
+        // The page button is the press this block can make without moving the pair: Return
+        // shows the matrix page, space puts the panels back.
+        auto* const matrixPageButton =
+            dynamic_cast<juce::Button*>(findByID(editor, "matrixPage"));
+        check(matrixPageButton != nullptr && editor.focusControlWithId("matrixPage") &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)),
+              "Return is taken by a focused button");
+        pump(50);
+        check(matrixPageButton != nullptr && matrixPageButton->getToggleState(),
+              "Return presses the focused button");
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)),
+              "space is taken by a focused button");
+        pump(50);
+        check(matrixPageButton != nullptr && !matrixPageButton->getToggleState(),
+              "space presses the focused button");
+        check(!editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey,
+                                                juce::ModifierKeys::ctrlModifier, 0)),
+              "a host's Ctrl and Return is left alone");
+        pump(20);
+        check(matrixPageButton != nullptr && !matrixPageButton->getToggleState(),
+              "the key a host owns presses nothing");
+
+        // The program list: an arrow moves the selection, at the list's own step. Return is the
+        // list's too, but it opens the list's menu, and a menu needs a window this process has
+        // none of: the check stays on the keys that pick.
+        auto* const programBox =
+            dynamic_cast<juce::ComboBox*>(findByID(editor, "programChoice"));
+        const int programWas = processor.getCurrentProgram();
+        check(programBox != nullptr && editor.focusControlWithId("programChoice") &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::downKey)),
+              "an arrow is taken by a focused list");
+        pump(50);
+        check(processor.getCurrentProgram() != programWas, "an arrow moves the focused list");
+        check(editor.keyPressed(juce::KeyPress(juce::KeyPress::upKey)),
+              "the other arrow is taken by the list too");
+        pump(50);
+        check(processor.getCurrentProgram() == programWas,
+              "the other arrow walks the list back");
+
+        // The browser's name loads the document under it, from the keys alone, and the arrows
+        // walk the folder to it. The check writes one document of its own into the preset
+        // folder and removes it again: the browser reads the folder a player keeps presets in,
+        // so that folder is the only place this can be measured.
+        const juce::File folder = PluginProcessor::presetFolder();
+        folder.createDirectory();
+        const juce::File document = folder.getChildFile("keyboard-check.mfxp");
+        setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 432.1f);
+        const float savedDelay =
+            parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        juce::String writtenWhy;
+        const bool written = processor.savePresetToFile(document, writtenWhy);
+        setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 111.0f);
+
+        editor.refreshPresetBrowser();
+        auto* const presetName = dynamic_cast<juce::Button*>(findByID(editor, "presetName"));
+        const int inFolder = static_cast<int>(PluginProcessor::listPresetsIn(folder).size());
+        bool onIt = false;
+        for (int step = 0; written && presetName != nullptr && step <= inFolder && !onIt;
+             ++step)
+        {
+            onIt = presetName->getButtonText() == document.getFileNameWithoutExtension();
+            if (!onIt)
+            {
+                editor.focusControlWithId("presetNext");
+                editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                pump(20);
+            }
+        }
+        check(onIt, "the arrows walk the folder to the check's document");
+
+        check(editor.focusControlWithId("presetName") &&
+                  editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)),
+              "Return is taken by the browser's name");
+        pump(50);
+        check(onIt &&
+                  sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            savedDelay),
+              "a preset loads with the keys alone");
+        document.deleteFile();
+        editor.refreshPresetBrowser();
+
+        // The keys moved a shared processor: put the row back before the checks that follow.
+        processor.setCurrentProgram(0);
+    };
+    keyboardChecks();
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is
     // built from one end's configuration, and a configuration's Position is that end's default;

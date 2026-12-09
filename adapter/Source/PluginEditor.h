@@ -32,9 +32,43 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
+    /// @brief Keyboard access (K1 to K3, `docs/Keyboard-Access.md`): Tab and Shift-Tab walk the
+    ///        surface in reading order, and the keys a hand would use step the focused rotary.
+    ///        A plain arrow keeps the rotary's own step and is usually consumed by the slider
+    ///        itself; Shift, Page Up, Page Down, Home and End arrive here.
+    bool keyPressed(const juce::KeyPress& key) override;
+
+    /// The focus ring (K2) is drawn after the children, so no control can cover it.
+    void paintOverChildren(juce::Graphics& g) override;
+
+    /// @return the id of the control the keyboard is on, or an empty string when there is none
+    juce::String focusedControlId() const;
+
+    /// @brief Move the keyboard to the control with this id, as Tab would; false when the
+    ///        surface showing no longer holds it. Public for the same reason the register
+    ///        items are: a console check has to reach a named control without a window.
+    bool focusControlWithId(const juce::String& id);
+
+    /// @brief The listener that moves the keyboard's stop on a press (K1), for a console check:
+    ///        a mouse event goes to a window, and this process has none.
+    juce::MouseListener& pressListenerForCheck() { return m_pressFocus; }
+
     /// Rebuild one end's item texts from the bank, as opening its list does. Public because
     /// the register check has to read the text a user would see without opening a modal list.
     void refreshRegisterItems(std::size_t side);
+
+    /// @brief The preset browser (5.3): the folder's documents with the current name between
+    ///        two arrows. It sits under the program row because the program row has no width
+    ///        left at the window's size, and it is a strip rather than a page: a session's
+    ///        recall is one press, not a dialog.
+    ///
+    ///        A press reads the folder again, so a preset exported since the last press is a
+    ///        row, and a step wraps, so the folder's ends are as reachable as its middle. The
+    ///        name is a button: pressing it loads what it shows, and a one-end document asks
+    ///        which end to write it to, exactly as Import does. Public for the register's
+    ///        reason: the keyboard check puts the strip on a document it wrote without
+    ///        pressing Export, which opens a file chooser a windowless process cannot close.
+    void refreshPresetBrowser(int step = 0);
 
     /// @brief The part of the title row no control occupies, in the editor's coordinates.
     ///
@@ -88,6 +122,47 @@ private:
     /// the host's program parameter.
     void timerCallback() override;
 
+    /// @brief A press moves the keyboard's stop, so the ring follows the hand and the keys that
+    ///        follow the press go to the control that was pressed. Called for every descendant,
+    ///        so a press on a slider's value box reaches its slider, and a press on a label
+    ///        reaches the control the label names.
+    void focusFromPress(juce::Component* pressed);
+
+    /// @brief Catches a press anywhere in the window (K1).
+    ///
+    /// A separate listener rather than the editor itself: a Component already inherits
+    /// MouseListener, so a second base of the same type makes the pointer conversion ambiguous
+    /// - which the first build of this slice proved by failing to compile.
+    class PressFocus final : public juce::MouseListener
+    {
+    public:
+        explicit PressFocus(PluginEditor& editorToUse) : m_editor(editorToUse) {}
+
+        void mouseDown(const juce::MouseEvent& event) override
+        {
+            m_editor.focusFromPress(event.eventComponent);
+        }
+
+    private:
+        PluginEditor& m_editor;
+    };
+
+    /// @brief Rebuild the stops: every visible, enabled descendant that wants keyboard focus,
+    ///        in reading order - the top of the control first, then the left of it. Rebuilt on
+    ///        every step, so a hidden page contributes no stops and the order follows the
+    ///        layout rather than a list kept by hand.
+    void rebuildFocusStops();
+
+    /// Move the keyboard to the next or the previous stop, wrapping at either end.
+    void focusStep(bool forward);
+
+    /// @return whether every ancestor up to the editor is visible, which `isVisible()` alone
+    ///         does not answer for a control on a page that is not showing
+    bool isOnShownSurface(const juce::Component* control) const;
+
+    /// Put the ring on this control, or on none, and give it the keys.
+    void setFocusedControl(juce::Component* control);
+
     /// Rebuild the box from the processor's list: saving a program and restoring a state
     /// both change how many rows there are.
     void rebuildProgramList();
@@ -104,17 +179,6 @@ private:
     void importPresetFile(const juce::File& file);
     /// @brief Apply a document, reporting a refusal with the validator's own message.
     void applyPresetText(const juce::String& text, char into);
-
-    /// @brief The preset browser (5.3): the folder's documents with the current name between
-    ///        two arrows. It sits under the program row because the program row has no width
-    ///        left at the window's size, and it is a strip rather than a page: a session's
-    ///        recall is one press, not a dialog.
-    ///
-    ///        A press reads the folder again, so a preset exported since the last press is a
-    ///        row, and a step wraps, so the folder's ends are as reachable as its middle. The
-    ///        name is a button: pressing it loads what it shows, and a one-end document asks
-    ///        which end to write it to, exactly as Import does.
-    void refreshPresetBrowser(int step = 0);
 
     /// @brief Load the preset the browser shows.
     void openBrowsedPreset();
@@ -361,6 +425,14 @@ private:
     ///        selector's states in step.
     void showPage(Page page);
 
+    /// @brief Show a page from the keyboard (K4) and put the stop on the first control the page
+    ///        holds, so one press is both the page and the place to work in it.
+    void showPageFromKey(Page page);
+
+    /// @return whether this control is on `page`: one of the Classic controls, or inside the
+    ///         page's own component
+    bool isOnPage(Page page, const juce::Component* control) const;
+
     /// @brief The output peak meter: a bar per channel, the loudest as a dBFS figure, and a
     ///        clip lamp that holds after a sample reaches full scale.
     ///
@@ -538,6 +610,13 @@ private:
 
     juce::Rectangle<int> m_panelA;
     juce::Rectangle<int> m_panelB;
+
+    /// The keyboard's stops on the surface showing, in reading order, and the one it is on.
+    /// The pointer rather than the component's own focus state: a console check builds the
+    /// editor with no window, and a window's focus cannot be read back there.
+    std::vector<juce::Component*> m_focusStops;
+    juce::Component* m_focusedControl{};
+    PressFocus m_pressFocus{*this};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginEditor)
 };
