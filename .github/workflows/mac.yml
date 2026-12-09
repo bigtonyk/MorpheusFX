@@ -1,0 +1,121 @@
+name: mac
+
+# A Mac build of the same tree. The Windows jobs own the tag: this one builds a universal
+# bundle, runs the checks that compare data rather than audio, and packages the download a Mac
+# user installs. On a tag push it attaches that zip to the tag's release, which release.yml
+# creates; it never creates a release itself, so the notes stay the ones that job wrote.
+#
+# A dispatch of a branch packages too, under a local tag named after the project version with
+# -macbuild, and keeps the zip as a workflow artefact. A download under v0.2.0 has to be the
+# commit that tag names, so a branch build is not published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to build
+        required: false
+        default: MacBuild
+      tag:
+        description: Release tag to attach the zip to (empty keeps it an artefact)
+        required: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    # A cold build of the bundles and four checks, a universal one; a hung check would
+    # otherwise wait out the six-hour default.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Decide the tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_TAG=${{ inputs.tag }}" >> "$GITHUB_ENV"
+          fi
+
+      # Xcode, the generator the Windows job's Visual Studio is the counterpart of: it is
+      # multi-config, so the artefacts under MorphFX_artefacts/Release are the paths the
+      # packaging tool already reads.
+      - name: Configure
+        run: >
+          cmake -S adapter -B build/adapter -G Xcode
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build Release
+        run: >
+          cmake --build build/adapter --config Release
+          --target MorphFX_VST3 MorphFX_Standalone MorphFXProgramCheck
+          MorphFXRegisterCheck MorphFXPresetCheck MorphFXVersionCheck
+
+      - name: Check the bundle's version against the project
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
+          check="build/adapter/MorphFXVersionCheck_artefacts/Release/MorphFXVersionCheck"
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            "$check" "$bundle" "$RELEASE_TAG"
+          else
+            "$check" "$bundle"
+          fi
+
+      # Data and documents, compared the same way on both systems. The render pin and the CPU
+      # benchmark stay on Windows: each reads this machine rather than the product.
+      - name: Check the program rows
+        shell: bash
+        run: "build/adapter/MorphFXProgramCheck_artefacts/Release/MorphFXProgramCheck"
+
+      - name: Check the presets
+        shell: bash
+        run: "build/adapter/MorphFXPresetCheck_artefacts/Release/MorphFXPresetCheck"
+
+      - name: Check the register bank
+        shell: bash
+        run: "build/adapter/MorphFXRegisterCheck_artefacts/Release/MorphFXRegisterCheck"
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG:-}"
+          if [ -z "$tag" ]; then
+            version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
+              adapter/CMakeLists.txt)
+            tag="v${version}-macbuild"
+            git config user.name "${{ github.actor }}"
+            git config user.email \
+              "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+            git tag -f "$tag"
+          fi
+          python3 tools/make_release.py --tag "$tag" --platform macos \
+            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-package
+          path: build/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish
+        if: github.event_name == 'push' || inputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            build/dist/*-macos.zip --clobber

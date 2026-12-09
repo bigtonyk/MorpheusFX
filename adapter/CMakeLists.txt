@@ -8,6 +8,14 @@ project(MorphFXAdapter VERSION 0.2.0 LANGUAGES C CXX)
 # FileVersion a host reports cannot drift apart: both CMakeLists move together.
 # v0.2.0 is the first release that carries factory programs instead of the shell.
 
+# macOS: 11.0 is the floor the CI runner and a 2015 Intel Mac share. It is set before any
+# target exists, because the bundles' deployment target is fixed when they are created. A
+# universal binary is the download's shape; CI names the two architectures, so a local build
+# stays native and quick.
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the plug-in runs on")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

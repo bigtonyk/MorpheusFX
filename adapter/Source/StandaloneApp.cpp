@@ -41,7 +41,16 @@ constexpr int kCloseSize = 20;
 class CloseButton final : public juce::Button
 {
 public:
-    CloseButton() : Button ("Close window") { setTooltip ("Close the window (Ctrl+W)"); }
+    // The shortcut is JUCE's command modifier, which is Cmd on a Mac, so the tip names what
+    // the user actually presses.
+    CloseButton() : Button ("Close window")
+    {
+       #if JUCE_MAC
+        setTooltip ("Close the window (Cmd+W)");
+       #else
+        setTooltip ("Close the window (Ctrl+W)");
+       #endif
+    }
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
@@ -228,6 +237,10 @@ private:
     /// named. The default DirectSound capture is "Primary Sound Capture Driver", which stands
     /// for whatever the default recording device is - loopback included - and names nothing a
     /// user can confirm against their hardware.
+    ///
+    /// A Mac has no WASAPI type at all: the lookup finds nothing, and the saved setup, or the
+    /// system default when there is none, is what opens. That is the right device there, so
+    /// this path needs nothing else.
     std::unique_ptr<juce::XmlElement> preferredSetup (const juce::XmlElement* saved)
     {
         auto* wasapi = findWasapiType();
