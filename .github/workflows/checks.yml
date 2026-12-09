@@ -5,11 +5,16 @@ name: checks
 # preset documents, the built VST3 through JUCE's hosting, the render a Stereo end makes
 # against the one taken before the routing mode existed, that same render reached through
 # the standalone application's player, and the version the download reports against the two
-# project() lines that declare it. Each has been red on
-# master with nothing to catch it - the register check for four commits after the sheet
-# repair - because the only workflow runs on a tag. Every push to master and every pull
-# request now builds and runs them, so the commit that breaks one is the commit that
-# reports it.
+# project() lines that declare it. The core's own suite and its CPU benchmark are here too,
+# ahead of the adapter's build: no adapter target compiles src/Tests, so an engine change could
+# otherwise reach a release with its tests unbuilt. The benchmark's figures are printed, not
+# compared - this host's timing moves by tens of percent - so what it holds is that the
+# benchmark builds, runs, and leaves its table in the log of every push.
+#
+# Each of the following has been red on master with nothing to catch it - the register check
+# for four commits after the sheet repair - because the only workflow runs on a tag. Every push
+# to master and every pull request now builds and runs them, so the commit that breaks one is
+# the commit that reports it.
 
 on:
   push:
@@ -34,6 +39,41 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # The core half. The adapter targets below do not compile src/Core's own suite, so until
+      # now a change to the engine could reach a release with its tests and its CPU cost
+      # unmeasured: the adapter checks run the engine, but no test in src/Tests was built, and
+      # MorphFXBenchmark was built by hand only. The suite runs in Debug; the benchmark is built
+      # in Release, because a CPU figure is only worth printing from an optimised build. One
+      # directory holds both configurations.
+      - name: Configure the core
+        run: cmake -S . -B build/core -G "Visual Studio 17 2022" -A x64
+
+      - name: Build the core tests and the benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build/core --config Debug --target DelayTest
+          cmake --build build/core --config Release --target MorphFXBenchmark
+
+      - name: Check the core
+        run: ctest --test-dir build/core -C Debug --output-on-failure
+
+      # The figures are printed, not compared: this host's timing moves by tens of percent
+      # between runs, so a threshold here would fail on noise. What the step guarantees is that
+      # the benchmark still builds and runs, and that the table and the paired comparisons are
+      # in the log of every push - the evidence a reading of "costs what it cost" needs.
+      - name: Measure the core's CPU cost
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=$(ls build/core/src/Tests/Benchmark/*/MorphFXBenchmark.exe \
+                   build/core/src/Tests/Benchmark/MorphFXBenchmark.exe 2>/dev/null | head -1)
+          if [ -z "$exe" ]; then
+            echo "MorphFXBenchmark was not built"
+            exit 1
+          fi
+          "$exe"
 
       - name: Configure
         run: cmake -S adapter -B build/adapter -G "Visual Studio 17 2022" -A x64
