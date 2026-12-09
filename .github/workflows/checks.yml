@@ -67,12 +67,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          exe=$(ls build/core/src/Tests/Benchmark/*/MorphFXBenchmark.exe \
-                   build/core/src/Tests/Benchmark/MorphFXBenchmark.exe 2>/dev/null | head -1)
+          # find, not a fixed path: a multi-config generator puts the executable in a
+          # per-configuration directory and a single-config one does not, and this step should
+          # not depend on which generator the runner's cmake chose.
+          exe=$(find build/core -name MorphFXBenchmark.exe -type f | head -1)
           if [ -z "$exe" ]; then
             echo "MorphFXBenchmark was not built"
             exit 1
           fi
+          echo "running $exe"
           "$exe"
 
       - name: Configure
