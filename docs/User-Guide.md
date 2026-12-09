@@ -510,6 +510,38 @@ its parameters. It reports no latency while the pitch shifter is idle and 50 ms 
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch
   inside the window is the softer version that keeps the delay lines running.
 
+## Keyboard
+
+Every control can be reached and worked without a mouse. Tab steps forward through the
+controls in the order they are drawn, Shift+Tab steps back, and a ring marks the control the
+keys are on.
+
+The window writes the few keys you need first on one line at its foot when it opens. That line
+goes as soon as one of those keys works, so the rest of this section is the part to read.
+
+| Key | What it does |
+| --- | --- |
+| Tab, Shift+Tab | Step to the next or the previous control |
+| Up and Down arrow | Step the focused control by one step |
+| Shift and an arrow | Ten steps at a time |
+| Page Up, Page Down | A tenth of the control's range |
+| Home, End | The lowest or the highest value |
+| A digit or a letter | Type a value into the focused control |
+| Return | Commit the typed value, or press the focused button |
+| Escape | Abandon the typed value |
+| Space | Press the focused button |
+| Arrow on a list | Pick the next or the previous item; Return opens the list |
+| Alt+1, Alt+2, Alt+3, Alt+4 | Classic, Routing, Modern and Seq |
+
+The four pages also have their buttons, so the Alt keys are a shortcut and not the only way. On
+a Mac the same keys are Option+1 to Option+4.
+Everything else - Undo, Swap, B to A, A to B, Capture, the morph buttons and the copies - is a
+button reached by Tab and has no key of its own. A key that carries Ctrl or Command, a
+function key, or Alt with anything other than 1 to 4 is left to the host, so the window never
+takes a key your host uses for its own Undo, its own save or its own menus.
+
+In the standalone, Ctrl+, opens the audio settings and Ctrl+W closes the window.
+
 ## Troubleshooting
 
 - **No sound in the standalone.** Watch the output meter first. Bars that move while nothing

@@ -38,6 +38,10 @@ public:
     ///        itself; Shift, Page Up, Page Down, Home and End arrive here.
     bool keyPressed(const juce::KeyPress& key) override;
 
+    /// The keys the editor takes (K4 to K6), without the hint's bookkeeping (K9): keyPressed()
+    /// calls this and takes the one line away when it says a key worked.
+    bool takeKey(const juce::KeyPress& key);
+
     /// The focus ring (K2) is drawn after the children, so no control can cover it.
     void paintOverChildren(juce::Graphics& g) override;
 
@@ -326,6 +330,24 @@ private:
     void prepareControl(Control& control, const juce::String& parameterId,
                         const juce::String& text);
 
+    /// @brief The words a screen reader reads for a slider (K7): the value it holds and the
+    ///        range it sits in. The title names the end, which the range alone cannot.
+    static juce::String describeSlider(juce::Slider& slider);
+
+    /// @brief The words a screen reader reads for a chooser (K7): the item the list is on and
+    ///        the set it belongs to. The title is the panel's label, which names the end.
+    static juce::String describeChoice(const juce::ComboBox& box);
+
+    /// @brief Keep a list's description on the item it is on (K7), and write it only when the
+    ///        words changed, so an unchanged list sends no accessibility event. One helper, so
+    ///        the words cannot differ from one path to the next.
+    static void nameList(juce::ComboBox& box);
+
+    /// @brief Give every control that has no name one, from the words it already shows: a
+    ///        button its text or tooltip, and a list its item (K7). Called once, after the
+    ///        build, so a list built by hand is named with the ones a page builds.
+    void nameControls();
+
     /// @brief Build a chooser over a stepped parameter: one item per value, in enum order,
     ///        named by `itemName` and bound to the numeric parameter through the state tree.
     ///
@@ -538,6 +560,9 @@ private:
     juce::TextButton m_effect{"Effect"};
     /// The title row's leftover width, filled in by resized(); getTitleRowGap() reads it.
     juce::Rectangle<int> m_titleRowGap;
+    /// The keyboard's one line (K9), in the strip every surface leaves at the working area's
+    /// foot. It shows when the window opens and goes once a key the editor takes has worked.
+    juce::Label m_keyHint;
     /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
     /// against the tapped quarter note until the host's next tempo change.
     juce::TextButton m_tap{"Tap"};

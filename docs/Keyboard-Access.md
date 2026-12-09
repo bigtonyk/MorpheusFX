@@ -28,12 +28,12 @@ reading focus back from the window.
 | K1 | A focus model | Every control takes focus; Tab and Shift-Tab walk the surface in reading order and wrap; opening the window puts the keyboard on the first control; a mouse press moves the stop there too | ProgramCheck: a six-stop walk starts in the top rows and never goes up or left, a backward step returns, both wraps hold, Tab alone visits every control on the page showing, a press moves the stop, and a press on a label moves it to the named control | M | done |
 | K2 | A ring that shows where the keyboard is | A 2 px high-contrast outline over the focused control, drawn after the children so nothing covers it | ProgramCheck: 600 ring pixels inside the focused control, 0 after the keyboard moves on | S | done |
 | K3 | Steps a keyboard can use | Plain arrows keep the parameter's own step; Shift+arrow takes ten of them, Page Up and Page Down a tenth of the range, Home and End the ends | ProgramCheck: an arrow up one step, Shift ten steps, Home and End the ends, Page Down a tenth, and Ctrl+arrow refused | S | done |
-| K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
+| K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52`, and the four characters a Mac types for Option+1 to Option+4 showing the same four pages | S | done |
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
-| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title and description for four controls | M | open |
-| K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | the guide's key table, and a check that no host-reserved key is consumed | S | open |
-| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
+| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, four lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
+| K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | ProgramCheck: eleven host keys and plain space, on a rotary and on a button, none consumed and nothing moved; the guide's key table | S | done |
+| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | ProgramCheck: the line is up when the window opens and names Tab and Alt+1, its tooltip names the guide's Keyboard section, the first key that works takes the line away, the line clears every control in the window by 2 px (read as one lowest bottom, so all four pages are covered), and its height holds its font; the guide's Keyboard section | S | done |
 
 K1 to K3 land together because a focus the player cannot see, or cannot move a value from, is
 not reach (K2 and K3 are cheap once K1 exists). K4 to K6 are the rest of the surface. K7 is the
@@ -127,6 +127,74 @@ Three things, each one a check that failed first:
   the box takes the typed number on the first turn of the loop, and a windowless check cannot
   tell Return from that commit, or reach Escape at all. The check pins the value the plan asks
   for; Return and Escape stay the box's own keys, and a window is where they are seen.
+
+## What K7 found
+
+Three things, each one a check that failed first:
+
+- **A windowless process has no handler.** `Component::getAccessibilityHandler()` answers null
+  without a window handle, so a check that asked the control for its handler got nothing. The
+  check builds the handler with `createAccessibilityHandler()`, which is the call a window makes
+  one step earlier, so the title and the description are the ones a screen reader would read.
+- **`getTextFromValue()` is not const.** The description is built from the slider's own text, so
+  the helper takes the slider by reference rather than by const reference.
+- **The pass runs after the surface is built, not inside it.** The program list and the two
+  register boxes are made by hand, outside the page code that names the others, so a pass that
+  ran as each page was built missed them. It now runs once at the end, over every control, and
+  the lists it names there are kept in step where their values move.
+- **One helper writes a list's words, and only where the value moves.** The first cut built the
+  words ten times a second to catch a change. Now each place that moves a list's item writes
+  them, through one helper that skips a write that would repeat, so no timer carries a name and
+  no two paths can say different words.
+- **An item reaches a chooser by two paths.** A hand picks it through the list's own change,
+  and a host writes it through the parameter attachment. The description is refreshed on both,
+  because either path can move the item.
+- **The sequencer page was half named.** Its eight steps go through `prepareControl` and its
+  switch through the pass, but the step-division chooser had neither a title nor a description:
+  the tooltip was there for a hand and nothing was there for a reader. Its label is its title
+  now, and the division it is on is its description.
+- **A cell had a title but no description.** The matrix bars were named "LFO 1 to LFO Depth",
+  the same words on both panels, and said nothing about the value between -100 and 100. The
+  title now ends in the end it belongs to, and the description carries the value and the range,
+  from the bar's own change and from a routing the processor pushes.
+- **`getText()` is empty when a list has no item.** The register box draws "No register" and
+  `getText()` answers nothing, so the first cut told a reader "now nothing" over a box that
+  says "No register". The words now come from the placeholder when no item is selected.
+- **The value is the slider's, not the parameter's.** The description reads the slider, which
+  the attachment keeps in step with the parameter, so a host lane and a restored project move
+  it too. It is refreshed from the slider's own change, not from a timer.
+
+## What K8 found
+
+- **The refusals were in four places.** Each branch tested Ctrl and Command again, so the policy
+  was the shape of the code rather than a rule. A key that carries Ctrl, Command or a function
+  code is now refused once, at the top, and a branch below can only run for a key no host owns.
+- **Alt was still a clause in three branches.** Alt is refused in the same place as Ctrl,
+  Command and the function keys now, save for the four page digits, which is a block of its own
+  above that refusal. No branch below tests a key a host owns, so a new branch cannot forget to.
+- **Space is not a shortcut.** It presses a button that has the keys and is left to the host
+  everywhere else, which is why the check presses it on a rotary and on a button with different
+  hopes: refused on the rotary, taken on the button.
+- **The keys are in the guide now.** `docs/User-Guide.md` has a Keyboard section with the table,
+  so a player finds them without this file.
+
+## What K9 found
+
+- **The window has no spare height for a row.** The working area is 572 px and the Modern page
+  fills all but 2 of them, so a 12 px line could not have a row of its own: it would take 2 px
+  from a page. Two ways to find them were tried and rejected - trimming the pages, which moved
+  the pair figure off the 16 px line its own check holds, and taking 2 px from the gap over the
+  pages, which left one gap at 4 where its siblings are 6. The line is 10 px instead, which is
+  its font's own height: the Modern page's bottom row ends at 748 and the line runs to the
+  foot, from 750 to 760. The lowest control is at 678 on Classic, 556 on Routing, 748 on Modern
+  and 348 on Sequencer. A check reads the one lowest bottom in the window against the line's
+  top and fails under 2 px, which is how the flush first version was caught, and a second fact
+  holds the line's height at its font's so a shorter line cannot clip the letters. The window
+  stays at 768 (6.2).
+- **A key that works is the key that hides it.** The line goes on the first key the editor
+  takes, and on nothing else, so a player who never touches the keys keeps it until they do.
+- **The tooltip is the way to the rest.** The line is short by design; the tooltip names the
+  guide's Keyboard section, where every key is written down.
 
 ## Why the keys are these keys
 

@@ -49,6 +49,10 @@ constexpr int kMeterWidth = 196;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
 /// the window's height the drawing is one of the rows the frame spends.
 constexpr int kMorphLaneHeight = 20;
+/// The keyboard's one line (K9): 10 px at the working area's foot, 750 to 760 in a 768 px
+/// window, which is its font's own height. The Modern page's bottom row ends at 748, so the
+/// line has 2 px of daylight and no control or gap gives anything up for it.
+constexpr int kKeyHintHeight = 10;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
 constexpr int kMeterClipWidth = 24;
@@ -402,8 +406,12 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
 
     rebuildProgramList();
     m_programChoice.setComponentID("programChoice");
+    // What a screen reader says (K7): the label's word as the title, and the program the list
+    // is on as the description. This list is built by hand, so it takes the words here.
+    m_programChoice.setTitle("Program");
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
+    nameList(m_programChoice);
     m_programChoice.onChange = [this] {
         const int index = m_programChoice.getSelectedItemIndex();
         if (index >= 0 && index != m_processor.getCurrentProgram())
@@ -411,6 +419,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
             m_shownProgram = index;
             m_processor.setCurrentProgram(index);
         }
+        nameList(m_programChoice);
     };
     addAndMakeVisible(m_programChoice);
 
@@ -518,11 +527,29 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     buildSequencerPage();
     buildPageSelector();
 
+    // The keyboard's one line (K9): the keys a player needs first, in the strip every surface
+    // leaves at the working area's foot. Added last, so it draws over a page's blank bottom
+    // rather than under it, and placed in resized().
+    const juce::String keysLine =
+        "Tab moves, arrows change a value, Return presses, Alt+1 to Alt+4 show a page";
+    m_keyHint.setText(keysLine, juce::dontSendNotification);
+    m_keyHint.setFont(juce::FontOptions(10.0f));
+    m_keyHint.setJustificationType(juce::Justification::centredLeft);
+    m_keyHint.setMinimumHorizontalScale(0.7f);
+    m_keyHint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_keyHint.setComponentID("keyHint");
+    m_keyHint.setTooltip("The keys in full are in the User Guide's Keyboard section");
+    addAndMakeVisible(m_keyHint);
+
     refreshPanelHeadings();
 
     // A host can change the program too, so poll rather than leaving the box showing a
     // program that is no longer loaded.
     startTimerHz(10);
+
+    // Every control the surface built is named once it exists (K7), from the words it already
+    // draws and the tooltip it already carries.
+    nameControls();
 
     // Eighteen program parameters per side are six rows of three, one row more than
     // the fifteen that fitted at 672 - the panels get the height rather than the cells
@@ -535,7 +562,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // 768 is the standing height now (6.2): a 1366x768 laptop is where a delay often gets
     // opened first, and 942 put the panels' last row off the screen. The 16 px of margin, the
     // 24 px title, program and preset rows, the cell-tall morph row, the 20 px lane and three
-    // 6 px gaps come to 190, which leaves the working area 578. The panels' seven rows, their
+    // gaps come to 188, which leaves the working area 572. The panels' seven
     // heading and the register row come to 496 of it, the Modern page to 562, the matrix grid
     // to 366 and the sequencer to 162 - the Modern page is still the tallest surface and still
     // the one that decides how tall the window has to be. Every page is laid out inside that
@@ -851,6 +878,7 @@ void PluginEditor::rebuildProgramList()
     m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
                                          juce::dontSendNotification);
     m_shownProgram = m_processor.getCurrentProgram();
+    nameList(m_programChoice);
 }
 
 void PluginEditor::timerCallback()
@@ -871,6 +899,7 @@ void PluginEditor::timerCallback()
     {
         m_shownProgram = program;
         m_programChoice.setSelectedItemIndex(program, juce::dontSendNotification);
+        nameList(m_programChoice);
     }
 
     refreshEditButtons();
@@ -887,6 +916,9 @@ void PluginEditor::timerCallback()
             choice.shown = slot;
             choice.box.setSelectedItemIndex(slot, juce::dontSendNotification);
             choice.store.setEnabled(slot >= 0);
+            // The poll is the only path a host's change to a register takes, so the words are
+            // said here as well as where a hand picks one (K7).
+            nameList(choice.box);
         }
     }
 
@@ -983,6 +1015,87 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     {
         child->setWantsKeyboardFocus(false);
     }
+
+    // What a screen reader says (K7): the panel's label as the title, which names the end, and
+    // the value with its range as the description. The description is refreshed from the
+    // slider's own change, so a read-out follows a hand, a host lane and a restored project.
+    control.slider.setTitle(text);
+    control.slider.setDescription(describeSlider(control.slider));
+    control.slider.onValueChange = [&control] {
+        control.slider.setDescription(describeSlider(control.slider));
+    };
+}
+
+juce::String PluginEditor::describeSlider(juce::Slider& slider)
+{
+    return slider.getTextFromValue(slider.getValue()) + ", from " +
+           slider.getTextFromValue(slider.getMinimum()) + " to " +
+           slider.getTextFromValue(slider.getMaximum());
+}
+
+juce::String PluginEditor::describeChoice(const juce::ComboBox& box)
+{
+    // The words the list shows: its item, or the words it shows with no item. getText() is
+    // empty when nothing is selected, so "No register" has to be asked for by name.
+    juce::String item = box.getText();
+    if (item.isEmpty())
+    {
+        item = box.getTextWhenNothingSelected();
+    }
+    if (item.isEmpty())
+    {
+        item = "nothing";
+    }
+    return "One of " + juce::String(box.getNumItems()) + " choices, now " + item;
+}
+
+void PluginEditor::nameList(juce::ComboBox& box)
+{
+    const juce::String words = describeChoice(box);
+    if (box.getDescription() != words)
+    {
+        box.setDescription(words);
+    }
+}
+
+void PluginEditor::nameControls()
+{
+    const std::function<void(juce::Component&)> visit = [&](juce::Component& parent) {
+        for (juce::Component* const child : parent.getChildren())
+        {
+            if (child == nullptr)
+            {
+                continue;
+            }
+            if (auto* const button = dynamic_cast<juce::Button*>(child))
+            {
+                // A toggle with no text of its own - a module in a set - is named by the
+                // tooltip the page wrote for it, which is the only words it has.
+                if (button->getTitle().isEmpty())
+                {
+                    button->setTitle(button->getButtonText().isNotEmpty()
+                                         ? button->getButtonText()
+                                         : button->getTooltip());
+                }
+                if (button->getDescription().isEmpty() && button->getTooltip().isNotEmpty())
+                {
+                    button->setDescription(button->getTooltip());
+                }
+            }
+            else if (auto* const list = dynamic_cast<juce::ComboBox*>(child))
+            {
+                // A list built by hand - the program list and the two register boxes - carries
+                // its title already and gets its item here, which is the words a screen reader
+                // would otherwise read as nothing (K7).
+                if (list->getDescription().isEmpty())
+                {
+                    nameList(*list);
+                }
+            }
+            visit(*child);
+        }
+    };
+    visit(*this);
 }
 
 void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parameterId,
@@ -1004,6 +1117,11 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
         choice.box.addItem(itemName(i), i + 1);
     }
     choice.box.setComponentID(parameterId);
+    // What a screen reader says (K7): the label as the title, and the item the list is on with
+    // the set it belongs to as the description. The description is refreshed from the two paths
+    // an item can arrive by, a hand and a host, so it never names the item before last.
+    choice.box.setTitle(text);
+    nameList(choice.box);
     addAndMakeVisible(choice.box);
 
     if (auto* parameter = m_processor.getValueTreeState().getParameter(parameterId))
@@ -1013,15 +1131,17 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
         // front of the write. One writer, so the pair Undo puts back is the one before the
         // choice rather than after it.
         choice.attachment = std::make_unique<juce::ParameterAttachment>(
-            *parameter, [&box = choice.box](float value) {
+            *parameter,             [&box = choice.box](float value) {
                 box.setSelectedItemIndex(static_cast<int>(std::lround(value)),
                                          juce::dontSendNotification);
+                nameList(box);
             });
         choice.attachment->sendInitialUpdate();
         choice.box.onChange = [this, &box = choice.box, parameter] {
             m_processor.beginUndoEdit();
             parameter->setValueNotifyingHost(
                 parameter->convertTo0to1(static_cast<float>(box.getSelectedItemIndex())));
+            nameList(box);
         };
     }
 }
@@ -1131,6 +1251,7 @@ void PluginEditor::prepareRegisterChoice(std::size_t side)
         picked.shown = slot;
         m_processor.selectRegister(side == 0 ? 'a' : 'b', slot);
         picked.store.setEnabled(true);
+        nameList(picked.box);
     };
 
     choice.store.setComponentID(isA ? "storeA" : "storeB");
@@ -1171,6 +1292,8 @@ void PluginEditor::refreshRegisterItems(std::size_t side)
                     slot + 1);
     }
     box.setSelectedItemIndex(selected, juce::dontSendNotification);
+    // The summaries are part of the words a reader hears, so a rebuilt list says them now (K7).
+    nameList(box);
 }
 
 void PluginEditor::placeRegisterChoice(RegisterChoice& choice, juce::Rectangle<int> row)
@@ -1533,9 +1656,14 @@ void PluginEditor::resized()
     // whether or not they are showing, so a page a check has not put up still has bounds (the
     // Modern labels' width check measures them with the panels up). Nothing here depends on
     // which page is up, so showPage() changes visibility and does not resize.
+    // The keyboard's one line (K9) takes the 10 px at the working area's foot. The tallest
+    // surface, the Modern page, ends its bottom row 2 px above that strip, so the line has its
+    // daylight without taking 2 px from any page or gap.
     placeMatrixPage(area);
     placeModernPage(area);
     placeSequencerPage(area);
+    m_keyHint.setBounds(
+        area.withHeight(kKeyHintHeight).withY(area.getBottom() - kKeyHintHeight));
 
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
@@ -1708,13 +1836,20 @@ void PluginEditor::buildMatrixPage()
                     juce::String("matrix") + (side == 0 ? 'A' : 'B') + "_" +
                     juce::String(static_cast<int>(source)) + "_" +
                     juce::String(static_cast<int>(destination)));
+                // The title names the pair and the end, because both panels draw the same eight
+                // pairs: without the end two cells would answer to one name (K7).
                 cell.setTitle(matrixSourceName(source) + " to " +
                               PluginProcessor::envelopeDestinationName(
-                                  static_cast<int>(destination)));
+                                  static_cast<int>(destination)) +
+                              (side == 0 ? " (A)" : " (B)"));
+                // The description carries the value and the range, refreshed from the bar's own
+                // change so a hand and a routing the processor pushes both keep it true.
+                cell.setDescription(describeSlider(cell));
                 cell.onValueChange = [this, letter, source, destination, at] {
                     m_processor.setMatrixCell(
                         letter, source, destination,
                         static_cast<int>(std::lround(m_matrixCells[at].getValue())));
+                    m_matrixCells[at].setDescription(describeSlider(m_matrixCells[at]));
                 };
                 // A drag is one edit (5.4), as on a rotary: the routing as it stood is what
                 // Undo puts back.
@@ -1921,6 +2056,11 @@ void PluginEditor::buildSequencerPage()
     }
     sequence.length.box.setComponentID(lengthId);
     sequence.length.box.setTooltip("How long a step holds: a note value at the tempo in force");
+    // What a screen reader says (K7): the label's words as the title, and the division the list
+    // is on as the description. The label is the only place the words are written, so a rename
+    // cannot leave the title behind, and the description comes from the attachment below, which
+    // runs on sendInitialUpdate; the naming pass covers a missing parameter.
+    sequence.length.box.setTitle(sequence.length.label.getText());
     sequence.page.addAndMakeVisible(sequence.length.box);
 
     if (auto* const parameter = m_processor.getValueTreeState().getParameter(lengthId))
@@ -1930,6 +2070,7 @@ void PluginEditor::buildSequencerPage()
                 sequence.length.box.setSelectedId(
                     MorphFX::nearestSequencerDivision(beats) + 1,
                     juce::dontSendNotification);
+                nameList(sequence.length.box);
             });
         sequence.length.attachment->sendInitialUpdate();
     }
@@ -1940,6 +2081,7 @@ void PluginEditor::buildSequencerPage()
             sequence.length.attachment->setValueAsCompleteGesture(
                 MorphFX::kSequencerDivisions[index].beats);
         }
+        nameList(sequence.length.box);
     };
 
     for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
@@ -2278,6 +2420,10 @@ void PluginEditor::refreshMatrixPage()
                 if (static_cast<int>(std::lround(cell.getValue())) != weight)
                 {
                     cell.setValue(weight, juce::dontSendNotification);
+                    // A routing the processor pushed - a program, a preset, a register - says
+                    // its new value to a reader here, where only the bar's own change is silent
+                    // (K7).
+                    cell.setDescription(describeSlider(cell));
                 }
             }
         }
@@ -2361,25 +2507,76 @@ bool PluginEditor::isOnPage(Page page, const juce::Component* control) const
 
 bool PluginEditor::keyPressed(const juce::KeyPress& key)
 {
-    // Alt and a digit shows a page (K4): Alt+1 Classic, Alt+2 Routing, Alt+3 Modern, Alt+4
-    // Sequencer, which is the selector's order. A host does not take Alt with a digit, and the
-    // plain digits stay free for a value box. Ctrl and Command are refused, as every key here
-    // is (K8).
-    if (key.getModifiers().isAltDown() && !key.getModifiers().isCtrlDown() &&
-        !key.getModifiers().isCommandDown() && !key.getModifiers().isShiftDown())
+    const bool taken = takeKey(key);
+
+    // The one line (K9) has done its job once a key the editor takes has worked: it goes, and
+    // it stays gone for this window.
+    if (taken && m_keyHint.isVisible())
     {
-        const int digit = key.getKeyCode();
-        if (digit >= '1' && digit <= '4')
-        {
-            showPageFromKey(static_cast<Page>(digit - '1'));
-            return true;
-        }
+        m_keyHint.setVisible(false);
     }
 
-    if (key.isKeyCode(juce::KeyPress::tabKey) && !key.getModifiers().isCtrlDown() &&
-        !key.getModifiers().isAltDown() && !key.getModifiers().isCommandDown())
+    return taken;
+}
+
+/// The page a key names (K4): a digit, or the character a Mac types for Option and that digit.
+/// Called only when Alt is down and Shift is not.
+static int pageFromKey(const juce::KeyPress& key)
+{
+    const int code = key.getKeyCode();
+    if (code >= '1' && code <= '4')
     {
-        focusStep(!key.getModifiers().isShiftDown());
+        return code - '1';
+    }
+
+    // A Mac types another character with Option and a digit, so a key that carries one of the
+    // four names the same page. JUCE asks the Mac for the character without the modifiers and
+    // so already hands over the digit, but the page must not depend on which one arrives.
+    const auto typed = static_cast<juce::juce_wchar>(
+        key.getTextCharacter() != 0 ? key.getTextCharacter() : code);
+    switch (typed)
+    {
+        case 0x00a1: return 0;  // Option+1 types an inverted exclamation mark
+        case 0x2122: return 1;  // Option+2 types a trade mark sign
+        case 0x00a3: return 2;  // Option+3 types a pound sign
+        case 0x00a2: return 3;  // Option+4 types a cent sign
+        default: break;
+    }
+    return -1;
+}
+
+bool PluginEditor::takeKey(const juce::KeyPress& key)
+{
+    // The shortcut policy (K8), in one place: a host owns Ctrl, Command and every function key,
+    // so a key that carries one is refused before a branch can take it. Undo, Swap and the
+    // copies have no key of their own, because a button a Tab reaches needs none.
+    const juce::ModifierKeys modifiers = key.getModifiers();
+    const int code = key.getKeyCode();
+    if (modifiers.isCtrlDown() || modifiers.isCommandDown() ||
+        (code >= juce::KeyPress::F1Key && code <= juce::KeyPress::F35Key))
+    {
+        return false;
+    }
+
+    // Alt is the host's for every key but the four page digits (K4): Alt+1 Classic, Alt+2
+    // Routing, Alt+3 Modern, Alt+4 Sequencer, which is the selector's order. This block is the
+    // whole of what the editor does with Alt, so no branch below tests it, and a Ctrl+Alt digit
+    // never arrives here because the gate above refused it. A plain digit stays free for a
+    // value box.
+    if (modifiers.isAltDown())
+    {
+        const int page = modifiers.isShiftDown() ? -1 : pageFromKey(key);
+        if (page >= 0)
+        {
+            showPageFromKey(static_cast<Page>(page));
+            return true;
+        }
+        return false;
+    }
+
+    if (key.isKeyCode(juce::KeyPress::tabKey))
+    {
+        focusStep(!modifiers.isShiftDown());
         return true;
     }
 
@@ -2388,9 +2585,7 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
     // a list: a host that hands space to the window loses nothing while a rotary has the keys.
     // A press is the button's own click, which is the call a mouse makes, and a list opens
     // through its own popup - a menu is the list's surface, not the editor's to draw.
-    if (m_focusedControl != nullptr && isOnShownSurface(m_focusedControl) &&
-        !key.getModifiers().isCtrlDown() && !key.getModifiers().isAltDown() &&
-        !key.getModifiers().isCommandDown())
+    if (m_focusedControl != nullptr && isOnShownSurface(m_focusedControl))
     {
         const bool activate = key.isKeyCode(juce::KeyPress::returnKey) ||
                               key.isKeyCode(juce::KeyPress::spaceKey);
@@ -2415,12 +2610,10 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
         }
     }
 
-    // Everything below is a rotary's value. A host keeps several keys for itself, so a key that
-    // carries Ctrl, Alt or Command is left alone (K8): the editor has no shortcut beyond Tab.
+    // Everything below is a rotary's value, and a key that reaches here carries nothing the
+    // host owns (K8).
     auto* const slider = dynamic_cast<juce::Slider*>(m_focusedControl);
-    if (slider == nullptr || !slider->isEnabled() ||
-        key.getModifiers().isCtrlDown() || key.getModifiers().isAltDown() ||
-        key.getModifiers().isCommandDown())
+    if (slider == nullptr || !slider->isEnabled())
     {
         return false;
     }

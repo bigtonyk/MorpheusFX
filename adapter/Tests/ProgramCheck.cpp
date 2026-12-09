@@ -909,6 +909,64 @@ int main()
         const auto owned = std::make_unique<PluginEditor>(processor);
         PluginEditor& editor = *owned;
 
+        // The keyboard's one line (K9) is the window's first state, so it is read before any
+        // key: the first key that works takes it away.
+        auto* const keyHint = dynamic_cast<juce::Label*>(editor.findChildWithID("keyHint"));
+        std::printf("key hint: %s | tooltip: %s\n",
+                    keyHint != nullptr ? keyHint->getText().toRawUTF8() : "<none>",
+                    keyHint != nullptr ? keyHint->getTooltip().toRawUTF8() : "<none>");
+        check(keyHint != nullptr && keyHint->isVisible() &&
+                  keyHint->getText().contains("Tab") && keyHint->getText().contains("Alt+1"),
+              "the window opens with the keyboard's one line");
+        check(keyHint != nullptr && keyHint->getTooltip().containsIgnoreCase("keyboard") &&
+                  keyHint->getTooltip().containsIgnoreCase("user guide"),
+              "the line's tooltip says where the keys are written down");
+
+        // The line's clearance: nothing in the window may sit under it, and the nearest thing
+        // is the Modern page's bottom row. Every leaf is one number - the lowest bottom - so
+        // the four pages are read in the one measurement, and a page cannot quietly grow into
+        // the line, whether it is showing or not. Equality is not enough: the first version
+        // sat flush on that row.
+        const juce::Rectangle<int> lineArea =
+            keyHint != nullptr ? editor.getLocalArea(keyHint, keyHint->getLocalBounds())
+                               : juce::Rectangle<int>();
+        juce::Component* lowest = nullptr;
+        juce::Rectangle<int> lowestArea;
+        std::function<void(juce::Component&)> visit;
+        visit = [&](juce::Component& node) {
+            for (juce::Component* const child : node.getChildren())
+            {
+                if (child == nullptr || child == keyHint)
+                {
+                    continue;
+                }
+                if (child->getNumChildComponents() == 0)
+                {
+                    const juce::Rectangle<int> bounds =
+                        editor.getLocalArea(child, child->getLocalBounds());
+                    if (lowest == nullptr || bounds.getBottom() > lowestArea.getBottom())
+                    {
+                        lowest = child;
+                        lowestArea = bounds;
+                    }
+                }
+                visit(*child);
+            }
+        };
+        visit(editor);
+        std::printf("key line: top %d, lowest control %s at %d, daylight %d\n",
+                    lineArea.getY(),
+                    lowest != nullptr ? lowest->getComponentID().toRawUTF8() : "<none>",
+                    lowestArea.getBottom(), lineArea.getY() - lowestArea.getBottom());
+        check(keyHint != nullptr && lowest != nullptr &&
+                  lineArea.getY() >= lowestArea.getBottom() + 2,
+              "the key line clears every control by 2 px");
+        const int lineHeight = keyHint != nullptr ? keyHint->getHeight() : 0;
+        const float lineFont = keyHint != nullptr ? keyHint->getFont().getHeight() : 0.0f;
+        std::printf("key line: height %d, font %.1f\n", lineHeight, lineFont);
+        check(keyHint != nullptr && lineHeight >= lineFont,
+              "the line's font fits its height, so no letter is cut");
+
         // The order is measured, not named: six stops, each printed with the corner it sits at,
         // and every step has to move right on its row or down to the next one.
         const juce::String first = editor.focusedControlId();
@@ -940,6 +998,8 @@ int main()
         std::printf("focus order: %s\n", order.toRawUTF8());
         check(readingOrder, "six stops follow reading order");
         check(previous.y < 80, "the walk starts in the window's top rows");
+        check(keyHint != nullptr && !keyHint->isVisible(),
+              "a key that works takes the one line away");
 
         // The backward step from where the walk ended lands on the stop before it.
         const juce::String sixth = editor.focusedControlId();
@@ -1123,6 +1183,35 @@ int main()
         check(modernKey, "Alt and 3 show the Modern page and land inside it");
         check(sequencerKey, "Alt and 4 show the sequencer page and land inside it");
         check(classicKey, "Alt and 1 show the Classic panels and land inside them");
+
+        // A Mac types another character with Option and a digit - an inverted exclamation mark
+        // for 1, and one each for 2 to 4 - so a check cannot assume a page key hands over a
+        // digit. Those characters name the four pages too, and the checks after this one start
+        // where the digits left the window: on Classic.
+        const auto optionPress = [&editor](juce::juce_wchar typed) {
+            const juce::KeyPress press(static_cast<int>(typed),
+                                       juce::ModifierKeys::altModifier, typed);
+            return editor.keyPressed(press);
+        };
+        const juce::juce_wchar optionForms[] = {0x00a1, 0x2122, 0x00a3, 0x00a2};
+        const char* const optionAreas[] = {nullptr, "matrixPageArea", "modernPageArea",
+                                           "sequencerPageArea"};
+        bool optionPages = true;
+        juce::String optionLands;
+        for (int page = 0; page < 4; ++page)
+        {
+            const bool pressed = optionPress(optionForms[page]);
+            const bool on = page == 0 ? !areaShown("matrixPageArea") &&
+                                            !areaShown("modernPageArea") &&
+                                            !areaShown("sequencerPageArea")
+                                      : areaShown(optionAreas[page]);
+            optionLands << (page == 0 ? "" : ", ") << page << " -> "
+                        << editor.focusedControlId();
+            optionPages = optionPages && pressed && on;
+        }
+        optionPages = optionPress(optionForms[0]) && optionPages;
+        std::printf("option page keys: %s\n", optionLands.toRawUTF8());
+        check(optionPages, "the page keys work when Option hands over another character");
 
         // The digit carries a host's modifier in this check: the page stays and the keyboard
         // does not move, because a host that keeps the key is not to be fought (K8).
@@ -1417,6 +1506,269 @@ int main()
               "the typed delay is the value the parameter holds");
         check(box == nullptr || !box->isBeingEdited(),
               "the box closes when the value is taken");
+
+        // Names for a screen reader (K7). Each control answers with a title and a description
+        // through JUCE's accessibility handler: the panel's label as the title, which names the
+        // end, and the value with the range it sits in as the description. Four controls,
+        // because a name that is right on one says nothing about the next.
+        // getAccessibilityHandler() answers null in a process with no window, because it wants
+        // a window handle, so the check builds the handler a window would build: the same call,
+        // one step earlier.
+        const auto nameOf = [](juce::Component* control) {
+            const auto handler =
+                control != nullptr ? control->createAccessibilityHandler() : nullptr;
+            return handler != nullptr ? handler->getTitle() : juce::String("<none>");
+        };
+        const auto descriptionOf = [](juce::Component* control) {
+            const auto handler =
+                control != nullptr ? control->createAccessibilityHandler() : nullptr;
+            return handler != nullptr ? handler->getDescription() : juce::String("<none>");
+        };
+
+        auto* const feedbackB = dynamic_cast<juce::Slider*>(findByID(
+            editor, PluginProcessor::programParameterId(MorphFX::ParameterId::FeedbackB, 'b')));
+        auto* const position = dynamic_cast<juce::Slider*>(findByID(
+            editor, PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)));
+        auto* const curve = dynamic_cast<juce::Slider*>(findByID(
+            editor, PluginProcessor::parameterId(MorphFX::ParameterId::MorphCurve)));
+
+        std::printf("names: %s | %s | %s | %s\n", nameOf(delay).toRawUTF8(),
+                    nameOf(feedbackB).toRawUTF8(), nameOf(position).toRawUTF8(),
+                    nameOf(curve).toRawUTF8());
+        check(nameOf(delay) == "Delay A (ms)",
+              "the A delay's title names the end and its unit");
+        check(nameOf(feedbackB) == "Feedback B", "the B feedback's title names the end");
+        check(nameOf(position) == "Morph Position", "the position's title names the axis");
+        check(nameOf(curve) == "Morph Curve", "the curve's title names the shape");
+
+        // A button and a chooser too, because a name that is right on a rotary says nothing
+        // about the other two kinds of control the same change touches.
+        auto* const effect = dynamic_cast<juce::Button*>(findByID(editor, "effectOn"));
+        auto* const destination = dynamic_cast<juce::ComboBox*>(findByID(
+            editor, PluginProcessor::programParameterId(
+                        MorphFX::ParameterId::EnvelopeDestination, 'a')));
+        std::printf("button: %s | %s\nchooser: %s | %s\n", nameOf(effect).toRawUTF8(),
+                    descriptionOf(effect).toRawUTF8(), nameOf(destination).toRawUTF8(),
+                    descriptionOf(destination).toRawUTF8());
+        check(effect != nullptr && nameOf(effect) == "Effect",
+              "the effect switch's title is the word it draws");
+        check(effect != nullptr && descriptionOf(effect) == effect->getTooltip(),
+              "the effect switch's description is the tooltip the surface wrote");
+        check(destination != nullptr && nameOf(destination) == "Envelope Destination",
+              "the destination's title is its label");
+        check(destination != nullptr &&
+                  descriptionOf(destination) ==
+                      "One of " + juce::String(destination->getNumItems()) + " choices, now " +
+                          destination->getText(),
+              "the destination's description names the item and its set");
+        if (destination != nullptr)
+        {
+            // A hand picks the next item. The description must name it at once, not on a timer
+            // or at the next read.
+            const int before = destination->getSelectedItemIndex();
+            destination->setSelectedItemIndex((before + 1) % destination->getNumItems(),
+                                              juce::sendNotificationSync);
+            std::printf("chooser moved: %s | %s\n", destination->getText().toRawUTF8(),
+                        descriptionOf(destination).toRawUTF8());
+            check(descriptionOf(destination).endsWith(destination->getText()),
+                  "the destination's description follows the item");
+        }
+
+        // A list built by hand too: the program list is not made by the page code that names
+        // the others, so it is the one that proves the pass reaches the rest (K7).
+        auto* const programs = dynamic_cast<juce::ComboBox*>(findByID(editor, "programChoice"));
+        std::printf("program list: %s | %s\n", nameOf(programs).toRawUTF8(),
+                    descriptionOf(programs).toRawUTF8());
+        check(programs != nullptr && nameOf(programs) == "Program",
+              "the program list's title is the word its label draws");
+        check(programs != nullptr &&
+                  descriptionOf(programs) ==
+                      "One of " + juce::String(programs->getNumItems()) + " choices, now " +
+                          programs->getText(),
+              "the program list names the program it is on");
+        if (programs != nullptr)
+        {
+            programs->setSelectedItemIndex(1, juce::sendNotificationSync);
+            std::printf("program list moved: %s | %s\n", programs->getText().toRawUTF8(),
+                        descriptionOf(programs).toRawUTF8());
+            check(descriptionOf(programs).endsWith(programs->getText()),
+                  "the program list's description follows the program");
+
+            // A host's program change does not touch the list. The poll moves the list, and it
+            // must say the new words too, or a reader behind the window hears the program
+            // before last (K7).
+            processor.setCurrentProgram(0);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            std::printf("program list after a host change: %s | %s\n",
+                        programs->getText().toRawUTF8(), descriptionOf(programs).toRawUTF8());
+            check(programs->getText() == "Init" && descriptionOf(programs).endsWith("Init"),
+                  "a host's program change reaches the description");
+        }
+
+        // One register box too: it is built by hand like the program list and named by the same
+        // pass, so the box that carries both a title and a poll gets a fact (K7).
+        auto* const registerA = dynamic_cast<juce::ComboBox*>(findByID(editor, "registerA"));
+        // The words the box shows: its item, or the ones it shows with no item. getText() alone
+        // is empty then, which is why the placeholder is asked for by name.
+        const auto shownWords = [](const juce::ComboBox& box) {
+            return box.getText().isNotEmpty() ? box.getText()
+                                              : box.getTextWhenNothingSelected();
+        };
+        std::printf("register A: %s | %s\n", nameOf(registerA).toRawUTF8(),
+                    descriptionOf(registerA).toRawUTF8());
+        check(registerA != nullptr && nameOf(registerA) == "Register A",
+              "the A register box's title names the end");
+        check(registerA != nullptr &&
+                  descriptionOf(registerA) ==
+                      "One of " + juce::String(registerA->getNumItems()) + " choices, now " +
+                          shownWords(*registerA),
+              "the A register box names the register it is on");
+        if (registerA != nullptr)
+        {
+            registerA->setSelectedItemIndex(0, juce::sendNotificationSync);
+            std::printf("register A picked: %s | %s\n", registerA->getText().toRawUTF8(),
+                        descriptionOf(registerA).toRawUTF8());
+            check(descriptionOf(registerA).endsWith(shownWords(*registerA)),
+                  "the A register box's description follows the pick");
+
+            // The reset clears the pairing and the poll puts the box back: the words must come
+            // back with it, as the placeholder the box draws, not keep naming the register that
+            // is gone and not say "nothing" over a box that says "No register".
+            processor.setCurrentProgram(0);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            std::printf("register A restored: %s | %s\n", shownWords(*registerA).toRawUTF8(),
+                        descriptionOf(registerA).toRawUTF8());
+            check(shownWords(*registerA) == "No register" &&
+                      descriptionOf(registerA).endsWith("No register"),
+                  "the words come back when the pairing is cleared");
+        }
+
+        // The description carries the value and the range, and follows the value when it moves.
+        const juce::String delayWords = descriptionOf(delay);
+        std::printf("delay description: %s\n", delayWords.toRawUTF8());
+        check(delay != nullptr && delayWords.contains("from") &&
+                  delayWords.contains(delay->getTextFromValue(delay->getValue())),
+              "the A delay's description carries its value and range");
+        if (delay != nullptr)
+        {
+            delay->setValue(250.0, juce::sendNotificationSync);
+            check(descriptionOf(delay).contains(delay->getTextFromValue(250.0)),
+                  "the description follows the value");
+        }
+
+        // A matrix cell is built by hand as well (K7): the bar is a stop on the routing page,
+        // so it must say which pair and which end it belongs to, and the value it carries.
+        auto* const cell = dynamic_cast<juce::Slider*>(findByID(editor, "matrixA_0_1"));
+        std::printf("matrix cell: %s | %s\n", nameOf(cell).toRawUTF8(),
+                    descriptionOf(cell).toRawUTF8());
+        check(cell != nullptr && nameOf(cell) == "LFO 1 to LFO Depth (A)",
+              "the A cell's title names the pair and the end");
+        check(cell != nullptr &&
+                  descriptionOf(cell) ==
+                      cell->getTextFromValue(cell->getValue()) + ", from -100 to 100",
+              "the A cell's description carries its value and its range");
+        if (cell != nullptr)
+        {
+            cell->setValue(25.0, juce::sendNotificationSync);
+            std::printf("matrix cell set: %s | %s\n", cell->getTextFromValue(25.0).toRawUTF8(),
+                        descriptionOf(cell).toRawUTF8());
+            check(descriptionOf(cell) == "25, from -100 to 100",
+                  "the cell's description follows the value");
+        }
+
+        // The shortcut policy (K8). A host owns Ctrl, Command, the function keys and Alt beyond
+        // the four page digits, so no key that carries one is consumed, and plain space stays
+        // the host's while the keys are on anything other than a button.
+        const auto hostKeys = {
+            juce::KeyPress('z', juce::ModifierKeys::ctrlModifier, 0),
+            juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0),
+            juce::KeyPress('s', juce::ModifierKeys::ctrlModifier, 0),
+            juce::KeyPress('v', juce::ModifierKeys::commandModifier, 0),
+            juce::KeyPress(juce::KeyPress::F1Key),
+            juce::KeyPress(juce::KeyPress::F5Key),
+            juce::KeyPress(juce::KeyPress::F12Key),
+            juce::KeyPress(juce::KeyPress::F35Key),
+            juce::KeyPress(juce::KeyPress::F4Key, juce::ModifierKeys::altModifier, 0),
+            juce::KeyPress('5', juce::ModifierKeys::altModifier, 0),
+            // Alt with Shift is the host's too: only a lone Alt and a digit shows a page.
+            juce::KeyPress('1',
+                           juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier,
+                           0),
+        };
+        const auto countEaten = [&editor, &hostKeys](juce::String& first) {
+            int count = 0;
+            for (const juce::KeyPress& key : hostKeys)
+            {
+                if (editor.keyPressed(key))
+                {
+                    ++count;
+                    if (first.isEmpty())
+                    {
+                        first = key.getTextDescription();
+                    }
+                }
+            }
+            return count;
+        };
+
+        editor.focusControlWithId("a0");
+        const double beforeHostKeys = delay->getValue();
+        juce::String firstOnRotary;
+        const int eatenOnRotary = countEaten(firstOnRotary);
+        const bool spaceOnRotary = editor.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+        std::printf("host keys, rotary: %d consumed (%s), space=%d, focus %s, moved=%d\n",
+                    eatenOnRotary, firstOnRotary.isEmpty() ? "none" : firstOnRotary.toRawUTF8(),
+                    spaceOnRotary ? 1 : 0, editor.focusedControlId().toRawUTF8(),
+                    sameValue(static_cast<float>(delay->getValue()),
+                              static_cast<float>(beforeHostKeys))
+                        ? 0
+                        : 1);
+        check(eatenOnRotary == 0 && !spaceOnRotary && editor.focusedControlId() == "a0" &&
+                  sameValue(static_cast<float>(delay->getValue()),
+                            static_cast<float>(beforeHostKeys)),
+              "no host key is consumed while the keys are on a rotary");
+
+        // A button keeps Return and space and nothing a host owns.
+        editor.focusControlWithId("undoEdit");
+        juce::String firstOnButton;
+        const int eatenOnButton = countEaten(firstOnButton);
+        std::printf("host keys on a button: %d consumed (%s), focus %s\n", eatenOnButton,
+                    firstOnButton.isEmpty() ? "none" : firstOnButton.toRawUTF8(),
+                    editor.focusedControlId().toRawUTF8());
+        check(eatenOnButton == 0 && editor.focusedControlId() == "undoEdit",
+              "no host key is consumed while the keys are on a button");
+
+        // The sequencer page is built by hand like the matrix cells (K7): its eight steps go
+        // through prepareControl and its switch through the naming pass, but the step-division
+        // chooser is named where it is made, so it is the one that gets a fact.
+        const juce::String lengthId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats);
+        auto* const division = dynamic_cast<juce::ComboBox*>(findByID(editor, lengthId));
+        auto* const divisionLabel =
+            dynamic_cast<juce::Label*>(findByID(editor, lengthId + "Label"));
+        std::printf("sequencer division: %s | %s\n", nameOf(division).toRawUTF8(),
+                    descriptionOf(division).toRawUTF8());
+        check(division != nullptr && divisionLabel != nullptr &&
+                  nameOf(division) == divisionLabel->getText() &&
+                  nameOf(division) == "Step Division",
+              "the step division's title is the word its label draws");
+        check(division != nullptr &&
+                  descriptionOf(division) ==
+                      "One of " + juce::String(division->getNumItems()) + " choices, now " +
+                          shownWords(*division),
+              "the step division names the division it is on");
+        if (division != nullptr && division->getNumItems() > 1)
+        {
+            const int was = division->getSelectedItemIndex();
+            division->setSelectedItemIndex((was + 1) % division->getNumItems(),
+                                           juce::sendNotificationSync);
+            std::printf("sequencer division picked: %s | %s\n",
+                        division->getText().toRawUTF8(),
+                        descriptionOf(division).toRawUTF8());
+            check(descriptionOf(division).endsWith(shownWords(*division)),
+                  "the step division's description follows the pick");
+            division->setSelectedItemIndex(was, juce::sendNotificationSync);
+        }
 
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
