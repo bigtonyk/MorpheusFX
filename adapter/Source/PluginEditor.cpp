@@ -2033,6 +2033,10 @@ void PluginEditor::buildSequencerPage()
     }
     sequence.length.box.setComponentID(lengthId);
     sequence.length.box.setTooltip("How long a step holds: a note value at the tempo in force");
+    // What a screen reader says (K7): the label's words as the title, and the division the list
+    // is on as the description. This list is built by hand, so it takes both here.
+    sequence.length.box.setTitle("Step Division");
+    nameList(sequence.length.box);
     sequence.page.addAndMakeVisible(sequence.length.box);
 
     if (auto* const parameter = m_processor.getValueTreeState().getParameter(lengthId))
@@ -2042,6 +2046,7 @@ void PluginEditor::buildSequencerPage()
                 sequence.length.box.setSelectedId(
                     MorphFX::nearestSequencerDivision(beats) + 1,
                     juce::dontSendNotification);
+                nameList(sequence.length.box);
             });
         sequence.length.attachment->sendInitialUpdate();
     }
@@ -2052,6 +2057,7 @@ void PluginEditor::buildSequencerPage()
             sequence.length.attachment->setValueAsCompleteGesture(
                 MorphFX::kSequencerDivisions[index].beats);
         }
+        nameList(sequence.length.box);
     };
 
     for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)

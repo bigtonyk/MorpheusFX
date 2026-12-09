@@ -1645,6 +1645,33 @@ int main()
         check(eatenOnButton == 0 && editor.focusedControlId() == "undoEdit",
               "no host key is consumed while the keys are on a button");
 
+        // The sequencer page is built by hand like the matrix cells (K7): its eight steps go
+        // through prepareControl and its switch through the naming pass, but the step-division
+        // chooser is named where it is made, so it is the one that gets a fact.
+        auto* const division = dynamic_cast<juce::ComboBox*>(findByID(
+            editor, PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats)));
+        std::printf("sequencer division: %s | %s\n", nameOf(division).toRawUTF8(),
+                    descriptionOf(division).toRawUTF8());
+        check(division != nullptr && nameOf(division) == "Step Division",
+              "the step division's title is the word its label draws");
+        check(division != nullptr &&
+                  descriptionOf(division) ==
+                      "One of " + juce::String(division->getNumItems()) + " choices, now " +
+                          shownWords(*division),
+              "the step division names the division it is on");
+        if (division != nullptr && division->getNumItems() > 1)
+        {
+            const int was = division->getSelectedItemIndex();
+            division->setSelectedItemIndex((was + 1) % division->getNumItems(),
+                                           juce::sendNotificationSync);
+            std::printf("sequencer division picked: %s | %s\n",
+                        division->getText().toRawUTF8(),
+                        descriptionOf(division).toRawUTF8());
+            check(descriptionOf(division).endsWith(shownWords(*division)),
+                  "the step division's description follows the pick");
+            division->setSelectedItemIndex(was, juce::sendNotificationSync);
+        }
+
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
     };

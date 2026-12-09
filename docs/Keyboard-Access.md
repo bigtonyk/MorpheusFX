@@ -31,7 +31,7 @@ reading focus back from the window.
 | K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52` | S | done |
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
-| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, three lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
+| K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, four lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | ProgramCheck: ten host keys and plain space, on a rotary and on a button, none consumed and nothing moved; the guide's key table | S | done |
 | K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
 
@@ -149,6 +149,10 @@ Three things, each one a check that failed first:
 - **An item reaches a chooser by two paths.** A hand picks it through the list's own change,
   and a host writes it through the parameter attachment. The description is refreshed on both,
   because either path can move the item.
+- **The sequencer page was half named.** Its eight steps go through `prepareControl` and its
+  switch through the pass, but the step-division chooser had neither a title nor a description:
+  the tooltip was there for a hand and nothing was there for a reader. Its label is its title
+  now, and the division it is on is its description.
 - **A cell had a title but no description.** The matrix bars were named "LFO 1 to LFO Depth",
   the same words on both panels, and said nothing about the value between -100 and 100. The
   title now ends in the end it belongs to, and the description carries the value and the range,
