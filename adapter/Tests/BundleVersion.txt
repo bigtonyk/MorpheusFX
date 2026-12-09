@@ -9,4 +9,4 @@
 # A release is a diff here. Change this line and both project() versions in one commit, and
 # the tag, the notes and the binary cannot describe different builds. Compared, never
 # regenerated.
-0.2.0
+0.2.1
