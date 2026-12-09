@@ -326,9 +326,9 @@ private:
     void prepareControl(Control& control, const juce::String& parameterId,
                         const juce::String& text);
 
-    /// @brief The words a screen reader reads for a rotary (K7): the value it holds and the
-    ///        range it sits in. The title is the panel's own label, which names the end.
-    static juce::String describeRotary(juce::Slider& slider);
+    /// @brief The words a screen reader reads for a slider (K7): the value it holds and the
+    ///        range it sits in. The title names the end, which the range alone cannot.
+    static juce::String describeSlider(juce::Slider& slider);
 
     /// @brief The words a screen reader reads for a chooser (K7): the item the list is on and
     ///        the set it belongs to. The title is the panel's label, which names the end.

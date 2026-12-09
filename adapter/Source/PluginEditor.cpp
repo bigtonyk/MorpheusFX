@@ -1002,13 +1002,13 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
     // the value with its range as the description. The description is refreshed from the
     // slider's own change, so a read-out follows a hand, a host lane and a restored project.
     control.slider.setTitle(text);
-    control.slider.setDescription(describeRotary(control.slider));
+    control.slider.setDescription(describeSlider(control.slider));
     control.slider.onValueChange = [&control] {
-        control.slider.setDescription(describeRotary(control.slider));
+        control.slider.setDescription(describeSlider(control.slider));
     };
 }
 
-juce::String PluginEditor::describeRotary(juce::Slider& slider)
+juce::String PluginEditor::describeSlider(juce::Slider& slider)
 {
     return slider.getTextFromValue(slider.getValue()) + ", from " +
            slider.getTextFromValue(slider.getMinimum()) + " to " +
@@ -1813,13 +1813,20 @@ void PluginEditor::buildMatrixPage()
                     juce::String("matrix") + (side == 0 ? 'A' : 'B') + "_" +
                     juce::String(static_cast<int>(source)) + "_" +
                     juce::String(static_cast<int>(destination)));
+                // The title names the pair and the end, because both panels draw the same eight
+                // pairs: without the end two cells would answer to one name (K7).
                 cell.setTitle(matrixSourceName(source) + " to " +
                               PluginProcessor::envelopeDestinationName(
-                                  static_cast<int>(destination)));
+                                  static_cast<int>(destination)) +
+                              (side == 0 ? " (A)" : " (B)"));
+                // The description carries the value and the range, refreshed from the bar's own
+                // change so a hand and a routing the processor pushes both keep it true.
+                cell.setDescription(describeSlider(cell));
                 cell.onValueChange = [this, letter, source, destination, at] {
                     m_processor.setMatrixCell(
                         letter, source, destination,
                         static_cast<int>(std::lround(m_matrixCells[at].getValue())));
+                    m_matrixCells[at].setDescription(describeSlider(m_matrixCells[at]));
                 };
                 // A drag is one edit (5.4), as on a rotary: the routing as it stood is what
                 // Undo puts back.
@@ -2383,6 +2390,10 @@ void PluginEditor::refreshMatrixPage()
                 if (static_cast<int>(std::lround(cell.getValue())) != weight)
                 {
                     cell.setValue(weight, juce::dontSendNotification);
+                    // A routing the processor pushed - a program, a preset, a register - says
+                    // its new value to a reader here, where only the bar's own change is silent
+                    // (K7).
+                    cell.setDescription(describeSlider(cell));
                 }
             }
         }

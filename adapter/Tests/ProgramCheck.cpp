@@ -1567,6 +1567,26 @@ int main()
                   "the description follows the value");
         }
 
+        // A matrix cell is built by hand as well (K7): the bar is a stop on the routing page,
+        // so it must say which pair and which end it belongs to, and the value it carries.
+        auto* const cell = dynamic_cast<juce::Slider*>(findByID(editor, "matrixA_0_1"));
+        std::printf("matrix cell: %s | %s\n", nameOf(cell).toRawUTF8(),
+                    descriptionOf(cell).toRawUTF8());
+        check(cell != nullptr && nameOf(cell) == "LFO 1 to LFO Depth (A)",
+              "the A cell's title names the pair and the end");
+        check(cell != nullptr &&
+                  descriptionOf(cell) ==
+                      cell->getTextFromValue(cell->getValue()) + ", from -100 to 100",
+              "the A cell's description carries its value and its range");
+        if (cell != nullptr)
+        {
+            cell->setValue(25.0, juce::sendNotificationSync);
+            std::printf("matrix cell set: %s | %s\n", cell->getTextFromValue(25.0).toRawUTF8(),
+                        descriptionOf(cell).toRawUTF8());
+            check(descriptionOf(cell) == "25, from -100 to 100",
+                  "the cell's description follows the value");
+        }
+
         // The keys moved a shared processor: put the row back before the checks that follow.
         processor.setCurrentProgram(0);
     };
