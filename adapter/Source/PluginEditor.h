@@ -38,6 +38,10 @@ public:
     ///        itself; Shift, Page Up, Page Down, Home and End arrive here.
     bool keyPressed(const juce::KeyPress& key) override;
 
+    /// The keys the editor takes (K4 to K6), without the hint's bookkeeping (K9): keyPressed()
+    /// calls this and takes the one line away when it says a key worked.
+    bool takeKey(const juce::KeyPress& key);
+
     /// The focus ring (K2) is drawn after the children, so no control can cover it.
     void paintOverChildren(juce::Graphics& g) override;
 
@@ -556,6 +560,9 @@ private:
     juce::TextButton m_effect{"Effect"};
     /// The title row's leftover width, filled in by resized(); getTitleRowGap() reads it.
     juce::Rectangle<int> m_titleRowGap;
+    /// The keyboard's one line (K9), in the strip every surface leaves at the working area's
+    /// foot. It shows when the window opens and goes once a key the editor takes has worked.
+    juce::Label m_keyHint;
     /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
     /// against the tapped quarter note until the host's next tempo change.
     juce::TextButton m_tap{"Tap"};

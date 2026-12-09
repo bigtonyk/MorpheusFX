@@ -909,6 +909,19 @@ int main()
         const auto owned = std::make_unique<PluginEditor>(processor);
         PluginEditor& editor = *owned;
 
+        // The keyboard's one line (K9) is the window's first state, so it is read before any
+        // key: the first key that works takes it away.
+        auto* const keyHint = dynamic_cast<juce::Label*>(editor.findChildWithID("keyHint"));
+        std::printf("key hint: %s | tooltip: %s\n",
+                    keyHint != nullptr ? keyHint->getText().toRawUTF8() : "<none>",
+                    keyHint != nullptr ? keyHint->getTooltip().toRawUTF8() : "<none>");
+        check(keyHint != nullptr && keyHint->isVisible() &&
+                  keyHint->getText().contains("Tab") && keyHint->getText().contains("Alt+1"),
+              "the window opens with the keyboard's one line");
+        check(keyHint != nullptr && keyHint->getTooltip().containsIgnoreCase("keyboard") &&
+                  keyHint->getTooltip().containsIgnoreCase("user guide"),
+              "the line's tooltip says where the keys are written down");
+
         // The order is measured, not named: six stops, each printed with the corner it sits at,
         // and every step has to move right on its row or down to the next one.
         const juce::String first = editor.focusedControlId();
@@ -940,6 +953,8 @@ int main()
         std::printf("focus order: %s\n", order.toRawUTF8());
         check(readingOrder, "six stops follow reading order");
         check(previous.y < 80, "the walk starts in the window's top rows");
+        check(keyHint != nullptr && !keyHint->isVisible(),
+              "a key that works takes the one line away");
 
         // The backward step from where the walk ended lands on the stop before it.
         const juce::String sixth = editor.focusedControlId();

@@ -33,7 +33,7 @@ reading focus back from the window.
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
 | K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, four lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | ProgramCheck: eleven host keys and plain space, on a rotary and on a button, none consumed and nothing moved; the guide's key table | S | done |
-| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | the guide, and a tooltip check | S | open |
+| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | ProgramCheck: the line is up when the window opens and names Tab and Alt+1, its tooltip names the guide's Keyboard section, and the first key that works takes the line away; the guide's Keyboard section | S | done |
 
 K1 to K3 land together because a focus the player cannot see, or cannot move a value from, is
 not reach (K2 and K3 are cheap once K1 exists). K4 to K6 are the rest of the surface. K7 is the
@@ -177,6 +177,17 @@ Three things, each one a check that failed first:
   hopes: refused on the rotary, taken on the button.
 - **The keys are in the guide now.** `docs/User-Guide.md` has a Keyboard section with the table,
   so a player finds them without this file.
+
+## What K9 found
+
+- **The window has no spare height for a row.** The working area is 578 px and the tallest
+  surface, the Modern page, is 562, so a hint cannot have a row of its own without taking it
+  from a page. Every surface leaves 16 px at the foot, and the line sits in 12 of them: it
+  covers no control on any page, and the window stays at 768 (6.2).
+- **A key that works is the key that hides it.** The line goes on the first key the editor
+  takes, and on nothing else, so a player who never touches the keys keeps it until they do.
+- **The tooltip is the way to the rest.** The line is short by design; the tooltip names the
+  guide's Keyboard section, where every key is written down.
 
 ## Why the keys are these keys
 

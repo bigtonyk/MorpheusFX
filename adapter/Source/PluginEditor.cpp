@@ -49,6 +49,10 @@ constexpr int kMeterWidth = 196;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
 /// the window's height the drawing is one of the rows the frame spends.
 constexpr int kMorphLaneHeight = 20;
+/// The keyboard's one line (K9): the strip every surface leaves at the working area's foot.
+/// The tallest surface, the Modern page, comes to 562 of the area's 578, so 12 px of blank is
+/// there wherever the window is showing and the line covers no control.
+constexpr int kKeyHintHeight = 12;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
 constexpr int kMeterClipWidth = 24;
@@ -522,6 +526,20 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     buildMatrixPage();
     buildSequencerPage();
     buildPageSelector();
+
+    // The keyboard's one line (K9): the keys a player needs first, in the strip every surface
+    // leaves at the working area's foot. Added last, so it draws over a page's blank bottom
+    // rather than under it, and placed in resized().
+    const juce::String keysLine =
+        "Tab moves, arrows change a value, Return presses, Alt+1 to Alt+4 show a page";
+    m_keyHint.setText(keysLine, juce::dontSendNotification);
+    m_keyHint.setFont(juce::FontOptions(10.0f));
+    m_keyHint.setJustificationType(juce::Justification::centredLeft);
+    m_keyHint.setMinimumHorizontalScale(0.7f);
+    m_keyHint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_keyHint.setComponentID("keyHint");
+    m_keyHint.setTooltip("The keys in full are in the User Guide's Keyboard section");
+    addAndMakeVisible(m_keyHint);
 
     refreshPanelHeadings();
 
@@ -1642,6 +1660,11 @@ void PluginEditor::resized()
     placeModernPage(area);
     placeSequencerPage(area);
 
+    // The keyboard's one line (K9) takes the 12 px every surface leaves at the working area's
+    // foot, so it covers no control on any page.
+    m_keyHint.setBounds(
+        area.withHeight(kKeyHintHeight).withY(area.getBottom() - kKeyHintHeight));
+
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
     area.removeFromLeft(kRowGap);
@@ -2483,6 +2506,20 @@ bool PluginEditor::isOnPage(Page page, const juce::Component* control) const
 }
 
 bool PluginEditor::keyPressed(const juce::KeyPress& key)
+{
+    const bool taken = takeKey(key);
+
+    // The one line (K9) has done its job once a key the editor takes has worked: it goes, and
+    // it stays gone for this window.
+    if (taken && m_keyHint.isVisible())
+    {
+        m_keyHint.setVisible(false);
+    }
+
+    return taken;
+}
+
+bool PluginEditor::takeKey(const juce::KeyPress& key)
 {
     // The shortcut policy (K8), in one place: a host owns Ctrl, Command and every function key,
     // so a key that carries one is refused before a branch can take it. Undo, Swap and the

@@ -516,6 +516,9 @@ Every control can be reached and worked without a mouse. Tab steps forward throu
 controls in the order they are drawn, Shift+Tab steps back, and a ring marks the control the
 keys are on.
 
+The window writes the few keys you need first on one line at its foot when it opens. That line
+goes as soon as one of those keys works, so the rest of this section is the part to read.
+
 | Key | What it does |
 | --- | --- |
 | Tab, Shift+Tab | Step to the next or the previous control |
