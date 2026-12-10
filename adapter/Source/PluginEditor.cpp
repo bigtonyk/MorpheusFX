@@ -689,10 +689,11 @@ void PluginEditor::exportPresetFile(char side)
         });
 }
 
-void PluginEditor::applyPresetText(const juce::String& text, char into)
+void PluginEditor::applyPresetText(const juce::String& text, char into,
+                                   const juce::String& documentName)
 {
     juce::String error;
-    if (!m_processor.applyPresetJson(text, error, into))
+    if (!m_processor.applyPresetJson(text, error, into, documentName))
     {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                "Preset import failed", error);
@@ -714,9 +715,10 @@ void PluginEditor::importPresetFile(const juce::File& file)
         return;
     }
 
+    const juce::String documentName = file.getFileNameWithoutExtension();
     if (preset->scope == MorphFX::PresetSchema::Scope::pair)
     {
-        applyPresetText(text, 0);
+        applyPresetText(text, 0, documentName);
         return;
     }
 
@@ -727,12 +729,12 @@ void PluginEditor::importPresetFile(const juce::File& file)
     menu.addItem(2, "Into End B");
     const juce::Component::SafePointer<PluginEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&m_importPreset),
-                       [safe, text](int result) {
+                       [safe, text, documentName](int result) {
                            if (safe == nullptr || result == 0)
                            {
                                return;
                            }
-                           safe->applyPresetText(text, result == 1 ? 'a' : 'b');
+                           safe->applyPresetText(text, result == 1 ? 'a' : 'b', documentName);
                        });
 }
 
@@ -966,6 +968,17 @@ void PluginEditor::refreshProgramSurfaces()
     refreshMorphLane();
 }
 
+juce::String PluginEditor::extraProgramRow() const
+{
+    // A pair from two files (3.3) and a pair a document named (3.1) are both no program, so
+    // the window says which one plays in one row of its own; the host's list stays the 18.
+    if (m_processor.pairIsFromFiles())
+    {
+        return kTwoFilesRow;
+    }
+    return m_processor.userRowName();
+}
+
 void PluginEditor::rebuildProgramList()
 {
     m_programChoice.clear(juce::dontSendNotification);
@@ -973,23 +986,15 @@ void PluginEditor::rebuildProgramList()
     {
         m_programChoice.addItem(m_processor.getProgramName(i), i + 1);
     }
-    // A pair loaded from two preset files is no row of this list (3.3), so it takes one row of
-    // its own here. The host's list does not change: this row is the window's way of saying
-    // that the pair on the ends came from two files rather than from a program.
-    if (m_processor.pairIsFromFiles())
+
+    // The extra row is what plays, so it is the selection when there is one, and picking it
+    // changes nothing. Without one, the box shows the program the processor is on.
+    const juce::String extra = extraProgramRow();
+    if (extra.isNotEmpty())
     {
-        m_programChoice.addItem(kTwoFilesRow, m_processor.getNumPrograms() + 1);
+        m_programChoice.addItem(extra, m_processor.getNumPrograms() + 1);
         m_programChoice.setSelectedItemIndex(m_processor.getNumPrograms(),
                                              juce::dontSendNotification);
-    }
-    else if (m_processor.userRowName().isNotEmpty())
-    {
-        // A row the player owns (3.1): one document beside the 18 this build ships, on the
-        // name the player gave it, selected while its pair is what plays.
-        m_programChoice.addItem(m_processor.userRowName(), m_processor.getNumPrograms() + 1);
-        m_programChoice.setSelectedItemIndex(m_processor.getNumPrograms(),
-                                             juce::dontSendNotification);
-        m_shownProgram = m_processor.getCurrentProgram();
     }
     else
     {
@@ -997,9 +1002,9 @@ void PluginEditor::rebuildProgramList()
                                              juce::dontSendNotification);
     }
     m_shownProgram = m_processor.getCurrentProgram();
-    // The names this list carries, so the next tick does not rebuild it for a rename it has
-    // already drawn and a pick on its way is not reset under the handler that made it.
-    m_shownNamesVersion = m_processor.programNamesVersion();
+    // The state this list was drawn from, so the next tick does not rebuild it for a change it
+    // has already drawn and a pick on its way is not reset under the handler that made it.
+    m_shownListVersion = m_processor.listVersion();
     nameList(m_programChoice);
 }
 
@@ -1058,16 +1063,13 @@ void PluginEditor::timerCallback()
     // A restored state can come from a build with a different list, so the item count is
     // checked before the selection is compared against it. A two-file pair carries one row
     // more (3.3), so a flag that moved rebuilds the list rather than only selecting a row.
-    const bool userRow = !m_processor.pairIsFromFiles() &&
-                         m_processor.userRowName().isNotEmpty();
-    const int rows = m_processor.getNumPrograms() +
-                     (m_processor.pairIsFromFiles() ? 1 : 0) + (userRow ? 1 : 0);
-    // A rename (3.1) changes no count and selects nothing, so the list is rebuilt when the
-    // processor says a name moved, not only when a row appears or goes.
-    const int namesVersion = m_processor.programNamesVersion();
-    if (m_programChoice.getNumItems() != rows || namesVersion != m_shownNamesVersion)
+    const int rows = m_processor.getNumPrograms() + (extraProgramRow().isNotEmpty() ? 1 : 0);
+    // A rename (3.1) or a user row changes no program, so the list is rebuilt when the
+    // processor says its state moved, not only when a row appears or goes.
+    const int listVersion = m_processor.listVersion();
+    if (m_programChoice.getNumItems() != rows || listVersion != m_shownListVersion)
     {
-        m_shownNamesVersion = namesVersion;
+        m_shownListVersion = listVersion;
         rebuildProgramList();
     }
 

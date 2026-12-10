@@ -1064,6 +1064,13 @@ int main()
                   processor.userRowName() == "Row B",
               "the latest saved document names the row");
 
+        // The same rule when a whole document is read back: its file names the row.
+        processor.setCurrentProgram(0);
+        juce::String loadWhy;
+        check(processor.loadPresetFromFile(second, loadWhy) &&
+                  processor.userRowName() == "Row B",
+              "a whole document names the row when it is read");
+
         juce::String pairWhy;
         check(processor.applyPresetPair(first.loadFileAsString(), second.loadFileAsString(),
                                         pairWhy) &&
@@ -1074,11 +1081,17 @@ int main()
         processor.scramble(7u);
         check(processor.userRowName().isEmpty(), "a scramble takes the user row away");
 
+        // A one-end document is one end's sound, so the pair is no longer any document's.
+        const juce::File oneEnd = folder.getChildFile("Row End.mfxp");
+        oneEnd.deleteFile();
+        juce::String endWriteWhy;
+        const bool endWritten = processor.saveEndToFile(oneEnd, 'a', endWriteWhy);
         nameRow("Row D");
         juce::String endWhy;
-        check(processor.loadPresetFromFile(first, endWhy, 'a') &&
+        check(endWritten && processor.loadPresetFromFile(oneEnd, endWhy, 'a') &&
                   processor.userRowName().isEmpty(),
               "a one-end import takes the user row away");
+        oneEnd.deleteFile();
 
         processor.setCurrentProgram(0);
         document.deleteFile();

@@ -278,10 +278,10 @@ public:
     /// they are a bank of their own, not extra program rows.
     int getNumFactoryPrograms() const;
 
-    /// A count that moves whenever a row's name moves (3.1). The window compares it with the
-    /// one it last drew, so a rename reaches the list on the next tick without a comparison of
-    /// every name.
-    int programNamesVersion() const;
+    /// A count that moves whenever the list's content moves and no program does (3.1): a row's
+    /// name, or the user row the window adds. The window compares it with the one it last
+    /// drew, so a change reaches the list on the next tick without a comparison of every name.
+    int listVersion() const;
 
     /// @brief The source's user bank: 32 registers, each one effect - the eighteen program
     ///        parameters in kProgramParameters order, then the effect's panel MORPH rate at
@@ -487,9 +487,14 @@ public:
     ///        ends and has no destination for `into` to name, so it ignores it.
     /// @param into 'a' or 'b' for a one-end document's destination; 0 (the default) writes
     ///        the end the document names.
+    /// @param documentName the name of the file the document came from, empty for text with
+    ///        no file behind it. A whole document names the pair's user row after this name
+    ///        (3.1); one end's document ends the row, because the pair is then not the
+    ///        document's.
     /// @return false and sets `error` for a document this build cannot reproduce exactly, or
     ///         for an `into` that names no end.
-    bool applyPresetJson(const juce::String& json, juce::String& error, char into = 0);
+    bool applyPresetJson(const juce::String& json, juce::String& error, char into = 0,
+                         const juce::String& documentName = {});
 
     /// @brief Load two preset documents as the two ends (3.3): the first into A and the second
     ///        into B, each as the sound it plays. A pair document is taken at the position it
@@ -1031,7 +1036,10 @@ private:
     /// because a host may ask for a name while the window draws one.
     juce::StringArray m_programNames;
     juce::CriticalSection m_programNameLock;
-    std::atomic<int> m_programNamesVersion{0};
+
+    /// What the window's list was last drawn from: a rename or a user row moves it, and the
+    /// window rebuilds when it differs (3.1).
+    std::atomic<int> m_listVersion{0};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

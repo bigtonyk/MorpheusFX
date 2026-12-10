@@ -1483,9 +1483,9 @@ const juce::String PluginProcessor::getProgramName(int index)
     return programs()[static_cast<std::size_t>(index)].name;
 }
 
-int PluginProcessor::programNamesVersion() const
+int PluginProcessor::listVersion() const
 {
-    return m_programNamesVersion.load(std::memory_order_relaxed);
+    return m_listVersion.load(std::memory_order_relaxed);
 }
 
 void PluginProcessor::changeProgramName(int index, const juce::String& newName)
@@ -1512,7 +1512,7 @@ void PluginProcessor::changeProgramName(int index, const juce::String& newName)
         }
         m_programNames.set(index, name);
     }
-    m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
+    m_listVersion.fetch_add(1, std::memory_order_relaxed);
 
     // A host's program list is a cache of these names, so the rename has to be announced: a
     // reader that never hears of it keeps listing the row under its old name.
@@ -3069,7 +3069,8 @@ juce::String PluginProcessor::presetAsJson() const
     return MorphFX::PresetSchema::toJson(preset);
 }
 
-bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& error, char into)
+bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& error, char into,
+                                     const juce::String& documentName)
 {
     if (into != 0 && sideIndex(into) < 0)
     {
@@ -3089,6 +3090,12 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // The pair is a document now, not two files: the window's program list may name its row
     // again.
     m_pairFromFiles = false;
+
+    // One rule for the row (3.1): a whole document names it after itself, and anything that
+    // writes part of the pair - or text with no file behind it - ends it. Nothing below this
+    // line can fail, so the row moves with the document that is about to land.
+    setUserRowName(preset->scope == MorphFX::PresetSchema::Scope::pair ? documentName
+                                                                     : juce::String());
 
     // An import is an edit: the pair before it is what undo puts back. Pushed after the
     // refusal above, because a refused document changes nothing.
@@ -3329,13 +3336,13 @@ bool PluginProcessor::savePresetToFile(const juce::File& file, juce::String& err
         return false;
     }
 
-    // The document names a row of the pair it holds (3.1): a player who wrote this sound down
-    // sees it in the list under the name they gave it, beside the 18 this build ships rather
-    // than in place of one.
+    // A file the player named is a document, and a whole document names the pair's row (3.1).
     setUserRowName(file.getFileNameWithoutExtension());
     return true;
 }
 
+/// The one place the user row moves (3.1), so every way in and out of a pair is one rule: the
+/// name is the document the pair came from, and an empty name says no document holds it now.
 void PluginProcessor::setUserRowName(const juce::String& name)
 {
     const juce::String wanted = name.trim().substring(0, kProgramNameLength);
@@ -3345,7 +3352,7 @@ void PluginProcessor::setUserRowName(const juce::String& name)
     }
     m_userRowName = wanted;
     // The window rebuilds its list on this count, and the host is told the state moved.
-    m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
+    m_listVersion.fetch_add(1, std::memory_order_relaxed);
     updateHostDisplay(
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
@@ -3357,15 +3364,8 @@ bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& e
         error = "no file at " + file.getFullPathName();
         return false;
     }
-    if (!applyPresetJson(file.loadFileAsString(), error, into))
-    {
-        return false;
-    }
-
-    // A whole document names the pair it brings (3.1). One end's document leaves the other end
-    // where it was, so the pair is no longer the document's and the row goes.
-    setUserRowName(into == 0 ? file.getFileNameWithoutExtension() : juce::String());
-    return true;
+    return applyPresetJson(file.loadFileAsString(), error, into,
+                           file.getFileNameWithoutExtension());
 }
 
 juce::File PluginProcessor::presetFolder()
@@ -3731,9 +3731,9 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
 
     // A project carries a program index, not the two files a pair came from: the window names
-    // the row the state restored. A document's name travels in the state below (3.1).
+    // the row the state restored. A document's name travels in the state below (3.1), and a
+    // state without one ends the row.
     m_pairFromFiles = false;
-    setUserRowName({});
 
     // A restored project is not a program change: the sound it names is there when the first
     // block runs, rather than gliding in from whatever was playing (3.2).
@@ -3773,7 +3773,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
             }
         }
     }
-    m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
+    m_listVersion.fetch_add(1, std::memory_order_relaxed);
 
     // The document that named a user row (3.1) is read after the rows: it is the one row the
     // state has that this build's list does not.

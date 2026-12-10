@@ -377,10 +377,11 @@ opens with **Import**. There is no delete button: a preset is a file, removed in
 
 A whole pair you save gives the pair a row of its own in the program list, named after the
 file and after the 18 rows. That row is the pair the file holds, so it plays without reading
-the file again, and a project saved with it open comes back with the row and its sound. A
-factory program takes the row away, because the pair is then that row's. Importing a whole
-pair names the row after its file too; importing one end leaves the row alone, because the
-pair is no longer the file's.
+the file again, and a project saved with it open comes back with the row and its sound. One
+rule covers the rest: a whole pair, saved or imported, names the row after its file, and
+anything that takes the pair from somewhere else ends it. That means a factory program, a
+two-file pair, a scramble and the import of one end all remove the row, because the pair is
+then not the file's.
 
 **Two files**, beside the browser, loads two presets as the pair: the first file becomes end A
 and the second end B. Each file becomes the sound it plays at its own position, so a preset

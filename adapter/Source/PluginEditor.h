@@ -202,7 +202,10 @@ private:
     ///        to write, because `end` records where it was saved rather than where it goes.
     void importPresetFile(const juce::File& file);
     /// @brief Apply a document, reporting a refusal with the validator's own message.
-    void applyPresetText(const juce::String& text, char into);
+    /// Apply a document read as text. `documentName` is the file it came from, empty when it
+    /// came from no file: a whole document names the pair's user row after it (3.1).
+    void applyPresetText(const juce::String& text, char into,
+                         const juce::String& documentName = {});
 
     /// @brief The two-file pair's press (3.3): choose the file for A, then the file for B, and
     ///        load the two as the pair. Two dialogs rather than one, because the ends are two
@@ -555,9 +558,14 @@ private:
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};
-    /// The name count the list was last built from, so a rename (3.1) rebuilds it on the next
-    /// tick rather than waiting for a row to appear or go.
-    int m_shownNamesVersion{-1};
+    /// The list count the box was last built from, so a rename or a user row (3.1) rebuilds it
+    /// on the next tick rather than waiting for a row to appear or go.
+    int m_shownListVersion{-1};
+
+    /// The one row the window adds after the programs: a two-file pair (3.3) or the document a
+    /// player saved (3.1), or empty when every row is a program. One place, so the list's
+    /// count, its items and the rule that picking the row changes nothing agree.
+    juce::String extraProgramRow() const;
 
     /// The rename (3.1): a text box laid over the program box, so the row's name is typed where
     /// it shows and neither strip takes width. Return commits, Escape and losing the focus

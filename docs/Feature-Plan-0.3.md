@@ -227,13 +227,15 @@ its own name, and the reloaded instance and a fresh one list the same name. The 
 so the limit stays known - a wrapper that started forwarding a rename would fail it - and the
 window's press is where a player names a row.
 
-The document half is done too. `savePresetToFile()` names a user row after the file it wrote,
-`loadPresetFromFile()` names it after a whole document it read, and the row sits beside the 18
+The document half is done too, on one rule: a whole document names the row after its file,
+and every other way the pair arrives ends it. The rule has one home - `setUserRowName()`, and
+`applyPresetJson()` decides which name it gets, from the document's scope and the file name
+the caller passes - so a save, a file import, a paste with no file behind it, a two-file pair,
+a scramble, a factory program and a state all read the same way. The row sits beside the 18
 rather than in place of one: `getNumPrograms()` is still 18 and the window's box carries 19
-items. A factory program, a two-file pair and a scramble take the row away, because the pair
-is then theirs; an undone edit keeps it, because the sound is still the document's; a one-end
-import takes it away, because the pair is no longer the file's. The state carries the name in
-a `userRow` attribute, written only when a row exists, so an untouched project keeps its size.
+items. An undone edit keeps the row, because the sound is still the document's. The state
+carries the name in a `userRow` attribute, written only when a row exists, so an untouched
+project keeps its size.
 
 `ProgramCheck` saves a document named `Kept Row` on Slapback's pair, saves the state, and
 reads it into a fresh instance: the row is `Kept Row` and the A delay is the value the pair
@@ -242,9 +244,10 @@ survives save and reopen`. The window's fact is the count: saving a document tak
 from 18 items to 19 with `My Row` last, and a factory row takes it back to 18.
 
 The three other ways in are pinned the same way. The check names a row from a document, then
-loads a two-file pair, scrambles with a seed, and imports one end: each line reads
-`userRowName()` as empty. With the three clears removed, exactly those three lines fail
-(`a two-file pair takes the user row away`, `a scramble takes the user row away`,
+loads a two-file pair, scrambles with a seed, and imports a one-end document: each line reads
+`userRowName()` as empty. It also reads the document back through `loadPresetFromFile()` and
+finds the row on its file's name again. With the three clears removed, exactly those three
+lines fail (`a two-file pair takes the user row away`, `a scramble takes the user row away`,
 `a one-end import takes the user row away`) and the rest of the run passes.
 
 3.3 is done, on the processor path and in the window. `PluginProcessor::applyPresetPair()`
