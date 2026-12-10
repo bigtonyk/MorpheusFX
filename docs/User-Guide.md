@@ -379,7 +379,9 @@ The strip can search and file the library too. Press the preset name a second ti
 opens over it, holding the words the strip is showing. Type words and press Return: the arrows
 then step only the rows that hold every word, and the name still loads the row it shows. A word
 matches a preset's name or its tag; `#word` reads the tag alone, `*` keeps the favourites only,
-and no words show the whole folder again. Escape leaves the words as they were. A right press
+and no words show the whole folder again. While the words are on, the strip names them before
+the row, like `#space: Pad`, and the tooltip says them too, so a search never looks like the
+whole folder. Escape leaves the words as they were. A right press
 on the name marks the preset it shows as a favourite, and a second right press clears the
 mark: a favourite shows a star before its name. The tags and the marks are kept in
 `Preset-Index.txt` beside the presets, so a preset file itself never changes and travels as the

@@ -1052,6 +1052,24 @@ int main()
                 check(presetName->getButtonText() == "Marked" && presetName->isEnabled(),
                       "the strip names the row of the folder it was given");
 
+                // A filtered strip says the words it is showing (3.2), in the name and in the
+                // tooltip, so a row a search found never looks like the whole folder.
+                editor.beginPresetFilter();
+                filter->setText("mar", juce::dontSendNotification);
+                filter->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                messages.runDispatchLoopUntil(50);
+                check(presetName->getButtonText() == "mar: Marked" &&
+                          presetName->getTooltip().contains("mar"),
+                      "a filtered strip says which words it is showing");
+
+                // The words go again, so the mark's own facts read the plain name.
+                editor.beginPresetFilter();
+                filter->setText({}, juce::dontSendNotification);
+                filter->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                messages.runDispatchLoopUntil(50);
+                check(presetName->getButtonText() == "Marked",
+                      "cleared words put the row back under its own name");
+
                 const juce::MouseEvent rightPress(
                     juce::Desktop::getInstance().getMainMouseSource(), nameCentre,
                     juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,

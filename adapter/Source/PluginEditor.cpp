@@ -852,7 +852,11 @@ void PluginEditor::refreshPresetBrowser(int step)
         shown = (favourite ? juce::String("* ") : juce::String()) +
                 m_browsedPreset.getFileNameWithoutExtension();
     }
-    m_presetName.setButtonText(shown);
+    // A filtered strip says the words it is showing, before the row's own name (3.2): a row
+    // found by a search is never mistaken for the whole folder.
+    const juce::String words =
+        m_presetFilterText.isNotEmpty() ? m_presetFilterText + ": " : juce::String();
+    m_presetName.setButtonText(words + shown);
 
     juce::String tooltip = any ? "Load " + m_browsedPreset.getFileName() + " from " + folder
                                : "The preset folder is empty: " + folder;

@@ -358,7 +358,10 @@ The window reaches it too: a second press on the preset name lays a box on the n
 the strip keeps its width, and Return hands the arrows the words. `ProgramCheck` measures the
 box's bounds against the name, the press that takes the words and leaves no row, the words
 kept for the next press, and empty words showing the folder again; a press that opens nothing
-fails two of those lines.
+fails two of those lines. A filtered strip names its words too: with one document in the folder
+and the word `mar`, the name reads `mar: Marked` and the tooltip carries `mar`, so a row a
+search found cannot look like the whole folder. Dropping the words from the name fails that
+line, and so does dropping them from the tooltip, since the one fact asks both.
 
 The right press is measured the same way, on a folder the check writes, because the machine's
 own preset folder may hold nothing: `setPresetFolder()` points the strip at one document, and
