@@ -994,7 +994,58 @@ int main()
                 check(processor.getProgramName(0) == "Init",
                       "an empty name gives the row its own back");
             }
+
+            // A document names a row of the player's own (3.1): saving the pair adds one row
+            // beside the 18 this build ships, on the document's name, and a factory row takes
+            // it away again.
+            const juce::File userDocument =
+                PluginProcessor::presetFolder().getChildFile("My Row.mfxp");
+            userDocument.deleteFile();
+            juce::String userError;
+            const bool userWritten = processor.savePresetToFile(userDocument, userError);
+            for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount + 1;
+                 ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(userWritten && box->getNumItems() == programCount + 1 &&
+                      box->getItemText(programCount) == "My Row",
+                  "a saved document adds a row to the box");
+            processor.setCurrentProgram(0);
+            for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount;
+                 ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(box->getNumItems() == programCount,
+                  "a factory row takes the document's row away");
+            userDocument.deleteFile();
         }
+    }
+
+    // A user row's pair comes back with its name (3.1): the document writes the sound, the
+    // state carries the name, and a fresh instance that reads the state has both. The row sits
+    // beside the 18 rows, not in place of one.
+    {
+        const juce::File document =
+            PluginProcessor::presetFolder().getChildFile("Kept Row.mfxp");
+        document.deleteFile();
+        processor.setCurrentProgram(1);  // Slapback, 120 ms at the A end
+        juce::String writtenWhy;
+        const bool written = processor.savePresetToFile(document, writtenWhy);
+        juce::MemoryBlock rowState;
+        processor.getStateInformation(rowState);
+        PluginProcessor owner;
+        owner.setStateInformation(rowState.getData(), static_cast<int>(rowState.getSize()));
+        check(written && processor.userRowName() == "Kept Row",
+              "a saved document names the row");
+        check(owner.userRowName() == "Kept Row", "the user row survives save and reopen");
+        check(sameValue(parameterValue(owner, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a')),
+              "the user row returns its pair after a reopen");
+        check(owner.getNumPrograms() == programCount, "the user row sits beside the 18 rows");
+        processor.setCurrentProgram(0);
+        document.deleteFile();
     }
 
     // Keyboard access (K1 to K3, docs/Keyboard-Access.md). The window has to be usable with no

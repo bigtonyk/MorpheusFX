@@ -375,6 +375,13 @@ which end to write it to when it is loaded, as Import does. **Export** starts in
 so a preset written with its default name becomes a row; a preset saved anywhere else still
 opens with **Import**. There is no delete button: a preset is a file, removed in Explorer.
 
+A whole pair you save gives the pair a row of its own in the program list, named after the
+file and after the 18 rows. That row is the pair the file holds, so it plays without reading
+the file again, and a project saved with it open comes back with the row and its sound. A
+factory program takes the row away, because the pair is then that row's. Importing a whole
+pair names the row after its file too; importing one end leaves the row alone, because the
+pair is no longer the file's.
+
 **Two files**, beside the browser, loads two presets as the pair: the first file becomes end A
 and the second end B. Each file becomes the sound it plays at its own position, so a preset
 saved at B contributes its B end rather than its A end, and a one-end file lands as it stands.
@@ -513,7 +520,8 @@ is not quieter and keeps the whole patch.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
   and this window's program box change the same thing. A program can be renamed, and the row
   keeps the name: the new name shows in the program box and travels with the project, and the
-  sound behind it does not move. An empty name gives the row back the name MorphFX ships.
+  sound behind it does not move. An empty name gives the row back the name MorphFX ships. A
+  pair saved as a document adds one more row, named after the file - see the next section.
 - **Renaming a program.** Press the program box a second time. A name box opens over the
   program box with the row's name in it, all selected. Type a new name and press Return, or
   press Escape to leave the name as it was. The name of the row that plays changes, not the

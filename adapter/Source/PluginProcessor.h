@@ -515,6 +515,11 @@ public:
     ///        where the pair came from, and a program change or a document clears it.
     bool pairIsFromFiles() const { return m_pairFromFiles; }
 
+    /// The name of the row a document gave the pair (3.1), empty when no document names it. A
+    /// user row sits beside the 18 this build ships; the document writes the sound, the state
+    /// carries both, and a reopen returns the row and its pair.
+    const juce::String& userRowName() const { return m_userRowName; }
+
     /// @brief One end as a document of its own (schema version 11): its eighteen Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
@@ -529,7 +534,7 @@ public:
     ///        build. The file is the document's UTF-8 JSON; reading validates it exactly as
     ///        applyPresetJson() does, including the chosen destination for a one-end document.
     ///        Both are message-thread calls, like the state hooks.
-    bool savePresetToFile(const juce::File& file, juce::String& error) const;
+    bool savePresetToFile(const juce::File& file, juce::String& error);
     bool loadPresetFromFile(const juce::File& file, juce::String& error, char into = 0);
 
     /// @brief The folder a preset browser opens: "MorpheusFX Presets" in the user's documents.
@@ -1012,6 +1017,13 @@ private:
     /// one row of its own for it, because no program names that pair. Written and read on the
     /// message thread, like the bank, so a plain bool.
     bool m_pairFromFiles{false};
+
+    /// The document that names a user row (3.1), empty when none does. Written and read on the
+    /// message thread, like the pair's provenance beside it, so a plain string.
+    juce::String m_userRowName;
+
+    /// Name or end the user row, and tell the host and the window that the list moved.
+    void setUserRowName(const juce::String& name);
 
     /// The names a player gave rows (3.1), empty where a row keeps the name this build ships.
     /// A host writes one through changeProgramName(), the window reads them for its list, and

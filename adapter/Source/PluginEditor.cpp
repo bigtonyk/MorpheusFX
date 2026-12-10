@@ -429,8 +429,9 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     nameList(m_programChoice);
     m_programChoice.onChange = [this] {
         const int index = m_programChoice.getSelectedItemIndex();
-        // The list's last row names a two-file pair (3.3) and is not a program: picking it
-        // changes nothing, because it is already what plays.
+        // The list's last row names a two-file pair (3.3) or the document a player saved
+        // (3.1), and is not a program: picking it changes nothing, because it is already what
+        // plays.
         if (index >= 0 && index < m_processor.getNumPrograms() &&
             index != m_processor.getCurrentProgram())
         {
@@ -981,6 +982,15 @@ void PluginEditor::rebuildProgramList()
         m_programChoice.setSelectedItemIndex(m_processor.getNumPrograms(),
                                              juce::dontSendNotification);
     }
+    else if (m_processor.userRowName().isNotEmpty())
+    {
+        // A row the player owns (3.1): one document beside the 18 this build ships, on the
+        // name the player gave it, selected while its pair is what plays.
+        m_programChoice.addItem(m_processor.userRowName(), m_processor.getNumPrograms() + 1);
+        m_programChoice.setSelectedItemIndex(m_processor.getNumPrograms(),
+                                             juce::dontSendNotification);
+        m_shownProgram = m_processor.getCurrentProgram();
+    }
     else
     {
         m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
@@ -1048,8 +1058,10 @@ void PluginEditor::timerCallback()
     // A restored state can come from a build with a different list, so the item count is
     // checked before the selection is compared against it. A two-file pair carries one row
     // more (3.3), so a flag that moved rebuilds the list rather than only selecting a row.
-    const int rows =
-        m_processor.getNumPrograms() + (m_processor.pairIsFromFiles() ? 1 : 0);
+    const bool userRow = !m_processor.pairIsFromFiles() &&
+                         m_processor.userRowName().isNotEmpty();
+    const int rows = m_processor.getNumPrograms() +
+                     (m_processor.pairIsFromFiles() ? 1 : 0) + (userRow ? 1 : 0);
     // A rename (3.1) changes no count and selects nothing, so the list is rebuilt when the
     // processor says a name moved, not only when a row appears or goes.
     const int namesVersion = m_processor.programNamesVersion();

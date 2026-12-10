@@ -1526,8 +1526,10 @@ void PluginProcessor::setCurrentProgram(int index)
         return;
     }
 
-    // A row is what plays now, so the pair is no longer the one two files built.
+    // A row is what plays now, so the pair is no longer the one two files built and no longer
+    // the document that names a row of its own (3.1).
     m_pairFromFiles = false;
+    setUserRowName({});
 
     // A program change is heard over the morph Duration rather than as a step (3.2). The
     // block that follows takes the pair that is playing as the glide's source before it folds
@@ -2486,6 +2488,8 @@ void PluginProcessor::applyPair(const PairSnapshot& snapshot)
     // Where the pair came from is part of what the snapshot puts back: an undo or a compare
     // swap to a program pair names that row again, and a swap the other way says two files.
     m_pairFromFiles = snapshot.fromFiles;
+    // The snapshot holds the sound, not the document it was written to, so the user row is not
+    // part of this history (3.1).
 }
 
 void PluginProcessor::pushUndo()
@@ -2700,9 +2704,10 @@ void PluginProcessor::scramble(std::uint32_t seed)
     // so a later tempo change leaves the drawn delays where they landed.
     clearRegisterPairing();
     m_importedEnd = {true, true};
-    // A draw is a new patch, not the two files a pair may have come from: the program list
-    // names the row it is on again.
+    // A draw is a new patch, not the two files a pair may have come from and not the document
+    // that named a row: the program list names the row it is on again.
     m_pairFromFiles = false;
+    setUserRowName({});
     updateHostDisplay(
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
@@ -3267,6 +3272,8 @@ bool PluginProcessor::applyPresetPair(const juce::String& aJson, const juce::Str
     // delays are the documents', so a later tempo change must not re-resolve them.
     m_importedEnd = {true, true};
     m_pairFromFiles = true;
+    // Two files are not one document: a row named by a document is not this pair (3.1).
+    setUserRowName({});
     return true;
 }
 
@@ -3314,14 +3321,33 @@ bool PluginProcessor::saveEndToFile(const juce::File& file, char side, juce::Str
     return true;
 }
 
-bool PluginProcessor::savePresetToFile(const juce::File& file, juce::String& error) const
+bool PluginProcessor::savePresetToFile(const juce::File& file, juce::String& error)
 {
     if (!file.replaceWithText(presetAsJson()))
     {
         error = "could not write " + file.getFullPathName();
         return false;
     }
+
+    // The document names a row of the pair it holds (3.1): a player who wrote this sound down
+    // sees it in the list under the name they gave it, beside the 18 this build ships rather
+    // than in place of one.
+    setUserRowName(file.getFileNameWithoutExtension());
     return true;
+}
+
+void PluginProcessor::setUserRowName(const juce::String& name)
+{
+    const juce::String wanted = name.trim().substring(0, kProgramNameLength);
+    if (m_userRowName == wanted)
+    {
+        return;
+    }
+    m_userRowName = wanted;
+    // The window rebuilds its list on this count, and the host is told the state moved.
+    m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& error, char into)
@@ -3331,7 +3357,15 @@ bool PluginProcessor::loadPresetFromFile(const juce::File& file, juce::String& e
         error = "no file at " + file.getFullPathName();
         return false;
     }
-    return applyPresetJson(file.loadFileAsString(), error, into);
+    if (!applyPresetJson(file.loadFileAsString(), error, into))
+    {
+        return false;
+    }
+
+    // A whole document names the pair it brings (3.1). One end's document leaves the other end
+    // where it was, so the pair is no longer the document's and the row goes.
+    setUserRowName(into == 0 ? file.getFileNameWithoutExtension() : juce::String());
+    return true;
 }
 
 juce::File PluginProcessor::presetFolder()
@@ -3561,6 +3595,13 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // this attribute existed reads as 0 and re-resolves on the first tempo change.
         xml->setAttribute("resolvedBpm", m_resolvedBpm.load(std::memory_order_relaxed));
 
+        // The document that names a user row (3.1) travels beside the program names. A project
+        // with no such row writes nothing.
+        if (m_userRowName.isNotEmpty())
+        {
+            xml->setAttribute("userRow", m_userRowName);
+        }
+
         // The names a player gave rows (3.1) are neither a parameter nor program data, so they
         // sit in an element of their own. A project that renamed nothing writes none, so a
         // state keeps the size it had.
@@ -3690,8 +3731,9 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
 
     // A project carries a program index, not the two files a pair came from: the window names
-    // the row the state restored.
+    // the row the state restored. A document's name travels in the state below (3.1).
     m_pairFromFiles = false;
+    setUserRowName({});
 
     // A restored project is not a program change: the sound it names is there when the first
     // block runs, rather than gliding in from whatever was playing (3.2).
@@ -3732,6 +3774,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         }
     }
     m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
+
+    // The document that named a user row (3.1) is read after the rows: it is the one row the
+    // state has that this build's list does not.
+    setUserRowName(xml->getStringAttribute("userRow"));
 
     // The bank is lifted out of the tree below and starts as the unit ships, so a state
     // written before it existed - or by a version this build does not know - leaves every

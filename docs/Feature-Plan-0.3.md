@@ -41,7 +41,7 @@ hear a MIDI controller.
 | 1 | A macOS build (`1.1`, `1.2`) | The download runs on Windows only, and an AU is what many Mac hosts open. | L |
 | 2 | Morph any two presets (`3.3`) | The plugin's promise is travelling between two sounds; today only a stored program can be that pair. | M |
 | 3 | One level across rates (`2.1`) | The 0.2.0 check read 0.45x to 0.70x at 96 kHz; 2.1 shows the probe caused it and the level holds within 1 dB. | M |
-| 4 | Programs a player can own (`3.1`) | A row can be named now, but a sound the player keeps still has no row of its own beside the 18 the build ships. | M |
+| 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | One folder with a name and two arrows is a list, not a library. | M |
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | A morphed delay is played with a hand on a knob; no controller can reach it today. | L |
@@ -97,7 +97,7 @@ answered, and it was the probe rather than the engine: see Phase 2 progress belo
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 3.1 | Programs a player can own | ProgramCheck: a renamed row survives save and reopen and shows its name in the box; a saved pair recalls | M |
+| 3.1 | Programs a player can own | ProgramCheck: a renamed row survives save and reopen and shows its name in the box; a saved document adds a row, and its pair returns after a reopen | M |
 | 3.2 | Tag, search and favourite presets | PresetCheck: a tag filters the list; a search finds a file the arrows would not show first | M |
 | 3.3 | Morph any two presets | PresetCheck: two `.mfxp` files become the pair, and the blend renders their middle | M |
 | 3.4 | Snapshots A, B, C and D | ProgramCheck: four stored pairs each return the sound they stored | S |
@@ -227,9 +227,19 @@ its own name, and the reloaded instance and a fresh one list the same name. The 
 so the limit stays known - a wrapper that started forwarding a rename would fail it - and the
 window's press is where a player names a row.
 
-What 3.1 does not have yet is a row the player owns as a document beside the 18 the build
-ships: a rename reaches the window's box, and a user row in the program list still needs a
-place to live.
+The document half is done too. `savePresetToFile()` names a user row after the file it wrote,
+`loadPresetFromFile()` names it after a whole document it read, and the row sits beside the 18
+rather than in place of one: `getNumPrograms()` is still 18 and the window's box carries 19
+items. A factory program, a two-file pair and a scramble take the row away, because the pair
+is then theirs; an undone edit keeps it, because the sound is still the document's; a one-end
+import takes it away, because the pair is no longer the file's. The state carries the name in
+a `userRow` attribute, written only when a row exists, so an untouched project keeps its size.
+
+`ProgramCheck` saves a document named `Kept Row` on Slapback's pair, saves the state, and
+reads it into a fresh instance: the row is `Kept Row` and the A delay is the value the pair
+had at the save. Dropping the state's read of the attribute fails exactly `the user row
+survives save and reopen`. The window's fact is the count: saving a document takes the box
+from 18 items to 19 with `My Row` last, and a factory row takes it back to 18.
 
 3.3 is done, on the processor path and in the window. `PluginProcessor::applyPresetPair()`
 reads two `.mfxp` documents, validates both before writing either, and puts the first on A and
