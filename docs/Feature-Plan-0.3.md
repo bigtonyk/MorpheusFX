@@ -241,6 +241,12 @@ had at the save. Dropping the state's read of the attribute fails exactly `the u
 survives save and reopen`. The window's fact is the count: saving a document takes the box
 from 18 items to 19 with `My Row` last, and a factory row takes it back to 18.
 
+The three other ways in are pinned the same way. The check names a row from a document, then
+loads a two-file pair, scrambles with a seed, and imports one end: each line reads
+`userRowName()` as empty. With the three clears removed, exactly those three lines fail
+(`a two-file pair takes the user row away`, `a scramble takes the user row away`,
+`a one-end import takes the user row away`) and the rest of the run passes.
+
 3.3 is done, on the processor path and in the window. `PluginProcessor::applyPresetPair()`
 reads two `.mfxp` documents, validates both before writing either, and puts the first on A and
 the second on B. A file becomes the sound it plays, by the law a capture uses: a pair document

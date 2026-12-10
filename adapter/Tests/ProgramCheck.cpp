@@ -1049,8 +1049,41 @@ int main()
                         parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a')),
               "the user row returns its pair after a reopen");
         check(owner.getNumPrograms() == programCount, "the user row sits beside the 18 rows");
+
+        // Three other ways in end the document's row (3.1), because the pair is then not the
+        // document's: a two-file pair, a scramble and one end's import.
+        const auto nameRow = [&](const juce::String& name) {
+            const juce::File file = folder.getChildFile(name + ".mfxp");
+            file.deleteFile();
+            juce::String why;
+            return processor.savePresetToFile(file, why) ? file : juce::File();
+        };
+        const juce::File first = nameRow("Row A");
+        const juce::File second = nameRow("Row B");
+        check(first.existsAsFile() && second.existsAsFile() &&
+                  processor.userRowName() == "Row B",
+              "the latest saved document names the row");
+
+        juce::String pairWhy;
+        check(processor.applyPresetPair(first.loadFileAsString(), second.loadFileAsString(),
+                                        pairWhy) &&
+                  processor.userRowName().isEmpty(),
+              "a two-file pair takes the user row away");
+
+        nameRow("Row C");
+        processor.scramble(7u);
+        check(processor.userRowName().isEmpty(), "a scramble takes the user row away");
+
+        nameRow("Row D");
+        juce::String endWhy;
+        check(processor.loadPresetFromFile(first, endWhy, 'a') &&
+                  processor.userRowName().isEmpty(),
+              "a one-end import takes the user row away");
+
         processor.setCurrentProgram(0);
         document.deleteFile();
+        first.deleteFile();
+        second.deleteFile();
     }
 
     // Keyboard access (K1 to K3, docs/Keyboard-Access.md). The window has to be usable with no
