@@ -3384,6 +3384,170 @@ juce::File PluginProcessor::presetFolder()
         .getChildFile("MorpheusFX Presets");
 }
 
+namespace {
+
+/// One line of a folder's index (3.2): a document's name, its tag and its star.
+struct PresetIndexRow
+{
+    juce::String name;
+    juce::String tag;
+    bool favourite{false};
+};
+
+std::vector<PresetIndexRow> readPresetIndex(const juce::File& folder)
+{
+    std::vector<PresetIndexRow> rows;
+    const juce::File file = PluginProcessor::presetIndexFile(folder);
+    juce::String text;
+    if (file.existsAsFile())
+    {
+        text = file.loadFileAsString();
+    }
+
+    // Lenient on purpose: a line with no name is skipped, a line with no fields after the name
+    // is a tag and no star, and a word that is not `1` is no star.
+    for (const juce::String& line : juce::StringArray::fromLines(text))
+    {
+        if (line.trim().isEmpty())
+        {
+            continue;
+        }
+        juce::StringArray fields;
+        fields.addTokens(line, "\t", "");
+        if (fields.isEmpty() || fields[0].trim().isEmpty())
+        {
+            continue;
+        }
+        PresetIndexRow row;
+        row.name = fields[0].trim();
+        row.tag = fields.size() > 1 ? fields[1].trim() : juce::String();
+        row.favourite = fields.size() > 2 && fields[2].trim() == "1";
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+void writePresetIndex(const juce::File& folder, std::vector<PresetIndexRow> rows)
+{
+    // Sorted by name, so two writers that change different rows produce the same file, and a
+    // row with neither a tag nor a star is not a line at all.
+    rows.erase(std::remove_if(rows.begin(), rows.end(),
+                              [](const PresetIndexRow& row)
+                              { return row.tag.isEmpty() && !row.favourite; }),
+               rows.end());
+    std::sort(rows.begin(), rows.end(),
+              [](const PresetIndexRow& left, const PresetIndexRow& right)
+              { return left.name.compareIgnoreCase(right.name) < 0; });
+
+    juce::StringArray lines;
+    for (const PresetIndexRow& row : rows)
+    {
+        lines.add(row.name + "\t" + row.tag + "\t" + (row.favourite ? "1" : "0"));
+    }
+
+    const juce::File file = PluginProcessor::presetIndexFile(folder);
+    if (lines.isEmpty())
+    {
+        file.deleteFile();
+        return;
+    }
+    file.replaceWithText(lines.joinIntoString("\n") + "\n");
+}
+
+void writePresetRow(const juce::File& folder, const juce::File& file, const juce::String& tag,
+                    bool favourite)
+{
+    std::vector<PresetIndexRow> rows = readPresetIndex(folder);
+    const juce::String name = file.getFileName();
+    PresetIndexRow* found = nullptr;
+    for (PresetIndexRow& row : rows)
+    {
+        if (row.name == name)
+        {
+            found = &row;
+        }
+    }
+    if (found == nullptr)
+    {
+        rows.push_back(PresetIndexRow{name, {}, false});
+        found = &rows.back();
+    }
+    found->tag = tag.trim();
+    found->favourite = favourite;
+    writePresetIndex(folder, rows);
+}
+
+}  // namespace
+
+juce::File PluginProcessor::presetIndexFile(const juce::File& folder)
+{
+    return folder.getChildFile("Preset-Index.txt");
+}
+
+void PluginProcessor::setPresetTag(const juce::File& folder, const juce::File& file,
+                                   const juce::String& tag)
+{
+    bool favourite = false;
+    for (const PresetIndexRow& row : readPresetIndex(folder))
+    {
+        if (row.name == file.getFileName())
+        {
+            favourite = row.favourite;
+        }
+    }
+    writePresetRow(folder, file, tag, favourite);
+}
+
+void PluginProcessor::setPresetFavourite(const juce::File& folder, const juce::File& file,
+                                         bool favourite)
+{
+    juce::String tag;
+    for (const PresetIndexRow& row : readPresetIndex(folder))
+    {
+        if (row.name == file.getFileName())
+        {
+            tag = row.tag;
+        }
+    }
+    writePresetRow(folder, file, tag, favourite);
+}
+
+std::vector<PluginProcessor::PresetEntry>
+    PluginProcessor::filterPresetEntries(const std::vector<PresetEntry>& entries,
+                                         const juce::String& query)
+{
+    juce::StringArray words;
+    words.addTokens(query.trim(), " ", "");
+    words.removeEmptyStrings();
+
+    std::vector<PresetEntry> kept;
+    for (const PresetEntry& entry : entries)
+    {
+        bool matches = true;
+        for (const juce::String& word : words)
+        {
+            if (word == "*")
+            {
+                matches = matches && entry.favourite;
+            }
+            else if (word.startsWithChar('#'))
+            {
+                matches = matches && entry.tag.containsIgnoreCase(word.substring(1).trim());
+            }
+            else
+            {
+                matches = matches && (entry.name.containsIgnoreCase(word) ||
+                                      entry.tag.containsIgnoreCase(word));
+            }
+        }
+        if (matches)
+        {
+            kept.push_back(entry);
+        }
+    }
+    return kept;
+}
+
 std::vector<PluginProcessor::PresetEntry>
     PluginProcessor::listPresetsIn(const juce::File& folder)
 {
@@ -3392,6 +3556,7 @@ std::vector<PluginProcessor::PresetEntry>
     {
         return entries;
     }
+    const std::vector<PresetIndexRow> index = readPresetIndex(folder);
 
     // One level deep and one extension: a library is a folder of documents, not the disk. Each
     // file is read before it is listed, so every row a browser shows is one it can open.
@@ -3411,6 +3576,16 @@ std::vector<PluginProcessor::PresetEntry>
         PresetEntry entry;
         entry.file = file;
         entry.name = file.getFileNameWithoutExtension();
+        // The player's words for the row come from the folder's index (3.2), keyed by the file
+        // name with its extension: a tag belongs to the file, not to the name it shows.
+        for (const PresetIndexRow& row : index)
+        {
+            if (row.name == file.getFileName())
+            {
+                entry.tag = row.tag;
+                entry.favourite = row.favourite;
+            }
+        }
         entry.pair = preset->scope == MorphFX::PresetSchema::Scope::pair;
         entry.end = preset->scope == MorphFX::PresetSchema::Scope::a
                         ? 'a'

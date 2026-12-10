@@ -83,6 +83,11 @@ public:
     ///        pressing Export, which opens a file chooser a windowless process cannot close.
     void refreshPresetBrowser(int step = 0);
 
+    /// @brief A second press on the preset name opens the browser's own box (3.2) over the
+    ///        name: the words it takes filter the folder, so a search needs no width. Public
+    ///        for the rename's reason: the console check drives the same press a mouse would.
+    void beginPresetFilter();
+
     /// @brief Load two preset files as the A and B ends (3.3), without the two dialogs: the
     ///        path the button takes once both files are chosen. Public so a console check can
     ///        load a pair it wrote, for the preset browser's reason: the process has no window
@@ -159,6 +164,12 @@ private:
 
         void mouseDown(const juce::MouseEvent& event) override
         {
+            // A right press is the browser's mark (3.2), not a focus step.
+            if (event.mods.isPopupMenu())
+            {
+                m_editor.popupFromPress(event.eventComponent);
+                return;
+            }
             m_editor.focusFromPress(event.eventComponent);
         }
 
@@ -538,6 +549,15 @@ private:
     juce::TextButton m_presetPrevious{"<"};
     juce::TextButton m_presetNext{">"};
     juce::TextButton m_presetName;
+    /// The browser's filter (3.2): a box over the name, holding the words the arrows step
+    /// within. A word is a name or a tag, `#word` is a tag and `*` is a favourite.
+    juce::TextEditor m_presetFilter;
+    juce::String m_presetFilterText;
+    void commitPresetFilter();
+    void cancelPresetFilter();
+    /// Mark or unmark the shown preset as a favourite (3.2), from a right press on the name.
+    void toggleBrowsedFavourite();
+    void popupFromPress(juce::Component* pressed);
     /// The document the browser shows. A file rather than an index, because the listing is
     /// read again on every press and an index would follow a file exported in between.
     juce::File m_browsedPreset;

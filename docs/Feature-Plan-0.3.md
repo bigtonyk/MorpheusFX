@@ -43,7 +43,7 @@ hear a MIDI controller.
 | 3 | One level across rates (`2.1`) | The 0.2.0 check read 0.45x to 0.70x at 96 kHz; 2.1 shows the probe caused it and the level holds within 1 dB. | M |
 | 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
-| 6 | A browser that can be searched (`3.2`) | One folder with a name and two arrows is a list, not a library. | M |
+| 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | A morphed delay is played with a hand on a knob; no controller can reach it today. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Modulation that sits against the beat is what makes a delay part of the music. | S |
 | 9 | Record the morph (`4.4`) | A gesture found by hand is lost when the hand leaves. | M |
@@ -338,6 +338,28 @@ the sound and not the two files that built it. A second reopen with one end's we
 differs by 0.150, so the comparison answers to the pair and not only to two renders of one
 build. No state code changed: the pair was already in the parameters and the program data, and
 this is the measurement that was missing.
+
+3.2 is done. The browser reads the folder's rows and then the words the strip holds, so a
+search is a shorter list rather than a jump inside the whole one: `filterPresetEntries()` keeps
+a row only when every word matches, `*` is a favourite, `#word` reads the tag, and any other
+word matches the name or the tag without regard to case. `PresetCheck` tags `mid` with `space`
+and marks `Zeta`, and reads both back from `Preset-Index.txt`: `#space` keeps only `mid`, `*`
+only `Zeta`, `#space *` keeps nothing, and `spa` finds `mid` by its tag. The search claim is a
+comparison: the whole folder steps from `Alpha` to `mid`, and the word `zet` opens `Zeta`,
+the row two steps away.
+
+The tag and the star live beside the folder, not in the document, because a document is the
+sound and a tag is what a player calls it: filing a preset leaves the file's bytes alone, and
+the check compares them. A row that loses both fields leaves no line, so an empty index is
+deleted rather than kept. With the filter's tag branch removed, `a tag filters the list` and
+`a tag matches without regard to case` fail and the rest of the run passes.
+
+The window reaches it too: a second press on the preset name lays a box on the name itself, so
+the strip keeps its width, and Return hands the arrows the words. `ProgramCheck` measures the
+box's bounds against the name, the press that takes the words and leaves no row, the words
+kept for the next press, and empty words showing the folder again; a press that opens nothing
+fails two of those lines. The right press that marks a favourite is not measured yet - the
+mark itself is, through `setPresetFavourite()` and the star filter.
 
 ## How a slice lands
 

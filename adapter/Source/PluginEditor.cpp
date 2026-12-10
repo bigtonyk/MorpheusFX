@@ -489,6 +489,20 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_presetName.setComponentID("presetName");
     m_presetName.onClick = [this] { openBrowsedPreset(); };
     addAndMakeVisible(m_presetName);
+
+    // The browser's filter (3.2): a second press on the name lays a box over it, as the row
+    // rename does, so the strip keeps its width. Return keeps the words, Escape drops them,
+    // and a right press on the name marks the shown preset as a favourite.
+    m_presetFilter.setComponentID("presetFilterEdit");
+    m_presetFilter.setFont(juce::FontOptions(13.0f));
+    m_presetFilter.setIndents(4, 1);
+    m_presetFilter.setJustification(juce::Justification::centredLeft);
+    m_presetFilter.setInputRestrictions(64);
+    m_presetFilter.setVisible(false);
+    m_presetFilter.onReturnKey = [this] { commitPresetFilter(); };
+    m_presetFilter.onEscapeKey = [this] { cancelPresetFilter(); };
+    m_presetFilter.onFocusLost = [this] { cancelPresetFilter(); };
+    addChildComponent(m_presetFilter);
     refreshPresetBrowser();
 
     // Undo and A/B compare (5.4), at the strip's right end: an edit is a gesture or a press,
@@ -817,8 +831,12 @@ void PluginEditor::loadPresetPairFiles(const juce::File& aFile, const juce::File
 
 void PluginEditor::refreshPresetBrowser(int step)
 {
-    const std::vector<PluginProcessor::PresetEntry> entries =
+    // The folder's rows, then the words the box took (3.2): the arrows walk what the filter
+    // keeps, so a search is a shorter list rather than a jump inside the whole one.
+    const std::vector<PluginProcessor::PresetEntry> all =
         PluginProcessor::listPresetsIn(PluginProcessor::presetFolder());
+    const std::vector<PluginProcessor::PresetEntry> entries =
+        PluginProcessor::filterPresetEntries(all, m_presetFilterText);
     // The step itself is the processor's (5.3): a pure walk of the listing, so PresetCheck can
     // measure the first press, both directions, both wraps and a file that has gone.
     const int at = PluginProcessor::stepPresetEntry(entries, m_browsedPreset, step);
@@ -827,13 +845,84 @@ void PluginEditor::refreshPresetBrowser(int step)
 
     const bool any = m_browsedPreset != juce::File();
     const juce::String folder = PluginProcessor::presetFolder().getFullPathName();
-    m_presetName.setButtonText(any ? m_browsedPreset.getFileNameWithoutExtension()
-                                   : juce::String("No presets"));
-    m_presetName.setTooltip(any ? "Load " + m_browsedPreset.getFileName() + " from " + folder
-                                : "The preset folder is empty: " + folder);
+    const bool favourite = any && entries[static_cast<std::size_t>(at)].favourite;
+    juce::String shown = all.empty() ? juce::String("No presets") : juce::String("No match");
+    if (any)
+    {
+        shown = (favourite ? juce::String("* ") : juce::String()) +
+                m_browsedPreset.getFileNameWithoutExtension();
+    }
+    m_presetName.setButtonText(shown);
+
+    juce::String tooltip = any ? "Load " + m_browsedPreset.getFileName() + " from " + folder
+                               : "The preset folder is empty: " + folder;
+    if (m_presetFilterText.isNotEmpty())
+    {
+        tooltip = "Showing \"" + m_presetFilterText + "\": " + tooltip +
+                  ". Press the name twice to change the words";
+    }
+    m_presetName.setTooltip(tooltip);
     m_presetName.setEnabled(any);
     m_presetPrevious.setEnabled(any);
     m_presetNext.setEnabled(any);
+}
+
+void PluginEditor::beginPresetFilter()
+{
+    m_presetFilter.setBounds(m_presetName.getBounds());
+    m_presetFilter.setText(m_presetFilterText, juce::dontSendNotification);
+    m_presetFilter.setVisible(true);
+    m_presetFilter.toFront(true);
+    m_presetFilter.selectAll();
+    m_presetFilter.grabKeyboardFocus();
+}
+
+void PluginEditor::commitPresetFilter()
+{
+    if (!m_presetFilter.isVisible())
+    {
+        return;
+    }
+    m_presetFilterText = m_presetFilter.getText().trim();
+    m_presetFilter.setVisible(false);
+    // The row the box showed may not be one the words keep, so the strip starts again at the
+    // first row the filter holds rather than showing a name the arrows cannot reach.
+    m_browsedPreset = juce::File();
+    refreshPresetBrowser();
+    m_presetName.grabKeyboardFocus();
+}
+
+void PluginEditor::cancelPresetFilter()
+{
+    if (!m_presetFilter.isVisible())
+    {
+        return;
+    }
+    m_presetFilter.setVisible(false);
+    m_presetName.grabKeyboardFocus();
+}
+
+void PluginEditor::toggleBrowsedFavourite()
+{
+    if (m_browsedPreset == juce::File())
+    {
+        return;
+    }
+
+    // The mark is read back from the folder rather than kept in the window, so the file is the
+    // one answer to whether a preset is a favourite.
+    bool favourite = false;
+    for (const PluginProcessor::PresetEntry& entry : PluginProcessor::listPresetsIn(
+             PluginProcessor::presetFolder()))
+    {
+        if (entry.file == m_browsedPreset)
+        {
+            favourite = entry.favourite;
+        }
+    }
+    PluginProcessor::setPresetFavourite(PluginProcessor::presetFolder(), m_browsedPreset,
+                                        !favourite);
+    refreshPresetBrowser();
 }
 
 void PluginEditor::openBrowsedPreset()
@@ -1013,6 +1102,18 @@ void PluginEditor::doubleClickFromPress(juce::Component* pressed)
     if (pressed == &m_programChoice)
     {
         beginProgramRename();
+    }
+    else if (pressed == &m_presetName)
+    {
+        beginPresetFilter();
+    }
+}
+
+void PluginEditor::popupFromPress(juce::Component* pressed)
+{
+    if (pressed == &m_presetName)
+    {
+        toggleBrowsedFavourite();
     }
 }
 

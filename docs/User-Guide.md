@@ -375,6 +375,16 @@ which end to write it to when it is loaded, as Import does. **Export** starts in
 so a preset written with its default name becomes a row; a preset saved anywhere else still
 opens with **Import**. There is no delete button: a preset is a file, removed in Explorer.
 
+The strip can search and file the library too. Press the preset name a second time and a box
+opens over it, holding the words the strip is showing. Type words and press Return: the arrows
+then step only the rows that hold every word, and the name still loads the row it shows. A word
+matches a preset's name or its tag; `#word` reads the tag alone, `*` keeps the favourites only,
+and no words show the whole folder again. Escape leaves the words as they were. A right press
+on the name marks the preset it shows as a favourite, and a second right press clears the
+mark: a favourite shows a star before its name. The tags and the marks are kept in
+`Preset-Index.txt` beside the presets, so a preset file itself never changes and travels as the
+sound alone.
+
 A whole pair you save gives the pair a row of its own in the program list, named after the
 file and after the 18 rows. That row is the pair the file holds, so it plays without reading
 the file again, and a project saved with it open comes back with the row and its sound. One

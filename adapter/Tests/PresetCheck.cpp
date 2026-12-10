@@ -1786,6 +1786,58 @@ int main()
                   PluginProcessor::stepPresetEntry(entries, gone, -1) == 2,
               "a preset that disappeared starts the walk at the end the press points from");
 
+        // The player's own words (3.2). A tag and a favourite live beside the folder, not in
+        // the document, so filing a preset never rewrites a sound.
+        const juce::String alphaText = folder.getChildFile("Alpha.mfxp").loadFileAsString();
+        PluginProcessor::setPresetTag(folder, folder.getChildFile("mid.mfxp"), "space");
+        PluginProcessor::setPresetFavourite(folder, folder.getChildFile("Zeta.mfxp"), true);
+        const std::vector<PluginProcessor::PresetEntry> filed =
+            PluginProcessor::listPresetsIn(folder);
+        check(filed.size() == 3 && filed[1].tag == "space" && !filed[1].favourite &&
+                  filed[2].tag.isEmpty() && filed[2].favourite,
+              "a tag and a favourite are read back from the folder's index");
+        check(PluginProcessor::presetIndexFile(folder).existsAsFile() &&
+                  folder.getChildFile("Alpha.mfxp").loadFileAsString() == alphaText,
+              "the index is a file in the folder, and a tagged preset keeps its document");
+
+        const std::vector<PluginProcessor::PresetEntry> byTag =
+            PluginProcessor::filterPresetEntries(filed, "#space");
+        check(byTag.size() == 1 && byTag[0].name == "mid",
+              "a tag filters the list");
+        check(PluginProcessor::filterPresetEntries(filed, "#SPACE").size() == 1,
+              "a tag matches without regard to case");
+        const std::vector<PluginProcessor::PresetEntry> stars =
+            PluginProcessor::filterPresetEntries(filed, "*");
+        check(stars.size() == 1 && stars[0].name == "Zeta",
+              "a star shows only the favourites");
+        check(PluginProcessor::filterPresetEntries(filed, "#space *").empty(),
+              "every word must match, so two words no row meets leave none");
+
+        // A search finds a row the arrows would not show first: the whole folder steps from
+        // Alpha to mid, and the word zet opens Zeta, the row two steps away.
+        check(PluginProcessor::stepPresetEntry(filed, filed[0].file, 1) == 1,
+              "the arrows reach the next row of the whole folder");
+        const std::vector<PluginProcessor::PresetEntry> found =
+            PluginProcessor::filterPresetEntries(filed, "zet");
+        check(found.size() == 1 && found[0].name == "Zeta" &&
+                  PluginProcessor::stepPresetEntry(found, juce::File(), 1) == 0,
+              "a search finds a file the arrows would not show first");
+        check(PluginProcessor::filterPresetEntries(filed, "spa").size() == 1,
+              "a plain word matches a tag too");
+
+        // The two marks are separate: setting one leaves the other, and a row that loses both
+        // leaves no line at all.
+        PluginProcessor::setPresetFavourite(folder, folder.getChildFile("mid.mfxp"), true);
+        const std::vector<PluginProcessor::PresetEntry> both =
+            PluginProcessor::listPresetsIn(folder);
+        check(both[1].tag == "space" && both[1].favourite,
+              "a tag and a favourite sit on the same row");
+        PluginProcessor::setPresetFavourite(folder, folder.getChildFile("mid.mfxp"), false);
+        PluginProcessor::setPresetFavourite(folder, folder.getChildFile("Zeta.mfxp"), false);
+        check(PluginProcessor::filterPresetEntries(PluginProcessor::listPresetsIn(folder), "*")
+                  .empty(),
+              "clearing the last star leaves no favourite");
+
         check(PluginProcessor::listPresetsIn(folder.getChildFile("absent")).empty(),
               "a folder that is not there lists no presets, rather than failing");
 

@@ -569,6 +569,11 @@ public:
         /// one has to know that before it can offer it.
         bool pair{true};
         char end{0};
+        /// The player's own word about the document (3.2), and whether it is a favourite. Both
+        /// live in the folder's index, not in the document: a document is the sound, and a tag
+        /// is what a player calls it.
+        juce::String tag;
+        bool favourite{false};
     };
 
     /// @brief The folder's presets, in the order a browser shows them: the .mfxp documents this
@@ -587,6 +592,32 @@ public:
     ///        a folder without a window.
     static int stepPresetEntry(const std::vector<PresetEntry>& entries,
                                const juce::File& current, int step);
+
+    /// @brief The folder's index (3.2): the tags and favourites, one line per document, beside
+    ///        the documents rather than in them.
+    ///
+    /// A line is `file name<TAB>tag<TAB>1`; a line whose tag is empty still carries the star.
+    /// The file is read leniently - a missing index is a library with no tags - so a player who
+    /// edits it by hand cannot break the browser.
+    static juce::File presetIndexFile(const juce::File& folder);
+
+    /// @brief Give one document a tag, or take its tag away with an empty one. The favourite
+    ///        stays as it was, and a row with neither leaves the index.
+    static void setPresetTag(const juce::File& folder, const juce::File& file,
+                             const juce::String& tag);
+
+    /// @brief Mark one document as a favourite, or clear the mark. The tag stays as it was.
+    static void setPresetFavourite(const juce::File& folder, const juce::File& file,
+                                   bool favourite);
+
+    /// @brief The rows whose every word matches (3.2), in the order they arrived.
+    ///
+    /// One rule: the query is words, and every word must match. `*` is a favourite, `#word`
+    /// matches the tag only, and any other word matches the name or the tag, without regard to
+    /// case. No words keeps every row. Pure, so a console check can filter a folder without a
+    /// window and the browser walks the same rows the check did.
+    static std::vector<PresetEntry> filterPresetEntries(const std::vector<PresetEntry>& entries,
+                                                        const juce::String& query);
 
     /// @brief Write the user bank to a file: all thirty-two slots under their own document and
     ///        version (`docs/Bank-Schema.md`), rather than the project state's element, so a

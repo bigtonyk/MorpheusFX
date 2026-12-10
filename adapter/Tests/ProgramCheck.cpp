@@ -995,6 +995,50 @@ int main()
                       "an empty name gives the row its own back");
             }
 
+            // The browser's words (3.2): a second press on the preset name lays the same kind
+            // of box over it, and Return leaves the words in charge of the arrows.
+            auto* const presetName =
+                dynamic_cast<juce::TextButton*>(editor.findChildWithID("presetName"));
+            auto* const filter =
+                dynamic_cast<juce::TextEditor*>(editor.findChildWithID("presetFilterEdit"));
+            if (presetName != nullptr && filter != nullptr)
+            {
+                const juce::Point<float> nameCentre =
+                    presetName->getLocalBounds().toFloat().getCentre();
+                const juce::MouseEvent namePress(
+                    juce::Desktop::getInstance().getMainMouseSource(), nameCentre,
+                    juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    presetName, presetName, juce::Time::getCurrentTime(), nameCentre,
+                    juce::Time::getCurrentTime(), 2, false);
+                editor.pressListenerForCheck().mouseDoubleClick(namePress);
+                check(filter->isVisible() && filter->getBounds() == presetName->getBounds(),
+                      "a second press on the preset name lays its box on the name");
+
+                filter->setText("#nomatch", juce::dontSendNotification);
+                filter->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                for (int attempt = 0;
+                     attempt < 100 && presetName->getButtonText() != "No match"; ++attempt)
+                {
+                    messages.runDispatchLoopUntil(10);
+                }
+                check(!filter->isVisible() && !presetName->isEnabled(),
+                      "Return takes the words and leaves no row to show");
+
+                // The words are the browser's from then on: the same press opens on them, so a
+                // search survives closing the box and adding to it.
+                editor.beginPresetFilter();
+                check(filter->getText() == "#nomatch",
+                      "the words are kept for the next press");
+
+                // Empty words show the folder again: the filter is a view, never a change.
+                editor.beginPresetFilter();
+                filter->setText({}, juce::dontSendNotification);
+                filter->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                messages.runDispatchLoopUntil(50);
+                check(!filter->isVisible() && presetName->getButtonText() != "No match",
+                      "empty words show the folder again");
+            }
+
             // With only the 18 factory rows, Delete belongs to the box (3.1): the editor does
             // not take it, and the pair and the list stay as they were.
             editor.focusControlWithId("programChoice");
