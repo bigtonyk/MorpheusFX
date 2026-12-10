@@ -358,8 +358,16 @@ The window reaches it too: a second press on the preset name lays a box on the n
 the strip keeps its width, and Return hands the arrows the words. `ProgramCheck` measures the
 box's bounds against the name, the press that takes the words and leaves no row, the words
 kept for the next press, and empty words showing the folder again; a press that opens nothing
-fails two of those lines. The right press that marks a favourite is not measured yet - the
-mark itself is, through `setPresetFavourite()` and the star filter.
+fails two of those lines.
+
+The right press is measured the same way, on a folder the check writes, because the machine's
+own preset folder may hold nothing: `setPresetFolder()` points the strip at one document, and
+`ProgramCheck` sends a right press through the same listener. The name reads `* Marked`, the
+folder's index holds one star, a second press reads `Marked` again and leaves no star, and the
+strip goes back to the player's folder afterwards. A right press that marks nothing fails
+`a right press marks the row and shows a star` and `the mark is kept in the folder's index`;
+a press that only ever marks fails `a second right press clears the mark` and `the cleared mark
+leaves the index`.
 
 ## How a slice lands
 

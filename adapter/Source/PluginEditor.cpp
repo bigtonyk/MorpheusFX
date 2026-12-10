@@ -834,7 +834,7 @@ void PluginEditor::refreshPresetBrowser(int step)
     // The folder's rows, then the words the box took (3.2): the arrows walk what the filter
     // keeps, so a search is a shorter list rather than a jump inside the whole one.
     const std::vector<PluginProcessor::PresetEntry> all =
-        PluginProcessor::listPresetsIn(PluginProcessor::presetFolder());
+        PluginProcessor::listPresetsIn(m_presetFolder);
     const std::vector<PluginProcessor::PresetEntry> entries =
         PluginProcessor::filterPresetEntries(all, m_presetFilterText);
     // The step itself is the processor's (5.3): a pure walk of the listing, so PresetCheck can
@@ -844,7 +844,7 @@ void PluginEditor::refreshPresetBrowser(int step)
         at < 0 ? juce::File() : entries[static_cast<std::size_t>(at)].file;
 
     const bool any = m_browsedPreset != juce::File();
-    const juce::String folder = PluginProcessor::presetFolder().getFullPathName();
+    const juce::String folder = m_presetFolder.getFullPathName();
     const bool favourite = any && entries[static_cast<std::size_t>(at)].favourite;
     juce::String shown = all.empty() ? juce::String("No presets") : juce::String("No match");
     if (any)
@@ -865,6 +865,13 @@ void PluginEditor::refreshPresetBrowser(int step)
     m_presetName.setEnabled(any);
     m_presetPrevious.setEnabled(any);
     m_presetNext.setEnabled(any);
+}
+
+void PluginEditor::setPresetFolder(const juce::File& folder)
+{
+    m_presetFolder = folder;
+    m_browsedPreset = juce::File();
+    refreshPresetBrowser();
 }
 
 void PluginEditor::beginPresetFilter()
@@ -912,16 +919,15 @@ void PluginEditor::toggleBrowsedFavourite()
     // The mark is read back from the folder rather than kept in the window, so the file is the
     // one answer to whether a preset is a favourite.
     bool favourite = false;
-    for (const PluginProcessor::PresetEntry& entry : PluginProcessor::listPresetsIn(
-             PluginProcessor::presetFolder()))
+    for (const PluginProcessor::PresetEntry& entry :
+         PluginProcessor::listPresetsIn(m_presetFolder))
     {
         if (entry.file == m_browsedPreset)
         {
             favourite = entry.favourite;
         }
     }
-    PluginProcessor::setPresetFavourite(PluginProcessor::presetFolder(), m_browsedPreset,
-                                        !favourite);
+    PluginProcessor::setPresetFavourite(m_presetFolder, m_browsedPreset, !favourite);
     refreshPresetBrowser();
 }
 

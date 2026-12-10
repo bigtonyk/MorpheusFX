@@ -88,6 +88,11 @@ public:
     ///        for the rename's reason: the console check drives the same press a mouse would.
     void beginPresetFilter();
 
+    /// @brief Point the browser at another folder (3.2). Public for the register's reason: a
+    ///        console check has to give the strip a folder it wrote, because the player's own
+    ///        documents folder may hold nothing on the machine that runs the check.
+    void setPresetFolder(const juce::File& folder);
+
     /// @brief Load two preset files as the A and B ends (3.3), without the two dialogs: the
     ///        path the button takes once both files are chosen. Public so a console check can
     ///        load a pair it wrote, for the preset browser's reason: the process has no window
@@ -549,6 +554,9 @@ private:
     juce::TextButton m_presetPrevious{"<"};
     juce::TextButton m_presetNext{">"};
     juce::TextButton m_presetName;
+    /// The folder the browser reads: the player's presets unless a check points the strip at
+    /// one it wrote (3.2).
+    juce::File m_presetFolder{PluginProcessor::presetFolder()};
     /// The browser's filter (3.2): a box over the name, holding the words the arrows step
     /// within. A word is a name or a tag, `#word` is a tag and `*` is a favourite.
     juce::TextEditor m_presetFilter;

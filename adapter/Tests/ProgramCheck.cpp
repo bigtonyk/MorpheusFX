@@ -1037,6 +1037,46 @@ int main()
                 messages.runDispatchLoopUntil(50);
                 check(!filter->isVisible() && presetName->getButtonText() != "No match",
                       "empty words show the folder again");
+
+                // The right press marks (3.2): the name takes a star, the same press clears it,
+                // and the folder's index holds the mark. The library is a folder the check
+                // writes, because the machine's own preset folder may hold nothing.
+                const juce::File markFolder =
+                    juce::File::getSpecialLocation(juce::File::tempDirectory)
+                        .getChildFile("MorphFX-favourite-check");
+                markFolder.deleteRecursively();
+                markFolder.createDirectory();
+                markFolder.getChildFile("Marked.mfxp")
+                    .replaceWithText(processor.presetAsJson());
+                editor.setPresetFolder(markFolder);
+                check(presetName->getButtonText() == "Marked" && presetName->isEnabled(),
+                      "the strip names the row of the folder it was given");
+
+                const juce::MouseEvent rightPress(
+                    juce::Desktop::getInstance().getMainMouseSource(), nameCentre,
+                    juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    presetName, presetName, juce::Time::getCurrentTime(), nameCentre,
+                    juce::Time::getCurrentTime(), 1, false);
+                editor.pressListenerForCheck().mouseDown(rightPress);
+                check(presetName->getButtonText() == "* Marked",
+                      "a right press marks the row and shows a star");
+                check(PluginProcessor::filterPresetEntries(
+                          PluginProcessor::listPresetsIn(markFolder), "*")
+                              .size() == 1,
+                      "the mark is kept in the folder's index");
+
+                editor.pressListenerForCheck().mouseDown(rightPress);
+                check(presetName->getButtonText() == "Marked",
+                      "a second right press clears the mark");
+                check(PluginProcessor::filterPresetEntries(
+                          PluginProcessor::listPresetsIn(markFolder), "*")
+                          .empty(),
+                      "the cleared mark leaves the index");
+
+                markFolder.deleteRecursively();
+                editor.setPresetFolder(PluginProcessor::presetFolder());
+                check(presetName->getButtonText() != "* Marked",
+                      "the strip reads the player's folder again");
             }
 
             // With only the 18 factory rows, Delete belongs to the box (3.1): the editor does
