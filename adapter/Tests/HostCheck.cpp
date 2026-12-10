@@ -2558,16 +2558,12 @@ int main(int argc, char** argv)
                         rateDeliver();
                         atRate->setCurrentProgram(program);
                         rateDeliver();
-                        // The depth is held at 0 while the level is measured. A modulated read
-                        // is a resampler, and its artifacts are the rate's rather than the level
-                        // law's: with the tone the end named Sweep reads 0.35x at 96 kHz while
-                        // its depth moves, and within 1 dB with the depth still. What this sweep
-                        // asks is whether the delay, the feedback, the damping, the room and the
-                        // shifter leave the same level at every rate.
-                        setSideParameter(*atRate, 'a', MorphFX::ParameterId::LfoDepthMs, 0.0f);
-                        setSideParameter(*atRate, 'b', MorphFX::ParameterId::LfoDepthMs, 0.0f);
-                        setSideParameter(*atRate, 'a', MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
-                        setSideParameter(*atRate, 'b', MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+                        // The end keeps the depth its program stores: the sweep asks whether
+                        // the delay, the feedback, the damping, the room, the shifter and the
+                        // moving read all leave the same level at every rate. Holding the depth
+                        // at 0 was a narrower question, and an experiment that changed how often
+                        // the modulation was resolved moved the end named Sweep A to 0.35x at
+                        // 96 kHz without this sweep noticing.
                         ratePosition->setValueNotifyingHost(side == 0 ? 0.0f : 1.0f);
                         rateDeliver();
                         atRate->reset();
@@ -4325,7 +4321,8 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
-                " ends=%s rates=%s rows=%s layer=%s state=%s progindex=%s cutoff=%s typed=%s"
+                " ends=%s rates=%s rows=%s layer=%s state=%s progindex=%s"
+                " cutoff=%s typed=%s"
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s"

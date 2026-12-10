@@ -178,11 +178,14 @@ continuous at every rate, and each end is held to its own 48 kHz reading within 
 band, 0 silent, and the same end quietest at every rate. The band was 0.30x to 1.60x, which the
 click's own 0.71 passed; the 1 dB bar fails that 96 kHz reading at every end.
 
-The modulation is held still while the level is measured: the sweep sets both ends' LFO depth
-to 0, because a modulated read is a resampler and its level belongs to the rate rather than to
-the level law. With the depth moving and the same tone, the end named Sweep A reads 0.35x at
-96 kHz against 48 kHz. This slice records that figure and does not fix it: the modulated read's
-level at another rate is the next question in this phase.
+The sweep leaves each end's modulation as its program stores it, so a moving read is measured
+too: 1.00x to 1.01x at 44.1 kHz and 1.00x to 1.02x at 96 kHz, 0 ends outside the band. Holding
+the depth at 0 was a narrower question, and this slice's first sweep asked only that one.
+
+A core experiment during the slice resolved the envelope's destinations on a fixed time step
+instead of once per chunk. It moved the end named Sweep A to 0.35x at 96 kHz, and the level
+sweep with the depth moving now fails that move; the experiment was reverted, and the plan
+keeps the figure as the case the bar is there to catch.
 
 ## Phase 3 progress
 
