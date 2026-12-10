@@ -511,9 +511,13 @@ is not quieter and keeps the whole patch.
   Freeze A and B, Mute A and B, and Ducking. The matrix cells and the module sets are the
   exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
-  and this window's program box change the same thing. A host that renames a program renames
-  the row here: the new name shows in the program box and travels with the project, and the
+  and this window's program box change the same thing. A program can be renamed, and the row
+  keeps the name: the new name shows in the program box and travels with the project, and the
   sound behind it does not move. An empty name gives the row back the name MorphFX ships.
+- **Renaming a program.** Press the program box a second time. A name box opens over the
+  program box with the row's name in it, all selected. Type a new name and press Return, or
+  press Escape to leave the name as it was. The name of the row that plays changes, not the
+  selection: the sound and the strip's widths stay where they were.
 - **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
   Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
   choice rather than passing through what lies between, and a value a host writes is not an
@@ -552,6 +556,10 @@ goes as soon as one of those keys works, so the rest of this section is the part
 | Space | Press the focused button |
 | Arrow on a list | Pick the next or the previous item; Return opens the list |
 | Alt+1, Alt+2, Alt+3, Alt+4 | Classic, Routing, Modern and Seq |
+
+A rename is a press and not a key: a second press on the program box opens the name over it,
+Return commits and Escape cancels, as for a typed value. The keys do not take it, because a
+function key belongs to the host.
 
 The four pages also have their buttons, so the Alt keys are a shortcut and not the only way. On
 a Mac the same keys are Option+1 to Option+4.

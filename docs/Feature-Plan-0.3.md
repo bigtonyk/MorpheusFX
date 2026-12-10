@@ -210,6 +210,15 @@ rebuilt when the name count moves, and the check renames a row under an open edi
 `Starting Point` in the box. Writing the element under a version the reader does not know
 drops only the names, and that fails the save-and-reopen line and nothing else.
 
+The player reaches it from the window too. A second press on the program box opens a name box
+laid over it, holding the row's name with the text selected: Return commits, Escape and a lost
+focus cancel, and the box takes the name on the next tick. The name box sits on the program
+box's own rectangle, so neither strip grows: `ProgramCheck` compares the two bounds and reads
+them the same. Expanding the name box by 8 px fails that one line and nothing else. The check
+types `Key Row` and presses Return to find the processor's row renamed and the box showing it,
+presses Escape on `Thrown Away` to find the name unchanged, and commits an empty name to get
+`Init` back.
+
 What 3.1 does not have yet is a row the player owns as a document beside the 18 the build
 ships: a rename reaches the host's list and the window's box, and a user row in the program
 list still needs a place to live.

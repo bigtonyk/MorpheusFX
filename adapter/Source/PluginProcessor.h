@@ -53,6 +53,11 @@ public:
     /// controller owns and the ones that are not part of a morph end.
     /// Appended in id order, never reordered: the editor and the program tables use
     /// this order positionally.
+    /// The longest name a row keeps (3.1). A host's program list and the window's box show a
+    /// name on one line, so a longer one is cut rather than wrapped. One number, because the
+    /// processor stores the name and the window types it.
+    static constexpr int kProgramNameLength = 48;
+
     static constexpr std::size_t kProgramParameterCount = 19;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{

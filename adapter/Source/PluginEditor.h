@@ -57,6 +57,15 @@ public:
     ///        a mouse event goes to a window, and this process has none.
     juce::MouseListener& pressListenerForCheck() { return m_pressFocus; }
 
+    /// @brief A second press on the program box renames the row it names (3.1). The name is
+    ///        typed into a box laid over the program box, so neither strip grows: a rename
+    ///        needs no width of its own. Public because the console check drives the same
+    ///        listener a window's mouse would.
+    void doubleClickFromPress(juce::Component* pressed);
+
+    /// Open the rename over the program box, holding the row's own name and ready to type.
+    void beginProgramRename();
+
     /// Rebuild one end's item texts from the bank, as opening its list does. Public because
     /// the register check has to read the text a user would see without opening a modal list.
     void refreshRegisterItems(std::size_t side);
@@ -151,6 +160,11 @@ private:
         void mouseDown(const juce::MouseEvent& event) override
         {
             m_editor.focusFromPress(event.eventComponent);
+        }
+
+        void mouseDoubleClick(const juce::MouseEvent& event) override
+        {
+            m_editor.doubleClickFromPress(event.eventComponent);
         }
 
     private:
@@ -544,6 +558,14 @@ private:
     /// The name count the list was last built from, so a rename (3.1) rebuilds it on the next
     /// tick rather than waiting for a row to appear or go.
     int m_shownNamesVersion{-1};
+
+    /// The rename (3.1): a text box laid over the program box, so the row's name is typed where
+    /// it shows and neither strip takes width. Return commits, Escape and losing the focus
+    /// cancel.
+    juce::TextEditor m_programRename;
+    bool m_renaming{false};
+    void commitProgramRename();
+    void cancelProgramRename();
 
     Control m_position;
     Control m_curve;

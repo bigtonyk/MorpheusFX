@@ -434,9 +434,8 @@ static_assert(transfersNameProgramParameters(),
 /// Init, the Slapback working program, then one row per pair.
 constexpr std::size_t kProgramCount = 2 + kPairCount;
 
-/// The longest name a row keeps (3.1). A host's program list and the window's box show a name
-/// on one line, so a longer one is cut rather than wrapped.
-constexpr int kProgramNameLength = 48;
+/// The name limit lives with the processor, because the window types against it.
+constexpr int kProgramNameLength = PluginProcessor::kProgramNameLength;
 
 /// Fills one register slot from the preset sheet. Defined below, with the sheet it reads:
 /// the pair rows fill through it too, so a preset cannot sound one way in the bank and

@@ -441,6 +441,19 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     };
     addAndMakeVisible(m_programChoice);
 
+    // The rename (3.1): a box laid over the program box, so a name is typed where it shows and
+    // neither strip takes width for it. It starts hidden and holds nothing while hidden.
+    m_programRename.setComponentID("programRenameEdit");
+    m_programRename.setFont(juce::FontOptions(13.0f));
+    m_programRename.setIndents(4, 1);
+    m_programRename.setJustification(juce::Justification::centredLeft);
+    m_programRename.setInputRestrictions(PluginProcessor::kProgramNameLength);
+    m_programRename.setVisible(false);
+    m_programRename.onReturnKey = [this] { commitProgramRename(); };
+    m_programRename.onEscapeKey = [this] { cancelProgramRename(); };
+    m_programRename.onFocusLost = [this] { cancelProgramRename(); };
+    addChildComponent(m_programRename);
+
     // The portable pair: Export writes the two ends and the morph controls as one document,
     // Import applies one whole. Both are file calls; the bank and the program rows are not
     // part of a preset, so neither button moves them.
@@ -978,6 +991,56 @@ void PluginEditor::rebuildProgramList()
     // already drawn and a pick on its way is not reset under the handler that made it.
     m_shownNamesVersion = m_processor.programNamesVersion();
     nameList(m_programChoice);
+}
+
+void PluginEditor::doubleClickFromPress(juce::Component* pressed)
+{
+    if (pressed == &m_programChoice)
+    {
+        beginProgramRename();
+    }
+}
+
+void PluginEditor::beginProgramRename()
+{
+    const int program = m_processor.getCurrentProgram();
+    if (!juce::isPositiveAndBelow(program, m_processor.getNumPrograms()))
+    {
+        return;
+    }
+    m_renaming = true;
+    m_programRename.setBounds(m_programChoice.getBounds());
+    m_programRename.setText(m_processor.getProgramName(program), juce::dontSendNotification);
+    m_programRename.setVisible(true);
+    m_programRename.toFront(true);
+    m_programRename.selectAll();
+    m_programRename.grabKeyboardFocus();
+}
+
+void PluginEditor::commitProgramRename()
+{
+    if (!m_renaming)
+    {
+        return;
+    }
+    m_renaming = false;
+    const juce::String typed = m_programRename.getText();
+    m_programRename.setVisible(false);
+    m_processor.changeProgramName(m_processor.getCurrentProgram(), typed);
+    // The list is drawn from the processor's names, so it is rebuilt on the next tick; the
+    // keyboard goes back to the box, which is where the player was before the rename.
+    m_programChoice.grabKeyboardFocus();
+}
+
+void PluginEditor::cancelProgramRename()
+{
+    if (!m_renaming)
+    {
+        return;
+    }
+    m_renaming = false;
+    m_programRename.setVisible(false);
+    m_programChoice.grabKeyboardFocus();
 }
 
 void PluginEditor::timerCallback()
@@ -1672,6 +1735,10 @@ void PluginEditor::resized()
     auto programRow = area.removeFromTop(kProgramRowHeight);
     m_programLabel.setBounds(programRow.removeFromLeft(kProgramLabelWidth));
     m_programChoice.setBounds(programRow.removeFromLeft(kProgramChoiceWidth));
+    if (m_renaming)
+    {
+        m_programRename.setBounds(m_programChoice.getBounds());
+    }
     m_importPreset.setBounds(programRow.removeFromRight(kButtonWidth)
                                  .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
     programRow.removeFromRight(kRegisterGap);

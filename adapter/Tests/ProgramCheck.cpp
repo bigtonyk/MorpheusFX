@@ -942,6 +942,58 @@ int main()
                 messages.runDispatchLoopUntil(10);
             }
             check(box->getText() == "Init", "the row's own name comes back in the box");
+
+            // A second press on the program box renames the current row (3.1). The name is
+            // typed into a box laid over the program box, so neither strip takes width: the
+            // check reads the rename's bounds against the box's and finds them the same.
+            auto* const rename =
+                dynamic_cast<juce::TextEditor*>(editor.findChildWithID("programRenameEdit"));
+            check(rename != nullptr && !rename->isVisible(),
+                  "the window has a rename box and it starts hidden");
+            if (rename != nullptr)
+            {
+                const juce::Rectangle<int> before = box->getBounds();
+                const juce::Point<float> where = box->getLocalBounds().toFloat().getCentre();
+                const juce::MouseEvent secondPress(
+                    juce::Desktop::getInstance().getMainMouseSource(), where,
+                    juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, box,
+                    box, juce::Time::getCurrentTime(), where, juce::Time::getCurrentTime(), 2,
+                    false);
+                editor.pressListenerForCheck().mouseDoubleClick(secondPress);
+                check(rename->isVisible(),
+                      "a second press on the program box opens the rename");
+                check(rename->getBounds() == box->getBounds() && box->getBounds() == before,
+                      "the rename sits on the program box and widens nothing");
+                check(rename->getText() == "Init", "the rename holds the row's own name");
+
+                rename->setText("Key Row", juce::dontSendNotification);
+                rename->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                for (int attempt = 0; attempt < 100 && box->getText() != "Key Row";
+                     ++attempt)
+                {
+                    messages.runDispatchLoopUntil(10);
+                }
+                check(processor.getProgramName(0) == "Key Row",
+                      "Return commits the typed name");
+                check(box->getText() == "Key Row", "the box shows the committed name");
+                check(!rename->isVisible(), "the rename closes when the name is committed");
+
+                editor.pressListenerForCheck().mouseDoubleClick(secondPress);
+                rename->setText("Thrown Away", juce::dontSendNotification);
+                rename->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+                messages.runDispatchLoopUntil(50);
+                check(!rename->isVisible() && processor.getProgramName(0) == "Key Row",
+                      "Escape abandons the typed name");
+
+                // The row is given its own name back through the same box, so the blocks below
+                // look rows up by name again.
+                editor.pressListenerForCheck().mouseDoubleClick(secondPress);
+                rename->setText({}, juce::dontSendNotification);
+                rename->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                messages.runDispatchLoopUntil(50);
+                check(processor.getProgramName(0) == "Init",
+                      "an empty name gives the row its own back");
+            }
         }
     }
 
