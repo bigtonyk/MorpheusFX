@@ -243,6 +243,14 @@ had at the save. Dropping the state's read of the attribute fails exactly `the u
 survives save and reopen`. The window's fact is the count: saving a document takes the box
 from 18 items to 19 with `My Row` last, and a factory row takes it back to 18.
 
+The row stays in the window, and the host's program list keeps its 18 rows. A host's list is
+`getNumPrograms()` and `getProgramName()`, and both still answer with the factory rows while a
+document names the pair: a VST3 host reads that list once, when it loads the plugin, and has
+no call that tells it of a row added later, so a list that grew would be right in one instance
+and stale in the next - the drift `HostCheck` already measures for a rename. `ProgramCheck`
+pins the answer: 18 rows, no name at index 18, and `Fractal` still last while a document names
+the pair. Returning the row at index 18 fails that line and nothing else.
+
 The three other ways in are pinned the same way. The check names a row from a document, then
 loads a two-file pair, scrambles with a seed, and imports a one-end document: each line reads
 `userRowName()` as empty. It also reads the document back through `loadPresetFromFile()` and

@@ -1050,6 +1050,16 @@ int main()
               "the user row returns its pair after a reopen");
         check(owner.getNumPrograms() == programCount, "the user row sits beside the 18 rows");
 
+        // The row is the window's, not the host's (3.1): the two calls a host makes for its
+        // program list - getNumPrograms() and getProgramName() - still answer with the 18
+        // factory rows while a document names the pair. VST3 gives a host no way to learn of a
+        // row added later, so a host list that grew would go stale in the next instance; the
+        // row stays where it can be read, in the window.
+        check(processor.getNumPrograms() == programCount &&
+                  processor.getProgramName(programCount).isEmpty() &&
+                  processor.getProgramName(programCount - 1) == "Fractal",
+              "a user row stays out of the host's program list");
+
         // Three other ways in end the document's row (3.1), because the pair is then not the
         // document's: a two-file pair, a scramble and one end's import.
         const auto nameRow = [&](const juce::String& name) {

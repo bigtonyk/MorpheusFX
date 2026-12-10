@@ -383,6 +383,10 @@ anything that takes the pair from somewhere else ends it. That means a factory p
 two-file pair, a scramble and the import of one end all remove the row, because the pair is
 then not the file's.
 
+The row is this window's. A host's program menu keeps the 18 rows, because a VST3 host reads
+that list once, when it loads the plugin, and no call tells it of a row added later. Choose
+the row in this window, not in the host's preset menu.
+
 **Two files**, beside the browser, loads two presets as the pair: the first file becomes end A
 and the second end B. Each file becomes the sound it plays at its own position, so a preset
 saved at B contributes its B end rather than its A end, and a one-end file lands as it stands.
