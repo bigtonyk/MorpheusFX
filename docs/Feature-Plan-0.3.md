@@ -199,10 +199,10 @@ listening test.
 
 ## Phase 3 progress
 
-3.1 is done for names, not yet for rows of the player's own. A host can rename a program, and
-the row keeps the name: `changeProgramName()` stores it beside the values, `getProgramName()`
-returns it, and the state carries it in a `PROGRAMNAMES` element written only when a name
-differs from the build's, so an untouched project keeps its size. A rename selects nothing and
+3.1 is done for names, not yet for rows of the player's own. The plugin's own rename call
+keeps the name: `changeProgramName()` stores it beside the values, `getProgramName()` returns
+it, and the state carries it in a `PROGRAMNAMES` element written only when a name differs from
+the build's, so an untouched project keeps its size. A rename selects nothing and
 moves no value: `ProgramCheck` renames row 1, reads the name back, checks the current program
 stayed Init with its 0 ms delay, and saves and reopens the state to find `Night Drive` there.
 An empty name gives the row the name the build ships. The window follows the name: its list is
@@ -219,9 +219,17 @@ types `Key Row` and presses Return to find the processor's row renamed and the b
 presses Escape on `Thrown Away` to find the name unchanged, and commits an empty name to get
 `Init` back.
 
+A VST3 host cannot rename a program. JUCE's host wrapper makes
+`AudioPluginInstance::changeProgramName` a no-op and reads the program list once when it loads
+the plugin, so a host's rename never reaches the plugin and a reloaded instance lists the
+names this build ships. `HostCheck` pins that: a rename through the host leaves the row under
+its own name, and the reloaded instance and a fresh one list the same name. The fact is there
+so the limit stays known - a wrapper that started forwarding a rename would fail it - and the
+window's press is where a player names a row.
+
 What 3.1 does not have yet is a row the player owns as a document beside the 18 the build
-ships: a rename reaches the host's list and the window's box, and a user row in the program
-list still needs a place to live.
+ships: a rename reaches the window's box, and a user row in the program list still needs a
+place to live.
 
 3.3 is done, on the processor path and in the window. `PluginProcessor::applyPresetPair()`
 reads two `.mfxp` documents, validates both before writing either, and puts the first on A and

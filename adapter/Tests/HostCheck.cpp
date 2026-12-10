@@ -1326,6 +1326,65 @@ int main(int argc, char** argv)
                     programsLoad ? "" : " MISMATCH");
     }
 
+    // A program row can be renamed (3.1), and this measures where a name can come from through
+    // a host. JUCE's VST3 host wrapper makes AudioPluginInstance::changeProgramName a no-op
+    // and caches the program list when it loads the plugin, so a host's rename never reaches
+    // the plugin and a reloaded instance lists the names this build ships. The fact is pinned
+    // so the limit stays known: if a host wrapper ever forwards a rename, this line fails and
+    // the guide and the plan get the news. The window's press is where a player names a row,
+    // because it calls the plugin's own rename, which ProgramCheck holds.
+    bool programNamesSurvive = false;
+    {
+        constexpr int kRenamed = 3;
+        const juce::String ownName = plugin->getProgramName(kRenamed);
+        plugin->changeProgramName(kRenamed, "  Host Row  ");
+        const juce::String givenName = plugin->getProgramName(kRenamed);
+        const juce::String otherName = plugin->getProgramName(kRenamed + 1);
+
+        juce::MemoryBlock namedState;
+        plugin->getStateInformation(namedState);
+
+        juce::String namesError;
+        juce::String reloadedName;
+        juce::String reloadedOther;
+        juce::String freshName;
+        if (std::unique_ptr<juce::AudioPluginInstance> named =
+                instantiate(formats, bundle, namesError))
+        {
+            named->enableAllBuses();
+            named->setStateInformation(namedState.getData(),
+                                       static_cast<int>(namedState.getSize()));
+            reloadedName = named->getProgramName(kRenamed);
+            reloadedOther = named->getProgramName(kRenamed + 1);
+        }
+
+        // An instance that never saw the rename keeps the name this build ships, so the name
+        // above came from the state and not from the process the rename happened in.
+        juce::String freshError;
+        if (std::unique_ptr<juce::AudioPluginInstance> fresh =
+                instantiate(formats, bundle, freshError))
+        {
+            freshName = fresh->getProgramName(kRenamed);
+        }
+
+        // The host's rename is dropped before the plugin sees it, the row keeps this build's
+        // name, and the reloaded instance lists the same name: the list reads the build, not
+        // the call. A wrapper that started forwarding renames would fail here.
+        programNamesSurvive = givenName == ownName && reloadedName == ownName &&
+                              reloadedOther == otherName && freshName == ownName &&
+                              ownName.isNotEmpty();
+        std::printf("program names: a host rename of row %d \"%s\" leaves \"%s\" (the host"
+                    " wrapper drops it), reloaded \"%s\", next row \"%s\", a fresh instance"
+                    " \"%s\"%s\n",
+                    kRenamed, ownName.toRawUTF8(), givenName.toRawUTF8(),
+                    reloadedName.toRawUTF8(), reloadedOther.toRawUTF8(),
+                    freshName.toRawUTF8(), programNamesSurvive ? "" : " MISMATCH");
+
+        // The row's own name is set again, so the checks after this one read the list as it
+        // ships.
+        plugin->changeProgramName(kRenamed, {});
+    }
+
     // A program change is heard over the morph Duration (3.2), not as a step: the pair glides
     // from the sound that was playing to the row's. The patch is a wet repeat at the A end of a
     // fresh instance with no feedback or modulation, so an impulse's echo measures the delay in
@@ -4453,7 +4512,7 @@ int main(int argc, char** argv)
                 " cutoff=%s typed=%s"
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
-                " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s"
+                " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -4477,8 +4536,8 @@ int main(int argc, char** argv)
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
                 sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
-                routingWorks ? "ok" : "FAILED", trimWorks ? "ok" : "FAILED",
-                muteWorks ? "ok" : "FAILED");
+                routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
+                trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -4490,7 +4549,8 @@ int main(int argc, char** argv)
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
-            freezeChainWorks && scrambleWorks && routingWorks && trimWorks && muteWorks)
+            freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
+            trimWorks && muteWorks)
                ? 0
                : 1;
 }
