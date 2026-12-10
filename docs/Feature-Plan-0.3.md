@@ -166,6 +166,58 @@ Phase 5 is independent throughout. Phase 6.3 depends on the matrix path, not on 
   carry a second figure for every case.
 - Mobile. The editor is a desk instrument, and every gesture in the guide assumes a mouse.
 
+## Phase 3 progress
+
+3.3 is done, on the processor path and in the window. `PluginProcessor::applyPresetPair()`
+reads two `.mfxp` documents, validates both before writing either, and puts the first on A and
+the second on B. A file becomes the sound it plays, by the law a capture uses: a pair document
+is read at the position it was saved with, so a preset saved at B contributes B's end and not
+its A end, and a one-end document is that end. The pair's own axis - Position, Curve, both
+durations and the sequencer - stays with the session, so a load moves no blend and stops no
+pattern. An accepted load is one undo edit, clears the register pairing and marks both ends
+imported, as an import does.
+
+`ProgramCheck` builds two documents, one saved at position 1 and one at 0, and loads them: A
+must hold the first file's 240 ms B end and B the second's 480 ms A end, Position must keep
+the session's 0.25, and neither end may name a register. A second file whose schema name is
+not this build's is refused with `End B: ` and neither end moves, which is why both documents
+are read before either is written. A one-end file lands on its end as it stands. The loaded
+pair at Position 0.5 then agrees with a pair built by importing one end at a time by
+0.000000000, and differs from either end by 0.326 and 0.276. Reading a pair document at its A
+end instead - a one-line revert of the shaped position - fails the end line and the middle line
+and nothing else.
+
+The window reaches it now. **Two files** on the preset strip, before **Undo**, asks for the
+file for A and then the file for B and loads them: two dialogs rather than one, because which
+file is which end belongs to the player. The second dialog starts after the first callback has
+returned, so the chooser it replaces is not destroyed inside its own callback. The button is
+70 px and the strip's name keeps 350 px, both read from the built window.
+
+The program list's rule is a row of its own, named `Two files`: no program names that pair, so
+the list says what plays rather than leaving the old row's name over a sound that row does not
+describe. The row is the window's, and the host's list is unchanged. A program change, a
+document, an undo or a compare swap that puts another pair back, and a scramble all clear it,
+and the list names the row again. Where the pair came from travels in the undo and compare
+snapshot, so an undo of an edit made to a two-file pair keeps the row: the snapshot holds the
+pair and its origin together.
+
+`ProgramCheck` measures the button - its bounds between the browser's arrow and Undo, its words
+against the font, the name's 350 px and the row it sits in - and the list: a two-file load from
+the window writes both ends, the list gains one row and shows `Two files`, and selecting a
+program row leaves 18 rows and that row's name. Dropping the extra row fails the list line
+and nothing else. The origin facts fail three ways on their own: with the snapshot's flag and
+the scramble's clear removed, undo after a load, a compare swap back to a program pair and a
+scramble each keep `Two files` over a pair that is not the two files, and exactly those three
+lines fail while the rest of the run passes.
+
+The same block measures the reopen: the state is saved before the pair's first block and read
+into a fresh instance, which keeps 240 and 480 ms on its two ends and plays the middle with
+0.000000000 difference. The reopened pair is not `pairIsFromFiles()`, because a project carries
+the sound and not the two files that built it. A second reopen with one end's wet taken out
+differs by 0.150, so the comparison answers to the pair and not only to two renders of one
+build. No state code changed: the pair was already in the parameters and the program data, and
+this is the measurement that was missing.
+
 ## How a slice lands
 
 1. A measurement that fails today, in an existing check where one fits, or a new console target

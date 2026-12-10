@@ -8,6 +8,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "PresetSchema.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -856,7 +857,10 @@ int main()
     // control through an AsyncUpdater.
     {
         juce::MessageManager& messages = *juce::MessageManager::getInstance();
-        PluginEditor editor(processor);
+        // On the heap for the reason the keyboard check gives: main's frame sits close to the
+        // 1 MB a console app has, and a button's worth of editor was enough to overflow it.
+        auto owned = std::make_unique<PluginEditor>(processor);
+        PluginEditor& editor = *owned;
 
         auto* const box = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("programChoice"));
         auto* const delay = dynamic_cast<juce::Slider*>(editor.findChildWithID(
@@ -4011,6 +4015,278 @@ int main()
             check(page.getPixelAt(inPanelX, inPanelY) == page.getPixelAt(belowBedX, belowBedY),
                   "the sequencer page leaves no panel bed behind it");
         }
+    }
+
+    // Two presets become the pair (3.3): each file lands as the sound it plays, so a file saved
+    // at B contributes B's end, and the pair's own axis stays with the session. The middle of
+    // the loaded pair then plays what a hand-built pair of the same two sounds plays, which is
+    // the blend the feature promises.
+    {
+        constexpr int kBlock = 256;
+        constexpr int kBlocks = 60;
+
+        // A pair document at `position` whose A end is `delayA` and whose B end is
+        // `delayB`: which of the two it plays is the position's to say, so a document
+        // saved at B tests the rule that a file becomes the sound it plays, not its A end.
+        const auto presetAt = [](float position, float delayA, float delayB) {
+            auto source = std::make_unique<PluginProcessor>();
+            source->prepareToPlay(44100.0, kBlock);
+            for (const char side : {'a', 'b'})
+            {
+                setSide(*source, MorphFX::ParameterId::FeedbackA, side, 0.0f);
+                setSide(*source, MorphFX::ParameterId::FeedbackB, side, 0.0f);
+                setSide(*source, MorphFX::ParameterId::Mix, side, 0.6f);
+                setSide(*source, MorphFX::ParameterId::ModFxLevel, side, 0.9f);
+                setSide(*source, MorphFX::ParameterId::EchoFxLevel, side, 0.9f);
+            }
+            setSide(*source, MorphFX::ParameterId::DelayTimeAMs, 'a', delayA);
+            setSide(*source, MorphFX::ParameterId::DelayTimeBMs, 'a', delayA);
+            setSide(*source, MorphFX::ParameterId::DelayTimeAMs, 'b', delayB);
+            setSide(*source, MorphFX::ParameterId::DelayTimeBMs, 'b', delayB);
+            setGlobal(*source, MorphFX::ParameterId::MorphPosition, position);
+            return source->presetAsJson();
+        };
+
+        const juce::String firstPreset = presetAt(1.0f, 100.0f, 240.0f);
+        const juce::String secondPreset = presetAt(0.0f, 480.0f, 900.0f);
+
+        auto loaded = std::make_unique<PluginProcessor>();
+        loaded->prepareToPlay(44100.0, kBlock);
+        setGlobal(*loaded, MorphFX::ParameterId::MorphPosition, 0.25f);
+        juce::String error;
+        check(loaded->applyPresetPair(firstPreset, secondPreset, error),
+              "two preset documents become the pair");
+        check(std::abs(parameterValue(*loaded, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                       240.0f) < 0.05f &&
+                  std::abs(parameterValue(*loaded, MorphFX::ParameterId::DelayTimeAMs, 'b') -
+                           480.0f) < 0.05f,
+              "each file lands as the sound it plays, not as its A end");
+        check(std::abs(globalValue(*loaded, MorphFX::ParameterId::MorphPosition) - 0.25f) <
+                  1.0e-6f,
+              "a two-file load leaves the pair's own axis alone");
+        check(loaded->getRegisterForSide('a') == -1 && loaded->getRegisterForSide('b') == -1,
+              "a two-file pair is not a register pairing");
+
+        // A refused second file writes neither end: the first document is valid on its own, and
+        // a load that half wrote it would be the case this check exists for.
+        auto refused = std::make_unique<PluginProcessor>();
+        refused->prepareToPlay(44100.0, kBlock);
+        setSide(*refused, MorphFX::ParameterId::DelayTimeAMs, 'a', 111.0f);
+        setSide(*refused, MorphFX::ParameterId::DelayTimeAMs, 'b', 222.0f);
+        const juce::String broken = secondPreset.replace(
+            MorphFX::PresetSchema::kDocumentName, "another-tool-preset");
+        juce::String reason;
+        check(!refused->applyPresetPair(firstPreset, broken, reason) &&
+                  reason.startsWith("End B: "),
+              "a refused second file names the end and writes nothing");
+        check(std::abs(parameterValue(*refused, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                       111.0f) < 0.05f &&
+                  std::abs(parameterValue(*refused, MorphFX::ParameterId::DelayTimeAMs, 'b') -
+                           222.0f) < 0.05f,
+              "the refusal leaves both ends where they were");
+
+        // The project's state, saved before any block has played: a reopened instance then
+        // starts where this one does, so the two first renders can be compared sample for
+        // sample rather than a settled engine against a fresh one.
+        juce::MemoryBlock savedState;
+        loaded->getStateInformation(savedState);
+
+        // The reference pair, built a different way: one end imported at a time. A loaded pair
+        // that agrees with it sample for sample is the pair the documents describe.
+        const auto oneEnd = [](float delay) {
+            auto source = std::make_unique<PluginProcessor>();
+            source->prepareToPlay(44100.0, kBlock);
+            setSide(*source, MorphFX::ParameterId::FeedbackA, 'a', 0.0f);
+            setSide(*source, MorphFX::ParameterId::FeedbackB, 'a', 0.0f);
+            setSide(*source, MorphFX::ParameterId::Mix, 'a', 0.6f);
+            setSide(*source, MorphFX::ParameterId::ModFxLevel, 'a', 0.9f);
+            setSide(*source, MorphFX::ParameterId::EchoFxLevel, 'a', 0.9f);
+            setSide(*source, MorphFX::ParameterId::DelayTimeAMs, 'a', delay);
+            setSide(*source, MorphFX::ParameterId::DelayTimeBMs, 'a', delay);
+            return source->endAsJson('a');
+        };
+
+        // A one-end document is that end already, so it takes the same path with no axis to
+        // shape: the second file lands on B as it stands.
+        auto single = std::make_unique<PluginProcessor>();
+        single->prepareToPlay(44100.0, kBlock);
+        juce::String singleReason;
+        check(single->applyPresetPair(firstPreset, oneEnd(360.0f), singleReason) &&
+                  std::abs(parameterValue(*single, MorphFX::ParameterId::DelayTimeAMs, 'b') -
+                           360.0f) < 0.05f,
+              "a one-end document becomes its end as it stands");
+
+        auto reference = std::make_unique<PluginProcessor>();
+        reference->prepareToPlay(44100.0, kBlock);
+        juce::String why;
+        check(reference->applyPresetJson(oneEnd(240.0f), why, 'a') &&
+                  reference->applyPresetJson(oneEnd(480.0f), why, 'b'),
+              "the same two sounds are built by importing one end at a time");
+
+        const auto blend = renderEnd(*loaded, 0.5f, kBlock, kBlocks);
+        const auto expected = renderEnd(*reference, 0.5f, kBlock, kBlocks);
+        const auto atA = renderEnd(*reference, 0.0f, kBlock, kBlocks);
+        const auto atB = renderEnd(*reference, 1.0f, kBlock, kBlocks);
+        const float atBlend = largestDifference(blend, expected);
+        const float fromA = largestDifference(expected, atA);
+        const float fromB = largestDifference(expected, atB);
+        std::printf("two-file pair: the middle agrees with a hand-set pair by %.9f, differs "
+                    "from A by %.3f and B by %.3f\n",
+                    static_cast<double>(atBlend), static_cast<double>(fromA),
+                    static_cast<double>(fromB));
+        check(atBlend < 1.0e-5f,
+              "the loaded pair's middle plays what a hand-set pair of the same sounds plays");
+        check(fromA > 0.05f && fromB > 0.05f, "the middle is neither end");
+
+        // Saving and reloading the project (3.3): the pair is the parameters and the program
+        // data beside them, so a reopened instance must hold the same two ends and play the
+        // same middle. The state was taken before this instance's first block, and the
+        // reopened one is fresh, so the two renders are the same first render.
+        auto reopened = std::make_unique<PluginProcessor>();
+        reopened->prepareToPlay(44100.0, kBlock);
+        reopened->setStateInformation(savedState.getData(),
+                                      static_cast<int>(savedState.getSize()));
+        check(std::abs(parameterValue(*reopened, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                       240.0f) < 0.05f &&
+                  std::abs(parameterValue(*reopened, MorphFX::ParameterId::DelayTimeAMs, 'b') -
+                           480.0f) < 0.05f,
+              "a reopened project keeps both ends the two files set");
+        const auto reopenedBlend = renderEnd(*reopened, 0.5f, kBlock, kBlocks);
+        const float afterReload = largestDifference(blend, reopenedBlend);
+        std::printf("two-file pair saved and reopened: the middle agrees by %.9f\n",
+                    static_cast<double>(afterReload));
+        check(afterReload < 1.0e-5f, "a saved and reopened project plays the same middle");
+        check(!reopened->pairIsFromFiles(),
+              "a project carries the pair, not the two files that built it");
+
+        // The comparison's own sensitivity: the same reopened state with one end's wet taken
+        // out is a different middle, so the line above measures the pair and not only that two
+        // renders of one machine agree.
+        auto moved = std::make_unique<PluginProcessor>();
+        moved->prepareToPlay(44100.0, kBlock);
+        moved->setStateInformation(savedState.getData(),
+                                   static_cast<int>(savedState.getSize()));
+        setSide(*moved, MorphFX::ParameterId::Mix, 'a', 0.0f);
+        const auto movedBlend = renderEnd(*moved, 0.5f, kBlock, kBlocks);
+        const float movedBy = largestDifference(blend, movedBlend);
+        std::printf("one end's wet removed after the reopen: the middle differs by %.3f\n",
+                    static_cast<double>(movedBy));
+        check(movedBy > 0.05f,
+              "one end's wet removed after the reopen does not play the same middle");
+    }
+
+    // The window's way in to a two-file pair (3.3): one button, two files, and a program list
+    // that says what plays. The button's place is measured, because the preset row was full
+    // before it and a squeezed name would be the first thing to give.
+    {
+        const juce::File folder = PluginProcessor::presetFolder();
+        folder.createDirectory();
+
+        const auto writePreset = [&folder](const juce::String& name, float delay) {
+            auto source = std::make_unique<PluginProcessor>();
+            source->prepareToPlay(44100.0, 256);
+            setSide(*source, MorphFX::ParameterId::DelayTimeAMs, 'a', delay);
+            setSide(*source, MorphFX::ParameterId::DelayTimeBMs, 'a', delay);
+            const juce::File file = folder.getChildFile(name);
+            juce::String why;
+            return source->savePresetToFile(file, why) ? file : juce::File();
+        };
+        const juce::File aFile = writePreset("pair-a-check.mfxp", 171.0f);
+        const juce::File bFile = writePreset("pair-b-check.mfxp", 389.0f);
+
+        auto p = std::make_unique<PluginProcessor>();
+        p->prepareToPlay(44100.0, 256);
+        auto editor = std::make_unique<PluginEditor>(*p);
+
+        auto* const button =
+            dynamic_cast<juce::TextButton*>(editor->findChildWithID("twoFilesPreset"));
+        auto* const name = dynamic_cast<juce::Button*>(editor->findChildWithID("presetName"));
+        auto* const next = dynamic_cast<juce::Button*>(editor->findChildWithID("presetNext"));
+        auto* const undo = dynamic_cast<juce::Button*>(editor->findChildWithID("undoEdit"));
+        check(button != nullptr && button->isVisible() && button->isEnabled(),
+              "the window offers a two-file pair load");
+        if (button != nullptr && name != nullptr && next != nullptr && undo != nullptr)
+        {
+            const juce::Rectangle<int> bounds = button->getBounds();
+            const juce::Font font =
+                button->getLookAndFeel().getTextButtonFont(*button, bounds.getHeight());
+            const float textWidth = juce::GlyphArrangement::getStringWidth(
+                font, button->getButtonText());
+            std::printf("two-file button: %d px, \"%s\" needs %.1f, name %d px\n",
+                        bounds.getWidth(), button->getButtonText().toRawUTF8(),
+                        static_cast<double>(textWidth), name->getWidth());
+            check(bounds.getX() >= next->getRight() && undo->getX() >= bounds.getRight() &&
+                      bounds.getHeight() == undo->getHeight() && bounds.getY() >= 0 &&
+                      bounds.getBottom() <= 768,
+                  "the two-file button sits between the browser and Undo in the row");
+            check(bounds.getWidth() >= static_cast<int>(textWidth) + 8,
+                  "the two-file button is wide enough for its words");
+            check(name->getWidth() >= 300,
+                  "the preset name keeps its width beside one more button");
+        }
+
+        if (aFile != juce::File() && bFile != juce::File())
+        {
+            editor->loadPresetPairFiles(aFile, bFile);
+            check(std::abs(parameterValue(*p, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                           171.0f) < 0.05f &&
+                      std::abs(parameterValue(*p, MorphFX::ParameterId::DelayTimeAMs, 'b') -
+                               389.0f) < 0.05f,
+                  "the window's two-file load writes both ends");
+
+            auto* const box =
+                dynamic_cast<juce::ComboBox*>(editor->findChildWithID("programChoice"));
+            check(box != nullptr && box->getNumItems() == p->getNumPrograms() + 1 &&
+                      box->getText() == "Two files" &&
+                      box->getSelectedItemIndex() == p->getNumPrograms(),
+                  "the program list adds one row and names the two-file pair");
+
+            // A program row puts the list back: the extra row is about the pair, not a mode.
+            p->setCurrentProgram(1);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            check(box != nullptr && box->getNumItems() == p->getNumPrograms() &&
+                      box->getText() == p->getProgramName(1),
+                  "a program row replaces the two-file row");
+
+            // Undo after a two-file load (5.4): the snapshot the load pushed holds the pair
+            // that played before it, and that is a program row. The list must name the row
+            // again, not keep saying "Two files" over a program pair.
+            editor->loadPresetPairFiles(aFile, bFile);
+            check(box != nullptr && box->getText() == "Two files",
+                  "the two-file row is back before the undo");
+            p->undo();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            check(box != nullptr && box->getNumItems() == p->getNumPrograms() &&
+                      box->getText() == p->getProgramName(1),
+                  "undo after a two-file load puts the program row back");
+
+            // A compare swap (5.4) can bring a program pair back while the two-file row is
+            // showing: the slot was stored before the load, so the pair and the row both have
+            // to change place.
+            p->setCurrentProgram(0);
+            p->comparePair();
+            editor->loadPresetPairFiles(aFile, bFile);
+            check(box != nullptr && box->getText() == "Two files",
+                  "the two-file row is back before the swap");
+            p->comparePair();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            check(box != nullptr && box->getNumItems() == p->getNumPrograms() &&
+                      box->getText() == p->getProgramName(0),
+                  "a compare swap back to a program pair puts the program row back");
+
+            // A scramble (4.3) draws a new patch: it is not the two files either.
+            editor->loadPresetPairFiles(aFile, bFile);
+            check(box != nullptr && box->getText() == "Two files",
+                  "the two-file row is back before the scramble");
+            p->scramble(1);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+            check(box != nullptr && box->getNumItems() == p->getNumPrograms() &&
+                      box->getText() != "Two files",
+                  "a scramble takes the two-file row away");
+        }
+
+        aFile.deleteFile();
+        bFile.deleteFile();
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "

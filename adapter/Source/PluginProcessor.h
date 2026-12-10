@@ -481,6 +481,30 @@ public:
     ///         for an `into` that names no end.
     bool applyPresetJson(const juce::String& json, juce::String& error, char into = 0);
 
+    /// @brief Load two preset documents as the two ends (3.3): the first into A and the second
+    ///        into B, each as the sound it plays. A pair document is taken at the position it
+    ///        was saved with, by the law a capture uses, and a one-end document as that end, so
+    ///        a preset saved at B contributes B's sound rather than its A end. The pair's own
+    ///        axis - Position, Curve, the two durations and the sequencer - belongs to the
+    ///        session and keeps its values, so the pair goes on playing where the player left
+    ///        it and a running pattern is not stopped by a load.
+    ///
+    ///        Both documents are validated before either end is written, so a second file this
+    ///        build refuses leaves the pair as it was. An accepted load is an edit: it pushes
+    ///        one undo entry, clears the register pairing and marks both ends imported, so a
+    ///        later tempo change does not re-resolve their delays from the program row.
+    ///        Message thread only, like applyPresetJson().
+    /// @return false and sets `error`, prefixed with the end the document was for, when either
+    ///         document is refused.
+    bool applyPresetPair(const juce::String& aJson, const juce::String& bJson,
+                         juce::String& error);
+
+    /// @brief Whether both ends came from two preset files (3.3) rather than from a program
+    ///        row. The program list has no row for such a pair, so the window says so instead
+    ///        of naming a row that is not what plays. Not a parameter and not saved: it says
+    ///        where the pair came from, and a program change or a document clears it.
+    bool pairIsFromFiles() const { return m_pairFromFiles; }
+
     /// @brief One end as a document of its own (schema version 11): its eighteen Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
@@ -795,6 +819,10 @@ private:
     /// back. The curve family travels with the curve, because the two shape the axis together.
     /// The timing, the duck, the pattern and the performance switches are settings a session
     /// keeps rather than edits a hand undoes, so they stay out.
+    ///
+    /// Where the pair came from travels with it: an undo or a compare swap back to a program
+    /// pair has to put the program list's row back, and a swap the other way has to name the
+    /// two files the pair came from.
     struct PairSnapshot
     {
         EndSnapshot a;
@@ -802,6 +830,7 @@ private:
         float position{0.0f};
         float curve{0.0f};
         float curveFamily{0.0f};
+        bool fromFiles{};
     };
 
     /// @return the live pair's snapshot, read from the parameters and the two configurations.
@@ -968,6 +997,11 @@ private:
     /// longer describes it, so both the write of the delays and the state's record of this
     /// flag are needed. Plain bools: written from the message thread, like the bank.
     std::array<bool, 2> m_importedEnd{};
+
+    /// Whether the live pair came from two preset files (3.3): the editor's program list has
+    /// one row of its own for it, because no program names that pair. Written and read on the
+    /// message thread, like the bank, so a plain bool.
+    bool m_pairFromFiles{false};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

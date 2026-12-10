@@ -44,6 +44,12 @@ constexpr int kRegisterChoiceWidth = 190;
 constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
 constexpr int kCopyButtonWidth = 58;
+/// The two-file pair's button (3.3): wider than the edit pair because "Two files" is two words
+/// and the button draws no icon. The preset row had the width: the name keeps 350 px beside it.
+constexpr int kTwoFilesWidth = 70;
+/// The one row the program list gains while a two-file pair is loaded: no program names that
+/// pair, so the list says what plays instead of naming a row that does not.
+constexpr const char* kTwoFilesRow = "Two files";
 
 constexpr int kMeterWidth = 196;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
@@ -414,7 +420,10 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     nameList(m_programChoice);
     m_programChoice.onChange = [this] {
         const int index = m_programChoice.getSelectedItemIndex();
-        if (index >= 0 && index != m_processor.getCurrentProgram())
+        // The list's last row names a two-file pair (3.3) and is not a program: picking it
+        // changes nothing, because it is already what plays.
+        if (index >= 0 && index < m_processor.getNumPrograms() &&
+            index != m_processor.getCurrentProgram())
         {
             m_shownProgram = index;
             m_processor.setCurrentProgram(index);
@@ -434,6 +443,14 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_importPreset.setTooltip("Load a pair or one end from a preset file");
     m_importPreset.onClick = [this] { importPreset(); };
     addAndMakeVisible(m_importPreset);
+
+    // Two files as the two ends (3.3): the one press that makes a pair out of two sounds a
+    // player saved, with the morph axis left where the session has it.
+    m_twoFilesPreset.setComponentID("twoFilesPreset");
+    m_twoFilesPreset.setTooltip(
+        "Load two preset files: the first becomes end A, the second end B");
+    m_twoFilesPreset.onClick = [this] { choosePresetPairFileA(); };
+    addAndMakeVisible(m_twoFilesPreset);
 
     // The preset browser (5.3): the folder's documents, the current name between two arrows.
     // The program list stays beside it - a program is this build's pair, a preset is a
@@ -715,6 +732,64 @@ void PluginEditor::importPreset()
         });
 }
 
+void PluginEditor::choosePresetPairFileA()
+{
+    m_presetChooser = std::make_unique<juce::FileChooser>(
+        "Choose the preset for end A", PluginProcessor::presetFolder(), "*.mfxp");
+    const juce::Component::SafePointer<PluginEditor> safe(this);
+    m_presetChooser->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe](const juce::FileChooser& chooser) {
+            const juce::File file = chooser.getResult();
+            if (safe == nullptr || file == juce::File())
+            {
+                return;
+            }
+            // The second dialog starts after this callback returns, so the chooser it replaces
+            // is not destroyed inside its own callback.
+            juce::MessageManager::callAsync([safe, file] {
+                if (safe != nullptr)
+                {
+                    safe->choosePresetPairFileB(file);
+                }
+            });
+        });
+}
+
+void PluginEditor::choosePresetPairFileB(const juce::File& aFile)
+{
+    m_presetChooser = std::make_unique<juce::FileChooser>(
+        "Choose the preset for end B", PluginProcessor::presetFolder(), "*.mfxp");
+    const juce::Component::SafePointer<PluginEditor> safe(this);
+    m_presetChooser->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe, aFile](const juce::FileChooser& chooser) {
+            const juce::File bFile = chooser.getResult();
+            if (safe == nullptr || bFile == juce::File())
+            {
+                return;
+            }
+            safe->loadPresetPairFiles(aFile, bFile);
+        });
+}
+
+void PluginEditor::loadPresetPairFiles(const juce::File& aFile, const juce::File& bFile)
+{
+    juce::String error;
+    if (!m_processor.applyPresetPair(aFile.loadFileAsString(), bFile.loadFileAsString(), error))
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Two-file preset failed", error);
+        return;
+    }
+
+    // The program list says what plays (3.3): the pair is no row, so the list gets its own row
+    // and selects it. The browser keeps the folder it was showing: a file outside that folder
+    // is not a row the arrows can step to.
+    rebuildProgramList();
+    refreshProgramSurfaces();
+}
+
 void PluginEditor::refreshPresetBrowser(int step)
 {
     const std::vector<PluginProcessor::PresetEntry> entries =
@@ -875,8 +950,20 @@ void PluginEditor::rebuildProgramList()
     {
         m_programChoice.addItem(m_processor.getProgramName(i), i + 1);
     }
-    m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
-                                         juce::dontSendNotification);
+    // A pair loaded from two preset files is no row of this list (3.3), so it takes one row of
+    // its own here. The host's list does not change: this row is the window's way of saying
+    // that the pair on the ends came from two files rather than from a program.
+    if (m_processor.pairIsFromFiles())
+    {
+        m_programChoice.addItem(kTwoFilesRow, m_processor.getNumPrograms() + 1);
+        m_programChoice.setSelectedItemIndex(m_processor.getNumPrograms(),
+                                             juce::dontSendNotification);
+    }
+    else
+    {
+        m_programChoice.setSelectedItemIndex(m_processor.getCurrentProgram(),
+                                             juce::dontSendNotification);
+    }
     m_shownProgram = m_processor.getCurrentProgram();
     nameList(m_programChoice);
 }
@@ -884,8 +971,11 @@ void PluginEditor::rebuildProgramList()
 void PluginEditor::timerCallback()
 {
     // A restored state can come from a build with a different list, so the item count is
-    // checked before the selection is compared against it.
-    if (m_programChoice.getNumItems() != m_processor.getNumPrograms())
+    // checked before the selection is compared against it. A two-file pair carries one row
+    // more (3.3), so a flag that moved rebuilds the list rather than only selecting a row.
+    const int rows =
+        m_processor.getNumPrograms() + (m_processor.pairIsFromFiles() ? 1 : 0);
+    if (m_programChoice.getNumItems() != rows)
     {
         rebuildProgramList();
     }
@@ -1601,6 +1691,11 @@ void PluginEditor::resized()
     presetRow.removeFromRight(kRegisterGap);
     m_undo.setBounds(presetRow.removeFromRight(kButtonWidth)
                          .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
+    presetRow.removeFromRight(kRegisterGap);
+    // The two-file load sits beside the recall controls: it is a recall of two documents, so
+    // it belongs on this row rather than with the panel edits on the title row.
+    m_twoFilesPreset.setBounds(presetRow.removeFromRight(kTwoFilesWidth)
+                                   .withSizeKeepingCentre(kTwoFilesWidth, kButtonHeight));
     presetRow.removeFromRight(kRegisterGap);
     m_presetNext.setBounds(presetRow.removeFromRight(kPresetStepWidth)
                                .withSizeKeepingCentre(kPresetStepWidth,

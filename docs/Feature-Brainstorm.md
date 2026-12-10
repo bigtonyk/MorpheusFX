@@ -14,7 +14,7 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 
 | # | Change | What it does | Proven by | Size | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Morph any two presets | Two `.mfxp` files become the A and B ends; today only a program row can be the pair | PresetCheck: two files become the pair and the blend renders their middle | M | planned 3.3 |
+| 1 | Morph any two presets | Two `.mfxp` files become the A and B ends, from the window's **Two files** button | ProgramCheck: two files become the pair and the blend renders their middle | M | done 3.3 |
 | 2 | LFO rates as divisions | A tempo change moves the modulation, as it already moves the echoes | HostCheck: the same move at two tempos keeps its musical length | S | planned 4.3 |
 | 3 | Hand-picked tap divisions | A player picks a division per end and the patch keeps it | ProgramCheck: a chosen division survives save and reload | S | new |
 | 4 | Position as a matrix destination | An LFO or an envelope moves the morph itself | HostCheck: a source moves Position and the ends cross | M | planned 6.3 |

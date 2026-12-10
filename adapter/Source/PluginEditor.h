@@ -74,6 +74,12 @@ public:
     ///        pressing Export, which opens a file chooser a windowless process cannot close.
     void refreshPresetBrowser(int step = 0);
 
+    /// @brief Load two preset files as the A and B ends (3.3), without the two dialogs: the
+    ///        path the button takes once both files are chosen. Public so a console check can
+    ///        load a pair it wrote, for the preset browser's reason: the process has no window
+    ///        to answer a chooser with.
+    void loadPresetPairFiles(const juce::File& aFile, const juce::File& bFile);
+
     /// @brief The part of the title row no control occupies, in the editor's coordinates.
     ///
     /// A standalone window has no title bar to hold its own controls (6.2), and the window is
@@ -183,6 +189,12 @@ private:
     void importPresetFile(const juce::File& file);
     /// @brief Apply a document, reporting a refusal with the validator's own message.
     void applyPresetText(const juce::String& text, char into);
+
+    /// @brief The two-file pair's press (3.3): choose the file for A, then the file for B, and
+    ///        load the two as the pair. Two dialogs rather than one, because the ends are two
+    ///        files and the choice of which is which belongs to the player.
+    void choosePresetPairFileA();
+    void choosePresetPairFileB(const juce::File& aFile);
 
     /// @brief Load the preset the browser shows.
     void openBrowsedPreset();
@@ -501,6 +513,9 @@ private:
     std::unique_ptr<juce::FileChooser> m_presetChooser;
     juce::TextButton m_exportPreset{"Export"};
     juce::TextButton m_importPreset{"Import"};
+    /// The two-file pair (3.3): the first chosen file becomes A and the second B. No program
+    /// row names that pair, so the program list names the pair while it is loaded.
+    juce::TextButton m_twoFilesPreset{"Two files"};
     /// The browser's two arrows and the name it shows: the name is a button so one press
     /// loads what the strip says, and the arrows step without loading anything.
     juce::TextButton m_presetPrevious{"<"};

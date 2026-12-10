@@ -1488,6 +1488,9 @@ void PluginProcessor::setCurrentProgram(int index)
         return;
     }
 
+    // A row is what plays now, so the pair is no longer the one two files built.
+    m_pairFromFiles = false;
+
     // A program change is heard over the morph Duration rather than as a step (3.2). The
     // block that follows takes the pair that is playing as the glide's source before it folds
     // this row into the configurations; before any block has played there is no pair to glide
@@ -2421,6 +2424,7 @@ PluginProcessor::PairSnapshot PluginProcessor::snapshotPair() const
     snapshot.position = m_positionValue->load(std::memory_order_relaxed);
     snapshot.curve = m_curveValue->load(std::memory_order_relaxed);
     snapshot.curveFamily = m_curveTypeValue->load(std::memory_order_relaxed);
+    snapshot.fromFiles = pairIsFromFiles();
     return snapshot;
 }
 
@@ -2440,6 +2444,10 @@ void PluginProcessor::applyPair(const PairSnapshot& snapshot)
     write(MorphFX::ParameterId::MorphPosition, snapshot.position);
     write(MorphFX::ParameterId::MorphCurve, snapshot.curve);
     write(MorphFX::ParameterId::MorphCurveType, snapshot.curveFamily);
+
+    // Where the pair came from is part of what the snapshot puts back: an undo or a compare
+    // swap to a program pair names that row again, and a swap the other way says two files.
+    m_pairFromFiles = snapshot.fromFiles;
 }
 
 void PluginProcessor::pushUndo()
@@ -2654,6 +2662,9 @@ void PluginProcessor::scramble(std::uint32_t seed)
     // so a later tempo change leaves the drawn delays where they landed.
     clearRegisterPairing();
     m_importedEnd = {true, true};
+    // A draw is a new patch, not the two files a pair may have come from: the program list
+    // names the row it is on again.
+    m_pairFromFiles = false;
     updateHostDisplay(
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
@@ -3032,6 +3043,10 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         return false;
     }
 
+    // The pair is a document now, not two files: the window's program list may name its row
+    // again.
+    m_pairFromFiles = false;
+
     // An import is an edit: the pair before it is what undo puts back. Pushed after the
     // refusal above, because a refused document changes nothing.
     pushUndo();
@@ -3147,6 +3162,73 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // the host reads is left alone, because the host still needs one.
     clearRegisterPairing();
     m_importedEnd = {true, true};
+    return true;
+}
+
+bool PluginProcessor::applyPresetPair(const juce::String& aJson, const juce::String& bJson,
+                                      juce::String& error)
+{
+    // Both documents before either end: a second file this build refuses must leave the pair
+    // holding what it held, not the first file on one side and the old sound on the other.
+    const std::optional<MorphFX::PresetSchema::Preset> first =
+        MorphFX::PresetSchema::fromJson(aJson, error);
+    if (!first.has_value())
+    {
+        error = "End A: " + error;
+        return false;
+    }
+    const std::optional<MorphFX::PresetSchema::Preset> second =
+        MorphFX::PresetSchema::fromJson(bJson, error);
+    if (!second.has_value())
+    {
+        error = "End B: " + error;
+        return false;
+    }
+
+    // One document becomes one end as the sound it plays, by the law the capture uses: a pair
+    // document is read at the position it was saved with, so a file saved at B contributes
+    // B's sound rather than an A end it never played. A one-end document is that end already.
+    const auto soundOf = [](const MorphFX::PresetSchema::Preset& preset) {
+        EndSnapshot end;
+        if (preset.scope == MorphFX::PresetSchema::Scope::pair)
+        {
+            const float shaped = MorphFX::applyMorphCurve(
+                preset.position, preset.curve,
+                MorphFX::morphCurveFamilyFromValue(static_cast<float>(preset.curveFamily)));
+            for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+            {
+                end.classic[i] = MorphFX::interpolateParameter(
+                    kProgramParameters[i], preset.a[i], preset.b[i], shaped);
+            }
+            for (std::size_t i = 0; i < kModernParameterCount; ++i)
+            {
+                end.modern[i] = MorphFX::interpolateParameter(
+                    kModernParameters[i], preset.modernA[i], preset.modernB[i], shaped);
+            }
+            end.matrix =
+                MorphFX::interpolateMatrices(preset.matrixA, preset.matrixB, shaped);
+            // A set is a choice rather than a value, so the document's own position names it.
+            end.modules = preset.position < 0.5f ? preset.modulesA : preset.modulesB;
+            return end;
+        }
+
+        const bool savedA = preset.scope == MorphFX::PresetSchema::Scope::a;
+        end.classic = savedA ? preset.a : preset.b;
+        end.modern = savedA ? preset.modernA : preset.modernB;
+        end.matrix = savedA ? preset.matrixA : preset.matrixB;
+        end.modules = savedA ? preset.modulesA : preset.modulesB;
+        return end;
+    };
+
+    // An explicit write, like an import: it lands at once even while a program change's glide
+    // is still travelling, and the pair before it is what undo puts back.
+    pushUndo();
+    applyEnd('a', soundOf(*first));
+    applyEnd('b', soundOf(*second));
+    // applyEnd clears the provenance a copy clears, and a two-file pair is not a copy: the
+    // delays are the documents', so a later tempo change must not re-resolve them.
+    m_importedEnd = {true, true};
+    m_pairFromFiles = true;
     return true;
 }
 
@@ -3545,6 +3627,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         return;
     }
+
+    // A project carries a program index, not the two files a pair came from: the window names
+    // the row the state restored.
+    m_pairFromFiles = false;
 
     // A restored project is not a program change: the sound it names is there when the first
     // block runs, rather than gliding in from whatever was playing (3.2).

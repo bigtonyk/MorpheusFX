@@ -373,6 +373,15 @@ which end to write it to when it is loaded, as Import does. **Export** starts in
 so a preset written with its default name becomes a row; a preset saved anywhere else still
 opens with **Import**. There is no delete button: a preset is a file, removed in Explorer.
 
+**Two files**, beside the browser, loads two presets as the pair: the first file becomes end A
+and the second end B. Each file becomes the sound it plays at its own position, so a preset
+saved at B contributes its B end rather than its A end, and a one-end file lands as it stands.
+The pair's Position, Curve, both durations and the sequencer stay as they are, so a load moves
+no blend and stops no pattern. While such a pair is loaded the program list shows **Two files**
+instead of a row, because no program names it; picking a program row, loading any preset,
+undoing the load, a compare swap that brings another pair back, or a scramble puts a row's name
+back. The row is the window's own, so the host's program list does not change.
+
 Saving the host project stores everything too, so a reopened session comes back as it was.
 
 ## Undo and A/B compare
