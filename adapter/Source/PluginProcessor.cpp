@@ -3343,6 +3343,16 @@ bool PluginProcessor::savePresetToFile(const juce::File& file, juce::String& err
 
 /// The one place the user row moves (3.1), so every way in and out of a pair is one rule: the
 /// name is the document the pair came from, and an empty name says no document holds it now.
+void PluginProcessor::renameUserRow(const juce::String& name)
+{
+    const juce::String wanted = name.trim().substring(0, kProgramNameLength);
+    if (wanted.isEmpty() || m_userRowName.isEmpty())
+    {
+        return;
+    }
+    setUserRowName(wanted);
+}
+
 void PluginProcessor::setUserRowName(const juce::String& name)
 {
     const juce::String wanted = name.trim().substring(0, kProgramNameLength);

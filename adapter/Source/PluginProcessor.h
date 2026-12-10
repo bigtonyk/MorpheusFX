@@ -525,6 +525,11 @@ public:
     /// carries both, and a reopen returns the row and its pair.
     const juce::String& userRowName() const { return m_userRowName; }
 
+    /// Name the row a document gave the pair, as the window's rename box does (3.1). The
+    /// document still owns the row, so an empty name leaves the row as it was rather than
+    /// ending it: ending it is a factory program's, a two-file pair's or a scramble's job.
+    void renameUserRow(const juce::String& name);
+
     /// @brief One end as a document of its own (schema version 11): its eighteen Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two

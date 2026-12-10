@@ -1025,7 +1025,12 @@ void PluginEditor::beginProgramRename()
     }
     m_renaming = true;
     m_programRename.setBounds(m_programChoice.getBounds());
-    m_programRename.setText(m_processor.getProgramName(program), juce::dontSendNotification);
+    // The box names the row the box shows (3.1): the document's row when one is listed, and the
+    // program row the processor is on otherwise. The commit reads the same rule.
+    m_programRename.setText(m_processor.userRowName().isNotEmpty()
+                                ? m_processor.userRowName()
+                                : m_processor.getProgramName(program),
+                            juce::dontSendNotification);
     m_programRename.setVisible(true);
     m_programRename.toFront(true);
     m_programRename.selectAll();
@@ -1041,7 +1046,17 @@ void PluginEditor::commitProgramRename()
     m_renaming = false;
     const juce::String typed = m_programRename.getText();
     m_programRename.setVisible(false);
-    m_processor.changeProgramName(m_processor.getCurrentProgram(), typed);
+
+    // The box names the row it shows (3.1): the document's row when one is listed, and the
+    // program row the processor is on otherwise. One press, one rule.
+    if (m_processor.userRowName().isNotEmpty())
+    {
+        m_processor.renameUserRow(typed);
+    }
+    else
+    {
+        m_processor.changeProgramName(m_processor.getCurrentProgram(), typed);
+    }
     // The list is drawn from the processor's names, so it is rebuilt on the next tick; the
     // keyboard goes back to the box, which is where the player was before the rename.
     m_programChoice.grabKeyboardFocus();

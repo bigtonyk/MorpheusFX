@@ -995,12 +995,22 @@ int main()
                       "an empty name gives the row its own back");
             }
 
+            // The press that opens the name box, built here because the block below needs it
+            // outside the factory row's scope.
+            const auto openRename = [&]() {
+                const juce::Point<float> centre = box->getLocalBounds().toFloat().getCentre();
+                const juce::MouseEvent press(
+                    juce::Desktop::getInstance().getMainMouseSource(), centre,
+                    juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, box,
+                    box, juce::Time::getCurrentTime(), centre, juce::Time::getCurrentTime(), 2,
+                    false);
+                editor.pressListenerForCheck().mouseDoubleClick(press);
+            };
+
             // A document names a row of the player's own (3.1): saving the pair adds one row
-            // beside the 18 this build ships, on the document's name, and a factory row takes
-            // it away again.
-            // A row is named by any document, not only one in the browser's folder, so the
-            // check writes to the temp folder: a machine with no preset folder still measures
-            // the row.
+            // beside the 18 this build ships, on the document's name. A row is named by any
+            // document, so the check writes to the temp folder and a machine with no preset
+            // folder still measures the row.
             const juce::File userFolder =
                 juce::File::getSpecialLocation(juce::File::tempDirectory);
             const juce::File userDocument = userFolder.getChildFile("My Row.mfxp");
@@ -1015,6 +1025,30 @@ int main()
             check(userWritten && box->getNumItems() == programCount + 1 &&
                       box->getItemText(programCount) == "My Row",
                   "a saved document adds a row to the box");
+
+            // The same press renames the player's row (3.1): the box names the row it shows,
+            // which is the document's while one is listed. An empty name leaves it, because
+            // the row belongs to the document and only another way in ends it.
+            openRename();
+            check(rename->isVisible() && rename->getText() == "My Row",
+                  "a second press opens the player's row under its name");
+            rename->setText("Kept Row", juce::dontSendNotification);
+            rename->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+            for (int attempt = 0; attempt < 100 && box->getText() != "Kept Row"; ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(processor.userRowName() == "Kept Row" && box->getText() == "Kept Row",
+                  "the player's row keeps the name typed over it");
+            check(processor.getProgramName(0) == "Init",
+                  "renaming the player's row leaves the program rows alone");
+
+            openRename();
+            rename->setText({}, juce::dontSendNotification);
+            rename->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+            messages.runDispatchLoopUntil(50);
+            check(processor.userRowName() == "Kept Row",
+                  "an empty name leaves the player's row as it was");
             processor.setCurrentProgram(0);
             for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount;
                  ++attempt)

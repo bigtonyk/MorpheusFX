@@ -243,6 +243,17 @@ had at the save. Dropping the state's read of the attribute fails exactly `the u
 survives save and reopen`. The window's fact is the count: saving a document takes the box
 from 18 items to 19 with `My Row` last, and a factory row takes it back to 18.
 
+The row takes its name from its file, and the player can change that name in the window: the
+same second press on the program box opens the same name box, filled with the row's current
+name, and Return keeps what was typed. One rule decides which row is renamed - the box names
+the row the box shows - so `beginProgramRename()` and `commitProgramRename()` ask the same
+question. An empty name leaves the player's row as it was, because the document still holds
+it; ending the row is a factory program's, a two-file pair's, a scramble's or a one-end
+import's job. `ProgramCheck` opens the box on `My Row`, types `Kept Row`, and finds both the
+processor's row and the box on the new name with program 0 still `Init`; an empty commit
+leaves `Kept Row`. Renaming the program row instead fails three of those lines, including
+`renaming the player's row leaves the program rows alone`.
+
 The row stays in the window, and the host's program list keeps its 18 rows. A host's list is
 `getNumPrograms()` and `getProgramName()`, and both still answer with the factory rows while a
 document names the pair: a VST3 host reads that list once, when it loads the plugin, and has

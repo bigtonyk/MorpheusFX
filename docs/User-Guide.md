@@ -532,7 +532,9 @@ is not quieter and keeps the whole patch.
   press Escape to leave the name as it was. The name of the row that plays changes, not the
   selection: the sound and the strip's widths stay where they were. A rename made in the
   host's own preset list is the host's: VST3 has no call that carries it to a plugin, so the
-  host's list can show a different name from this window's box.
+  host's list can show a different name from this window's box. The row a saved document adds
+  is renamed the same way, and there an empty name leaves the name as it was, because the
+  document still holds the row.
 - **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
   Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
   choice rather than passing through what lies between, and a value a host writes is not an
