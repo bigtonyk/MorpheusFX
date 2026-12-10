@@ -511,7 +511,9 @@ is not quieter and keeps the whole patch.
   Freeze A and B, Mute A and B, and Ducking. The matrix cells and the module sets are the
   exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
-  and this window's program box change the same thing.
+  and this window's program box change the same thing. A host that renames a program renames
+  the row here: the new name shows in the program box and travels with the project, and the
+  sound behind it does not move. An empty name gives the row back the name MorphFX ships.
 - **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
   Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
   choice rather than passing through what lies between, and a value a host writes is not an

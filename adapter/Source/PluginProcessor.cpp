@@ -434,6 +434,10 @@ static_assert(transfersNameProgramParameters(),
 /// Init, the Slapback working program, then one row per pair.
 constexpr std::size_t kProgramCount = 2 + kPairCount;
 
+/// The longest name a row keeps (3.1). A host's program list and the window's box show a name
+/// on one line, so a longer one is cut rather than wrapped.
+constexpr int kProgramNameLength = 48;
+
 /// Fills one register slot from the preset sheet. Defined below, with the sheet it reads:
 /// the pair rows fill through it too, so a preset cannot sound one way in the bank and
 /// another in the program list.
@@ -1471,14 +1475,49 @@ const juce::String PluginProcessor::getProgramName(int index)
     {
         return {};
     }
+    const juce::ScopedLock lock(m_programNameLock);
+    if (juce::isPositiveAndBelow(index, m_programNames.size()) &&
+        m_programNames[index].isNotEmpty())
+    {
+        return m_programNames[index];
+    }
     return programs()[static_cast<std::size_t>(index)].name;
+}
+
+int PluginProcessor::programNamesVersion() const
+{
+    return m_programNamesVersion.load(std::memory_order_relaxed);
 }
 
 void PluginProcessor::changeProgramName(int index, const juce::String& newName)
 {
-    // The rows are this build's, so none of them can be renamed. Task 6's registers will
-    // have names of this project's making; until then a host's rename is ignored.
-    juce::ignoreUnused(index, newName);
+    if (!juce::isPositiveAndBelow(index, getNumPrograms()))
+    {
+        return;
+    }
+
+    // A row starts with the name this build gives it. A player owns it from then on: the name
+    // is kept beside the values and travels in the state, and an empty name gives the row back
+    // its own. The values do not move - a rename names the row, it does not select it - so the
+    // sound behind the name is the one the row already played.
+    const juce::String name = newName.trim().substring(0, kProgramNameLength);
+    {
+        const juce::ScopedLock lock(m_programNameLock);
+        while (m_programNames.size() < getNumPrograms())
+        {
+            m_programNames.add({});
+        }
+        if (m_programNames[index] == name)
+        {
+            return;
+        }
+        m_programNames.set(index, name);
+    }
+    m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
+
+    // A host's program list is a cache of these names, so the rename has to be announced: a
+    // reader that never hears of it keeps listing the row under its old name.
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withProgramChanged(true));
 }
 
 void PluginProcessor::setCurrentProgram(int index)
@@ -3523,6 +3562,29 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // this attribute existed reads as 0 and re-resolves on the first tempo change.
         xml->setAttribute("resolvedBpm", m_resolvedBpm.load(std::memory_order_relaxed));
 
+        // The names a player gave rows (3.1) are neither a parameter nor program data, so they
+        // sit in an element of their own. A project that renamed nothing writes none, so a
+        // state keeps the size it had.
+        {
+            const juce::ScopedLock lock(m_programNameLock);
+            juce::XmlElement* names = nullptr;
+            for (int row = 0; row < m_programNames.size(); ++row)
+            {
+                if (m_programNames[row].isEmpty())
+                {
+                    continue;
+                }
+                if (names == nullptr)
+                {
+                    names = xml->createNewChildElement("PROGRAMNAMES");
+                    names->setAttribute("version", 1);
+                }
+                auto* const entry = names->createNewChildElement("PROGRAM");
+                entry->setAttribute("index", row);
+                entry->setAttribute("name", m_programNames[row]);
+            }
+        }
+
         // The matrix is program data, not a parameter: one element with the cells that exist,
         // per side. An untouched project writes none, so a state stays the size it was.
         if (!m_matrixA.empty() || !m_matrixB.empty())
@@ -3640,6 +3702,37 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // the old pair is not this session's, and the compare slot held the old one (5.4).
     m_undoStack.clear();
     m_comparePair.reset();
+
+    // A state written before a row was renamed - or by a build without names - reads as this
+    // build's names, so the rows are cleared before the state's own are read.
+    {
+        const juce::ScopedLock lock(m_programNameLock);
+        m_programNames.clear();
+        for (int row = 0; row < getNumPrograms(); ++row)
+        {
+            m_programNames.add({});
+        }
+        if (auto* const names = xml->getChildByName("PROGRAMNAMES"))
+        {
+            if (names->getIntAttribute("version", 0) == 1)
+            {
+                for (auto* entry = names->getFirstChildElement(); entry != nullptr;
+                     entry = entry->getNextElement())
+                {
+                    const int row = entry->getIntAttribute("index", -1);
+                    const juce::String name = entry->getStringAttribute("name")
+                                                  .trim()
+                                                  .substring(0, kProgramNameLength);
+                    if (entry->hasTagName("PROGRAM") &&
+                        juce::isPositiveAndBelow(row, getNumPrograms()) && name.isNotEmpty())
+                    {
+                        m_programNames.set(row, name);
+                    }
+                }
+            }
+        }
+    }
+    m_programNamesVersion.fetch_add(1, std::memory_order_relaxed);
 
     // The bank is lifted out of the tree below and starts as the unit ships, so a state
     // written before it existed - or by a version this build does not know - leaves every

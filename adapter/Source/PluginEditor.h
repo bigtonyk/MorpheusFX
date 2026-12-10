@@ -541,6 +541,9 @@ private:
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};
+    /// The name count the list was last built from, so a rename (3.1) rebuilds it on the next
+    /// tick rather than waiting for a row to appear or go.
+    int m_shownNamesVersion{-1};
 
     Control m_position;
     Control m_curve;

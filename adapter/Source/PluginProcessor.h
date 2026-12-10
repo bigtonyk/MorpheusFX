@@ -273,6 +273,11 @@ public:
     /// they are a bank of their own, not extra program rows.
     int getNumFactoryPrograms() const;
 
+    /// A count that moves whenever a row's name moves (3.1). The window compares it with the
+    /// one it last drew, so a rename reaches the list on the next tick without a comparison of
+    /// every name.
+    int programNamesVersion() const;
+
     /// @brief The source's user bank: 32 registers, each one effect - the eighteen program
     ///        parameters in kProgramParameters order, then the effect's panel MORPH rate at
     ///        kRegisterRateIndex - with the two ends paired freely from it. The slots ship
@@ -1002,6 +1007,14 @@ private:
     /// one row of its own for it, because no program names that pair. Written and read on the
     /// message thread, like the bank, so a plain bool.
     bool m_pairFromFiles{false};
+
+    /// The names a player gave rows (3.1), empty where a row keeps the name this build ships.
+    /// A host writes one through changeProgramName(), the window reads them for its list, and
+    /// the state carries them, so a project opens on the names it was saved with. Guarded
+    /// because a host may ask for a name while the window draws one.
+    juce::StringArray m_programNames;
+    juce::CriticalSection m_programNameLock;
+    std::atomic<int> m_programNamesVersion{0};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

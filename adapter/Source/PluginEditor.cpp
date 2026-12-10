@@ -974,6 +974,9 @@ void PluginEditor::rebuildProgramList()
                                              juce::dontSendNotification);
     }
     m_shownProgram = m_processor.getCurrentProgram();
+    // The names this list carries, so the next tick does not rebuild it for a rename it has
+    // already drawn and a pick on its way is not reset under the handler that made it.
+    m_shownNamesVersion = m_processor.programNamesVersion();
     nameList(m_programChoice);
 }
 
@@ -984,8 +987,12 @@ void PluginEditor::timerCallback()
     // more (3.3), so a flag that moved rebuilds the list rather than only selecting a row.
     const int rows =
         m_processor.getNumPrograms() + (m_processor.pairIsFromFiles() ? 1 : 0);
-    if (m_programChoice.getNumItems() != rows)
+    // A rename (3.1) changes no count and selects nothing, so the list is rebuilt when the
+    // processor says a name moved, not only when a row appears or goes.
+    const int namesVersion = m_processor.programNamesVersion();
+    if (m_programChoice.getNumItems() != rows || namesVersion != m_shownNamesVersion)
     {
+        m_shownNamesVersion = namesVersion;
         rebuildProgramList();
     }
 

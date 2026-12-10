@@ -291,9 +291,33 @@ int main()
                     kInitDelayMs),
           "selecting Init writes 0 ms over Slapback's 120");
 
-    // The rows are this build's, so a host's rename is ignored rather than stored.
-    processor.changeProgramName(1, "Renamed");
-    check(processor.getProgramName(1) == "Slapback", "a program row cannot be renamed");
+    // A row can be renamed (3.1). The name is the player's from then on: it reads back from
+    // the list, it travels in the state, and it changes nothing else - the row keeps its sound,
+    // the selection does not move, and the other rows keep their names. An empty name gives the
+    // row the name this build ships, which is also what a fresh instance holds. The name is
+    // given back before the blocks below, because they look rows up by name.
+    {
+        processor.changeProgramName(1, "  Night Drive  ");
+        check(processor.getProgramName(1) == "Night Drive",
+              "a row keeps the name a host gives it");
+        check(processor.getCurrentProgram() == 0, "a rename selects nothing");
+        check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                        kInitDelayMs),
+              "a rename leaves the pair alone");
+        check(processor.getProgramName(2) == "Reflexion", "a rename leaves the other rows");
+
+        juce::MemoryBlock named;
+        processor.getStateInformation(named);
+        PluginProcessor reopened;
+        reopened.setStateInformation(named.getData(), static_cast<int>(named.getSize()));
+        check(reopened.getProgramName(1) == "Night Drive",
+              "a renamed row survives save and reopen");
+        check(reopened.getProgramName(0) == "Init", "the rows without a name keep their own");
+
+        processor.changeProgramName(1, "");
+        check(processor.getProgramName(1) == "Slapback",
+              "an empty name gives the row its own back");
+    }
 
     // The name-derived layer, row by row: each of the sixteen has to hold the delay times,
     // feedback gains, depth and cutoff its own name's table entry states. The expectation is
@@ -899,6 +923,25 @@ int main()
             check(box->getText() == "Init", "the box names Init again");
             check(sameValue(static_cast<float>(delay->getValue()), kInitDelayMs),
                   "the delay control shows Init's value again");
+
+            // A rename (3.1) reaches the list: the row's name moves and the box shows it on
+            // the next tick, with no program change behind it. The row is given its own name
+            // back before the blocks below, which look rows up by name.
+            processor.changeProgramName(0, "Starting Point");
+            for (int attempt = 0; attempt < 100 && box->getText() != "Starting Point";
+                 ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(box->getText() == "Starting Point",
+                  "a renamed row shows its name in the box");
+            check(processor.getCurrentProgram() == 0, "the box shows a name, not a selection");
+            processor.changeProgramName(0, "");
+            for (int attempt = 0; attempt < 100 && box->getText() != "Init"; ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(box->getText() == "Init", "the row's own name comes back in the box");
         }
     }
 

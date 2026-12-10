@@ -41,7 +41,7 @@ hear a MIDI controller.
 | 1 | A macOS build (`1.1`, `1.2`) | The download runs on Windows only, and an AU is what many Mac hosts open. | L |
 | 2 | Morph any two presets (`3.3`) | The plugin's promise is travelling between two sounds; today only a stored program can be that pair. | M |
 | 3 | One level across rates (`2.1`) | The 0.2.0 check read 0.45x to 0.70x at 96 kHz; 2.1 shows the probe caused it and the level holds within 1 dB. | M |
-| 4 | Programs a player can own (`3.1`) | Eighteen names are fixed and read-only; a sound worth keeping has nowhere to get a name. | M |
+| 4 | Programs a player can own (`3.1`) | A row can be named now, but a sound the player keeps still has no row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | One folder with a name and two arrows is a list, not a library. | M |
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | A morphed delay is played with a hand on a knob; no controller can reach it today. | L |
@@ -97,7 +97,7 @@ answered, and it was the probe rather than the engine: see Phase 2 progress belo
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 3.1 | Programs a player can own | ProgramCheck: a renamed row survives save and reopen; a saved pair recalls | M |
+| 3.1 | Programs a player can own | ProgramCheck: a renamed row survives save and reopen and shows its name in the box; a saved pair recalls | M |
 | 3.2 | Tag, search and favourite presets | PresetCheck: a tag filters the list; a search finds a file the arrows would not show first | M |
 | 3.3 | Morph any two presets | PresetCheck: two `.mfxp` files become the pair, and the blend renders their middle | M |
 | 3.4 | Snapshots A, B, C and D | ProgramCheck: four stored pairs each return the sound they stored | S |
@@ -198,6 +198,21 @@ scale with it. The tone is a synthetic input; what the check proves is the level
 listening test.
 
 ## Phase 3 progress
+
+3.1 is done for names, not yet for rows of the player's own. A host can rename a program, and
+the row keeps the name: `changeProgramName()` stores it beside the values, `getProgramName()`
+returns it, and the state carries it in a `PROGRAMNAMES` element written only when a name
+differs from the build's, so an untouched project keeps its size. A rename selects nothing and
+moves no value: `ProgramCheck` renames row 1, reads the name back, checks the current program
+stayed Init with its 0 ms delay, and saves and reopens the state to find `Night Drive` there.
+An empty name gives the row the name the build ships. The window follows the name: its list is
+rebuilt when the name count moves, and the check renames a row under an open editor and reads
+`Starting Point` in the box. Writing the element under a version the reader does not know
+drops only the names, and that fails the save-and-reopen line and nothing else.
+
+What 3.1 does not have yet is a row the player owns as a document beside the 18 the build
+ships: a rename reaches the host's list and the window's box, and a user row in the program
+list still needs a place to live.
 
 3.3 is done, on the processor path and in the window. `PluginProcessor::applyPresetPair()`
 reads two `.mfxp` documents, validates both before writing either, and puts the first on A and
