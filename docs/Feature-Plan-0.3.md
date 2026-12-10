@@ -255,7 +255,11 @@ leaves `Kept Row`. Renaming the program row instead fails three of those lines, 
 `renaming the player's row leaves the program rows alone`.
 
 A player ends the row directly too: Delete on the program box calls `endUserRow()`, and the pair
-plays on, because the row is a name for the sound and not part of it. The check compares the
+plays on, because the row is a name for the sound and not part of it. With only the 18 factory
+rows the branch returns before it ends anything, so `Delete on a factory row is not taken` and
+`Delete on a factory row changes nothing` pin the refusal: the state compares equal before and
+after, and the box still shows 18 rows. Returning `true` from that branch fails the first of
+the two. The check compares the
 whole state: it takes the state before a document names the pair, ends the row with Delete, and
 finds the same bytes. A pair reset inside `endUserRow()` fails `the pair plays on after its row
 goes` (with the box line), and removing the Delete branch fails all three of `Delete ends the

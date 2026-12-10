@@ -995,6 +995,19 @@ int main()
                       "an empty name gives the row its own back");
             }
 
+            // With only the 18 factory rows, Delete belongs to the box (3.1): the editor does
+            // not take it, and the pair and the list stay as they were.
+            editor.focusControlWithId("programChoice");
+            juce::MemoryBlock beforeDelete;
+            processor.getStateInformation(beforeDelete);
+            check(!editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
+                  "Delete on a factory row is not taken");
+            juce::MemoryBlock afterDelete;
+            processor.getStateInformation(afterDelete);
+            check(afterDelete == beforeDelete && box->getNumItems() == programCount &&
+                      box->getText() == "Init",
+                  "Delete on a factory row changes nothing");
+
             // The press that opens the name box, built here because the block below needs it
             // outside the factory row's scope.
             const auto openRename = [&]() {
