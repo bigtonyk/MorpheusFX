@@ -998,8 +998,12 @@ int main()
             // A document names a row of the player's own (3.1): saving the pair adds one row
             // beside the 18 this build ships, on the document's name, and a factory row takes
             // it away again.
-            const juce::File userDocument =
-                PluginProcessor::presetFolder().getChildFile("My Row.mfxp");
+            // A row is named by any document, not only one in the browser's folder, so the
+            // check writes to the temp folder: a machine with no preset folder still measures
+            // the row.
+            const juce::File userFolder =
+                juce::File::getSpecialLocation(juce::File::tempDirectory);
+            const juce::File userDocument = userFolder.getChildFile("My Row.mfxp");
             userDocument.deleteFile();
             juce::String userError;
             const bool userWritten = processor.savePresetToFile(userDocument, userError);
@@ -1027,8 +1031,9 @@ int main()
     // state carries the name, and a fresh instance that reads the state has both. The row sits
     // beside the 18 rows, not in place of one.
     {
-        const juce::File document =
-            PluginProcessor::presetFolder().getChildFile("Kept Row.mfxp");
+        const juce::File folder =
+            juce::File::getSpecialLocation(juce::File::tempDirectory);
+        const juce::File document = folder.getChildFile("Kept Row.mfxp");
         document.deleteFile();
         processor.setCurrentProgram(1);  // Slapback, 120 ms at the A end
         juce::String writtenWhy;
