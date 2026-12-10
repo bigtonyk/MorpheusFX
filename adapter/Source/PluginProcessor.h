@@ -257,7 +257,9 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "MorphFX"; }
-    bool acceptsMidi() const override { return false; }
+    /// A CC a player taught a parameter moves it (4.1), so the plugin listens to the host's
+    /// MIDI input. Nothing else in a message is read.
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 4.0; }
@@ -277,6 +279,32 @@ public:
     /// The rows this build ships. The source's user registers are not part of this list:
     /// they are a bank of their own, not extra program rows.
     int getNumFactoryPrograms() const;
+
+    /// @brief Bind a CC to a parameter (4.1), as the window's right press does once a player
+    ///        moves a knob. False for a CC outside 0 to 127 or an id this build does not have.
+    bool bindCc(int cc, const juce::String& parameterId);
+
+    /// @return the parameter a CC moves, or an empty string when no CC is bound to one
+    juce::String parameterForCc(int cc) const;
+
+    /// @return the CC that moves this parameter, or -1 when it has none
+    int ccForParameter(const juce::String& parameterId) const;
+
+    /// Take away a parameter's CC, and stop a learn that was waiting for one for it.
+    void clearCcFor(const juce::String& parameterId);
+
+    /// @brief Teach a parameter the next CC a host sends (4.1), which is what a right press on
+    ///        a control does. Nothing happens for an id this build does not have.
+    void armLearn(const juce::String& parameterId);
+
+    /// @return the parameter waiting for a CC, or an empty string when none is waiting
+    juce::String learnTarget() const;
+
+    /// @return how many CCs a parameter answers to
+    int learnedCcs() const;
+
+    /// @return the parameter a hosted instance calls this id, or nullptr
+    juce::AudioProcessorParameter* parameterForId(const juce::String& id) const;
 
     /// A count that moves whenever the list's content moves and no program does (3.1): a row's
     /// name, or the user row the window adds. The window compares it with the one it last
@@ -1080,6 +1108,21 @@ private:
     /// What the window's list was last drawn from: a rename or a user row moves it, and the
     /// window rebuilds when it differs (3.1).
     std::atomic<int> m_listVersion{0};
+
+    /// The MIDI learn map (4.1): a CC to a slot that holds one parameter. A slot is never
+    /// reused, so the audio thread reads the CC's slot and that slot's parameter without a
+    /// lock, and a cleared CC points at nothing.
+    static constexpr int kCcCount = 128;
+    static constexpr int kLearnSlots = 128;
+    /// On the heap, not in the object: a check that puts this processor on the stack is close
+    /// to the stack's limit, and the map is not worth pushing it over.
+    std::unique_ptr<std::atomic<int>[]> m_ccSlot;
+    /// The value a block heard, -1 when none is waiting: the block records it and the message
+    /// thread writes the parameter, because setValueNotifyingHost() is not for the block.
+    std::unique_ptr<std::atomic<int>[]> m_ccPendingValue;
+    std::unique_ptr<juce::AudioProcessorParameter*[]> m_learnSlots;
+    std::atomic<int> m_nextLearnSlot{1};
+    std::atomic<int> m_learnTarget{0};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

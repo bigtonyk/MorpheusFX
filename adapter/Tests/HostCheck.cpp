@@ -4110,6 +4110,7 @@ int main(int argc, char** argv)
     // turned on. The reference is the same patch with neither switch set: the branch that keeps
     // an unmuted pair bit-identical is what the equality below rests on.
     bool muteWorks = false;
+    bool midiLearnWorks = false;
     {
         const auto framesOf = [](double seconds) {
             return static_cast<int>(std::lround(seconds * kSampleRate));
@@ -4504,6 +4505,82 @@ int main(int argc, char** argv)
                     mono.rightFirst, routingWorks ? "" : " MISMATCH");
     }
 
+    // The MIDI learn map (4.1) through the host: the wrapper advertises a MIDI input, and the
+    // state a host saves keeps the map. A windowless check has no editor to right-press, so it
+    // writes the map the way a project carries one: it decodes the plugin's own document out of
+    // the wrapper's base64 element, adds one CC, gives it back, and reads it again. The CC's
+    // effect is pinned in ProgramCheck, through the same processBlock() call a host drives.
+    {
+        juce::String learnError;
+        if (std::unique_ptr<juce::AudioPluginInstance> learned =
+                instantiate(formats, bundle, learnError))
+        {
+            learned->enableAllBuses();
+            learned->prepareToPlay(kSampleRate, kBlockSize);
+            const juce::String aDelay =
+                PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a');
+
+            // The plugin's own document, out of the wrapper's `IComponent` element.
+            const auto componentDocument = [](juce::XmlElement& hostXml) {
+                juce::MemoryBlock inner;
+                if (auto* const component = hostXml.getChildByName("IComponent"))
+                {
+                    if (inner.fromBase64Encoding(component->getAllSubText()))
+                    {
+                        return juce::AudioProcessor::getXmlFromBinary(
+                            inner.getData(), static_cast<int>(inner.getSize()));
+                    }
+                }
+                return std::unique_ptr<juce::XmlElement>();
+            };
+
+            bool wroteMap = false;
+            bool mapKept = false;
+            juce::MemoryBlock hostState;
+            learned->getStateInformation(hostState);
+            if (auto hostXml = juce::AudioProcessor::getXmlFromBinary(
+                    hostState.getData(), static_cast<int>(hostState.getSize())))
+            {
+                if (auto innerXml = componentDocument(*hostXml))
+                {
+                    auto* const learnedElement = innerXml->createNewChildElement("MIDILEARN");
+                    learnedElement->setAttribute("version", 1);
+                    auto* const entry = learnedElement->createNewChildElement("CC");
+                    entry->setAttribute("cc", 21);
+                    entry->setAttribute("parameter", aDelay);
+
+                    juce::MemoryBlock encodedInner;
+                    juce::AudioProcessor::copyXmlToBinary(*innerXml, encodedInner);
+                    auto* const component = hostXml->getChildByName("IComponent");
+                    component->deleteAllChildElements();
+                    component->addTextElement(encodedInner.toBase64Encoding());
+
+                    juce::MemoryBlock encodedHost;
+                    juce::AudioProcessor::copyXmlToBinary(*hostXml, encodedHost);
+                    learned->setStateInformation(encodedHost.getData(),
+                                                 static_cast<int>(encodedHost.getSize()));
+                    wroteMap = true;
+
+                    juce::MemoryBlock back;
+                    learned->getStateInformation(back);
+                    if (auto readBack = juce::AudioProcessor::getXmlFromBinary(
+                            back.getData(), static_cast<int>(back.getSize())))
+                    {
+                        if (auto kept = componentDocument(*readBack))
+                        {
+                            mapKept = kept->getChildByName("MIDILEARN") != nullptr;
+                        }
+                    }
+                }
+            }
+
+            learned->releaseResources();
+            midiLearnWorks = wroteMap && mapKept && learned->acceptsMidi();
+            std::printf("midi: map=%d kept=%d accepts=%d\n", wroteMap ? 1 : 0, mapKept ? 1 : 0,
+                        learned->acceptsMidi() ? 1 : 0);
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -4513,7 +4590,7 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s\n",
+                " trim=%s mutes=%s midi=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4537,7 +4614,8 @@ int main(int argc, char** argv)
                 sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
-                trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED");
+                trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED",
+                midiLearnWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -4550,7 +4628,7 @@ int main(int argc, char** argv)
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
-            trimWorks && muteWorks)
+            trimWorks && muteWorks && midiLearnWorks)
                ? 0
                : 1;
 }

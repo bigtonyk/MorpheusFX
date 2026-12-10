@@ -47,7 +47,10 @@ juce_add_plugin(MorphFX
     PLUGIN_CODE Mfx2
     PRODUCT_NAME "MorphFX"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    # 4.1: a CC the player taught a control moves it, so the wrapper advertises a MIDI input
+    # bus. A host reads this at scan time, which is why it is the one surface change the
+    # slice makes.
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
@@ -66,6 +69,10 @@ target_compile_definitions(MorphFX PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    # 4.1: the wrapper's 2080 MIDI CC parameters would sit beside the 88 a host automates,
+    # and the plugin has its own learn map. A CC still arrives as MIDI and moves what it was
+    # taught, which is the surface this slice wants.
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0
     # The generated standalone window opens the audio device in its constructor, before
     # any window exists; Source/StandaloneApp.cpp shows the window first instead.
     JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)

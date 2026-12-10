@@ -44,7 +44,7 @@ hear a MIDI controller.
 | 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
-| 7 | MIDI learn and program change (`4.1`, `4.2`) | A morphed delay is played with a hand on a knob; no controller can reach it today. | L |
+| 7 | MIDI learn and program change (`4.1`, `4.2`) | Done for 4.1: a right press on a control teaches it the next CC. 4.2 remains. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Modulation that sits against the beat is what makes a delay part of the music. | S |
 | 9 | Record the morph (`4.4`) | A gesture found by hand is lost when the hand leaves. | M |
 | 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
@@ -114,7 +114,7 @@ it, and a rule for what the program list shows while a pair is loaded.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 4.1 | MIDI CC learn | HostCheck: a CC moves the parameter it was learned on, through the host's MIDI input | L |
+| 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
 | 4.2 | Program change selects a row | HostCheck: a program change arrives at the row it names | S |
 | 4.3 | LFO rates as divisions | HostCheck: a tempo change moves the modulation, as the echoes already move | S |
 | 4.4 | Record a morph gesture | HostCheck: a recorded Position sweep plays back at the tempo it was recorded at | M |
@@ -371,6 +371,30 @@ strip goes back to the player's folder afterwards. A right press that marks noth
 `a right press marks the row and shows a star` and `the mark is kept in the folder's index`;
 a press that only ever marks fails `a second right press clears the mark` and `the cleared mark
 leaves the index`.
+
+## Phase 4 progress
+
+4.1 is done. A right press on a control waits for the next CC, and that CC then moves the
+control; a second right press takes the CC away. The map lives beside the parameters in a
+`MIDILEARN` element, written only when a CC is bound, so an untouched project keeps its size,
+and the plugin now advertises a MIDI input bus (`NEEDS_MIDI_INPUT TRUE`). The wrapper adds
+2080 MIDI CC parameters of its own when a plugin takes MIDI; those are switched off, so the
+88 a host automates stay the list and the plugin keeps its own map.
+
+The block reads the message and records the value; the write lands on the message thread, in
+`handleAsyncUpdate()`, because `setValueNotifyingHost()` is not for the audio thread. A CC
+that arrives while a learn waits binds that CC instead of moving anything, so the first CC
+teaches and the next one plays. `ProgramCheck` arms A's delay, sends CC 21 and finds the
+parameter at its top, sends CC 22 and finds B's delay where it was, saves and reopens the
+state to find the map, and clears it. The window's press is measured too: a right press on a
+dial waits for a CC, and the same press takes a CC away. Dropping the write from the update
+fails `the CC moves the parameter it was taught` and nothing else.
+
+`HostCheck` pins the host's side: the wrapper answers `acceptsMidi()`, and the state a host
+saves and returns keeps the map, decoded out of the wrapper's own base64 element. The CC's
+movement is measured on the processor, through the `processBlock()` call a host drives; a
+hosted instance cannot be taught a CC without an editor, so the row above says which check
+holds which half.
 
 ## How a slice lands
 

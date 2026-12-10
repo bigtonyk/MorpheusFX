@@ -784,6 +784,21 @@ PluginProcessor::PluginProcessor()
     clearRegisterPairing();
     fillRegistersFromPresetDump();
 
+    // The MIDI learn map (4.1): a CC to a slot, and the value a block heard for it. Both start
+    // empty, so a fresh instance answers to no CC.
+    m_ccSlot = std::make_unique<std::atomic<int>[]>(kCcCount);
+    m_ccPendingValue = std::make_unique<std::atomic<int>[]>(kCcCount);
+    m_learnSlots = std::make_unique<juce::AudioProcessorParameter*[]>(kLearnSlots + 1);
+    for (int cc = 0; cc < kCcCount; ++cc)
+    {
+        m_ccSlot[cc].store(0, std::memory_order_relaxed);
+        m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
+    }
+    for (int slot = 0; slot <= kLearnSlots; ++slot)
+    {
+        m_learnSlots[slot] = nullptr;
+    }
+
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
     m_curveValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurve));
     m_curveTypeValue =
@@ -1837,6 +1852,23 @@ void PluginProcessor::resolveEchoesAt(double bpm)
 
 void PluginProcessor::handleAsyncUpdate()
 {
+    // A CC a player taught (4.1) is written here, on the thread that may write a parameter. A
+    // stepped parameter lands on its nearest choice, as a host's own value does.
+    for (int cc = 0; cc < kCcCount; ++cc)
+    {
+        const int value = m_ccPendingValue[cc].exchange(-1, std::memory_order_relaxed);
+        if (value < 0)
+        {
+            continue;
+        }
+        const int slot = m_ccSlot[cc].load(std::memory_order_relaxed);
+        if (slot <= 0 || slot > kLearnSlots || m_learnSlots[slot] == nullptr)
+        {
+            continue;
+        }
+        m_learnSlots[slot]->setValueNotifyingHost(static_cast<float>(value) / 127.0f);
+    }
+
     // The position a timed move came to rest at: written here because this is the thread that
     // may write a parameter, and because the block must not (2.3's glide path needs it too).
     // Only while the parameter still holds the value the block was replacing: anything else is
@@ -2776,9 +2808,183 @@ void PluginProcessor::publishAutomatedParameters()
                         m_ducking->load(std::memory_order_relaxed));
 }
 
-void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::String& id) const
+{
+    for (auto* parameter : getParameters())
+    {
+        if (auto* const withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
+        {
+            if (withId->paramID == id)
+            {
+                return parameter;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool PluginProcessor::bindCc(int cc, const juce::String& parameterId)
+{
+    if (!juce::isPositiveAndBelow(cc, kCcCount))
+    {
+        return false;
+    }
+    auto* const parameter = parameterForId(parameterId);
+    if (parameter == nullptr)
+    {
+        return false;
+    }
+
+    const int slot = m_nextLearnSlot.fetch_add(1);
+    if (slot > kLearnSlots)
+    {
+        // A fixed table: a session that taught every slot has no room for another, and says so
+        // by refusing rather than by overwriting a binding the player made earlier.
+        m_nextLearnSlot.store(kLearnSlots + 1);
+        return false;
+    }
+    m_learnSlots[slot] = parameter;
+    m_ccSlot[cc].store(slot, std::memory_order_relaxed);
+    m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
+    return true;
+}
+
+juce::String PluginProcessor::parameterForCc(int cc) const
+{
+    if (!juce::isPositiveAndBelow(cc, kCcCount))
+    {
+        return {};
+    }
+    const int slot = m_ccSlot[cc].load(std::memory_order_relaxed);
+    if (slot <= 0 || slot > kLearnSlots)
+    {
+        return {};
+    }
+    if (auto* const withId =
+            dynamic_cast<juce::AudioProcessorParameterWithID*>(m_learnSlots[slot]))
+    {
+        return withId->paramID;
+    }
+    return {};
+}
+
+int PluginProcessor::ccForParameter(const juce::String& parameterId) const
+{
+    for (int cc = 0; cc < kCcCount; ++cc)
+    {
+        if (parameterForCc(cc) == parameterId)
+        {
+            return cc;
+        }
+    }
+    return -1;
+}
+
+void PluginProcessor::clearCcFor(const juce::String& parameterId)
+{
+    for (int cc = 0; cc < kCcCount; ++cc)
+    {
+        if (parameterForCc(cc) == parameterId)
+        {
+            m_ccSlot[cc].store(0, std::memory_order_relaxed);
+            m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
+        }
+    }
+    if (learnTarget() == parameterId)
+    {
+        m_learnTarget.store(0, std::memory_order_relaxed);
+    }
+}
+
+void PluginProcessor::armLearn(const juce::String& parameterId)
+{
+    auto* const parameter = parameterForId(parameterId);
+    if (parameter == nullptr)
+    {
+        return;
+    }
+    const int slot = m_nextLearnSlot.fetch_add(1);
+    if (slot > kLearnSlots)
+    {
+        m_nextLearnSlot.store(kLearnSlots + 1);
+        return;
+    }
+    m_learnSlots[slot] = parameter;
+    m_learnTarget.store(slot, std::memory_order_relaxed);
+}
+
+juce::String PluginProcessor::learnTarget() const
+{
+    const int slot = m_learnTarget.load(std::memory_order_relaxed);
+    if (slot <= 0 || slot > kLearnSlots)
+    {
+        return {};
+    }
+    if (auto* const withId =
+            dynamic_cast<juce::AudioProcessorParameterWithID*>(m_learnSlots[slot]))
+    {
+        return withId->paramID;
+    }
+    return {};
+}
+
+int PluginProcessor::learnedCcs() const
+{
+    int count = 0;
+    for (int cc = 0; cc < kCcCount; ++cc)
+    {
+        if (m_ccSlot[cc].load(std::memory_order_relaxed) > 0)
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
+                                   juce::MidiBuffer& midiMessages)
 {
     const juce::ScopedNoDenormals noDenormals;
+
+    // The MIDI learn map (4.1): a block reads the map and records what it heard. The write
+    // itself happens on the message thread, because setValueNotifyingHost() is not for this
+    // one. A CC while a learn is waiting is the CC that teaches the control.
+    if (!midiMessages.isEmpty())
+    {
+        bool heard = false;
+        for (const auto metadata : midiMessages)
+        {
+            const auto message = metadata.getMessage();
+            if (!message.isController())
+            {
+                continue;
+            }
+            const int cc = message.getControllerNumber();
+            if (!juce::isPositiveAndBelow(cc, kCcCount))
+            {
+                continue;
+            }
+            const int target = m_learnTarget.load(std::memory_order_relaxed);
+            if (target > 0)
+            {
+                m_ccSlot[cc].store(target, std::memory_order_relaxed);
+                m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
+                m_learnTarget.store(0, std::memory_order_relaxed);
+                heard = true;
+                continue;
+            }
+            if (m_ccSlot[cc].load(std::memory_order_relaxed) > 0)
+            {
+                m_ccPendingValue[cc].store(message.getControllerValue(),
+                                           std::memory_order_relaxed);
+                heard = true;
+            }
+        }
+        if (heard)
+        {
+            triggerAsyncUpdate();
+        }
+    }
 
     // The playhead is only valid in a block, so the tempo and the musical position are
     // recorded here: the parameters the tempo resolves are written on the message thread
@@ -3787,6 +3993,28 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
             xml->setAttribute("userRow", m_userRowName);
         }
 
+        // The MIDI learn map (4.1) is neither a parameter nor program data: one element, and
+        // only when a CC is bound, so an untouched project keeps the size it had.
+        {
+            juce::XmlElement* learned = nullptr;
+            for (int cc = 0; cc < kCcCount; ++cc)
+            {
+                const juce::String id = parameterForCc(cc);
+                if (id.isEmpty())
+                {
+                    continue;
+                }
+                if (learned == nullptr)
+                {
+                    learned = xml->createNewChildElement("MIDILEARN");
+                    learned->setAttribute("version", 1);
+                }
+                auto* const entry = learned->createNewChildElement("CC");
+                entry->setAttribute("cc", cc);
+                entry->setAttribute("parameter", id);
+            }
+        }
+
         // The names a player gave rows (3.1) are neither a parameter nor program data, so they
         // sit in an element of their own. A project that renamed nothing writes none, so a
         // state keeps the size it had.
@@ -3963,6 +4191,30 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // The document that named a user row (3.1) is read after the rows: it is the one row the
     // state has that this build's list does not.
     setUserRowName(xml->getStringAttribute("userRow"));
+
+    // The MIDI learn map (4.1): a state read starts with no bindings, so a project carries the
+    // map it was saved with instead of adding to this instance's.
+    for (int cc = 0; cc < kCcCount; ++cc)
+    {
+        m_ccSlot[cc].store(0, std::memory_order_relaxed);
+        m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
+    }
+    m_learnTarget.store(0, std::memory_order_relaxed);
+    if (auto* const learned = xml->getChildByName("MIDILEARN"))
+    {
+        if (learned->getIntAttribute("version", 0) == 1)
+        {
+            for (auto* entry = learned->getFirstChildElement(); entry != nullptr;
+                 entry = entry->getNextElement())
+            {
+                if (entry->hasTagName("CC"))
+                {
+                    bindCc(entry->getIntAttribute("cc", -1),
+                           entry->getStringAttribute("parameter"));
+                }
+            }
+        }
+    }
 
     // The bank is lifted out of the tree below and starts as the unit ships, so a state
     // written before it existed - or by a version this build does not know - leaves every

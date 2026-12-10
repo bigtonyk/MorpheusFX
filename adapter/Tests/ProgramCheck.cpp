@@ -1070,6 +1070,31 @@ int main()
                 check(presetName->getButtonText() == "Marked",
                       "cleared words put the row back under its own name");
 
+                // A right press on a control waits for the next CC (4.1), and the same press
+                // again takes a CC away. The dial is found by the id it carries, so the check
+                // names the control the way the window does.
+                const juce::String aDelayId = PluginProcessor::programParameterId(
+                    MorphFX::ParameterId::DelayTimeAMs, 'a');
+                auto* const dial =
+                    dynamic_cast<juce::Slider*>(editor.findChildWithID(aDelayId));
+                if (dial != nullptr)
+                {
+                    const juce::Point<float> dialCentre =
+                        dial->getLocalBounds().toFloat().getCentre();
+                    const juce::MouseEvent dialPress(
+                        juce::Desktop::getInstance().getMainMouseSource(), dialCentre,
+                        juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                        dial, dial, juce::Time::getCurrentTime(), dialCentre,
+                        juce::Time::getCurrentTime(), 1, false);
+                    editor.pressListenerForCheck().mouseDown(dialPress);
+                    check(processor.learnTarget() == aDelayId,
+                          "a right press on a dial waits for the next CC");
+                    processor.bindCc(23, aDelayId);
+                    editor.pressListenerForCheck().mouseDown(dialPress);
+                    check(processor.ccForParameter(aDelayId) == -1,
+                          "a right press takes its CC away");
+                }
+
                 const juce::MouseEvent rightPress(
                     juce::Desktop::getInstance().getMainMouseSource(), nameCentre,
                     juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -4726,6 +4751,61 @@ int main()
                 "%.2f / %.2f ms\n",
                 programCount, static_cast<double>(kInitDelayMs),
                 static_cast<double>(kSlapbackDelayMs), static_cast<double>(kInitDelayMs));
+    // MIDI learn (4.1): a right press waits for a CC, the CC that arrives teaches the control,
+    // and that CC then moves it through the block path a host drives. The write lands on the
+    // message thread, so the check pumps the loop.
+    {
+        // The processor is large, and this check already holds two: the map's own home is the
+        // heap, as every other instance in this file is.
+        const std::unique_ptr<PluginProcessor> learning = std::make_unique<PluginProcessor>();
+        learning->prepareToPlay(48000.0, 256);
+        const juce::String aDelay =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const juce::String bDelay =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeBMs, 'b');
+        check(learning->acceptsMidi(), "the plugin listens to the host's MIDI input");
+
+        const auto dial = [learning = learning.get()](const juce::String& id) {
+            return learning->getValueTreeState().getRawParameterValue(id)->load();
+        };
+        const auto sendCc = [learning = learning.get()](int cc, int value) {
+            juce::AudioBuffer<float> block(2, 256);
+            block.clear();
+            juce::MidiBuffer midi;
+            midi.addEvent(juce::MidiMessage::controllerEvent(1, cc, value), 0);
+            learning->processBlock(block, midi);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        };
+
+        learning->armLearn(aDelay);
+        check(learning->learnTarget() == aDelay, "a right press waits for the next CC");
+        const float beforeLearn = dial(aDelay);
+        sendCc(21, 127);
+        check(learning->parameterForCc(21) == aDelay && learning->learnedCcs() == 1,
+              "the first CC after a press is the one that teaches the control");
+        // The teaching message only names the CC; the next one is the first that moves it.
+        sendCc(21, 127);
+        check(dial(aDelay) > beforeLearn + 1.0f, "the CC moves the parameter it was taught");
+
+        const float stranger = dial(bDelay);
+        sendCc(22, 127);
+        check(dial(bDelay) == stranger, "a CC nobody taught moves nothing");
+
+        juce::MemoryBlock mapState;
+        learning->getStateInformation(mapState);
+        const std::unique_ptr<PluginProcessor> restored = std::make_unique<PluginProcessor>();
+        restored->setStateInformation(mapState.getData(),
+                                      static_cast<int>(mapState.getSize()));
+        check(restored->parameterForCc(21) == aDelay,
+              "the taught CC survives save and reopen");
+
+        const float learned = dial(aDelay);
+        learning->clearCcFor(aDelay);
+        sendCc(21, 0);
+        check(learning->ccForParameter(aDelay) == -1 && dial(aDelay) == learned,
+              "a second press takes the CC away");
+    }
+
     std::printf("RESULT %s\n", failures == 0 ? "progbox=ok" : "progbox=FAILED");
     return failures == 0 ? 0 : 1;
 }

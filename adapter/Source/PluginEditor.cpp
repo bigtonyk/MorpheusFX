@@ -1124,7 +1124,23 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
     if (pressed == &m_presetName)
     {
         toggleBrowsedFavourite();
+        return;
     }
+
+    // A right press on a control teaches it the next CC (4.1), and the same press again takes
+    // that CC away: one gesture sets and clears, as the browser's star does. A control without
+    // a parameter - a label, the strip - is not a target, so the press does nothing.
+    const juce::String id = pressed != nullptr ? pressed->getComponentID() : juce::String();
+    if (id.isEmpty() || m_processor.getValueTreeState().getParameter(id) == nullptr)
+    {
+        return;
+    }
+    if (m_processor.ccForParameter(id) >= 0)
+    {
+        m_processor.clearCcFor(id);
+        return;
+    }
+    m_processor.armLearn(id);
 }
 
 void PluginEditor::beginProgramRename()

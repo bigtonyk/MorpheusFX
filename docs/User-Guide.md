@@ -565,6 +565,15 @@ is not quieter and keeps the whole patch.
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch
   inside the window is the softer version that keeps the delay lines running.
 
+## MIDI learn
+
+A controller can move any control the plugin shows. Point at a control and press the right
+mouse button: the plugin waits for the next CC, and the first one that arrives belongs to that
+control from then on. A second right press takes the CC away. The learned CCs travel with the
+project, so a reopened set moves the same controls, and a CC nobody taught does nothing.
+The plugin asks the host for a MIDI input, so the track has to send MIDI to it for a CC to
+arrive.
+
 ## Keyboard
 
 Every control can be reached and worked without a mouse. Tab steps forward through the
