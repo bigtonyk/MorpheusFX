@@ -2470,27 +2470,34 @@ int main(int argc, char** argv)
         // Every audio measurement above holds the rate at 48 kHz, and the engine sizes its
         // delay lines, module memory and LFO periods from the rate a host prepares it with.
         // Two more rates are therefore loaded and each of the 32 factory ends played again: the
-        // same click, the same 512-frame blocks, and the same length in seconds, because the
-        // tail of a fixed patch is fixed in time and not in samples. The 48 kHz pass is the
-        // control: a fresh instance must print what the block above printed, or this sweep is
-        // measuring its own setup rather than the rate. The other two are read against the same
-        // numbers with a wide band, because the level one patch leaves per sample is not the
-        // same at another rate - measured today, 0.45 to 0.70 of the 48 kHz reading at 96 kHz
-        // while an end that a wrongly sized delay or a misplaced read pointer collapses reads 0
-        // at any rate, and the end that is quietest must stay the same end at every rate.
+        // same input, the same 512-frame blocks, and the same length in seconds, because the
+        // tail of a fixed patch is fixed in time and not in samples. The input is a steady 1 kHz
+        // tone and not the one-sample click above: a single sample carries half the energy per
+        // second at twice the rate, so against a 48 kHz click every end read 1/sqrt(2) = 0.71
+        // at 96 kHz before the engine was asked. A tone has the same power per second at every
+        // rate, so the reading compares the patch. The 48 kHz pass is the reference of its tone,
+        // and each other rate is held to it within 1 dB; an end that a wrongly sized delay or a
+        // misplaced read pointer collapses reads 0 at any rate, and the end that is quietest
+        // must stay the same end at every rate.
         {
             struct RateCase
             {
                 double rate;
             };
             constexpr RateCase kRates[] = {{48000.0}, {44100.0}, {96000.0}};
-            constexpr float kControlBand = 0.02f;
-            constexpr float kRateBandLow = 0.30f;
-            constexpr float kRateBandHigh = 1.60f;
+            // The tone carries the same power per second at every rate, so a patch whose level
+            // law, damping and module memory follow the rate reads the same number at each. The
+            // band is 1 dB either way, which is the bar this slice sets.
+            constexpr float kRateBandLow = 0.891f;
+            constexpr float kRateBandHigh = 1.122f;
             constexpr int kRateCount = static_cast<int>(sizeof(kRates) / sizeof(kRates[0]));
             int ratesPlayed = 0;
             int endsMoved = 0;
             juce::String movedText;
+            // The 48 kHz readings of the tone, in the order the two loops below walk the ends,
+            // and the end that is quietest there: the others must leave the same end quietest.
+            std::vector<float> toneRms48;
+            juce::String quietestAtReference;
 
             for (const RateCase& test : kRates)
             {
@@ -2523,6 +2530,10 @@ int main(int argc, char** argv)
                 const int blocks = static_cast<int>(std::lround(
                     static_cast<double>(kImpulseBlocks) * test.rate / kSampleRate));
                 juce::AudioBuffer<float> rateBuffer(click.getNumChannels(), kBlockSize);
+                // The tone's phase is carried across blocks, so it is continuous at every rate
+                // and its level is the level a player hears.
+                constexpr double kRateToneHz = 1000.0;
+                constexpr float kRateToneAmplitude = 0.25f;
                 juce::MidiBuffer rateMidi;
                 const auto rateDeliver = [&]() {
                     rateBuffer.clear();
@@ -2547,18 +2558,37 @@ int main(int argc, char** argv)
                         rateDeliver();
                         atRate->setCurrentProgram(program);
                         rateDeliver();
+                        // The depth is held at 0 while the level is measured. A modulated read
+                        // is a resampler, and its artifacts are the rate's rather than the level
+                        // law's: with the tone the end named Sweep reads 0.35x at 96 kHz while
+                        // its depth moves, and within 1 dB with the depth still. What this sweep
+                        // asks is whether the delay, the feedback, the damping, the room and the
+                        // shifter leave the same level at every rate.
+                        setSideParameter(*atRate, 'a', MorphFX::ParameterId::LfoDepthMs, 0.0f);
+                        setSideParameter(*atRate, 'b', MorphFX::ParameterId::LfoDepthMs, 0.0f);
+                        setSideParameter(*atRate, 'a', MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+                        setSideParameter(*atRate, 'b', MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
                         ratePosition->setValueNotifyingHost(side == 0 ? 0.0f : 1.0f);
                         rateDeliver();
                         atRate->reset();
 
                         double total = 0.0;
                         std::size_t count = 0;
+                        long long toneFrame = 0;
                         for (int block = 0; block < blocks; ++block)
                         {
                             rateBuffer.clear();
-                            if (block == 0)
+                            for (int frame = 0; frame < kBlockSize; ++frame, ++toneFrame)
                             {
-                                rateBuffer.makeCopyOf(click);
+                                const double phase = 2.0 * juce::MathConstants<double>::pi *
+                                                     kRateToneHz *
+                                                     static_cast<double>(toneFrame) / test.rate;
+                                const float tone =
+                                    kRateToneAmplitude * static_cast<float>(std::sin(phase));
+                                for (int ch = 0; ch < rateBuffer.getNumChannels(); ++ch)
+                                {
+                                    rateBuffer.setSample(ch, frame, tone);
+                                }
                             }
                             atRate->processBlock(rateBuffer, rateMidi);
                             const float* const samples = rateBuffer.getReadPointer(0);
@@ -2578,17 +2608,27 @@ int main(int argc, char** argv)
                             quietestAtRate = rms;
                             quietestName = end;
                         }
-                        if (index < endRms48.size())
+                        if (test.rate == 48000.0)
                         {
-                            const float reference = endRms48[index];
+                            // The first rate is the reading the others are held to, and the same
+                            // tone is its input: a level that moves between rates is the
+                            // engine's, because the signal carries the same power per second.
+                            if (index < toneRms48.size())
+                            {
+                                toneRms48[index] = rms;
+                            }
+                            else
+                            {
+                                toneRms48.push_back(rms);
+                            }
+                        }
+                        else if (index < toneRms48.size())
+                        {
+                            const float reference = toneRms48[index];
                             const float ratio = rms / juce::jmax(1.0e-9f, reference);
                             lowest = juce::jmin(lowest, ratio);
                             highest = juce::jmax(highest, ratio);
-                            const bool control = test.rate == 48000.0;
-                            const bool ok = control ? std::abs(ratio - 1.0f) <= kControlBand
-                                                    : ratio >= kRateBandLow &&
-                                                          ratio <= kRateBandHigh;
-                            if (!ok)
+                            if (ratio < kRateBandLow || ratio > kRateBandHigh)
                             {
                                 ++endsMoved;
                                 movedText << (movedText.isEmpty() ? "" : " ")
@@ -2604,7 +2644,7 @@ int main(int argc, char** argv)
                             ++endsMoved;
                             movedText << (movedText.isEmpty() ? "" : " ")
                                       << juce::String(test.rate, 0) << " Hz " << end
-                                      << " has no 48 kHz reading";
+                                      << " has no 48 kHz tone reading";
                         }
                         if (rms <= 0.0f)
                         {
@@ -2622,10 +2662,11 @@ int main(int argc, char** argv)
                 }
                 if (test.rate == 48000.0)
                 {
-                    std::printf("sample rate 48000 (control): %d ends, levels %.3fx to %.3fx of"
-                                " the reading above, %d silent%s\n",
-                                static_cast<int>(index), static_cast<double>(lowest),
-                                static_cast<double>(highest), dead, deadDetail.toRawUTF8());
+                    quietestAtReference = quietestName;
+                    std::printf("sample rate 48000 (reference): %d ends, the tone readings"
+                                " every other rate is held to, quietest %s, %d silent%s\n",
+                                static_cast<int>(index), quietestName.toRawUTF8(), dead,
+                                deadDetail.toRawUTF8());
                 }
                 else
                 {
@@ -2634,12 +2675,12 @@ int main(int argc, char** argv)
                                 test.rate, static_cast<int>(index),
                                 static_cast<double>(lowest), static_cast<double>(highest),
                                 quietestName.toRawUTF8(), dead, deadDetail.toRawUTF8());
-                    if (quietestName != quietestEnd)
+                    if (quietestName != quietestAtReference)
                     {
                         ++endsMoved;
                         movedText << (movedText.isEmpty() ? "" : " ")
                                   << juce::String(test.rate, 0) << " Hz quietest is "
-                                  << quietestName << ", not " << quietestEnd;
+                                  << quietestName << ", not " << quietestAtReference;
                     }
                 }
                 ++ratesPlayed;

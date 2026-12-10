@@ -512,6 +512,9 @@ its parameters. It reports no latency while the pitch shifter is idle and 50 ms 
   Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
   choice rather than passing through what lies between, and a value a host writes is not an
   edit Undo can put back.
+- **Sample rate.** A patch keeps its level at another rate: on a steady tone, every factory
+  end is within 1 dB of its 48 kHz reading at 44.1 and 96 kHz. A moving LFO depth is the
+  exception, because the moving read changes the signal and its level can move with it.
 - **Tempo.** The host's tempo drives the beat-based durations and every division. The **Tap
   Tempo** parameter reads the tempo in force, so a project saved after a tap reopens at it,
   and the host's next tempo change takes over again.

@@ -40,7 +40,7 @@ hear a MIDI controller.
 | --- | --- | --- | --- |
 | 1 | A macOS build (`1.1`, `1.2`) | The download runs on Windows only, and an AU is what many Mac hosts open. | L |
 | 2 | Morph any two presets (`3.3`) | The plugin's promise is travelling between two sounds; today only a stored program can be that pair. | M |
-| 3 | One level across rates (`2.1`) | A 96 kHz project measures up to 7 dB quieter than the same patch at 48. | M |
+| 3 | One level across rates (`2.1`) | The 0.2.0 check read 0.45x to 0.70x at 96 kHz; 2.1 shows the probe caused it and the level holds within 1 dB. | M |
 | 4 | Programs a player can own (`3.1`) | Eighteen names are fixed and read-only; a sound worth keeping has nowhere to get a name. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | One folder with a name and two arrows is a list, not a library. | M |
@@ -83,14 +83,13 @@ builds are already reproducible enough to sign.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading, tightened from the 0.30x-1.60x band | M |
+| 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
 | 2.2 | A mono host hears the patch | HostCheck: a mono instance renders the same energy as the stereo one at one channel | S |
 | 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 renders the committed state and input and matches the reference | S |
 
-2.1 is the open question from the 0.2.0 work: the ends measure 0.45x to 0.70x of their
-per-sample 48 kHz level at 96 kHz, the delay time is right, and nothing yet says why. The slice
-is a measurement first - damping, the level law and the module memory are the candidates - and
-a fix only after one of them is named.
+2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
+per-sample 48 kHz level at 96 kHz, the delay time was right, and nothing said why. It is
+answered, and it was the probe rather than the engine: see Phase 2 progress below.
 
 2.3 is already scoped in the previous plan's 7.2: it waits on pluginval 2.0.0 leaving beta.
 
@@ -165,6 +164,25 @@ Phase 5 is independent throughout. Phase 6.3 depends on the matrix path, not on 
 - Oversampling. The engine has no aliasing report against it, and the benchmark would have to
   carry a second figure for every case.
 - Mobile. The editor is a desk instrument, and every gesture in the guide assumes a mouse.
+
+## Phase 2 progress
+
+2.1 is done, and it was a measurement before it was a change. The 0.45x to 0.70x the ends read
+at 96 kHz was the probe. The sweep played a click of one sample, and one sample carries half the
+energy per second at twice the rate, so every end reads 1/sqrt(2) = 0.71 before the engine is
+asked: the gap was the test signal, not damping, the level law or module memory.
+
+The sweep now plays a steady 1 kHz tone whose phase runs across blocks, so the tone is
+continuous at every rate, and each end is held to its own 48 kHz reading within 1 dB.
+`HostCheck` prints 1.00x to 1.01x at 44.1 kHz and 1.00x to 1.00x at 96 kHz, 0 ends outside the
+band, 0 silent, and the same end quietest at every rate. The band was 0.30x to 1.60x, which the
+click's own 0.71 passed; the 1 dB bar fails that 96 kHz reading at every end.
+
+The modulation is held still while the level is measured: the sweep sets both ends' LFO depth
+to 0, because a modulated read is a resampler and its level belongs to the rate rather than to
+the level law. With the depth moving and the same tone, the end named Sweep A reads 0.35x at
+96 kHz against 48 kHz. This slice records that figure and does not fix it: the modulated read's
+level at another rate is the next question in this phase.
 
 ## Phase 3 progress
 
