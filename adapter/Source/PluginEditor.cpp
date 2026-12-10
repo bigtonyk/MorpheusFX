@@ -47,6 +47,15 @@ constexpr int kCopyButtonWidth = 58;
 /// The two-file pair's button (3.3): wider than the edit pair because "Two files" is two words
 /// and the button draws no icon. The preset row had the width: the name keeps 350 px beside it.
 constexpr int kTwoFilesWidth = 70;
+/// The preset row's width in the standing 620 px window: 620 less the 8 px frame at each side.
+/// A narrower window lays the row out tight, so no control is placed past its edge.
+constexpr int kPresetRowWidth = 604;
+/// The tight row: 2 px gaps and buttons at the width their words need ("Two files" measures
+/// 42.6 px at the 20 px height, "Undo" and "A/B" less). The row then holds every control in
+/// a 260 px window, which is a 200% display or a host's smaller frame.
+constexpr int kTightRowGap = 2;
+constexpr int kTwoFilesTightWidth = 58;
+constexpr int kEditTightWidth = 44;
 /// The one row the program list gains while a two-file pair is loaded: no program names that
 /// pair, so the list says what plays instead of naming a row that does not.
 constexpr const char* kTwoFilesRow = "Two files";
@@ -1680,29 +1689,39 @@ void PluginEditor::resized()
     // The row above is full at the window's width, and a preset belongs beside the program
     // list a player already reaches for.
     auto presetRow = area.removeFromTop(kProgramRowHeight);
+
+    // A window narrower than the standing 620 - a 200% display, a host's smaller frame - has
+    // less width than these controls take at their standing sizes. The row closes its gaps and
+    // gives the buttons the width their words need, so every control stays inside the window
+    // and no two controls meet; the name takes what is left.
+    const bool tightRow = presetRow.getWidth() < kPresetRowWidth;
+    const int rowGap = tightRow ? kTightRowGap : kRegisterGap;
+    const int twoFilesWidth = tightRow ? kTwoFilesTightWidth : kTwoFilesWidth;
+    const int editWidth = tightRow ? kEditTightWidth : kButtonWidth;
+
     m_presetPrevious.setBounds(presetRow.removeFromLeft(kPresetStepWidth)
                                    .withSizeKeepingCentre(kPresetStepWidth,
                                                           kButtonHeight));
-    presetRow.removeFromLeft(kRegisterGap);
+    presetRow.removeFromLeft(rowGap);
     // The two edit buttons take the right end (5.4): undo is about what was just done, and
     // A/B about hearing it against what it replaced, so both belong beside the recall row.
-    m_compareSlot.setBounds(presetRow.removeFromRight(kButtonWidth)
-                                .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
-    presetRow.removeFromRight(kRegisterGap);
-    m_undo.setBounds(presetRow.removeFromRight(kButtonWidth)
-                         .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
-    presetRow.removeFromRight(kRegisterGap);
+    m_compareSlot.setBounds(presetRow.removeFromRight(editWidth)
+                                .withSizeKeepingCentre(editWidth, kButtonHeight));
+    presetRow.removeFromRight(rowGap);
+    m_undo.setBounds(presetRow.removeFromRight(editWidth)
+                         .withSizeKeepingCentre(editWidth, kButtonHeight));
+    presetRow.removeFromRight(rowGap);
     // The two-file load sits beside the recall controls: it is a recall of two documents, so
     // it belongs on this row rather than with the panel edits on the title row.
-    m_twoFilesPreset.setBounds(presetRow.removeFromRight(kTwoFilesWidth)
-                                   .withSizeKeepingCentre(kTwoFilesWidth, kButtonHeight));
-    presetRow.removeFromRight(kRegisterGap);
+    m_twoFilesPreset.setBounds(presetRow.removeFromRight(twoFilesWidth)
+                                   .withSizeKeepingCentre(twoFilesWidth, kButtonHeight));
+    presetRow.removeFromRight(rowGap);
     m_presetNext.setBounds(presetRow.removeFromRight(kPresetStepWidth)
                                .withSizeKeepingCentre(kPresetStepWidth,
                                                       kButtonHeight));
-    presetRow.removeFromRight(kRegisterGap);
+    presetRow.removeFromRight(rowGap);
     m_presetName.setBounds(
-        presetRow.withSizeKeepingCentre(presetRow.getWidth(), kButtonHeight));
+        presetRow.withSizeKeepingCentre(juce::jmax(0, presetRow.getWidth()), kButtonHeight));
     area.removeFromTop(kRowGap);
 
     // The morph row's right end holds six buttons, two cells wide and three tall: the glides

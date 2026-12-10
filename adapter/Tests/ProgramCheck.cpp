@@ -4285,6 +4285,54 @@ int main()
                   "a scramble takes the two-file row away");
         }
 
+        // The row at the widths a 200% display or a host's smaller frame leaves: the editor
+        // is 620 px wide at 100%, and what changes is the width it is given. At 260 px the
+        // standing buttons and 4 px gaps would push the next arrow over the previous one, so
+        // the row has to close its gaps and narrow its buttons to the words they draw.
+        auto* const prevButton =
+            dynamic_cast<juce::Button*>(editor->findChildWithID("presetPrevious"));
+        auto* const compareButton =
+            dynamic_cast<juce::Button*>(editor->findChildWithID("comparePair"));
+        if (button != nullptr && undo != nullptr && name != nullptr && next != nullptr &&
+            prevButton != nullptr && compareButton != nullptr)
+        {
+            const auto words = [](juce::Button& b) {
+                auto* const text = dynamic_cast<juce::TextButton*>(&b);
+                if (text == nullptr)
+                {
+                    return 0.0f;
+                }
+                const juce::Font font = b.getLookAndFeel().getTextButtonFont(*text,
+                                                                           b.getHeight());
+                return juce::GlyphArrangement::getStringWidth(font, b.getButtonText());
+            };
+
+            for (const int width : {512, 260})
+            {
+                editor->setSize(width, 768);
+                const auto inside = [width](const juce::Button& b) {
+                    return b.getX() >= 0 && b.getRight() <= width;
+                };
+                std::printf("preset row at %d px: name %d px, \"Two files\" %d px\n", width,
+                            name->getWidth(), button->getWidth());
+                check(inside(*prevButton) && inside(*name) && inside(*next) &&
+                          inside(*button) && inside(*undo) && inside(*compareButton) &&
+                          prevButton->getRight() <= name->getX() &&
+                          name->getRight() <= next->getX() &&
+                          next->getRight() <= button->getX() &&
+                          button->getRight() <= undo->getX() &&
+                          undo->getRight() <= compareButton->getX(),
+                      "the preset row fits the window at a narrower width");
+                check(button->getWidth() >= static_cast<int>(words(*button)) + 8 &&
+                          undo->getWidth() >= static_cast<int>(words(*undo)) + 8 &&
+                          compareButton->getWidth() >=
+                              static_cast<int>(words(*compareButton)) + 8,
+                      "the narrow row's buttons are wide enough for their words");
+            }
+
+            editor->setSize(620, 768);
+        }
+
         aFile.deleteFile();
         bFile.deleteFile();
     }

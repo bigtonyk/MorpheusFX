@@ -201,6 +201,12 @@ and the list names the row again. Where the pair came from travels in the undo a
 snapshot, so an undo of an edit made to a two-file pair keeps the row: the snapshot holds the
 pair and its origin together.
 
+The strip holds its controls at any width the window has, not only the standing 620. A window
+narrower than 604 px closes the row's gaps from 4 to 2 px and narrows **Two files** to 58 px
+and the edit pair to 44 px, which are the widths their words need at the 20 px height; the name
+takes what is left. At 260 px the name is 28 px and every control still sits inside the window.
+A 200% display or a host's smaller frame is where that matters.
+
 `ProgramCheck` measures the button - its bounds between the browser's arrow and Undo, its words
 against the font, the name's 350 px and the row it sits in - and the list: a two-file load from
 the window writes both ends, the list gains one row and shows `Two files`, and selecting a
@@ -208,7 +214,10 @@ program row leaves 18 rows and that row's name. Dropping the extra row fails the
 and nothing else. The origin facts fail three ways on their own: with the snapshot's flag and
 the scramble's clear removed, undo after a load, a compare swap back to a program pair and a
 scramble each keep `Two files` over a pair that is not the two files, and exactly those three
-lines fail while the rest of the run passes.
+lines fail while the rest of the run passes. The row is measured at 512 and 260 px as well: the
+controls stay inside the window, in order, and the two-file and edit buttons keep the width
+their words need. Forcing the standing widths at every width - the one line that picks the tight
+row - drops the name to 0 px at 260 and fails that width's fit line and nothing else.
 
 The same block measures the reopen: the state is saved before the pair's first block and read
 into a fresh instance, which keeps 240 and 480 ms on its two ends and plays the middle with
