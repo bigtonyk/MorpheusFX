@@ -1912,6 +1912,7 @@ int main(int argc, char** argv)
     // that end's impulse response, 176 blocks of it, 1.88 s, past Fractal's 900 ms echo.
     bool programEndsAudible = false;
     bool sampleRatesMatch = false;
+    bool monoHostWorks = false;
     bool programRowsDistinct = false;
     bool nameLayerPinned = false;
     if (mixPosition != nullptr)
@@ -2692,6 +2693,133 @@ int main(int argc, char** argv)
             }
             std::printf("sample rates: 48 kHz and %d more played, %d ends outside the band%s\n",
                         ratesPlayed, endsMoved, movedDetail.toRawUTF8());
+        }
+
+        // A host can put the plugin on a mono track, and the patch must still be heard. The
+        // same program at A plays the same 1 kHz tone for the same time through an instance
+        // configured for one channel and one configured for two, and the mono reading is held
+        // to one channel of the stereo reading: a mono track has one speaker to carry it.
+        {
+            constexpr float kMonoBarLow = 0.891f;
+            constexpr float kMonoBarHigh = 1.122f;
+            constexpr double kMonoToneHz = 1000.0;
+            constexpr float kMonoToneAmplitude = 0.25f;
+            constexpr int kMonoBlocks = 176;
+
+            const auto playOneChannel = [&](bool mono, float& level, int& channels,
+                                            juce::String& why) {
+                level = 0.0f;
+                channels = 0;
+                juce::String loadError;
+                std::unique_ptr<juce::AudioPluginInstance> instance =
+                    MorphFXChecks::instantiate(formats, bundle, kSampleRate, kBlockSize,
+                                               loadError);
+                if (instance == nullptr)
+                {
+                    why = loadError;
+                    return;
+                }
+                instance->enableAllBuses();
+                if (mono)
+                {
+                    instance->setPlayConfigDetails(1, 1, kSampleRate, kBlockSize);
+                }
+                instance->prepareToPlay(kSampleRate, kBlockSize);
+                channels = instance->getTotalNumOutputChannels();
+                auto* const position =
+                    MorphFXChecks::findParameter(*instance, "9", "Morph Position");
+                int presetIndex = -1;
+                for (int program = 0; program < instance->getNumPrograms(); ++program)
+                {
+                    if (instance->getProgramName(program) == "Reflexion")
+                    {
+                        presetIndex = program;
+                        break;
+                    }
+                }
+                if (position == nullptr || presetIndex < 0 || channels < 1)
+                {
+                    why = position == nullptr ? "no Morph Position"
+                                              : (presetIndex < 0 ? "no program"
+                                                                 : "no output channel");
+                    return;
+                }
+
+                juce::AudioBuffer<float> buffer(channels, kBlockSize);
+                juce::MidiBuffer midi;
+                const auto deliver = [&]() {
+                    buffer.clear();
+                    instance->processBlock(buffer, midi);
+                };
+                instance->setCurrentProgram(0);
+                deliver();
+                instance->setCurrentProgram(presetIndex);
+                deliver();
+                position->setValueNotifyingHost(0.0f);
+                deliver();
+                instance->reset();
+
+                double total = 0.0;
+                long long toneFrame = 0;
+                for (int block = 0; block < kMonoBlocks; ++block)
+                {
+                    buffer.clear();
+                    for (int frame = 0; frame < kBlockSize; ++frame, ++toneFrame)
+                    {
+                        const double phase = 2.0 * juce::MathConstants<double>::pi *
+                                             kMonoToneHz *
+                                             static_cast<double>(toneFrame) / kSampleRate;
+                        const float tone =
+                            kMonoToneAmplitude * static_cast<float>(std::sin(phase));
+                        for (int ch = 0; ch < channels; ++ch)
+                        {
+                            buffer.setSample(ch, frame, tone);
+                        }
+                    }
+                    instance->processBlock(buffer, midi);
+                    const float* const samples = buffer.getReadPointer(0);
+                    for (int frame = 0; frame < kBlockSize; ++frame)
+                    {
+                        total += static_cast<double>(samples[frame]) * samples[frame];
+                    }
+                }
+                instance->releaseResources();
+                why.clear();
+                level = static_cast<float>(
+                    std::sqrt(total / static_cast<double>(kMonoBlocks * kBlockSize)));
+            };
+
+            int monoChannels = 0;
+            int stereoChannels = 0;
+            float monoLevel = 0.0f;
+            float stereoLevel = 0.0f;
+            juce::String monoWhy, stereoWhy;
+            playOneChannel(true, monoLevel, monoChannels, monoWhy);
+            playOneChannel(false, stereoLevel, stereoChannels, stereoWhy);
+            const float monoRatio = stereoLevel > 0.0f ? monoLevel / stereoLevel : 0.0f;
+            const bool monoWorks =
+                monoWhy.isEmpty() && stereoWhy.isEmpty() && monoChannels == 1 &&
+                stereoChannels >= 2 && monoRatio >= kMonoBarLow && monoRatio <= kMonoBarHigh;
+            juce::String monoDetail;
+            if (!monoWorks)
+            {
+                if (monoWhy.isNotEmpty() || stereoWhy.isNotEmpty())
+                {
+                    monoDetail = " - " + (monoWhy.isNotEmpty() ? monoWhy : stereoWhy);
+                }
+                else if (monoChannels != 1)
+                {
+                    monoDetail = " - the mono instance has " + juce::String(monoChannels) +
+                                 " outputs";
+                }
+            }
+            std::printf("mono host: %d out reads %.3fx of the stereo left, %.4f against %.4f,"
+                        " bar %.2f to %.2f%s%s\n",
+                        monoChannels, static_cast<double>(monoRatio),
+                        static_cast<double>(monoLevel), static_cast<double>(stereoLevel),
+                        static_cast<double>(kMonoBarLow), static_cast<double>(kMonoBarHigh),
+                        monoWorks ? "" : " MISMATCH", monoDetail.toRawUTF8());
+            monoHostWorks = monoWorks;
         }
 
         // The level sweep above cannot say whether a delay line was sized for the rate: with
@@ -4321,7 +4449,7 @@ int main(int argc, char** argv)
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
-                " ends=%s rates=%s rows=%s layer=%s state=%s progindex=%s"
+                " ends=%s rates=%s mono=%s rows=%s layer=%s state=%s progindex=%s"
                 " cutoff=%s typed=%s"
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
@@ -4338,7 +4466,7 @@ int main(int argc, char** argv)
                 programGlides ? "ok" : "FAILED",
                 programEnvelopeWorks ? "ok" : "FAILED",
                 programEndsAudible ? "ok" : "FAILED",
-                sampleRatesMatch ? "ok" : "FAILED",
+                sampleRatesMatch ? "ok" : "FAILED", monoHostWorks ? "ok" : "FAILED",
                 programRowsDistinct ? "ok" : "FAILED",
                 nameLayerPinned ? "ok" : "FAILED", recallsState ? "ok" : "FAILED",
                 programIndexSurvives ? "ok" : "FAILED",
@@ -4355,7 +4483,7 @@ int main(int argc, char** argv)
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
             programGlides && programEnvelopeWorks && programEndsAudible &&
-            sampleRatesMatch &&
+            sampleRatesMatch && monoHostWorks &&
             programRowsDistinct &&
             nameLayerPinned && recallsState &&
             programIndexSurvives &&

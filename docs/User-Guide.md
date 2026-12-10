@@ -498,6 +498,10 @@ matching, and no MIDI: everything it does is driven by the audio, the host's tra
 its parameters. It reports no latency while the pitch shifter is idle and 50 ms once a
 **Pitch Level** above 0 engages it, so a host's delay compensation stays in step.
 
+A mono track plays the same patch as a stereo one at the same level. On a steady tone, the
+plugin loaded for one channel reads 1.00x of one channel of the stereo load, so a mono track
+is not quieter and keeps the whole patch.
+
 - **Parameters.** The dials and the switches are parameters with the names the window
   shows, and so are the five lists that pick a value: Curve Type, Filter Type, Routing Mode,
   the envelope's destination and Step Division. A per-end control is prefixed with its end,

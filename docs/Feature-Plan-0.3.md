@@ -16,7 +16,7 @@ a standalone on Windows x64, and `v0.2.0` is the first release that reads its ow
 and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
 allocation benchmark (printed, not compared), pluginval 1.0.4 at level 5 with GUI tests skipped,
 and the render pin `cf6591b260cd19ed`. The audio checks now play the 32 factory ends at 48,
-44.1 and 96 kHz, and time a 120 ms echo at each rate.
+44.1 and 96 kHz, time a 120 ms echo at each rate, and load the plugin for a mono track.
 
 What the plugin does not yet do: run on a Mac, mount in an Apple host, ship signed, install
 itself, let a player own a program name, morph between two presets that are not a program, or
@@ -84,7 +84,7 @@ builds are already reproducible enough to sign.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
-| 2.2 | A mono host hears the patch | HostCheck: a mono instance renders the same energy as the stereo one at one channel | S |
+| 2.2 | A mono host hears the patch | HostCheck: a mono instance reads 0.89x to 1.12x of one channel of the stereo one on the same tone | S |
 | 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 renders the committed state and input and matches the reference | S |
 
 2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
@@ -186,6 +186,16 @@ A core experiment during the slice resolved the envelope's destinations on a fix
 instead of once per chunk. It moved the end named Sweep A to 0.35x at 96 kHz, and the level
 sweep with the depth moving now fails that move; the experiment was reverted, and the plan
 keeps the figure as the case the bar is there to catch.
+
+2.2 is done. `HostCheck` loads the plugin twice, once as a host configures it for one channel
+and once for two, and plays the program named Reflexion at A on the same 1 kHz tone for the
+same 1.88 s. The mono instance has one output and reads 1.000x of the stereo instance's left
+channel (0.1176 against 0.1176), so a mono track is not quieter and does not lose the patch.
+The bar is the same 1 dB either way. The check fails on either part of the claim: with the
+mono load asking for two channels it printed `2 out` and failed, and with the mono tone at
+half the amplitude the ratio fell to 0.421x and failed, because the patch's shifter does not
+scale with it. The tone is a synthetic input; what the check proves is the level path, not a
+listening test.
 
 ## Phase 3 progress
 
