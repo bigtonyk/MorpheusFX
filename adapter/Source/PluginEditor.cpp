@@ -2791,6 +2791,19 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
         return false;
     }
 
+    // Delete ends the row a document named (3.1), when the program box has the keys. The pair
+    // keeps playing: a row is a name for the sound, not part of it. Any other stop keeps
+    // Delete for itself.
+
+    if (key.isKeyCode(juce::KeyPress::deleteKey) && m_focusedControl == &m_programChoice)
+    {
+        if (m_processor.userRowName().isEmpty())
+        {
+            return false;
+        }
+        m_processor.endUserRow();
+        return true;
+    }
     if (key.isKeyCode(juce::KeyPress::tabKey))
     {
         focusStep(!modifiers.isShiftDown());

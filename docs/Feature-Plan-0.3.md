@@ -254,6 +254,13 @@ processor's row and the box on the new name with program 0 still `Init`; an empt
 leaves `Kept Row`. Renaming the program row instead fails three of those lines, including
 `renaming the player's row leaves the program rows alone`.
 
+A player ends the row directly too: Delete on the program box calls `endUserRow()`, and the pair
+plays on, because the row is a name for the sound and not part of it. The check compares the
+whole state: it takes the state before a document names the pair, ends the row with Delete, and
+finds the same bytes. A pair reset inside `endUserRow()` fails `the pair plays on after its row
+goes` (with the box line), and removing the Delete branch fails all three of `Delete ends the
+player's row`, `the box names the program again` and `the pair plays on after its row goes`.
+
 The row stays in the window, and the host's program list keeps its 18 rows. A host's list is
 `getNumPrograms()` and `getProgramName()`, and both still answer with the factory rows while a
 document names the pair: a VST3 host reads that list once, when it loads the plugin, and has

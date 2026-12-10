@@ -1016,6 +1016,10 @@ int main()
             const juce::File userDocument = userFolder.getChildFile("My Row.mfxp");
             userDocument.deleteFile();
             juce::String userError;
+            // The pair as it stands before a document names it, so the row can be ended and the
+            // state compared with this one.
+            juce::MemoryBlock beforeRow;
+            processor.getStateInformation(beforeRow);
             const bool userWritten = processor.savePresetToFile(userDocument, userError);
             for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount + 1;
                  ++attempt)
@@ -1049,6 +1053,31 @@ int main()
             messages.runDispatchLoopUntil(50);
             check(processor.userRowName() == "Kept Row",
                   "an empty name leaves the player's row as it was");
+
+            // Delete ends the row (3.1), and the pair plays on: the state after the row goes
+            // is the state the pair had before a document named it, byte for byte.
+            editor.focusControlWithId("programChoice");
+            check(editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)) &&
+                      processor.userRowName().isEmpty(),
+                  "Delete ends the player's row");
+            for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount;
+                 ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+            check(box->getNumItems() == programCount && box->getText() == "Init",
+                  "the box names the program again");
+            juce::MemoryBlock afterRow;
+            processor.getStateInformation(afterRow);
+            check(afterRow == beforeRow, "the pair plays on after its row goes");
+
+            // The row is added back, so the factory row's own check still has one to take away.
+            processor.savePresetToFile(userDocument, userError);
+            for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount + 1;
+                 ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
             processor.setCurrentProgram(0);
             for (int attempt = 0; attempt < 100 && box->getNumItems() != programCount;
                  ++attempt)

@@ -534,7 +534,9 @@ is not quieter and keeps the whole patch.
   host's own preset list is the host's: VST3 has no call that carries it to a plugin, so the
   host's list can show a different name from this window's box. The row a saved document adds
   is renamed the same way, and there an empty name leaves the name as it was, because the
-  document still holds the row.
+  document still holds the row. To end that row, put the keys on the program box and press
+  Delete: the row goes and the pair plays on, because the row is a name for the sound and not
+  part of it. A program change, a scramble or another load ends it too.
 - **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
   Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
   choice rather than passing through what lies between, and a value a host writes is not an
@@ -572,6 +574,7 @@ goes as soon as one of those keys works, so the rest of this section is the part
 | Escape | Abandon the typed value |
 | Space | Press the focused button |
 | Arrow on a list | Pick the next or the previous item; Return opens the list |
+| Delete on the program box | End the row a saved document added |
 | Alt+1, Alt+2, Alt+3, Alt+4 | Classic, Routing, Modern and Seq |
 
 A rename is a press and not a key: a second press on the program box opens the name over it,
