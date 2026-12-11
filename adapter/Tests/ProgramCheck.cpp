@@ -4516,6 +4516,50 @@ int main()
             }
             check(returns, "four stored pairs each return the sound they stored");
 
+            // The pairs travel in the project's state (3.4): a state written before any store
+            // carries no element of its own, so it empties the slots it is read into, and a
+            // state with pairs in it brings all four back with the values, routing and axis
+            // each slot holds.
+            PluginProcessor beforeStore;
+            juce::MemoryBlock emptyState;
+            beforeStore.getStateInformation(emptyState);
+            PluginProcessor holder;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                holder.storeSnapshot(i);
+            }
+            holder.setStateInformation(emptyState.getData(),
+                                       static_cast<int>(emptyState.getSize()));
+            bool cleared = true;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                cleared = cleared && !holder.hasSnapshot(i);
+            }
+            check(cleared, "a project with no stored pair writes no snapshot element");
+
+            juce::MemoryBlock pairState;
+            storing.getStateInformation(pairState);
+            PluginProcessor reopened;
+            reopened.setStateInformation(pairState.getData(),
+                                         static_cast<int>(pairState.getSize()));
+            bool kept = true;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                kept = kept && reopened.hasSnapshot(i);
+                reopened.recallSnapshot(i);
+                kept = kept &&
+                       sameValue(parameterValue(reopened,
+                                                MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                                 delays[i]) &&
+                       sameValue(globalValue(reopened, MorphFX::ParameterId::MorphPosition),
+                                 places[i]) &&
+                       reopened.getMatrixCell('a', 0, 2) == 10 * (i + 1);
+            }
+            std::printf("snapshot state: %d bytes with four pairs, %d bytes with none\n",
+                        static_cast<int>(pairState.getSize()),
+                        static_cast<int>(emptyState.getSize()));
+            check(kept, "a saved project brings all four stored pairs back");
+
             // The recall that just played D is an edit of its own, so the pair it replaced can
             // be put back without another press.
             check(storing.undo() &&

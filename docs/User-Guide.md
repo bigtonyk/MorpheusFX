@@ -353,9 +353,10 @@ on an empty button stores the pair that is playing and lights the button; a pres
 button puts its pair back, so four ideas can be tried in turn without losing any of them. A
 right press stores the playing pair over a slot, so a pair that moved can be kept where it
 was.
-The buttons belong to the window rather than to the project or a preset: a reopened project
-starts with all four dark and empty. Putting a pair back is an edit, so **Undo** returns to
-the pair it replaced.
+The four slots travel in the project, so a reopened project brings its pairs back and each
+button is lit again. A preset, a program row and a bank do not carry them, and a project that
+never stored one opens with all four dark. Putting a pair back is an edit, so **Undo** returns
+to the pair it replaced.
 
 ## Recording a gesture
 

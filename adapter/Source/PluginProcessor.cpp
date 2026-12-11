@@ -4276,6 +4276,92 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                                                           : 0.0));
         }
 
+        // The four stored pairs (3.4) are program data the host has no id for, like the matrix
+        // and the gesture: one element, one child per slot that holds a pair, and none when all
+        // four are empty, so a project that never stored one keeps the size it had. A value is
+        // written as the double its float widens to, which reads back as the same float.
+        {
+            const auto writeEnd = [](juce::XmlElement& slot, const char* tag,
+                                     const EndSnapshot& end) {
+                auto* const side = slot.createNewChildElement(tag);
+                juce::String values;
+                for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+                {
+                    if (i > 0)
+                    {
+                        values << " ";
+                    }
+                    values << juce::String(static_cast<double>(end.classic[i]));
+                }
+                side->setAttribute("classic", values);
+                values.clear();
+                for (std::size_t i = 0; i < kModernParameterCount; ++i)
+                {
+                    if (i > 0)
+                    {
+                        values << " ";
+                    }
+                    values << juce::String(static_cast<double>(end.modern[i]));
+                }
+                side->setAttribute("modern", values);
+                juce::String modules;
+                for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)
+                {
+                    const auto module = static_cast<MorphFX::ModuleType>(i);
+                    if (!end.modules.has(module))
+                    {
+                        continue;
+                    }
+                    if (modules.isNotEmpty())
+                    {
+                        modules << ",";
+                    }
+                    modules << MorphFX::moduleName(module);
+                }
+                side->setAttribute("modules", modules);
+                for (std::uint32_t source = 0; source < MorphFX::kMatrixSourceCount;
+                     ++source)
+                {
+                    for (std::uint32_t destination = 1;
+                         destination <= MorphFX::kMatrixDestinationCount; ++destination)
+                    {
+                        const int weight = end.matrix.get(source, destination);
+                        if (weight == 0)
+                        {
+                            continue;
+                        }
+                        auto* const cell = side->createNewChildElement("CELL");
+                        cell->setAttribute("source", static_cast<int>(source));
+                        cell->setAttribute("destination", static_cast<int>(destination));
+                        cell->setAttribute("weight", weight);
+                    }
+                }
+            };
+
+            juce::XmlElement* stored = nullptr;
+            for (int slot = 0; slot < kSnapshotCount; ++slot)
+            {
+                if (!hasSnapshot(slot))
+                {
+                    continue;
+                }
+                if (stored == nullptr)
+                {
+                    stored = xml->createNewChildElement("SNAPSHOTS");
+                    stored->setAttribute("version", 1);
+                }
+                const PairSnapshot& pair = *m_snapshots[static_cast<std::size_t>(slot)];
+                auto* const child = stored->createNewChildElement("SLOT");
+                child->setAttribute("index", slot);
+                child->setAttribute("position", static_cast<double>(pair.position));
+                child->setAttribute("curve", static_cast<double>(pair.curve));
+                child->setAttribute("family", static_cast<double>(pair.curveFamily));
+                child->setAttribute("files", pair.fromFiles ? 1 : 0);
+                writeEnd(*child, "SIDE_A", pair.a);
+                writeEnd(*child, "SIDE_B", pair.b);
+            }
+        }
+
         copyXmlToBinary(*xml, destData);
     }
 }
@@ -4487,6 +4573,105 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
             m_morph.setTopologyB(readSet("b"));
         }
         xml->removeChildElement(modules, true);
+    }
+
+    // The four stored pairs (3.4): a state read empties the slots first, so a project carries
+    // the pairs it was saved with rather than adding to this instance's, and a project that
+    // stored none opens with four empty slots. A slot this reader cannot reproduce is left
+    // empty rather than half written.
+    for (auto& slot : m_snapshots)
+    {
+        slot.reset();
+    }
+    if (auto* const snapshots = xml->getChildByName("SNAPSHOTS"))
+    {
+        if (snapshots->getIntAttribute("version", 0) == 1)
+        {
+            const auto readValues = [](const juce::String& text, float* values,
+                                       std::size_t count) {
+                const juce::StringArray parts = juce::StringArray::fromTokens(text, " ", "");
+                if (parts.size() != static_cast<int>(count))
+                {
+                    return false;
+                }
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    values[i] =
+                        static_cast<float>(parts[static_cast<int>(i)].getDoubleValue());
+                }
+                return true;
+            };
+            const auto readEnd = [&readValues](const juce::XmlElement* side,
+                                               EndSnapshot& end) {
+                if (side == nullptr ||
+                    !readValues(side->getStringAttribute("classic"), end.classic.data(),
+                                kProgramParameterCount) ||
+                    !readValues(side->getStringAttribute("modern"), end.modern.data(),
+                                kModernParameterCount))
+                {
+                    return false;
+                }
+                MorphFX::GraphTopology topology;
+                for (const auto& name : juce::StringArray::fromTokens(
+                         side->getStringAttribute("modules"), ",", ""))
+                {
+                    MorphFX::ModuleType module{};
+                    if (!MorphFX::moduleTypeFromName(name.trim().toStdString(), module))
+                    {
+                        return false;
+                    }
+                    topology.add(module);
+                }
+                if (MorphFX::validateTopology(topology) != MorphFX::GraphError::None)
+                {
+                    return false;
+                }
+                end.modules = topology;
+                for (int i = 0; i < side->getNumChildElements(); ++i)
+                {
+                    auto* const cell = side->getChildElement(i);
+                    if (cell == nullptr || !cell->hasTagName("CELL"))
+                    {
+                        continue;
+                    }
+                    const int source = cell->getIntAttribute("source", -1);
+                    const int destination = cell->getIntAttribute("destination", -1);
+                    if (source < 0 ||
+                        source >= static_cast<int>(MorphFX::kMatrixSourceCount) ||
+                        destination < 1 ||
+                        destination > static_cast<int>(MorphFX::kMatrixDestinationCount))
+                    {
+                        return false;
+                    }
+                    end.matrix.set(static_cast<std::uint32_t>(source),
+                                   static_cast<std::uint32_t>(destination),
+                                   cell->getIntAttribute("weight", 0));
+                }
+                return true;
+            };
+            for (auto* child = snapshots->getFirstChildElement(); child != nullptr;
+                 child = child->getNextElement())
+            {
+                const int index = child->getIntAttribute("index", -1);
+                if (!child->hasTagName("SLOT") || index < 0 || index >= kSnapshotCount)
+                {
+                    continue;
+                }
+                PairSnapshot pair;
+                if (!readEnd(child->getChildByName("SIDE_A"), pair.a) ||
+                    !readEnd(child->getChildByName("SIDE_B"), pair.b))
+                {
+                    continue;
+                }
+                pair.position = static_cast<float>(child->getDoubleAttribute("position", 0.0));
+                pair.curve = static_cast<float>(child->getDoubleAttribute("curve", 0.0));
+                pair.curveFamily =
+                    static_cast<float>(child->getDoubleAttribute("family", 0.0));
+                pair.fromFiles = child->getIntAttribute("files", 0) != 0;
+                m_snapshots[static_cast<std::size_t>(index)] = pair;
+            }
+        }
+        xml->removeChildElement(snapshots, true);
     }
 
     // The gesture (4.4) travels beside the program data for the same reason the matrix does:

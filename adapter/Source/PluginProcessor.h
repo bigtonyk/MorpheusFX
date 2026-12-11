@@ -817,9 +817,10 @@ public:
 
     /// @brief The four stored pairs (3.4): slots 0 to 3 each hold the pair and the axis a
     ///        press put there, so a player can set one idea aside, try another and come back.
-    ///        A slot holds the compare slot's data, and like it, it is not a program row or
-    ///        project state: it lives as long as the instance. A recall is an edit the undo
-    ///        stack puts back; a store is not an edit, because it changes what can be recalled
+    ///        A slot holds the compare slot's data, but unlike that slot the four travel in the
+    ///        project's state, under a `SNAPSHOTS` element written only when a slot holds a
+    ///        pair, so a reopened project brings them back. A recall is an edit the undo stack
+    ///        puts back; a store is not an edit, because it changes what can be recalled
     ///        rather than what is heard.
     static constexpr int kSnapshotCount = 4;
 
@@ -1158,7 +1159,8 @@ private:
     std::vector<PairSnapshot> m_undoStack;
     /// The pair A/B compare holds, or empty before the first press.
     std::optional<PairSnapshot> m_comparePair;
-    /// The four stored pairs (3.4), empty until a press stores one.
+    /// The four stored pairs (3.4), empty until a press stores one; the pairs travel in the
+    /// project's state.
     std::array<std::optional<PairSnapshot>, static_cast<std::size_t>(kSnapshotCount)>
         m_snapshots;
     /// The seed of the last scramble and the one the next press takes (4.3): a counter,
