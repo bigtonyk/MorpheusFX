@@ -4944,6 +4944,36 @@ int main()
               "the division survives save and reopen");
     }
 
+    // A program change from the host's input selects its row (4.2). A row is written into
+    // parameters, so the block records the number and the message thread selects it.
+    {
+        const std::unique_ptr<PluginProcessor> changing = std::make_unique<PluginProcessor>();
+        changing->prepareToPlay(48000.0, 256);
+        const juce::String aDelay =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const auto* const dial = changing->getValueTreeState().getRawParameterValue(aDelay);
+        const auto sendChange = [changing = changing.get()](int program) {
+            juce::AudioBuffer<float> block(2, 256);
+            block.clear();
+            juce::MidiBuffer midi;
+            midi.addEvent(juce::MidiMessage::programChange(1, program), 0);
+            changing->processBlock(block, midi);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        };
+
+        changing->setCurrentProgram(2);
+        const float rowTwo = dial->load();
+        changing->setCurrentProgram(0);
+        const float rowZero = dial->load();
+        sendChange(2);
+        check(changing->getCurrentProgram() == 2 && std::abs(dial->load() - rowTwo) < 1.0e-3f &&
+                  std::abs(rowTwo - rowZero) > 0.01f,
+              "a program change selects the row it names");
+        sendChange(100);
+        check(changing->getCurrentProgram() == 2,
+              "a program change past the last row selects nothing");
+    }
+
     std::printf("RESULT %s\n", failures == 0 ? "progbox=ok" : "progbox=FAILED");
     return failures == 0 ? 0 : 1;
 }

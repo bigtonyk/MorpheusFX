@@ -1123,6 +1123,9 @@ private:
     std::unique_ptr<juce::AudioProcessorParameter*[]> m_learnSlots;
     std::atomic<int> m_nextLearnSlot{1};
     std::atomic<int> m_learnTarget{0};
+    /// The row a program change named (4.2), waiting for the message thread; -1 when nothing
+    /// is waiting. A row is written into parameters, which that thread may do.
+    std::atomic<int> m_pendingProgram{-1};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

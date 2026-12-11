@@ -160,6 +160,13 @@ running but routed nowhere.
 
 Feedback values near 0.9 sustain longest; a negative value inverts the repeat it feeds back.
 
+## MIDI program change
+
+A program change message selects the row it names, so a keyboard can change the sound
+without the window. It works on any MIDI channel. The number counts from 0, in the order
+the program list shows: 0 is the first row. A number past the last row does nothing. The
+new row arrives over the morph Duration, the same glide a row picked in the window takes.
+
 ## LFO Division
 
 The **LFO Division** list beside **Tap** makes the first LFO follow the beat instead of a

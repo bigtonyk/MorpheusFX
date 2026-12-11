@@ -1892,6 +1892,15 @@ void PluginProcessor::handleAsyncUpdate()
         m_learnSlots[slot]->setValueNotifyingHost(static_cast<float>(value) / 127.0f);
     }
 
+    // A program change a host's input carried (4.2) selects its row here, for the reason the
+    // CCs above wait for this thread: a row is written into parameters, and that is not the
+    // audio thread's work either.
+    const int changedProgram = m_pendingProgram.exchange(-1, std::memory_order_relaxed);
+    if (changedProgram >= 0)
+    {
+        setCurrentProgram(changedProgram);
+    }
+
     // The position a timed move came to rest at: written here because this is the thread that
     // may write a parameter, and because the block must not (2.3's glide path needs it too).
     // Only while the parameter still holds the value the block was replacing: anything else is
@@ -2969,15 +2978,29 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 {
     const juce::ScopedNoDenormals noDenormals;
 
-    // The MIDI learn map (4.1): a block reads the map and records what it heard. The write
-    // itself happens on the message thread, because setValueNotifyingHost() is not for this
-    // one. A CC while a learn is waiting is the CC that teaches the control.
+    // The MIDI learn map (4.1) and the program change (4.2): a block reads what it heard and
+    // records it. The write itself happens on the message thread, because
+    // setValueNotifyingHost() is not for this one. A CC while a learn is waiting is the CC
+    // that teaches the control; a program change names the row the pair plays next.
     if (!midiMessages.isEmpty())
     {
         bool heard = false;
         for (const auto metadata : midiMessages)
         {
             const auto message = metadata.getMessage();
+            if (message.isProgramChange())
+            {
+                // A row the pair does not have is not a row, so a change that names one is
+                // ignored rather than folded onto its neighbour. Every channel is listened
+                // to: the surface has no channel of its own.
+                const int row = message.getProgramChangeNumber();
+                if (juce::isPositiveAndBelow(row, getNumPrograms()))
+                {
+                    m_pendingProgram.store(row, std::memory_order_relaxed);
+                    heard = true;
+                }
+                continue;
+            }
             if (!message.isController())
             {
                 continue;

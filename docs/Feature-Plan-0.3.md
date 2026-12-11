@@ -44,7 +44,7 @@ hear a MIDI controller.
 | 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
-| 7 | MIDI learn and program change (`4.1`, `4.2`) | Done for 4.1: a right press on a control teaches it the next CC. 4.2 remains. | L |
+| 7 | MIDI learn and program change (`4.1`, `4.2`) | Done: a right press on a control teaches it the next CC, and a program change selects its row. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
 | 9 | Record the morph (`4.4`) | A gesture found by hand is lost when the hand leaves. | M |
 | 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
@@ -57,7 +57,7 @@ hear a MIDI controller.
 | 17 | Undo a list, not a value (`5.4`) | Sixteen steps exist and a player cannot see them. | S |
 | 18 | Position as a matrix destination (`6.3`) | The morph is the instrument, and no modulation source can move it. | M |
 | 19 | pluginval acceptance tests (`2.3`) | A committed state and input, rendered by a host this project does not own. | S |
-| 20 | MIDI program change (`4.2`) | A live set changes sounds from the keyboard, not the window. | S |
+| 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
 depends on another is placed after it, not before.
@@ -115,7 +115,7 @@ it, and a rule for what the program list shows while a pair is loaded.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
-| 4.2 | Program change selects a row | HostCheck: a program change arrives at the row it names | S |
+| 4.2 | Program change selects a row | HostCheck: a change through the host's input leaves the pair on the values the host gets from the same row; ProgramCheck: a change selects its row, and one past the last row selects nothing | S |
 | 4.3 | LFO rates as divisions | ProgramCheck: one cycle per division at the tempo in force, 1/4 at 120 bpm is 2 Hz and 1/4 at 90 is 1.5 Hz; the output's own level rises four times in two seconds at 1/4 and once at 2 bars; HostCheck: the host's list holds one division control | S |
 | 4.4 | Record a morph gesture | HostCheck: a recorded Position sweep plays back at the tempo it was recorded at | M |
 
@@ -419,6 +419,19 @@ a second box would be a second row.
 The new id is not owned by the morph, so the ceiling patch had to decide its end: it keeps
 `Rate`, because the top of 20 Hz is the LFO's expensive setting and two bars is the slowest.
 `StressTest` now drives 33 parameters, and the core suite passes.
+
+4.2 is done too. A program change that arrives with the host's MIDI input selects the row
+it names, on any channel; a number past the last row is ignored rather than folded onto a
+neighbour. The block records the number, because selecting a row writes that row's values
+into parameters, and the message thread does that writing. The row still arrives over the
+morph Duration (3.2), so a change is a glide rather than a step.
+
+`ProgramCheck` sends a program change into a block and finds the row's own delay value, then
+sends 100 and finds the selection unmoved. `HostCheck` sends one through the host's input
+and compares the hosted A delay with what the host itself gets from row 1: 0.00 -> 120.00
+ms, the row's value rather than the one the pair held. Turning the branch off fails both
+facts and the host's `prog` token. The host's own program index stays the host's: a VST3
+host does not read the plugin's index back, so the row is proved by the values it plays.
 
 ## How a slice lands
 

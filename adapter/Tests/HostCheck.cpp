@@ -4524,6 +4524,39 @@ int main(int argc, char** argv)
                     mono.rightFirst, routingWorks ? "" : " MISMATCH");
     }
 
+    // A program change from the host's own MIDI input selects the row it names (4.2): the
+    // wrapper hands the message to the block, and the row is written on the message thread. The
+    // host's own program index is the host's, not the plugin's, so the row is proved by what it
+    // plays: the message must leave the pair on the values the host gets when it selects row 1.
+    bool programChangeWorks = false;
+    {
+        auto* const delay = findParameter(*plugin, "a0", "A: Delay A");
+        const auto delayText = [delay] {
+            return delay != nullptr ? delay->getText(delay->getValue(), 32) : juce::String();
+        };
+        const auto settle = [] {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
+        };
+        plugin->setCurrentProgram(1);
+        settle();
+        const juce::String rowOne = delayText();
+        plugin->setCurrentProgram(0);
+        settle();
+        const juce::String before = delayText();
+
+        juce::AudioBuffer<float> block(2, kBlockSize);
+        block.clear();
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::programChange(1, 1), 0);
+        plugin->processBlock(block, midi);
+        settle();
+        const juce::String after = delayText();
+        programChangeWorks = !rowOne.isEmpty() && after == rowOne && after != before;
+        std::printf("program change: row 1, A delay %s -> %s at %.1f ms\n",
+                    before.toRawUTF8(), after.toRawUTF8(),
+                    static_cast<double>(after.getFloatValue()));
+    }
+
     // The MIDI learn map (4.1) through the host: the wrapper advertises a MIDI input, and the
     // state a host saves keeps the map. A windowless check has no editor to right-press, so it
     // writes the map the way a project carries one: it decodes the plugin's own document out of
@@ -4609,7 +4642,7 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s lfo=%s midi=%s\n",
+                " trim=%s mutes=%s prog=%s lfo=%s midi=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4634,6 +4667,7 @@ int main(int argc, char** argv)
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
                 trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED",
+                programChangeWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
                 midiLearnWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -4648,7 +4682,8 @@ int main(int argc, char** argv)
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
-            trimWorks && muteWorks && lfoDivisionWorks && midiLearnWorks)
+            trimWorks && muteWorks && programChangeWorks && lfoDivisionWorks &&
+            midiLearnWorks)
                ? 0
                : 1;
 }
