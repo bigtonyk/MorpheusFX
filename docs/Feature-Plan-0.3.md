@@ -508,10 +508,15 @@ A press on any line puts that step back, not only the newest, and the step and t
 it go: those edits were made to a pair the restored one replaces. The check restores the
 middle step of three and finds the 200 ms delay the pair held before it and none of the 600 ms
 the step after it wrote, with one line left in the list. A right press on **Undo** opens the
-same list over the button, newest first, and a press on a line is the restore; the check reads
-the lines the menu would show - `undo list: Morph Position` - and takes the first one, which
-puts the dial back and leaves the list empty. A restore that took the newest step whatever
-line was pressed failed exactly the three restore lines and nothing else.
+same list over the button, newest first, and a press on a line is the restore. A windowless
+check cannot click a line, but it can see the menu: the press goes through the same listener
+a mouse uses, and the menu is a temporary component on the desktop. The count reads `undo
+menu: 0 desktop components before the press, 5 after`, and back to 0 once the menu is
+dismissed. The check also reads the lines the menu is built from - `undo list: Morph
+Position` - and takes the first one, which puts the dial back and leaves the list empty. A
+restore that took the newest step whatever line was pressed failed exactly the three restore
+lines, and removing the press's branch failed exactly `a right press on Undo opens the
+history`.
 
 ## Phase 6 progress
 

@@ -4457,6 +4457,47 @@ int main()
         }
     }
 
+    // The press itself (5.4): a right press on Undo is the list, so the branch has to be more
+    // than compiled. The press goes through the same listener a window's mouse uses, and the
+    // menu it opens is a temporary component on the desktop, which is the one thing this
+    // process can see of it: a windowless check cannot click a line.
+    {
+        PluginProcessor pressed;
+        auto window = std::make_unique<PluginEditor>(pressed);
+        setGlobal(pressed, MorphFX::ParameterId::MorphCurve, 0.4f);
+        pressed.beginUndoEdit("Morph Curve");
+        setGlobal(pressed, MorphFX::ParameterId::MorphCurve, 0.9f);
+        auto* const undo =
+            dynamic_cast<juce::TextButton*>(window->findChildWithID("undoEdit"));
+        check(undo != nullptr && window->undoHistory().size() == 1,
+              "the window has an Undo button and a step to list");
+        if (undo != nullptr)
+        {
+            const int before = juce::Desktop::getInstance().getNumComponents();
+            const juce::Point<float> centre = undo->getLocalBounds().toFloat().getCentre();
+            const juce::MouseEvent press(
+                juce::Desktop::getInstance().getMainMouseSource(), centre,
+                juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, undo,
+                undo, juce::Time::getCurrentTime(), centre, juce::Time::getCurrentTime(), 1,
+                false);
+            window->pressListenerForCheck().mouseDown(press);
+            const auto count = [] { return juce::Desktop::getInstance().getNumComponents(); };
+            for (int attempt = 0; attempt < 20 && count() <= before; ++attempt)
+            {
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+            }
+            std::printf("undo menu: %d desktop components before the press, %d after\n", before,
+                        count());
+            check(count() > before, "a right press on Undo opens the history");
+            juce::PopupMenu::dismissAllActiveMenus();
+            for (int attempt = 0; attempt < 20 && count() > before; ++attempt)
+            {
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+            }
+            std::printf("undo menu: %d desktop components once it is dismissed\n", count());
+        }
+    }
+
     // A/B compare is the same pair data through a slot of its own: the first press stores the
     // pair and leaves it playing, every press after it swaps the two, and a swap is an edit the
     // undo stack can put back.
