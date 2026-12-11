@@ -59,7 +59,7 @@ from a MIDI message.
 | 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
-| 19 | pluginval acceptance tests (`2.3`-`2.6`) | Done: a host this project does not own renders four committed sounds bit for bit: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz. | S |
+| 19 | pluginval acceptance tests (`2.3`-`2.6`) | Done: a host this project does not own renders every config in `adapter/Tests/acceptance/` bit for bit - four today: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
@@ -88,7 +88,7 @@ builds are already reproducible enough to sign.
 | --- | --- | --- | --- |
 | 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
 | 2.2 | A mono host hears the patch | HostCheck: a mono instance reads 0.89x to 1.12x of one channel of the stereo one on the same tone | S |
-| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 renders four committed sounds - the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz - and each matches its own reference | S |
+| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 runs every config in `adapter/Tests/acceptance/` - four today: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz - and each matches its own reference | S |
 
 2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
 per-sample 48 kHz level at 96 kHz, the delay time was right, and nothing said why. It is

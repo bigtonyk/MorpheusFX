@@ -223,10 +223,23 @@ jobs:
           powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
           # The plugin path is a command-line argument, not part of the config, so the config's
           # hash - and the reference it is checked against - is the same on every machine.
+          # Every config in the directory runs, not a list written here: a config added for a
+          # new patch or rate runs without editing this step. The `*.wav.json` files are
+          # reference manifests, not configs, so they are skipped; an empty directory fails
+          # rather than passing with nothing tested.
           plugin="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
-          for config in morphfx-render-stereo morphfx-render-modern \
-                        morphfx-render-modern-44100 morphfx-render-modern-96000; do
-            echo "acceptance: $config"
-            "$dst/pluginval.exe" test "adapter/Tests/acceptance/$config.json" \
-              --plugin "$plugin" --junit-xml "$dst/$config.xml"
+          ran=0
+          for config in adapter/Tests/acceptance/*.json; do
+            case "$config" in
+              *.wav.json) continue ;;
+            esac
+            name=$(basename "$config" .json)
+            echo "acceptance: $name"
+            "$dst/pluginval.exe" test "$config" --plugin "$plugin" \
+              --junit-xml "$dst/$name.xml"
+            ran=$((ran + 1))
           done
+          if [ "$ran" -eq 0 ]; then
+            echo "no acceptance config in adapter/Tests/acceptance"
+            exit 1
+          fi
