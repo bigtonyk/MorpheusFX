@@ -655,7 +655,10 @@ is not quieter and keeps the whole patch.
 
 A controller can move any control the plugin shows. Point at a control and press the right
 mouse button: the plugin waits for the next CC, and the first one that arrives belongs to that
-control from then on. A second right press takes the CC away. The learned CCs travel with the
+control from then on. While it waits, a line at the foot of the window says **Waiting for a
+CC: Delay A**, and a ring marks that control, so a press that worked cannot look like one that
+missed. The line then names the CC for three seconds, as **CC 23: Delay A**. A second right
+press takes the CC away, and the line goes with it. The learned CCs travel with the
 project, so a reopened set moves the same controls, and a CC nobody taught does nothing.
 The plugin asks the host for a MIDI input, so the track has to send MIDI to it for a CC to
 arrive.

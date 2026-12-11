@@ -114,7 +114,7 @@ it, and a rule for what the program list shows while a pair is loaded.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
+| 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); the window says which control waits, names the CC it took, and leaves the line empty when the CC goes; HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
 | 4.2 | Program change selects a row | HostCheck: a change through the host's input leaves the pair on the values the host gets from the same row; ProgramCheck: a change selects its row, and one past the last row selects nothing | S |
 | 4.3 | LFO rates as divisions | ProgramCheck: one cycle per division at the tempo in force, 1/4 at 120 bpm is 2 Hz and 1/4 at 90 is 1.5 Hz; the output's own level rises four times in two seconds at 1/4 and once at 2 bars; HostCheck: the host's list holds one division control | S |
 | 4.4 | Record a morph gesture | HostCheck: a recorded Position sweep plays back at the tempo it was recorded at | M |

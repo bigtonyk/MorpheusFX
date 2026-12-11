@@ -242,6 +242,17 @@ bool readGoldenPrograms(const juce::File& file, std::vector<GoldenEnd>& ends,
 
 } // namespace
 
+/// The learn line's words (4.1): the window's own label, found by the id it carries, so a
+/// check reads the sign a player reads.
+juce::String learnStatusText(PluginEditor& editor)
+{
+    if (auto* const label = dynamic_cast<juce::Label*>(editor.findChildWithID("learnStatus")))
+    {
+        return label->getText();
+    }
+    return {};
+}
+
 int main()
 {
     // Unbuffered, as the host check is: a check that crashes must still leave the lines before
@@ -1090,10 +1101,30 @@ int main()
                     editor.pressListenerForCheck().mouseDown(dialPress);
                     check(processor.learnTarget() == aDelayId,
                           "a right press on a dial waits for the next CC");
-                    processor.bindCc(23, aDelayId);
+                    // The wait is visible (4.1): the line at the foot names the control, so a
+                    // press that worked cannot look like a press that missed.
+                    check(learnStatusText(editor) == "Waiting for a CC: Delay A",
+                          "the window says which control waits for a CC");
+                    // A CC from the host ends the wait, and the line then names it. The
+                    // message goes through processBlock rather than bindCc, because the
+                    // plugin takes the first CC after a press and only that path ends it.
+                    {
+                        juce::AudioBuffer<float> block(2, 256);
+                        block.clear();
+                        juce::MidiBuffer midi;
+                        midi.addEvent(juce::MidiMessage::controllerEvent(1, 23, 100), 0);
+                        processor.processBlock(block, midi);
+                    }
+                    messages.runDispatchLoopUntil(150);
+                    check(processor.ccForParameter(aDelayId) == 23,
+                          "a CC from the host teaches the armed control");
+                    check(learnStatusText(editor) == "CC 23: Delay A",
+                          "the window names the CC a control took");
                     editor.pressListenerForCheck().mouseDown(dialPress);
                     check(processor.ccForParameter(aDelayId) == -1,
                           "a right press takes its CC away");
+                    check(learnStatusText(editor).isEmpty(),
+                          "a CC taken away leaves the line empty");
                 }
 
                 const juce::MouseEvent rightPress(
@@ -1327,6 +1358,10 @@ int main()
         // The keyboard's one line (K9) is the window's first state, so it is read before any
         // key: the first key that works takes it away.
         auto* const keyHint = dynamic_cast<juce::Label*>(editor.findChildWithID("keyHint"));
+        // The learn line sits on that strip too (4.1), so it is not a control the line has
+        // to clear: the two share the foot of the window by design.
+        auto* const learnLine =
+            dynamic_cast<juce::Label*>(editor.findChildWithID("learnStatus"));
         std::printf("key hint: %s | tooltip: %s\n",
                     keyHint != nullptr ? keyHint->getText().toRawUTF8() : "<none>",
                     keyHint != nullptr ? keyHint->getTooltip().toRawUTF8() : "<none>");
@@ -1351,7 +1386,7 @@ int main()
         visit = [&](juce::Component& node) {
             for (juce::Component* const child : node.getChildren())
             {
-                if (child == nullptr || child == keyHint)
+                if (child == nullptr || child == keyHint || child == learnLine)
                 {
                     continue;
                 }

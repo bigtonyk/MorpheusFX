@@ -67,6 +67,11 @@ constexpr int kMorphLaneHeight = 20;
 /// The keyboard's one line (K9): 10 px at the working area's foot, 750 to 760 in a 768 px
 /// window, which is its font's own height. The Modern page's bottom row ends at 748, so the
 /// line has 2 px of daylight and no control or gap gives anything up for it.
+/// The width the learn line takes at the right of the keyboard's strip (4.1): enough for
+/// "Waiting for a CC: Delay A" at 10 px.
+constexpr int kLearnStatusWidth = 210;
+/// How long a taken CC stays named (4.1), in milliseconds.
+constexpr double kLearnStatusHoldMs = 3000.0;
 constexpr int kKeyHintHeight = 10;
 constexpr int kMeterHeight = 16;
 constexpr int kMeterGap = 4;
@@ -630,6 +635,18 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_keyHint.setTooltip("The keys in full are in the User Guide's Keyboard section");
     addAndMakeVisible(m_keyHint);
 
+    // The learn line (4.1): the window says what it is waiting for, the way the browser's
+    // star says a row is marked. It sits at the right of the keyboard's strip, in the colour
+    // of a control that is armed, so a waiting window cannot look like a press that missed.
+    // The label is one allocation the editor owns, for the reason the sequencer page is.
+    m_learnStatus = std::make_unique<juce::Label>();
+    m_learnStatus->setFont(juce::FontOptions(10.0f));
+    m_learnStatus->setJustificationType(juce::Justification::centredRight);
+    m_learnStatus->setMinimumHorizontalScale(0.7f);
+    m_learnStatus->setColour(juce::Label::textColourId, juce::Colour(0xffe0a030));
+    m_learnStatus->setComponentID("learnStatus");
+    m_learnStatus->setTooltip("The control a right press armed, and the CC it took");
+    addAndMakeVisible(*m_learnStatus);
     refreshPanelHeadings();
 
     // A host can change the program too, so poll rather than leaving the box showing a
@@ -1173,9 +1190,72 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
     if (m_processor.ccForParameter(id) >= 0)
     {
         m_processor.clearCcFor(id);
+        // A CC that is gone says nothing: the line goes with it rather than standing for
+        // the three seconds a taken CC does.
+        m_learnWaitingId.clear();
+        m_learnStatusUntil = 0.0;
+        m_learnStatus->setText({}, juce::dontSendNotification);
         return;
     }
     m_processor.armLearn(id);
+    refreshLearnStatus();
+}
+
+juce::String PluginEditor::controlNameFor(const juce::String& parameterId)
+{
+    auto& state = m_processor.getValueTreeState();
+    if (auto* const parameter = state.getParameter(parameterId))
+    {
+        const juce::String name = parameter->getName(48);
+        // The layout names an end's control "A: Delay A"; the line says which control it
+        // is, and the panel already tells the end.
+        for (const char* const prefix : {"A: ", "B: "})
+        {
+            if (name.startsWith(prefix))
+            {
+                return name.substring(3);
+            }
+        }
+        return name;
+    }
+    return {};
+}
+
+void PluginEditor::refreshLearnStatus()
+{
+    const juce::String waiting = m_processor.learnTarget();
+    juce::String text;
+    if (waiting.isNotEmpty())
+    {
+        m_learnWaitingId = waiting;
+        text = "Waiting for a CC: " + controlNameFor(waiting);
+    }
+    else
+    {
+        if (m_learnWaitingId.isNotEmpty())
+        {
+            // The wait is over: a CC bound to that control is the one it took.
+            const int cc = m_processor.ccForParameter(m_learnWaitingId);
+            const juce::String learned = controlNameFor(m_learnWaitingId);
+            m_learnWaitingId.clear();
+            if (cc >= 0)
+            {
+                text = "CC " + juce::String(cc) + ": " + learned;
+                m_learnStatusUntil =
+                    juce::Time::getMillisecondCounterHiRes() + kLearnStatusHoldMs;
+            }
+        }
+        else if (juce::Time::getMillisecondCounterHiRes() < m_learnStatusUntil)
+        {
+            text = m_learnStatus->getText();
+        }
+    }
+    if (m_learnStatus->getText() != text)
+    {
+        m_learnStatus->setText(text, juce::dontSendNotification);
+        // A screen reader hears the state too (K7): the line is a title on the label.
+        m_learnStatus->setTitle(text);
+    }
 }
 
 void PluginEditor::beginProgramRename()
@@ -1310,6 +1390,10 @@ void PluginEditor::timerCallback()
     {
         refreshModuleChooser();
     }
+
+    // A CC can arrive from the host while a control waits (4.1), so the poll is what ends
+    // the wait in the window when no press follows.
+    refreshLearnStatus();
 }
 
 void PluginEditor::refreshPanelHeadings()
@@ -2044,8 +2128,15 @@ void PluginEditor::resized()
     placeMatrixPage(area);
     placeModernPage(area);
     placeSequencerPage(area);
-    m_keyHint.setBounds(
-        area.withHeight(kKeyHintHeight).withY(area.getBottom() - kKeyHintHeight));
+    auto hintStrip =
+        area.withHeight(kKeyHintHeight).withY(area.getBottom() - kKeyHintHeight);
+    // The strip is placed by resized(), which can run before the constructor has made the
+    // label: a window that is measured early would otherwise write through a null pointer.
+    if (m_learnStatus != nullptr)
+    {
+        m_learnStatus->setBounds(hintStrip.removeFromRight(kLearnStatusWidth));
+    }
+    m_keyHint.setBounds(hintStrip);
 
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
@@ -3086,6 +3177,23 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
 
 void PluginEditor::paintOverChildren(juce::Graphics& g)
 {
+    // The control a right press armed (4.1) carries a ring, so the window says which control
+    // is waiting as well as what it waits for: a press that missed draws nothing.
+    const juce::String waiting = m_processor.learnTarget();
+    if (waiting.isNotEmpty())
+    {
+        if (auto* const armed = findChildWithID(waiting))
+        {
+            if (isOnShownSurface(armed))
+            {
+                const juce::Rectangle<int> ring =
+                    getLocalArea(armed, armed->getLocalBounds());
+                g.setColour(juce::Colour(0xffe0a030));
+                g.drawRoundedRectangle(ring.toFloat().expanded(2.0f), 4.0f, 2.0f);
+            }
+        }
+    }
+
     if (m_focusedControl == nullptr || !isOnShownSurface(m_focusedControl))
     {
         return;

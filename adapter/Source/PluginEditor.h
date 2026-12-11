@@ -83,6 +83,14 @@ public:
     ///        pressing Export, which opens a file chooser a windowless process cannot close.
     void refreshPresetBrowser(int step = 0);
 
+    /// @brief Keep the learn line (4.1) saying what the window is waiting for, or the CC a
+    ///        control took. Called where a press arms or clears and on every poll.
+    void refreshLearnStatus();
+
+    /// @brief The words a parameter's control shows: the layout's name without the end's
+    ///        prefix, so the learn line reads "Delay A" rather than "A: Delay A".
+    juce::String controlNameFor(const juce::String& parameterId);
+
     /// @brief A second press on the preset name opens the browser's own box (3.2) over the
     ///        name: the words it takes filter the folder, so a search needs no width. Public
     ///        for the rename's reason: the console check drives the same press a mouse would.
@@ -647,6 +655,16 @@ private:
     juce::ComboBox m_lfoDivision;
     std::unique_ptr<juce::ParameterAttachment> m_lfoDivisionAttachment;
     juce::TextButton m_tap{"Tap"};
+    /// The words a learn says (4.1): "Waiting for a CC: Delay A" while a control waits, then
+    /// the CC it took for a few seconds. A ring on the control itself is drawn over it, so
+    /// the state is on the control and in one line of words beside the keyboard's.
+    /// Held on the heap for the reason the sequencer page is: a console check builds an
+    /// editor on its own stack, and one more label in line takes that frame near the limit.
+    std::unique_ptr<juce::Label> m_learnStatus;
+    /// The control the last press armed, and when the learned line stops being shown: the
+    /// window's own record, read back on the poll so a CC a host sends is named too.
+    juce::String m_learnWaitingId;
+    double m_learnStatusUntil{0.0};
 
     static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;
     /// A's controls first, then B's, in kProgramParameters order. The envelope
