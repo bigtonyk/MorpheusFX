@@ -44,7 +44,7 @@ hear a MIDI controller.
 | 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
-| 7 | MIDI learn and program change (`4.1`, `4.2`) | Done: a right press on a control teaches it the next CC, and a program change selects its row. | L |
+| 7 | MIDI learn and program change (`4.1`, `4.2`) | Done: a right press on a control teaches it the next CC, a program change selects its row, and the host's display follows it. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
 | 9 | Record the morph (`4.4`) | A gesture found by hand is lost when the hand leaves. | M |
 | 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
@@ -115,7 +115,7 @@ it, and a rule for what the program list shows while a pair is loaded.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); the window says which control waits, names the CC it took, and leaves the line empty when the CC goes; HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
-| 4.2 | Program change selects a row | HostCheck: a change through the host's input leaves the pair on the values the host gets from the same row; ProgramCheck: a change selects its row, and one past the last row selects nothing | S |
+| 4.2 | Program change selects a row | HostCheck: a change through the host's input leaves the pair on the values the host gets from the same row, and the host's program index and name follow it; ProgramCheck: a change selects its row, and one past the last row selects nothing | S |
 | 4.3 | LFO rates as divisions | ProgramCheck: one cycle per division at the tempo in force, 1/4 at 120 bpm is 2 Hz and 1/4 at 90 is 1.5 Hz; the output's own level rises four times in two seconds at 1/4 and once at 2 bars; HostCheck: the host's list holds one division control | S |
 | 4.4 | Record a morph gesture | HostCheck: a recorded Position sweep plays back at the tempo it was recorded at | M |
 

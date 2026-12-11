@@ -166,6 +166,8 @@ A program change message selects the row it names, so a keyboard can change the 
 without the window. It works on any MIDI channel. The number counts from 0, in the order
 the program list shows: 0 is the first row. A number past the last row does nothing. The
 new row arrives over the morph Duration, the same glide a row picked in the window takes.
+The plugin tells the host which row it plays, so the host's own program display names the
+same row.
 
 ## LFO Division
 

@@ -4529,6 +4529,7 @@ int main(int argc, char** argv)
     // host's own program index is the host's, not the plugin's, so the row is proved by what it
     // plays: the message must leave the pair on the values the host gets when it selects row 1.
     bool programChangeWorks = false;
+    bool hostProgramWorks = false;
     {
         auto* const delay = findParameter(*plugin, "a0", "A: Delay A");
         const auto delayText = [delay] {
@@ -4552,6 +4553,16 @@ int main(int argc, char** argv)
         settle();
         const juce::String after = delayText();
         programChangeWorks = !rowOne.isEmpty() && after == rowOne && after != before;
+
+        // A host's program display reads the index and the name back (4.2), so a row that
+        // plays must be the row the host names. The wrapper's program parameter carries the
+        // index, and it follows only when the plugin announces the change.
+        const juce::String rowOneName = plugin->getProgramName(1);
+        const int hostRow = plugin->getCurrentProgram();
+        const juce::String hostName = plugin->getProgramName(hostRow);
+        hostProgramWorks = hostRow == 1 && !rowOneName.isEmpty() && hostName == rowOneName;
+        std::printf("host program: %d (%s) after a MIDI change%s\n", hostRow,
+                    hostName.toRawUTF8(), hostProgramWorks ? "" : " MISMATCH");
         std::printf("program change: row 1, A delay %s -> %s at %.1f ms\n",
                     before.toRawUTF8(), after.toRawUTF8(),
                     static_cast<double>(after.getFloatValue()));
@@ -4642,7 +4653,7 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s prog=%s lfo=%s midi=%s\n",
+                " trim=%s mutes=%s prog=%s hostprog=%s lfo=%s midi=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4668,6 +4679,7 @@ int main(int argc, char** argv)
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
                 trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED",
                 programChangeWorks ? "ok" : "FAILED",
+                hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
                 midiLearnWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -4682,7 +4694,8 @@ int main(int argc, char** argv)
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
-            trimWorks && muteWorks && programChangeWorks && lfoDivisionWorks &&
+            trimWorks && muteWorks && programChangeWorks && hostProgramWorks &&
+            lfoDivisionWorks &&
             midiLearnWorks)
                ? 0
                : 1;

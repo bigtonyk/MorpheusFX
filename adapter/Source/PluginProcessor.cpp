@@ -1899,6 +1899,12 @@ void PluginProcessor::handleAsyncUpdate()
     if (changedProgram >= 0)
     {
         setCurrentProgram(changedProgram);
+        // The row was chosen by the plugin, not by the host (4.2), so the host does not know
+        // its index moved. A host's display reads the index and the name back through the
+        // program parameter, and the wrapper refreshes that parameter only when it hears of
+        // a program change: without this the display keeps naming the row that played before.
+        updateHostDisplay(
+            juce::AudioProcessorListener::ChangeDetails().withProgramChanged(true));
     }
 
     // The position a timed move came to rest at: written here because this is the thread that
