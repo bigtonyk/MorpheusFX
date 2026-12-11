@@ -336,6 +336,12 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
         DivisionChoice length;
         std::array<Control, PluginProcessor::kSequencerStepCount> steps;
+        /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
+        /// and a host's write of the same parameter are one value.
+        juce::TextButton record{"Record Gesture"};
+        juce::TextButton play{"Play Gesture"};
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> recordAttachment;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playAttachment;
     };
 
     /// A fixed-size array of controls held on the heap, indexed exactly like the std::array it

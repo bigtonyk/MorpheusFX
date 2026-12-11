@@ -2845,6 +2845,87 @@ int main()
     }
 
 
+    // 4.4's two switches on the sequencer page: the page is where a hand reaches them, and the
+    // parameter behind each is the button, so a host's lane and this surface are one value.
+    // Record is a latch - the hand that starts a capture then moves Position - and Play arms
+    // the replay of what the capture holds.
+    {
+        PluginProcessor recording;
+        PluginEditor gestureEditor(recording);
+        auto* const page = gestureEditor.findChildWithID("sequencerPageArea");
+        const auto findSwitch = [page](MorphFX::ParameterId id) {
+            return page != nullptr
+                       ? dynamic_cast<juce::Button*>(
+                             page->findChildWithID(PluginProcessor::parameterId(id)))
+                       : nullptr;
+        };
+        auto* const record = findSwitch(MorphFX::ParameterId::GestureRecord);
+        auto* const play = findSwitch(MorphFX::ParameterId::GesturePlay);
+        auto* const on = findSwitch(MorphFX::ParameterId::SequencerOn);
+        auto* const hint = page != nullptr ? page->findChildWithID("sequencerHint") : nullptr;
+        bool laidOut = page != nullptr && record != nullptr && play != nullptr &&
+                       on != nullptr && hint != nullptr;
+        if (laidOut)
+        {
+            const juce::Rectangle<int> inner = page->getLocalBounds();
+            laidOut = inner.contains(record->getBounds()) &&
+                      inner.contains(play->getBounds()) &&
+                      record->getButtonText() == "Record Gesture" &&
+                      play->getButtonText() == "Play Gesture" &&
+                      record->getBounds().getWidth() >= 100 &&
+                      play->getBounds().getWidth() >= 90 &&
+                      !record->getBounds().intersects(play->getBounds()) &&
+                      !record->getBounds().intersects(on->getBounds()) &&
+                      !record->getBounds().intersects(hint->getBounds()) &&
+                      !play->getBounds().intersects(hint->getBounds());
+        }
+        std::printf("gesture switches: record %dx%d at %d, play %dx%d at %d%s\n",
+                    record != nullptr ? record->getWidth() : 0,
+                    record != nullptr ? record->getHeight() : 0,
+                    record != nullptr ? record->getX() : -1,
+                    play != nullptr ? play->getWidth() : 0,
+                    play != nullptr ? play->getHeight() : 0,
+                    play != nullptr ? play->getX() : -1, laidOut ? "" : " MISMATCH");
+        check(laidOut, "the sequencer page carries Record and Play beside its switch");
+
+        const auto value = [&recording](MorphFX::ParameterId id) {
+            const auto* raw = recording.getValueTreeState().getRawParameterValue(
+                PluginProcessor::parameterId(id));
+            return raw != nullptr ? raw->load() : -1.0f;
+        };
+        if (record != nullptr)
+        {
+            record->setToggleState(true, juce::sendNotification);
+        }
+        check(value(MorphFX::ParameterId::GestureRecord) >= 0.5f &&
+                  value(MorphFX::ParameterId::GesturePlay) < 0.5f,
+              "pressing Record Gesture arms the capture and leaves Play alone");
+        if (record != nullptr)
+        {
+            record->setToggleState(false, juce::sendNotification);
+        }
+        if (play != nullptr)
+        {
+            play->setToggleState(true, juce::sendNotification);
+        }
+        check(value(MorphFX::ParameterId::GesturePlay) >= 0.5f &&
+                  value(MorphFX::ParameterId::GestureRecord) < 0.5f,
+              "pressing Play Gesture arms the replay and leaves Record alone");
+        if (play != nullptr)
+        {
+            play->setToggleState(false, juce::sendNotification);
+        }
+
+        // The button reads the parameter a host writes, which is the other half of the pair:
+        // an automation lane that arms a capture lights the switch here.
+        setGlobal(recording, MorphFX::ParameterId::GestureRecord, 1.0f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+        check(record != nullptr && record->getToggleState() &&
+                  value(MorphFX::ParameterId::GesturePlay) < 0.5f,
+              "the window's Record shows a host that armed the capture");
+        setGlobal(recording, MorphFX::ParameterId::GestureRecord, 0.0f);
+    }
+
     // 4.3's scramble draws a patch: both ends' values and the one module set they share. A
     // press takes the seed the processor's counter hands out, so a session's sequence is its
     // own; the check presses the button rather than a copy of the draw, and reads the pair

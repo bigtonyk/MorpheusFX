@@ -330,8 +330,9 @@ is audible without editing it first. While the sequencer runs it owns Position: 
 control and a host's automation are replaced in the same block, and the pattern's steps are
 what sounds. Turning it off leaves Position on the step it reached.
 
-The page keeps **Step Division** at its left end with **Sequencer On** beside it, and the
-eight **Step** dials across the row below, labelled Step 1 to Step 8 and each set from 0 (end
+The page keeps **Step Division** at its left end with **Sequencer On** beside it, then
+**Record Gesture** and **Play Gesture**, and the eight **Step** dials across the row below,
+labelled Step 1 to Step 8 and each set from 0 (end
 A) to 1 (end B). The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight
@@ -340,16 +341,17 @@ part of the patch.
 
 ## Recording a gesture
 
-A gesture is a sweep of Position that the plugin plays again. Its two switches are in the
-host's parameter list, so a host's own panel or an automation lane reaches them: **Record
-Gesture** and **Play Gesture**.
+A gesture is a sweep of Position that the plugin plays again. Its two switches are on the
+Sequencer page and in the host's parameter list, so a hand and an automation lane reach the
+same pair: **Record Gesture** and **Play Gesture**.
 
 Set **Record Gesture** on and move Position, by hand or by automation. The plugin holds the
 position of each block, so the sweep is kept as it was played. Set **Record Gesture** off to
 end the capture. Set **Play Gesture** on and the plugin plays those positions over the span
 the capture took: a sweep that took one second plays back in one second, at any tempo. The
-replay ends on its last point, and the next press of **Play Gesture** starts it again. A new
-capture replaces the last one. While a gesture plays it owns Position, and it wins over the
+replay ends on its last point. A switch stays where it was put, so press **Play Gesture**
+again to release it, and once more to play the sweep a second time. A new capture replaces the
+last one. While a gesture plays it owns Position, and it wins over the
 sequencer.
 
 The buffer is a performance action like a freeze, so a project does not carry it.

@@ -2510,6 +2510,28 @@ void PluginEditor::buildSequencerPage()
             m_processor.getValueTreeState(), onId, sequence.on);
     sequence.page.addAndMakeVisible(sequence.on);
 
+    // The gesture's two switches (4.4) sit on this page rather than in the host's list alone:
+    // a latch, like the freeze switches, because the hand that starts a capture then moves
+    // Position. The button is the parameter, so a host's lane and this surface are one value.
+    const auto setUpGesture = [this, &sequence](juce::TextButton& button,
+                                                MorphFX::ParameterId parameter,
+                                                const juce::String& tip) {
+        const juce::String id = PluginProcessor::parameterId(parameter);
+        button.setComponentID(id);
+        button.setClickingTogglesState(true);
+        button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2f6f4f));
+        button.setTooltip(tip);
+        sequence.page.addAndMakeVisible(button);
+        return std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(), id, button);
+    };
+    sequence.recordAttachment = setUpGesture(
+        sequence.record, MorphFX::ParameterId::GestureRecord,
+        "Hold the moves of Position as a gesture; press again to end the capture");
+    sequence.playAttachment = setUpGesture(
+        sequence.play, MorphFX::ParameterId::GesturePlay,
+        "Play the recorded gesture over the span the capture took");
+
     // The step length is a list of note values, not a continuous control: a step should land
     // on a division. The parameter still counts beats, so the box is bound through a
     // ParameterAttachment that maps a value to the nearest choice; a ComboBoxAttachment would
@@ -2596,7 +2618,15 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
     controls.removeFromLeft(kRowGap);
     sequence.on.setBounds(controls.removeFromLeft(120).withSizeKeepingCentre(120, 24));
     controls.removeFromLeft(kRowGap);
-    sequence.hint.setBounds(controls);
+    sequence.record.setBounds(
+        controls.removeFromLeft(118).withSizeKeepingCentre(118, 24));
+    controls.removeFromLeft(kRowGap);
+    sequence.play.setBounds(controls.removeFromLeft(104).withSizeKeepingCentre(104, 24));
+
+    // The hint takes a line of its own under the switches: the row above now carries four
+    // controls, and the words are read whole rather than squeezed into what is left.
+    page.removeFromTop(kRowGap);
+    sequence.hint.setBounds(page.removeFromTop(kLabelHeight));
 
     page.removeFromTop(kRowGap);
     auto steps = page.removeFromTop(kCellHeight);
