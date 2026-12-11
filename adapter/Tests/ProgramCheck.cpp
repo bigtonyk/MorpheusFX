@@ -2297,7 +2297,7 @@ int main()
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor.
-        constexpr int kDrawnWords = 432;
+        constexpr int kDrawnWords = 434;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -2384,7 +2384,7 @@ int main()
             std::printf("contrast: %d below the floor: %s\n", below, failed.toRawUTF8());
         }
         check(words == kDrawnWords && below == 0,
-              "the 432 words the window draws meet 4.5:1 against the surface behind them");
+              "the 434 words the window draws meet 4.5:1 against the surface behind them");
     }
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is

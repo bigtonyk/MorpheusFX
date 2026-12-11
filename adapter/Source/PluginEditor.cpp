@@ -1707,6 +1707,14 @@ void PluginEditor::buildModernPage()
     adopt(m_ducking.label);
     adopt(m_ducking.slider);
 
+    // 6.2's output trim is the pair's level, so it is one knob beside the duck rather than a
+    // value of either end: the ends keep the balance their own trims gave them.
+    prepareControl(m_outputTrim,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::OutputTrim),
+                   PluginProcessor::parameterName(MorphFX::ParameterId::OutputTrim));
+    adopt(m_outputTrim.label);
+    adopt(m_outputTrim.slider);
+
     buildModuleChooser();
 }
 
@@ -2523,17 +2531,24 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
 
     }
 
-    // The two ends share the filter types' row again, and the duck takes the row's right-hand
-    // cell: one row where there were two is what pays for the knob. Each list keeps half of
-    // what is left, because placeChoice sizes the box to the cell it is given, and the knob
-    // gets a Modern cell's width, the width every other rotary on the page has.
+    // The two ends share the filter types' row again, and the pair's two knobs take its right
+    // end: one row where there were two is what pays for the duck, and the trim beside it
+    // shares that row rather than adding one. Each list keeps half of what is left, because
+    // placeChoice sizes the box to the cell it is given, and each knob gets a Modern cell's
+    // width, the width every other rotary on the page has.
     auto lastRow = page.removeFromTop(kCellHeight);
     page.removeFromTop(kRowGap);
-    const juce::Rectangle<int> duckCell = lastRow.removeFromRight(lastRow.getWidth() / 6);
+    // The pair's two knobs take the row's right end, a cell each (6.2): the duck stays where
+    // it was and the output trim sits beside it, so the row keeps one line and the two lists
+    // keep the rest.
+    const int pairCellWidth = lastRow.getWidth() / 6;
+    const juce::Rectangle<int> duckCell = lastRow.removeFromRight(pairCellWidth);
+    const juce::Rectangle<int> trimCell = lastRow.removeFromRight(pairCellWidth);
     const int typeWidth = lastRow.getWidth() / 2;
     placeChoice(m_filterTypes[0], lastRow.removeFromLeft(typeWidth));
     placeChoice(m_filterTypes[1], lastRow);
     placeControl(m_ducking, duckCell);
+    placeControl(m_outputTrim, trimCell);
 
     placeModuleChooser(page);
 }

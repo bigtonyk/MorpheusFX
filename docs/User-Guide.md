@@ -389,6 +389,15 @@ the input, and the reverb is fed the wet blend that includes the tap, so they ke
 while an echo path is frozen. Freeze holds the echoes and only the echoes: a frozen end's
 loop is stationary, its whole output is not.
 
+## Output trim
+
+**Output Trim** sets the level the whole pair leaves at, in decibels from -24 to 24, and it is
+the one control that moves both ends and the dry together. At 0 dB it does nothing at all, so
+a patch that never touches it renders exactly as it would without it. It sits beside
+**Ducking** on the **Modern** page, and it is one host parameter, so an automation lane can
+ride the level of a performance. A preset does not carry it: a document describes the patch
+at unity, and the trim is the level the session monitors at. A project saves it.
+
 ## Ducking
 
 **Ducking** lowers the wet while the input is present, by the amount the control holds: at 0 the
@@ -621,8 +630,8 @@ They are labelled with the end they belong to and the unit, so a dial reads
 its block has both; the **Filter Type** chooser for each end is the thirteenth control, on the
 row below the blocks.
 
-That row also holds the pair-wide **Ducking** knob, the pair control described under Ducking
-above, at its right-hand end.
+That row also holds the pair's two knobs at its right-hand end: **Ducking**, described above,
+and **Output Trim**, the level the whole pair leaves at.
 
 Under the controls sits the **module chooser**: a line naming what the engine is running,
 then one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
@@ -660,8 +669,8 @@ is not quieter and keeps the whole patch.
   so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`, `A: Pitch Level` and so
   on. The pair's controls are unprefixed: Morph Position, Morph Curve, Morph Curve Type,
   Morph Duration, Morph Beats, Preview, Tap Tempo, Sequencer On, Step Division, Steps 1 to 8,
-  Freeze A and B, Mute A and B, and Ducking. The matrix cells and the module sets are the
-  exceptions: the preset and the project carry them, a host lane cannot.
+  Freeze A and B, Mute A and B, Ducking and Output Trim. The matrix cells and the module sets
+  are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
   and this window's program box change the same thing. A program can be renamed, and the row
   keeps the name: the new name shows in the program box and travels with the project, and the

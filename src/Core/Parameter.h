@@ -154,7 +154,12 @@ enum class ParameterId : std::uint32_t {
     // played before the ids existed.
     GestureRecord = 55,
     GesturePlay = 56,
-    Count = 57
+    // Plan 6.2: the pair's output trim, in decibels. Both ends and the dry leave at this
+    // level, so it is the patch's whole level rather than either end's - a controller-owned
+    // pair control like the duck, with no end and no program row to belong to. 0 dB is
+    // unity, so a patch that never trims is untouched.
+    OutputTrim = 57,
+    Count = 58
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

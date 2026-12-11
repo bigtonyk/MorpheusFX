@@ -1051,6 +1051,10 @@ private:
     /// depth the next block ducks by.
     std::atomic<float>* m_ducking{};
 
+    /// The pair's output trim (6.2), read every block: it is the last multiply, so a host's
+    /// write is the level the next block leaves at.
+    std::atomic<float>* m_outputTrim{};
+
     /// The gesture switches (4.4), read every block for the same reason: a host's write is
     /// the capture or the replay the next block runs.
     std::atomic<float>* m_gestureRecord{};

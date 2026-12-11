@@ -716,6 +716,9 @@ private:
     /// The pair-wide duck (4.2): one wet return to lower, so one knob rather than one per end.
     /// It shares the filter types' row, which is what keeps the module chooser on the page.
     Control m_ducking;
+    /// The pair's output trim (6.2) beside it: the level every return leaves at, so the whole
+    /// patch can be brought to the level a session wants without touching either end.
+    Control m_outputTrim;
 
     /// The set chooser: eight toggles per end in ModuleType order, each end's figure, and the
     /// pair's. The toggles are the one control on the page that writes program data.

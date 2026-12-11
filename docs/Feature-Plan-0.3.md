@@ -10,7 +10,7 @@ fails without it, and when the guide describes it the way the window and the hos
 
 ## Where the plugin is
 
-Two complete ends per patch, 91 host parameters, 32 register slots, 18 factory programs, eight
+Two complete ends per patch, 92 host parameters, 32 register slots, 18 factory programs, eight
 modules per end, a 15-version preset document and a `.mfxb` bank file. It builds as a VST3 and
 a standalone on Windows x64, and `v0.2.0` is the first release that reads its own version back
 and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
@@ -51,7 +51,7 @@ from a MIDI message.
 | 9 | Record the morph (`4.4`) | Done: a capture holds the position of each block, a replay plays them over the span the capture took, Record and Play are buttons on the Sequencer page, and the project carries the sweep. | M |
 | 10 | Accessibility (`5.1`) | Done: Tab reaches every control in reading order, a ring marks it, a screen reader gets a name and a description for each control, and every drawn word meets a 4.5:1 contrast floor. | M |
 | 11 | A/B/C/D snapshots (`3.4`) | Done: four slots on the Sequencer page hold a whole pair each, a press puts one back, a right press stores over one, and a saved project brings all four back. | S |
-| 12 | Master output trim (`6.2`) | Two ends can be levelled; the pair as a whole cannot. | S |
+| 12 | Master output trim (`6.2`) | Done: one knob and one host parameter set the level the whole pair leaves at, and the ends keep their balance. | S |
 | 13 | Tail display (`5.3`) | The meter says how loud; nothing says how long. | S |
 | 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
 | 15 | An editor that scales (`5.2`) | A 4K screen at 200% draws the same 620x768 and the same small numbers. | M |
@@ -148,7 +148,7 @@ look and feel decides how much this costs.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 6.1 | A sidechain key for the duck | HostCheck: a signal on the key lowers the wet without reaching the output | M |
-| 6.2 | Master output trim | HostCheck: the pair's level moves and both ends keep their balance | S |
+| 6.2 | Master output trim | HostCheck: the pair's level moves and both ends keep their balance; ProgramCheck: the trim's knob sits on the Modern page beside the duck, and the contrast check holds 434 words on the four surfaces | S |
 | 6.3 | Position as a matrix destination | HostCheck: an LFO source moves Position and the ends cross | M |
 
 6.1 adds a second bus, which is the largest host-surface change in this plan after MIDI. It
@@ -481,6 +481,31 @@ The count is pinned as well - 427 when the floor landed, 432 once the four snaps
 and their word were added - so the row's number cannot drift: a word that appears or
 disappears fails the line and has to be looked at, the same as one that falls below the
 floor.
+
+## Phase 6 progress
+
+6.2 is done. `OutputTrim` (57) is the pair's output level, in decibels, and it sits after the
+dry/wet rather than inside an end's return: -24 to 24 dB, 0 dB at the default, so an untrimmed
+patch is bit-identical and the same knob brings a quiet patch up. The host reaches it as one
+id, like the duck, and the window draws it beside the duck on the Modern page, so the row
+that holds the two filter choosers now holds the pair's two knobs. Its table entry is None for
+interpolation: a morph publishes every interpolated value from its two ends, and a level the
+session sets is not a value either end carries - with Linear it read back the ends' 0 dB and
+the knob did nothing.
+
+`HostCheck` renders the same patch four times, at 0 dB and at -12 dB with the two ends 9 dB
+apart: `output trim: 12.00 dB down at -12, ends 3.36 -> 3.36 dB apart`. Skipping the multiply
+fails that one line and the `outtrim` token, and nothing else. `ProgramCheck` reads the knob
+on the Modern page and holds the window's word count: `contrast: 434 words`,
+up from 432, with the knob's label and its value the two new ones. The parameter list is 92
+ids, and `ParameterIds.txt` grew by `1698  Output Trim` beside the duck's line.
+
+That same marker is what the randomizer skips, so a patch it draws leaves the level alone:
+the generated patch is a patch, and a level the session set is not part of one.
+
+Effect and monitor levels are the session's rather than the patch's, so a preset does not
+carry the output trim: a document still describes what the patch sounds like at unity, and a
+project saves the level it was monitored at.
 
 ## How a slice lands
 

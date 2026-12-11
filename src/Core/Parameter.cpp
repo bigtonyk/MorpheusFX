@@ -208,6 +208,14 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::GesturePlay, "gesturePlay", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // Plan 6.2: the pair's output trim, in decibels, after both ends and the dry/wet. 0 dB is
+    // exactly unity, so an untrimmed patch is bit-identical; the range is an end's trim's,
+    // because the pair needs the headroom one end has. None rather than Linear, like the duck:
+    // a morph publishes every interpolated value from its two ends, so a pair control it also
+    // published would be overwritten by the ends' copies - a level the session sets is not a
+    // value either end carries.
+    {ParameterId::OutputTrim, "outputTrim", "dB", -24.0f, 24.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -266,7 +274,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::GesturePlay,
+static_assert(kParameterTable.back().id == ParameterId::OutputTrim,
               "the table must cover every ParameterId");
 
 } // namespace

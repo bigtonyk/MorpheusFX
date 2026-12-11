@@ -863,6 +863,10 @@ PluginProcessor::PluginProcessor()
     m_ducking = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Ducking));
     jassert(m_ducking != nullptr);
 
+    m_outputTrim =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::OutputTrim));
+    jassert(m_outputTrim != nullptr);
+
     m_gestureRecord =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::GestureRecord));
     m_gesturePlay =
@@ -966,6 +970,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::MuteB: return "Mute B";
     // 4.2's ducking depth, a pair control like the freeze switches beside it.
     case MorphFX::ParameterId::Ducking: return "Ducking";
+    case MorphFX::ParameterId::OutputTrim: return "Output Trim";
     // 4.4's routing: where one end's wet leaves its delay paths.
     case MorphFX::ParameterId::RoutingMode: return "Routing Mode";
     case MorphFX::ParameterId::EndTrim: return "End Trim";
@@ -1307,6 +1312,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId ducking = MorphFX::ParameterId::Ducking;
     add(parameterId(ducking), parameterName(ducking), ducking,
         MorphFX::getParameterInfo(ducking)->defaultValue);
+
+    // The pair's output trim (6.2) stands beside it: the duck is the wet's level under the
+    // input, and this is the level everything leaves at. A host reaches it like any pair
+    // control, and a preset does not carry it, because it is the session's monitor level
+    // rather than a value of the patch.
+    const MorphFX::ParameterId outputTrim = MorphFX::ParameterId::OutputTrim;
+    add(parameterId(outputTrim), parameterName(outputTrim), outputTrim,
+        MorphFX::getParameterInfo(outputTrim)->defaultValue);
 
     // The LFO's division (4.3) is a pair control beside them: one cycle per division at the
     // tempo in force, and Rate - its 0 - leaves the Hz control in charge for either end.
@@ -2893,6 +2906,11 @@ void PluginProcessor::publishAutomatedParameters()
     // control block, so a host's write is the depth the next frame ducks by.
     engine.setParameter(MorphFX::ParameterId::Ducking,
                         m_ducking->load(std::memory_order_relaxed));
+    // The pair's output trim (6.2) travels with the block too: it is the last multiply before
+    // the output leaves, so a host's write has to be in the block that plays it. The table
+    // marks it None for interpolation, so the morph does not publish an end's copy over it.
+    engine.setParameter(MorphFX::ParameterId::OutputTrim,
+                        m_outputTrim->load(std::memory_order_relaxed));
     // A gesture (4.4) is captured and replayed in the controller, so both switches travel with
     // the block that reads them.
     engine.setParameter(MorphFX::ParameterId::GestureRecord,

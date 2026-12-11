@@ -369,7 +369,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 91;
+    constexpr int kExpectedParameterCount = 92;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -434,6 +434,17 @@ int main(int argc, char** argv)
     std::printf("new parameters: 22 core ids -> 44 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
+    // The pair's output trim (6.2) is a pair control like the duck: one id in the host's list,
+    // named once and defaulting to unity. The level fact is measured further down, where the
+    // patch renders; this is the entry a host automates.
+    bool outputTrimEntry = false;
+    if (auto* const trimEntry = findParameter(
+            *plugin, PluginProcessor::parameterId(MorphFX::ParameterId::OutputTrim),
+            "Output Trim"))
+    {
+        outputTrimEntry = trimEntry->getText(trimEntry->getDefaultValue(), 32) == "0.00";
+    }
+
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
     // value column names the choice, and a value set from the host reads back as its name.
     bool lfoDivisionWorks = false;
@@ -4122,6 +4133,81 @@ int main(int argc, char** argv)
                     left, trimWorks ? "" : " MISMATCH");
     }
 
+    // 6.2: the pair's output trim moves the whole patch and nothing inside it. The same patch
+    // is rendered at 0 dB and at -12 dB; the level has to fall by 12 dB, and the distance
+    // between the two ends has to stay where it was, because the trim sits after both returns
+    // and after the dry/wet. Every render builds its own processor, for the reason the end
+    // trim's block does: a delay line carries state from one render to the next.
+    bool outputTrimWorks = false;
+    {
+        const auto framesOf = [](double seconds) {
+            return static_cast<int>(std::lround(seconds * kSampleRate));
+        };
+        const auto render = [&](float position, float trim) {
+            PluginProcessor instance;
+            instance.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+            const auto writeSide = [&instance](MorphFX::ParameterId id, char side,
+                                               float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::programParameterId(id, side))) {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            const auto writePair = [&instance](MorphFX::ParameterId id, float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::parameterId(id))) {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            for (const char side : {'a', 'b'}) {
+                writeSide(MorphFX::ParameterId::DelayTimeAMs, side, 100.0f);
+                writeSide(MorphFX::ParameterId::DelayTimeBMs, side, 220.0f);
+                writeSide(MorphFX::ParameterId::FeedbackA, side, 0.50f);
+                writeSide(MorphFX::ParameterId::FeedbackB, side, 0.45f);
+                writeSide(MorphFX::ParameterId::CrossFeedback, side, 0.0f);
+                writeSide(MorphFX::ParameterId::Mix, side, 1.0f);
+                writeSide(MorphFX::ParameterId::Envelope, side, 0.0f);
+                writeSide(MorphFX::ParameterId::EndTrim, side, side == 'a' ? 0.0f : -9.0f);
+            }
+            writePair(MorphFX::ParameterId::MorphPosition, position);
+            writePair(MorphFX::ParameterId::MorphCurve, 0.5f);
+            writePair(MorphFX::ParameterId::Ducking, 0.0f);
+            writePair(MorphFX::ParameterId::OutputTrim, trim);
+
+            juce::AudioBuffer<float> audio(2, framesOf(1.4));
+            audio.clear();
+            for (int frame = 0; frame < 128; ++frame) {
+                audio.setSample(0, frame, 0.4f);
+            }
+            instance.prepareToPlay(kSampleRate, kBlockSize);
+            for (int offset = 0; offset < audio.getNumSamples(); offset += kBlockSize) {
+                const int blockFrames =
+                    juce::jmin(kBlockSize, audio.getNumSamples() - offset);
+                juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(),
+                                                audio.getNumChannels(), offset, blockFrames);
+                juce::MidiBuffer midi;
+                instance.processBlock(block, midi);
+            }
+            return channelEnergy(audio, 0, framesOf(0.2), framesOf(1.2)) +
+                   channelEnergy(audio, 1, framesOf(0.2), framesOf(1.2));
+        };
+
+        const double loudA = render(0.0f, 0.0f);
+        const double loudB = render(1.0f, 0.0f);
+        const double quietA = render(0.0f, -12.0f);
+        const double quietB = render(1.0f, -12.0f);
+        const double fall = 10.0 * std::log10(loudA / quietA);
+        const double balanceBefore = 10.0 * std::log10(loudA / loudB);
+        const double balanceAfter = 10.0 * std::log10(quietA / quietB);
+        outputTrimWorks = outputTrimEntry && loudA > 1.0e-6 && quietA > 1.0e-6 &&
+                          std::abs(fall - 12.0) < 0.15 &&
+                          std::abs(balanceBefore - balanceAfter) < 0.05;
+        std::printf("output trim: %.2f dB down at -12, ends %.2f -> %.2f dB apart%s\n", fall,
+                    balanceBefore, balanceAfter, outputTrimWorks ? "" : " MISMATCH");
+    }
+
     // 4.6: the two switches that turn an end off, and the master that turns the whole effect
     // off by putting both there. An end's return leaves by its own switch, so the other end -
     // and the tap and the room the pair shares - keeps playing, and the paths keep running
@@ -4802,7 +4888,7 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s\n",
+                " trim=%s mutes=%s outtrim=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4827,6 +4913,7 @@ int main(int argc, char** argv)
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
                 trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED",
+                outputTrimWorks ? "ok" : "FAILED",
                 programChangeWorks ? "ok" : "FAILED",
                 hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
@@ -4843,7 +4930,8 @@ int main(int argc, char** argv)
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
-            trimWorks && muteWorks && programChangeWorks && hostProgramWorks &&
+            trimWorks && muteWorks && outputTrimWorks && programChangeWorks &&
+            hostProgramWorks &&
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks)
                ? 0

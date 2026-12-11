@@ -507,6 +507,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
     const std::size_t slotTrim = slot(ParameterId::EndTrim);
     const std::size_t slotMuteA = slot(ParameterId::MuteA);
     const std::size_t slotMuteB = slot(ParameterId::MuteB);
+    const std::size_t slotOutputTrim = slot(ParameterId::OutputTrim);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -918,6 +919,23 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 const std::size_t at = index + static_cast<std::size_t>(ch);
                 const float dry = m_dryBuffer[at];
                 output[at] = (mix <= 0.0f) ? dry : dry + (output[at] - dry) * mix;
+            }
+        }
+
+        // The pair's output trim (6.2) is the level everything leaves at - the two ends and
+        // the dry together - so it sits after the dry/wet rather than inside an end's return.
+        // The smoother advances every frame whether or not the multiply runs, so a trim that
+        // returns to 0 dB lands where the same move at an end's trim would. At 0 dB the
+        // multiply is skipped, which keeps an untrimmed patch bit-identical.
+        for (int offset = 0; offset < frames; ++offset) {
+            const float outputTrim = endTrimGain(m_smoothers[slotOutputTrim].next());
+            if (outputTrim == 1.0f) {
+                continue;
+            }
+            const std::size_t at =
+                sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                output[at + static_cast<std::size_t>(ch)] *= outputTrim;
             }
         }
     }
