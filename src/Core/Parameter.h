@@ -146,7 +146,15 @@ enum class ParameterId : std::uint32_t {
     // value of either end, so a morph must not write it and a preset does not carry it. One
     // cycle is the division at TapTempoBpm, which the adapter keeps at the tempo in force.
     LfoDivision = 54,
-    Count = 55
+    // Feature Plan 4.4: a gesture is a sweep of Position that the plugin can play again.
+    // Record holds the position of every block it is set on; Play replays those positions over
+    // the span they took to capture, so a move found by hand sounds the same twice. Both are
+    // performance actions like the freeze switches - 0 is the default, a morph must not write
+    // them and a preset does not carry them - so a patch that never records plays what it
+    // played before the ids existed.
+    GestureRecord = 55,
+    GesturePlay = 56,
+    Count = 57
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

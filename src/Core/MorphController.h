@@ -3,7 +3,9 @@
 #include "GraphTopology.h"
 #include "MorphConfiguration.h"
 
+#include <array>
 #include <cstdint>
+#include <memory>
 
 namespace MorphFX {
 
@@ -66,7 +68,11 @@ float applyMorphCurve(float t, float curve, MorphCurveFamily family);
 /// leaves Position on the step it reached.
 class MorphController {
 public:
-    MorphController() = default;
+    MorphController()
+        // The gesture's two arrays are on the heap: a console check builds a processor on its
+        // own stack, and six more kilobytes of buffer took that frame past what it has.
+        : m_gesturePositions(std::make_unique<GesturePositions>()),
+          m_gestureOffsets(std::make_unique<GestureOffsets>()) {}
 
     const MorphConfiguration& getConfigA() const { return m_configA; }
     const MorphConfiguration& getConfigB() const { return m_configB; }
@@ -176,8 +182,48 @@ public:
     /// until it lands (S12b).
     void advancePosition(CoreEngine& engine, int frames);
 
+    //==============================================================================
+    // A recorded gesture (Feature Plan 4.4): a sweep of Position, kept as one position per
+    // block and the span in samples it took, then replayed over that same span. The buffer is
+    // fixed and written in place, so recording and replay allocate nothing.
+
+    /// The most positions one gesture holds. A block per point covers about 2.7 s at 256
+    /// frames and 48 kHz, which is longer than a hand sweep a player would record.
+    static constexpr int kGesturePointCount = 512;
+
+    /// @brief Whether a gesture has enough points to replay (a press and a release).
+    bool hasGesture() const { return m_gesturePointCount >= 2; }
+
+    int getGesturePointCount() const { return m_gesturePointCount; }
+    double getGestureSpanSamples() const { return m_gestureSpanSamples; }
+    const std::array<float, kGesturePointCount>& getGesturePositions() const {
+        return *m_gesturePositions;
+    }
+    const std::array<double, kGesturePointCount>& getGestureOffsets() const {
+        return *m_gestureOffsets;
+    }
+
+    /// @brief Give the controller a gesture to play, the call a state load makes.
+    ///
+    /// A count under two, or a span of no samples, leaves the buffer empty: a load that names
+    /// no sweep is a session with nothing recorded, not a gesture of one point.
+    void setGesture(int count, double spanSamples, const float* positions,
+                    const double* offsets);
+
 private:
     void publish(CoreEngine& engine);
+
+    /// @brief Record or replay a gesture (4.4), and make Position what it holds while it runs.
+    ///
+    /// A rising edge on GestureRecord starts a capture and stops any replay; each block then
+    /// holds the position the hand or the host put there, with the span it was taken at. A
+    /// rising edge on GesturePlay replays those positions over the same span, taking Position
+    /// for itself the way the sequencer does - and after it, so a sweep wins over a pattern
+    /// that is running. The sweep ends on its last point and stays there until the next edge.
+    void advanceGesture(CoreEngine& engine, int frames);
+
+    /// @brief The recorded position at `samples` into the sweep, interpolated between points.
+    float gesturePositionAt(double samples) const;
 
     /// @brief Play the next step of the pattern when On, and make Position the current step.
     ///
@@ -215,6 +261,20 @@ private:
     bool m_sequenced{false};
     int m_sequencedStep{0};
     double m_sequencePhase{0.0};
+    // The recorded gesture (4.4): the positions, when each was taken, and the state of the two
+    // switches as the last block read them, so an edge rather than a level starts a capture or
+    // a replay.
+    using GesturePositions = std::array<float, kGesturePointCount>;
+    using GestureOffsets = std::array<double, kGesturePointCount>;
+    std::unique_ptr<GesturePositions> m_gesturePositions;
+    std::unique_ptr<GestureOffsets> m_gestureOffsets;
+    int m_gesturePointCount{0};
+    double m_gestureSpanSamples{0.0};
+    bool m_gestureRecording{false};
+    bool m_gestureRecordArmed{false};
+    bool m_gesturePlayArmed{false};
+    bool m_gesturePlaying{false};
+    double m_gesturePlayed{0.0};
 };
 
 } // namespace MorphFX

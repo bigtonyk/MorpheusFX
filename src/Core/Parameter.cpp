@@ -201,6 +201,13 @@ constexpr std::array<ParameterInfo,
     {ParameterId::LfoDivision, "lfoDivision", "", 0.0f,
      static_cast<float>(kLfoDivisionCount - 1), 0.0f, 20.0f, InterpolationPolicy::Stepped,
      NormalisationCurve::Linear},
+    // Plan 4.4: the gesture recorder and its transport. A switch each, off by default, and
+    // controller-owned like the pattern: the buffer is a performance action, not an end's
+    // value, so a morph must not write either and a preset does not carry them.
+    {ParameterId::GestureRecord, "gestureRecord", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::GesturePlay, "gesturePlay", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -259,7 +266,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::LfoDivision,
+static_assert(kParameterTable.back().id == ParameterId::GesturePlay,
               "the table must cover every ParameterId");
 
 } // namespace

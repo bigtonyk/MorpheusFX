@@ -1031,6 +1031,11 @@ private:
     /// depth the next block ducks by.
     std::atomic<float>* m_ducking{};
 
+    /// The gesture switches (4.4), read every block for the same reason: a host's write is
+    /// the capture or the replay the next block runs.
+    std::atomic<float>* m_gestureRecord{};
+    std::atomic<float>* m_gesturePlay{};
+
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.
     std::array<std::array<juce::RangedAudioParameter*, kProgramParameterCount>, 2>

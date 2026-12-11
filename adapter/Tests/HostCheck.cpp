@@ -369,7 +369,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 89;
+    constexpr int kExpectedParameterCount = 91;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -4568,6 +4568,101 @@ int main(int argc, char** argv)
                     static_cast<double>(after.getFloatValue()));
     }
 
+    // A recorded gesture (Plan 4.4) plays back at the span it was recorded at. The two ends
+    // are the same patch with different output trims, so Position is audible as level alone
+    // - no delay-time sweep confuses the measurement. The capture holds A for half a second
+    // and then jumps to B, and the replay's train of impulses shows where the level rises:
+    // at half of the replay, because that is what the capture took.
+    bool gestureWorks = false;
+    {
+        prepareWetPatch(*plugin);
+        // The ends differ in one value only, so the level the check follows is Position's.
+        for (const char side : {'a', 'b'})
+        {
+            setSideParameter(*plugin, side, MorphFX::ParameterId::DelayTimeAMs, 40.0f);
+            setSideParameter(*plugin, side, MorphFX::ParameterId::DelayTimeBMs, 40.0f);
+        }
+        setSideParameter(*plugin, 'a', MorphFX::ParameterId::EndTrim, -24.0f);
+        setSideParameter(*plugin, 'b', MorphFX::ParameterId::EndTrim, 0.0f);
+        const auto position = [&plugin](float value) {
+            setGlobalParameter(*plugin, "9", "Morph Position",
+                               MorphFX::ParameterId::MorphPosition, value);
+        };
+        const auto switchOn = [&plugin](MorphFX::ParameterId id, const juce::String& text,
+                                        const juce::String& name, float value) {
+            setGlobalParameter(*plugin, text, name, id, value);
+        };
+
+        // Capture: half a second at A, then half a second at B, with a silent block each.
+        position(0.0f);
+        switchOn(MorphFX::ParameterId::GestureRecord, "55", "Record Gesture", 1.0f);
+        constexpr int kBlockFrames = 256;
+        constexpr int kBlocks = static_cast<int>(48000 / kBlockFrames); // one second
+        juce::AudioBuffer<float> silent(2, kBlockFrames);
+        for (int block = 0; block < kBlocks; ++block)
+        {
+            position(block < kBlocks / 2 ? 0.0f : 1.0f);
+            silent.clear();
+            juce::MidiBuffer midi;
+            plugin->processBlock(silent, midi);
+        }
+        switchOn(MorphFX::ParameterId::GestureRecord, "55", "Record Gesture", 0.0f);
+
+        // Replay over a train of impulses. The capture ended at B, so a few silent blocks let
+        // the pair land back on A before the train starts.
+        position(0.0f);
+        for (int block = 0; block < 4; ++block)
+        {
+            silent.clear();
+            juce::MidiBuffer midi;
+            plugin->processBlock(silent, midi);
+        }
+        juce::AudioBuffer<float> audio(2, static_cast<int>(1.4 * 48000.0));
+        audio.clear();
+        constexpr int kImpulseGap = 2400; // 50 ms at 48 kHz
+        for (int frame = 0; frame < audio.getNumSamples(); frame += kImpulseGap)
+        {
+            addImpulse(audio, frame);
+        }
+        switchOn(MorphFX::ParameterId::GesturePlay, "56", "Play Gesture", 1.0f);
+        processAll(*plugin, audio);
+        switchOn(MorphFX::ParameterId::GesturePlay, "56", "Play Gesture", 0.0f);
+
+        // The amplitude of one impulse's echo: the loudest sample in the window its 40 ms
+        // repeat falls in, which is the level the pair's trim gives it at that moment.
+        const auto echoPeak = [&audio](int impulseFrame) {
+            float peak = 0.0f;
+            const int first = impulseFrame + static_cast<int>(0.02 * 48000.0);
+            const int last = impulseFrame + static_cast<int>(0.08 * 48000.0);
+            for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            {
+                for (int frame = first; frame < last && frame < audio.getNumSamples(); ++frame)
+                {
+                    peak = juce::jmax(peak, std::abs(audio.getSample(channel, frame)));
+                }
+            }
+            return peak;
+        };
+        const float quiet = echoPeak(0);
+        const float loud = echoPeak(static_cast<int>(1.2 * 48000.0));
+        const float threshold = quiet + (loud - quiet) * 0.5f;
+        double changeSeconds = -1.0;
+        for (int frame = 0; frame < audio.getNumSamples(); frame += kImpulseGap)
+        {
+            if (echoPeak(frame) >= threshold)
+            {
+                changeSeconds = static_cast<double>(frame) / 48000.0;
+                break;
+            }
+        }
+        // The trims are 24 dB apart, so twice the level is a clear rise after the pair's own
+        // blending; the timing is what the fact pins, and it must be the capture's own half.
+        gestureWorks = loud > quiet * 2.0f && changeSeconds > 0.38 && changeSeconds < 0.63;
+        std::printf("gesture: echo peak %.4f at A, %.4f at B, level rose at %.2f s%s\n",
+                    static_cast<double>(quiet), static_cast<double>(loud), changeSeconds,
+                    gestureWorks ? "" : " MISMATCH");
+    }
+
     // The MIDI learn map (4.1) through the host: the wrapper advertises a MIDI input, and the
     // state a host saves keeps the map. A windowless check has no editor to right-press, so it
     // writes the map the way a project carries one: it decodes the plugin's own document out of
@@ -4653,7 +4748,7 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s prog=%s hostprog=%s lfo=%s midi=%s\n",
+                " trim=%s mutes=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4681,7 +4776,7 @@ int main(int argc, char** argv)
                 programChangeWorks ? "ok" : "FAILED",
                 hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
-                midiLearnWorks ? "ok" : "FAILED");
+                midiLearnWorks ? "ok" : "FAILED", gestureWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -4696,7 +4791,7 @@ int main(int argc, char** argv)
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
             trimWorks && muteWorks && programChangeWorks && hostProgramWorks &&
             lfoDivisionWorks &&
-            midiLearnWorks)
+            midiLearnWorks && gestureWorks)
                ? 0
                : 1;
 }

@@ -368,3 +368,24 @@ target_link_libraries(MorphFXStandaloneCheck PRIVATE
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+# The console checks build a PluginProcessor on their own stack, and that frame has sat close
+# to the 1 MB a console app gets: the gesture recorder's buffer tipped ProgramCheck over, and a
+# slice that only adds to the core should not be able to move where a check crashes. A larger
+# stack makes the room explicit rather than something each slice has to measure again.
+if(MSVC)
+    foreach(check
+            MorphFXVersionCheck
+            MorphFXRegisterCheck
+            MorphFXProgramCheck
+            MorphFXHostCheck
+            MorphFXParamCheck
+            MorphFXPresetCheck
+            MorphFXRenderCheck
+            MorphFXStandaloneCheck
+            MorphFXShiftCompare)
+        if(TARGET ${check})
+            target_link_options(${check} PRIVATE "/STACK:8388608")
+        endif()
+    endforeach()
+endif()

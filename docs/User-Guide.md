@@ -338,6 +338,22 @@ parameter, so a host can automate a pattern, and the switch, the division and th
 steps are saved with the project and in a preset, which is what makes a programmed pattern
 part of the patch.
 
+## Recording a gesture
+
+A gesture is a sweep of Position that the plugin plays again. Its two switches are in the
+host's parameter list, so a host's own panel or an automation lane reaches them: **Record
+Gesture** and **Play Gesture**.
+
+Set **Record Gesture** on and move Position, by hand or by automation. The plugin holds the
+position of each block, so the sweep is kept as it was played. Set **Record Gesture** off to
+end the capture. Set **Play Gesture** on and the plugin plays those positions over the span
+the capture took: a sweep that took one second plays back in one second, at any tempo. The
+replay ends on its last point, and the next press of **Play Gesture** starts it again. A new
+capture replaces the last one. While a gesture plays it owns Position, and it wins over the
+sequencer.
+
+The buffer is a performance action like a freeze, so a project does not carry it.
+
 ## Freeze
 
 **Freeze A** and **Freeze B**, under the glide buttons, hold one echo path each: A is the path

@@ -283,6 +283,111 @@ void MorphController::advanceSequencer(CoreEngine& engine, int frames) {
     }
 }
 
+float MorphController::gesturePositionAt(double samples) const {
+    if (m_gesturePointCount <= 0) {
+        return m_position;
+    }
+    if (samples <= 0.0) {
+        return (*m_gesturePositions)[0];
+    }
+    if (samples >= m_gestureSpanSamples) {
+        return (*m_gesturePositions)[static_cast<std::size_t>(m_gesturePointCount - 1)];
+    }
+    // The offsets only grow, so the segment that holds `samples` is found by walking forward
+    // from the last point the sweep reached; a sweep has one pass, so the walk is short.
+    std::size_t next = 1;
+    while (next < static_cast<std::size_t>(m_gesturePointCount) &&
+           (*m_gestureOffsets)[next] < samples) {
+        ++next;
+    }
+    if (next >= static_cast<std::size_t>(m_gesturePointCount)) {
+        return (*m_gesturePositions)[static_cast<std::size_t>(m_gesturePointCount - 1)];
+    }
+    const double before = (*m_gestureOffsets)[next - 1];
+    const double after = (*m_gestureOffsets)[next];
+    const double span = after - before;
+    const float from = (*m_gesturePositions)[next - 1];
+    const float to = (*m_gesturePositions)[next];
+    if (span <= 0.0) {
+        return to;
+    }
+    const float amount = static_cast<float>((samples - before) / span);
+    return from + (to - from) * std::clamp(amount, 0.0f, 1.0f);
+}
+
+void MorphController::setGesture(int count, double spanSamples, const float* positions,
+                                 const double* offsets) {
+    m_gesturePointCount = 0;
+    m_gestureSpanSamples = 0.0;
+    m_gestureRecording = false;
+    m_gesturePlaying = false;
+    m_gesturePlayed = 0.0;
+    if (count < 2 || spanSamples <= 0.0 || positions == nullptr || offsets == nullptr) {
+        return;
+    }
+    m_gesturePointCount = std::min(count, kGesturePointCount);
+    m_gestureSpanSamples = spanSamples;
+    for (int i = 0; i < m_gesturePointCount; ++i) {
+        (*m_gesturePositions)[static_cast<std::size_t>(i)] =
+            std::clamp(positions[i], 0.0f, 1.0f);
+        (*m_gestureOffsets)[static_cast<std::size_t>(i)] = offsets[i];
+    }
+}
+
+void MorphController::advanceGesture(CoreEngine& engine, int frames) {
+    const bool recordArmed = engine.getParameter(ParameterId::GestureRecord) >= 0.5f;
+    const bool playArmed = engine.getParameter(ParameterId::GesturePlay) >= 0.5f;
+
+    if (recordArmed && !m_gestureRecordArmed) {
+        // A fresh capture: the old sweep goes, and a replay stops, so one gesture is what the
+        // controller holds. The first point is where the hand starts from.
+        m_gesturePointCount = 1;
+        (*m_gesturePositions)[0] = m_position;
+        (*m_gestureOffsets)[0] = 0.0;
+        m_gestureSpanSamples = 0.0;
+        m_gestureRecording = true;
+        m_gesturePlaying = false;
+        m_gesturePlayed = 0.0;
+    } else if (!recordArmed) {
+        m_gestureRecording = false;
+    }
+    m_gestureRecordArmed = recordArmed;
+
+    if (m_gestureRecording && frames > 0) {
+        // One point per block, taken at the block's end: what a replay has to reproduce is the
+        // sweep, and the span it took is what sets the tempo it plays back at.
+        m_gestureSpanSamples += static_cast<double>(frames);
+        if (m_gesturePointCount < kGesturePointCount) {
+            (*m_gesturePositions)[static_cast<std::size_t>(m_gesturePointCount)] = m_position;
+            (*m_gestureOffsets)[static_cast<std::size_t>(m_gesturePointCount)] =
+                m_gestureSpanSamples;
+            ++m_gesturePointCount;
+        }
+    }
+
+    const bool playEdge = playArmed && !m_gesturePlayArmed;
+    m_gesturePlayArmed = playArmed;
+    if (playEdge && !m_gestureRecording && hasGesture()) {
+        m_gesturePlaying = true;
+        m_gesturePlayed = 0.0;
+    }
+
+    if (!m_gesturePlaying) {
+        return;
+    }
+
+    // The sweep owns Position while it runs, like the sequencer: a write that lands between
+    // blocks is replaced by the recorded value in the block that follows it.
+    m_position = m_target = gesturePositionAt(m_gesturePlayed);
+    m_morphing = false;
+    m_gesturePlayed += static_cast<double>(std::max(frames, 0));
+    if (m_gesturePlayed >= m_gestureSpanSamples) {
+        m_position = m_target = (*m_gesturePositions)[static_cast<std::size_t>(
+            std::max(m_gesturePointCount - 1, 0))];
+        m_gesturePlaying = false;
+    }
+}
+
 void MorphController::advance(CoreEngine& engine, int frames) {
     advancePosition(engine, frames);
     publish(engine);
@@ -300,8 +405,10 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
     }
 
     // The sequencer runs after the adoption, so a write that lands while it is on is replaced
-    // by the current step in the block that would otherwise sound it (3.3).
+    // by the current step in the block that would otherwise sound it (3.3). The gesture runs
+    // after the sequencer, so a sweep a player records wins over a pattern that is playing.
     advanceSequencer(engine, frames);
+    advanceGesture(engine, frames);
 
     if (frames > 0 && (m_morphing || m_pairGliding)) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));

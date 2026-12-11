@@ -863,6 +863,12 @@ PluginProcessor::PluginProcessor()
     m_ducking = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::Ducking));
     jassert(m_ducking != nullptr);
 
+    m_gestureRecord =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::GestureRecord));
+    m_gesturePlay =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::GesturePlay));
+    jassert(m_gestureRecord != nullptr && m_gesturePlay != nullptr);
+
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
@@ -915,6 +921,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::Lfo2FrequencyHz: return "LFO 2 Rate";
     case MorphFX::ParameterId::Lfo2DepthMs: return "LFO 2 Depth";
     case MorphFX::ParameterId::LfoDivision: return "LFO Division";
+    // 4.4's two switches: a capture and a replay, so the names say which is which.
+    case MorphFX::ParameterId::GestureRecord: return "Record Gesture";
+    case MorphFX::ParameterId::GesturePlay: return "Play Gesture";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
@@ -1251,7 +1260,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
                                           MorphFX::ParameterId::MorphDurationMs,
                                           MorphFX::ParameterId::MorphDurationBeats})
     {
-        add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
+        add(parameterId(id), parameterName(id), id,
+            MorphFX::getParameterInfo(id)->defaultValue);
     }
 
     // The preview (Phase 1.4) sits beside the morph controls in the host's list, because it
@@ -1303,6 +1313,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId lfoDivision = MorphFX::ParameterId::LfoDivision;
     add(parameterId(lfoDivision), parameterName(lfoDivision), lfoDivision,
         MorphFX::getParameterInfo(lfoDivision)->defaultValue);
+
+    // The gesture's two switches (4.4) are pair controls beside them: a sweep of Position
+    // belongs to the pair, and a host has to reach both the capture and the replay.
+    for (const MorphFX::ParameterId id :
+         {MorphFX::ParameterId::GestureRecord, MorphFX::ParameterId::GesturePlay})
+    {
+        add(parameterId(id), parameterName(id), id,
+            MorphFX::getParameterInfo(id)->defaultValue);
+    }
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
@@ -2844,6 +2863,12 @@ void PluginProcessor::publishAutomatedParameters()
     // control block, so a host's write is the depth the next frame ducks by.
     engine.setParameter(MorphFX::ParameterId::Ducking,
                         m_ducking->load(std::memory_order_relaxed));
+    // A gesture (4.4) is captured and replayed in the controller, so both switches travel with
+    // the block that reads them.
+    engine.setParameter(MorphFX::ParameterId::GestureRecord,
+                        m_gestureRecord->load(std::memory_order_relaxed));
+    engine.setParameter(MorphFX::ParameterId::GesturePlay,
+                        m_gesturePlay->load(std::memory_order_relaxed));
 }
 
 juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::String& id) const
