@@ -2295,6 +2295,9 @@ int main()
                                     {"matrixPage", "routing"},
                                     {"modernPage", "Modern"},
                                     {"sequencerPage", "sequencer"}};
+        // The count is a fact of the window, so it is pinned: a word that appears or disappears
+        // has to be looked at, and not only a word that falls below the floor.
+        constexpr int kDrawnWords = 427;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -2371,13 +2374,17 @@ int main()
         }
         std::printf("contrast: %d words on four surfaces, lowest %.2f:1 (%s)%s\n", words,
                     static_cast<double>(lowest), lowestWord.toRawUTF8(),
-                    below == 0 ? "" : " MISMATCH");
+                    below == 0 && words == kDrawnWords ? "" : " MISMATCH");
+        if (words != kDrawnWords)
+        {
+            std::printf("contrast: %d words, pinned at %d\n", words, kDrawnWords);
+        }
         if (below > 0)
         {
             std::printf("contrast: %d below the floor: %s\n", below, failed.toRawUTF8());
         }
-        check(words >= 60 && below == 0,
-              "every word the window draws meets 4.5:1 against the surface behind it");
+        check(words == kDrawnWords && below == 0,
+              "the 427 words the window draws meet 4.5:1 against the surface behind them");
     }
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is

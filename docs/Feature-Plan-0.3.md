@@ -133,7 +133,7 @@ project opened at another rate scales the span, so the sweep keeps the time it t
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and all 427 words on the four surfaces meet 4.5:1 | M |
+| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 427 words on the four surfaces, a pinned count, meet 4.5:1 | M |
 | 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
 | 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback | S |
 | 5.4 | An undo list | ProgramCheck: the history names each step and restores any of them | S |
@@ -449,6 +449,10 @@ words and found seven below it - the keyboard's line, the matrix page's and the 
 page's hints and the pair's module figure - at 4.39:1, all in JUCE's plain grey on the
 window's own bed. They are one named shade now, `kSecondaryText`, and the lowest word reads
 6.15:1. Putting the grey back fails that one line and nothing else.
+
+The count is pinned at 427 as well, so the row's number cannot drift: a word that appears or
+disappears fails the line and has to be looked at, the same as one that falls below the
+floor.
 
 ## How a slice lands
 
