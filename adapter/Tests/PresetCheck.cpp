@@ -1189,10 +1189,11 @@ int main()
         {"a cell from a source that does not exist", documentWithCell(3, 6, 0.5)});
     rejections.push_back(
         {"a cell aimed at destination zero", documentWithCell(0, 0, 0.5)});
-    rejections.push_back({"a cell aimed past the last destination",
-                          documentWithCell(0,
-                                           static_cast<int>(MorphFX::kMatrixDestinationCount) + 1,
-                                           0.5)});
+    const int pastLastDestination =
+        static_cast<int>(MorphFX::kMatrixDestinationCount) + 1;
+    rejections.push_back(
+        {"a cell aimed past the last destination",
+         documentWithCell(0, pastLastDestination, 0.5)});
     rejections.push_back(
         {"a cell depth outside -1..1", documentWithCell(0, 6, 1.5)});
     {
