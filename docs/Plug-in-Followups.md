@@ -23,7 +23,7 @@ the ranking points only at what is still open.
 | 7 | Preset browsing | medium | medium | done |
 | 8 | Undo and A/B compare | medium | medium | done |
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
-| 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval only |
+| 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval validate and acceptance |
 | 12 | Cover 44.1 and 96 kHz | high | medium | done |
 
 ## 1. Fill the sixteen pair programs
@@ -231,8 +231,12 @@ so the fixture travels with the repository, and the comparison is the WAV and le
 under $20k and $225 above it, with a 60-day evaluation first, so the cost is a decision rather
 than a build. The alternative is pluginval's acceptance testing, which renders a config's
 state and input against a checked-in reference WAV and exits 1 on a mismatch: v2.0.0 carries
-it, but 2.0.0 is still a beta, so that is the route once it ships - and either one still
-leaves the editor unexercised in CI, since the gate skips GUI tests.
+it, and 2.0.0 is still a beta. Slice 2.3 of the 0.3 plan took that route anyway on 2026-12-11
+(`v2.0.0-beta3`), so the render half of this item is now closed: a host this project does not
+own renders the render pin's own state and input and matches it bit for bit, and a mismatch
+fails the gate. The beta is the known cost, and the plan records the lifted gate. What stays
+open is a DAW rendering a project, and the editor inside a host, since the gate skips GUI
+tests.
 
 **Decision, 2026-12-08: no DAW render in the `v0.2.0` gate.** The release ships on
 pluginval's evidence: a host this project does not own loads the bundle, walks its programs

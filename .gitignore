@@ -434,3 +434,7 @@ listening/**/keys/
 
 # Python byte-code from the session scripts.
 __pycache__/
+
+# pluginval writes a mismatch diff beside the reference it read; that is one run's evidence,
+# not a fixture.
+adapter/Tests/acceptance/*-diff.wav

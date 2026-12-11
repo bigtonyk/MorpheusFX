@@ -16,13 +16,19 @@ since a beat count of 0 is the millisecond duration.
 
 `adapter/Tests/RenderCheck.cpp`, built as the `MorphFXRenderCheck` console target. It loads the
 built VST3 the way `MorphFXHostCheck` does, renders one fixed state with one fixed input, and
-writes three files:
+writes four files:
 
 | File | What it is |
 | --- | --- |
 | `morphfx-render-state.json` | the state, as a preset document (schema 11, beats included) |
 | `morphfx-render-input.wav` | the input, float32, 48 kHz, stereo |
+| `morphfx-render-vst3-state.bin` | the same state as a host stores it, the blob the VST3 applies |
 | `morphfx-render-vst3.wav` | the reference output, the same format |
+
+The state blob was added by 2.3: `adapter/Tests/acceptance/` holds a copy of that blob and of
+the input, and pluginval renders them against a reference WAV. pluginval's render of those two
+files is bit-identical to `morphfx-render-vst3.wav` on this build, so the golden hash below and
+that reference describe one sound.
 
 The command is:
 

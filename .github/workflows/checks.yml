@@ -195,3 +195,29 @@ jobs:
           "$dst/pluginval.exe" --strictness-level 5 --skip-gui-tests \
             --output-dir "$dst/logs" \
             "build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+
+      # 2.3: the sound, not the contract. The step above asks whether a host can load, restore
+      # and automate the plugin; this asks whether one known state and one known input still
+      # render the known sound, when the render is made by a host this project does not own.
+      # The state blob and the reference come from the render pin: RenderCheck writes the state
+      # it applies, the reference is its render, and pluginval's copy of that render is
+      # bit-identical, so both checks play one patch rather than two assemblies of it.
+      # The tag is beta3, not a stable release: 2.0.0 is the only version with acceptance
+      # testing, and docs/Feature-Plan-0.3.md records that the gate on it was lifted on purpose.
+      # The stable validate step above stays, so a beta's regressions cannot hide the contract.
+      - name: Check the committed sound in a third-party host
+        shell: bash
+        run: |
+          set -euo pipefail
+          dst=build/pluginval-acceptance
+          zip=$dst/pluginval.zip
+          tag=v2.0.0-beta3
+          url=https://github.com/Tracktion/pluginval/releases/download/$tag
+          mkdir -p "$dst"
+          curl -fsSL "$url/pluginval_Windows.zip" -o "$zip"
+          powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
+          # The plugin path is a command-line argument, not part of the config, so the config's
+          # hash - and the reference it is checked against - is the same on every machine.
+          "$dst/pluginval.exe" test adapter/Tests/acceptance/morphfx-render-stereo.json \
+            --plugin "build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3" \
+            --junit-xml "$dst/acceptance.xml"

@@ -250,7 +250,8 @@ struct Render
 /// number of seconds sampled differently.
 bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundle,
                 const KnownState* state, const juce::AudioBuffer<float>& input,
-                double sampleRate, int frames, Render& render, juce::String& error)
+                double sampleRate, int frames, Render& render, juce::String& error,
+                juce::MemoryBlock* appliedState = nullptr)
 {
     std::unique_ptr<juce::AudioPluginInstance> plugin =
         MorphFXChecks::instantiate(formats, bundle, sampleRate, kBlockSize, error);
@@ -273,6 +274,10 @@ bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundl
         }
         plugin->setStateInformation(projectState.getData(),
                                     static_cast<int>(projectState.getSize()));
+        if (appliedState != nullptr)
+        {
+            *appliedState = projectState;
+        }
     }
 
     plugin->prepareToPlay(sampleRate, kBlockSize);
@@ -408,11 +413,29 @@ int main(int argc, char** argv)
     juce::AudioPluginFormatManager formats;
     formats.addDefaultFormats();
 
+    // The acceptance test (2.3) hands a third-party host this same state and input, so the
+    // exact blob the render applies is written beside them: one file, not a second assembly of
+    // the same patch, and a reader can see both checks play it.
+    juce::MemoryBlock projectState;
     Render reference;
-    if (!renderOnce(formats, bundle, &state, input, kSampleRate, kFrames, reference, error))
+    if (!renderOnce(formats, bundle, &state, input, kSampleRate, kFrames, reference, error,
+                    &projectState))
     {
         std::printf("render: %s\n", error.toRawUTF8());
         return 1;
+    }
+
+    const juce::File projectStateFile =
+        directory.getChildFile("morphfx-render-vst3-state.bin");
+    if (projectState.getSize() > 0 &&
+        projectStateFile.replaceWithData(projectState.getData(), projectState.getSize()))
+    {
+        std::printf("wrote: %s\n", projectStateFile.getFullPathName().toRawUTF8());
+    }
+    else
+    {
+        std::printf("cannot write %s\n", projectStateFile.getFullPathName().toRawUTF8());
+        filesWritten = false;
     }
 
     // A second load and render: the determinism the comparison rests on, measured rather than

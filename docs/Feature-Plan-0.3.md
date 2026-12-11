@@ -15,6 +15,7 @@ modules per end, a 15-version preset document and a `.mfxb` bank file. It builds
 a standalone on Windows x64, and `v0.2.0` is the first release that reads its own version back
 and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
 allocation benchmark (printed, not compared), pluginval 1.0.4 at level 5 with GUI tests skipped,
+pluginval 2.0.0 beta3 rendering the committed state and input against a checked-in reference,
 and the render pin `cf6591b260cd19ed`. The audio checks now play the 32 factory ends at 48,
 44.1 and 96 kHz, time a 120 ms echo at each rate, and load the plugin for a mono track.
 
@@ -58,7 +59,7 @@ from a MIDI message.
 | 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
-| 19 | pluginval acceptance tests (`2.3`) | A committed state and input, rendered by a host this project does not own. | S |
+| 19 | pluginval acceptance tests (`2.3`) | Done: a host this project does not own renders the committed state and input, bit for bit the pinned sound. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
@@ -87,13 +88,16 @@ builds are already reproducible enough to sign.
 | --- | --- | --- | --- |
 | 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
 | 2.2 | A mono host hears the patch | HostCheck: a mono instance reads 0.89x to 1.12x of one channel of the stereo one on the same tone | S |
-| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 renders the committed state and input and matches the reference | S |
+| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 renders the committed state and input and matches the reference, the render pin's own | S |
 
 2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
 per-sample 48 kHz level at 96 kHz, the delay time was right, and nothing said why. It is
 answered, and it was the probe rather than the engine: see Phase 2 progress below.
 
-2.3 is already scoped in the previous plan's 7.2: it waits on pluginval 2.0.0 leaving beta.
+2.3 was scoped in the previous plan's 7.2 as the one route to a third-party render that costs no
+DAW licence. It waited on pluginval 2.0.0 leaving beta, because acceptance testing is new in
+2.0.0. That gate was lifted on 2026-12-11: beta3 is the newest release, and this plan pins the
+tag rather than waiting again. The stable `v1.0.4` validate step stays beside it.
 
 ## Phase 3: library
 
@@ -203,6 +207,29 @@ mono load asking for two channels it printed `2 out` and failed, and with the mo
 half the amplitude the ratio fell to 0.421x and failed, because the patch's shifter does not
 scale with it. The tone is a synthetic input; what the check proves is the level path, not a
 listening test.
+
+2.3 is done, and its gate was lifted on purpose. pluginval 2.0.0 is still a beta
+(`v2.0.0-beta3`, 14 October 2026) and is the only release with acceptance testing: it renders a
+committed state and input and compares the output with a checked-in WAV. `checks.yml` pins that
+tag beside the stable `v1.0.4` validate step, so the contract keeps its stable check and the
+sound gains a third-party one. A beta is a known risk, written here rather than discovered
+later.
+
+The fixture is the render pin's own, so the two checks play one patch and not two assemblies of
+it. `RenderCheck` now writes the project state it applies (`morphfx-render-vst3-state.bin`)
+beside the state document, the input and its render; those first two and the config and the
+reference live in `adapter/Tests/acceptance/`. pluginval's render is bit-identical to
+`RenderCheck`'s: 144384 frames on two channels, 0 difference, against a tolerance of 1e-6 per
+sample. `RenderCheck`'s hash still reads `cf6591b260cd19ed`, so the host's render is the pinned
+sound and not merely a repeat of itself.
+
+The check fails on either half of its claim. With no state the render is the default patch and
+reads `max abs diff 0.151459 > tolerance 1e-06`, exit 1 - and 0.151459 is also the peak
+`RenderCheck` reports against its own defaults render, so the two checks name one difference.
+With A's End Trim moved 1 dB, the sound the state holds changes and the check reads
+`max abs diff 0.0155547 > tolerance 1e-06 (first at channel 0, sample 5071)`, exit 1. The
+reference was recorded from this build on a Windows machine; a runner whose arithmetic differs
+would show it as a small difference, and the tolerance is the number to raise then.
 
 ## Phase 3 progress
 

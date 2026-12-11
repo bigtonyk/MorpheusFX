@@ -1,0 +1,8 @@
+{
+  "name": "morphfx-render-stereo",
+  "input": { "audio": "morphfx-render-input.wav" },
+  "state": { "file": "morphfx-render-state.bin" },
+  "sample_rate": 48000,
+  "block_size": 512,
+  "comparison": { "sample": 1e-6 }
+}
