@@ -202,11 +202,11 @@ jobs:
       # The state blobs and the references come from the render pin: RenderCheck writes the
       # states it applies, the references are its renders, and pluginval's copies are
       # bit-identical, so both checks play one patch rather than two assemblies of it.
-      # There are three configs: the render pin's own Stereo patch, a Modern page in use - the
-      # reverb network on and the second LFO moving a read - and that same Modern patch at
-      # 44.1 kHz, the rate most projects run at. Each rate has its own input and reference,
-      # because pluginval refuses a reference recorded at another rate. The config names the
-      # reference, so a missing reference fails rather than being recorded here.
+      # There are four configs: the render pin's own Stereo patch, and a Modern page in use -
+      # the reverb network on and the second LFO moving a read - at 48, 44.1 and 96 kHz, the
+      # rates the plan's rate rule names. Each rate has its own input and reference, because
+      # pluginval refuses a reference recorded at another rate. The config names the reference,
+      # so a missing reference fails rather than being recorded here.
       # The tag is beta3, not a stable release: 2.0.0 is the only version with acceptance
       # testing, and docs/Feature-Plan-0.3.md records that the gate on it was lifted on purpose.
       # The stable validate step above stays, so a beta's regressions cannot hide the contract.
@@ -225,7 +225,7 @@ jobs:
           # hash - and the reference it is checked against - is the same on every machine.
           plugin="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
           for config in morphfx-render-stereo morphfx-render-modern \
-                        morphfx-render-modern-44100; do
+                        morphfx-render-modern-44100 morphfx-render-modern-96000; do
             echo "acceptance: $config"
             "$dst/pluginval.exe" test "adapter/Tests/acceptance/$config.json" \
               --plugin "$plugin" --junit-xml "$dst/$config.xml"

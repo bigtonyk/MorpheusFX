@@ -1,0 +1,8 @@
+{
+  "name": "morphfx-render-modern-96000",
+  "input": { "audio": "morphfx-render-input-96000.wav" },
+  "state": { "file": "morphfx-render-modern-state.bin" },
+  "sample_rate": 96000,
+  "block_size": 512,
+  "comparison": { "sample": 1e-6 }
+}

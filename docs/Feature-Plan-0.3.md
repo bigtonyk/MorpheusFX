@@ -59,7 +59,7 @@ from a MIDI message.
 | 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
-| 19 | pluginval acceptance tests (`2.3`-`2.5`) | Done: a host this project does not own renders three committed sounds bit for bit: the render pin's patch, and a Modern page with reverb and a moving LFO at 48 and 44.1 kHz. | S |
+| 19 | pluginval acceptance tests (`2.3`-`2.6`) | Done: a host this project does not own renders four committed sounds bit for bit: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
@@ -88,7 +88,7 @@ builds are already reproducible enough to sign.
 | --- | --- | --- | --- |
 | 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
 | 2.2 | A mono host hears the patch | HostCheck: a mono instance reads 0.89x to 1.12x of one channel of the stereo one on the same tone | S |
-| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 renders three committed sounds - the render pin's patch, and a Modern page with reverb and a moving LFO at 48 and 44.1 kHz - and each matches its own reference | S |
+| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 renders four committed sounds - the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz - and each matches its own reference | S |
 
 2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
 per-sample 48 kHz level at 96 kHz, the delay time was right, and nothing said why. It is
@@ -267,6 +267,21 @@ so the two Modern references describe one patch at two rates. Its config hash is
 channels, 0 difference. With the stereo blob in place of the Modern one, pluginval reads
 `max abs diff 0.196277 > tolerance 1e-06 (first at channel 0, sample 4659)` and exits 1, and
 the committed blob passes again.
+
+2.6 adds 96 kHz, the third rate the rate rule names, so the reverb and the moving LFO are
+pinned at all three. Its input is `morphfx-render-input-96000.wav` (288768 frames, 3.008 s),
+its config hashes to `932274a7e79816d7`, and its render reads peak 0.142662 (-16.9 dBFS) and
+rms 0.017777 (-35.0 dBFS). pluginval's render of it is bit-identical to `RenderCheck`'s:
+288768 frames on two channels, 0 difference. The two other rates come from one code path, so
+the check writes both from one loop and its `RESULT` line carries `modern44100=` and
+`modern96000=`.
+
+Both failure proofs hold at 96 kHz as at 44.1. With the stereo blob in place of the Modern
+one, pluginval reads `max abs diff 0.197264 > tolerance 1e-06 (first at channel 0, sample
+10143)` and exits 1. With a reference from another rate in place, it stops with `reference
+sample rate (48000) doesn't match the render (96000)` and exits 1. What the three-rate sweep
+of 2.1 measures is the level of a steady tone; what these configs pin is the samples, so a
+rate-dependent read or a module that ignores the rate fails here.
 
 ## Phase 3 progress
 

@@ -36,12 +36,12 @@ above: `morphfx-render-modern-state.json`, `morphfx-render-modern-state.bin` and
 and the reverb network above its off level, so the second reference pins a sound the first
 does not. Its `RESULT` line carries a `modern=` field beside the others.
 
-2.5 pins that patch at 44.1 kHz. The check writes its input
-(`morphfx-render-input-44100.wav`, 132608 frames) and its render
-(`morphfx-render-modern-44100.wav`) from the same state blob, and the `RESULT` line carries a
-`modern44100=` field. A rate has its own config and reference because a render at one rate is
-a different set of samples: pluginval refuses a reference recorded at another rate rather than
-comparing it.
+2.5 and 2.6 pin that patch at 44.1 and 96 kHz. The check writes each rate's input
+(`morphfx-render-input-44100.wav`, 132608 frames; `morphfx-render-input-96000.wav`, 288768)
+and render (`morphfx-render-modern-44100.wav`, `morphfx-render-modern-96000.wav`) from the
+same state blob, and the `RESULT` line carries `modern44100=` and `modern96000=`. A rate has
+its own config and reference because a render at one rate is a different set of samples:
+pluginval refuses a reference recorded at another rate rather than comparing it.
 
 The command is:
 
@@ -112,7 +112,7 @@ A candidate is the same test only if it holds all of these.
 
 | Condition | Value |
 | --- | --- |
-| Sample rate | 48000 Hz (the Modern patch also at 44100 Hz) |
+| Sample rate | 48000 Hz (the Modern patch also at 44100 and 96000 Hz) |
 | Block size | 512 frames, 282 whole blocks |
 | Length | 144384 frames (3.008 s), no short final block |
 | Channels | 2, stereo |
@@ -174,10 +174,11 @@ the figures it measured, so a near miss is visible before it becomes a failure.
 - The block cadence. Coefficient refreshes and parameter smoothing are per block, so a
   candidate rendered at another block size is a different test, not a failing one.
 - Sample rate, for the comparison. Another rate rebuilds every coefficient, so a render is
-  only compared with a reference recorded at its own rate: the Modern patch is pinned at 48 and
-  44.1 kHz, each with its own config and reference. 96 kHz is still only a floor: the check
-  renders it, two loads have to agree, latency has to be 0, and peak and rms have to stay
-  within 25% of the 48 kHz levels. See section 12 of `Plug-in-Followups.md`.
+  only compared with a reference recorded at its own rate: the Modern patch is pinned at 48,
+  44.1 and 96 kHz, each with its own config and reference. The Stereo patch is still a floor at
+  44.1 and 96 kHz: the check renders it, two loads have to agree, latency has to be 0, and peak
+  and rms have to stay within 25% of the 48 kHz levels. See section 12 of
+  `Plug-in-Followups.md`.
 - Anything outside the plugin: host gain, resampling, dither, an integer file format, or a live
   device path. ASIO is task 12, and this render is offline.
 - Automation, state recall and preset interchange. The other checks own those; this compares one

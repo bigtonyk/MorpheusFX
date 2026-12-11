@@ -688,73 +688,97 @@ int main(int argc, char** argv)
                     modernDiffers ? "different" : "NOT DIFFERENT", modern.latency);
     }
 
-    // The same Modern patch at 44.1 kHz (2.5), the rate most projects run at. The engine sizes
-    // its delay lines, module memory and LFO periods from the rate a host prepares it with and
-    // rebuilds every coefficient, so this render is a different set of samples: it cannot be
-    // compared with the 48 kHz reference, and has its own input and its own reference instead.
-    constexpr double kModernRate = 44100.0;
-    constexpr int kModernRateBlocks = 259;  // 3.007 s in whole 512-frame blocks
-    const int modernRateFrames = kModernRateBlocks * kBlockSize;
-    bool modernRateOk = true;
-    const juce::AudioBuffer<float> modernRateInput = makeInput(kModernRate, modernRateFrames);
-    const juce::File modernRateInputFile =
-        directory.getChildFile("morphfx-render-input-44100.wav");
-    if (MorphFXChecks::writeWav(modernRateInputFile, modernRateInput, kModernRate, error))
+    // The same Modern patch at the other two rates the plan names: 44.1 kHz (2.5), where most
+    // projects run, and 96 kHz (2.6). The engine sizes its delay lines, module memory and LFO
+    // periods from the rate a host prepares it with and rebuilds every coefficient, so each of
+    // these renders is a different set of samples: neither can be compared with the 48 kHz
+    // reference, and each has its own input and its own reference instead.
+    struct ModernRateCase
     {
-        std::printf("wrote: %s\n", modernRateInputFile.getFullPathName().toRawUTF8());
-    }
-    else
+        double rate;
+        int blocks;
+        const char* tag;
+    };
+    constexpr ModernRateCase kModernRates[] = {
+        {44100.0, 259, "44100"},  // 3.007 s in whole 512-frame blocks
+        {96000.0, 564, "96000"},  // 3.008 s, the span the 48 kHz reference covers
+    };
+    struct RateResult
     {
-        std::printf("modern 44100 input: %s\n", error.toRawUTF8());
-        modernRateOk = false;
-    }
+        ModernRateCase test;
+        bool ok{true};
+    };
+    std::array<RateResult, std::size(kModernRates)> modernRateResults{{
+        {kModernRates[0]},
+        {kModernRates[1]},
+    }};
+    for (RateResult& result : modernRateResults)
+    {
+        const double rate = result.test.rate;
+        const int frames = result.test.blocks * kBlockSize;
+        const juce::String tag{result.test.tag};
 
-    Render modernAtRate;
-    if (modernRateOk &&
-        !renderOnce(formats, bundle, &modernState, modernRateInput, kModernRate,
-                    modernRateFrames, modernAtRate, error))
-    {
-        std::printf("modern 44100 render: %s\n", error.toRawUTF8());
-        modernRateOk = false;
-    }
-    if (modernRateOk)
-    {
-        const juce::File modernRateFile =
-            directory.getChildFile("morphfx-render-modern-44100.wav");
-        if (!MorphFXChecks::writeWav(modernRateFile, modernAtRate.output, kModernRate, error))
+        const juce::AudioBuffer<float> rateInput = makeInput(rate, frames);
+        const juce::File rateInputFile =
+            directory.getChildFile("morphfx-render-input-" + tag + ".wav");
+        if (MorphFXChecks::writeWav(rateInputFile, rateInput, rate, error))
         {
-            std::printf("modern 44100 output: %s\n", error.toRawUTF8());
-            modernRateOk = false;
+            std::printf("wrote: %s\n", rateInputFile.getFullPathName().toRawUTF8());
         }
         else
         {
-            std::printf("wrote: %s\n", modernRateFile.getFullPathName().toRawUTF8());
+            std::printf("modern %s input: %s\n", result.test.tag, error.toRawUTF8());
+            result.ok = false;
+            continue;
         }
 
+        Render atRate;
+        if (!renderOnce(formats, bundle, &modernState, rateInput, rate, frames, atRate, error))
+        {
+            std::printf("modern %s render: %s\n", result.test.tag, error.toRawUTF8());
+            result.ok = false;
+            continue;
+        }
+
+        const juce::File rateFile =
+            directory.getChildFile("morphfx-render-modern-" + tag + ".wav");
+        if (!MorphFXChecks::writeWav(rateFile, atRate.output, rate, error))
+        {
+            std::printf("modern %s output: %s\n", result.test.tag, error.toRawUTF8());
+            result.ok = false;
+            continue;
+        }
+        std::printf("wrote: %s\n", rateFile.getFullPathName().toRawUTF8());
+
         // The patch has to be the same sound at this rate: processed, finite, and with no
-        // latency. Its level is printed rather than compared with the 48 kHz figure, because a
-        // rate change moves it for reasons the reference is not there to catch.
-        const Levels levelsAtRate = levelsOf(modernAtRate.output);
+        // latency. Its level is printed rather than compared with the 48 kHz figure, because
+        // a rate change moves it for reasons the reference is not there to catch.
+        const Levels levelsAtRate = levelsOf(atRate.output);
         const bool audibleAtRate = levelsAtRate.finite && levelsAtRate.peak > 0.0;
-        modernRateOk = modernRateOk && audibleAtRate && modernAtRate.latency == 0;
-        std::printf("modern 44100: %d frames, peak %.6f (%.1f dBFS), rms %.6f (%.1f dBFS),"
+        result.ok = audibleAtRate && atRate.latency == 0;
+        std::printf("modern %s: %d frames, peak %.6f (%.1f dBFS), rms %.6f (%.1f dBFS),"
                     " latency %d\n",
-                    modernRateFrames, levelsAtRate.peak, dbfs(levelsAtRate.peak),
-                    levelsAtRate.rms, dbfs(levelsAtRate.rms), modernAtRate.latency);
+                    result.test.tag, frames, levelsAtRate.peak, dbfs(levelsAtRate.peak),
+                    levelsAtRate.rms, dbfs(levelsAtRate.rms), atRate.latency);
     }
+
+    const bool modernRatesOk =
+        std::all_of(modernRateResults.begin(), modernRateResults.end(),
+                    [](const RateResult& result) { return result.ok; });
 
     const bool ok = stateArrived && deterministic && processes && referenceMatches &&
                     reference.latency == 0 && filesWritten && ratesMatch && modernOk &&
-                    modernRateOk && within.value_or(true);
+                    modernRatesOk && within.value_or(true);
     std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
-                " rates=%s modern=%s modern44100=%s compare=%s\n",
+                " rates=%s modern=%s modern44100=%s modern96000=%s compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
                 processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
                 reference.latency == 0 ? "ok" : "FAILED",
                 filesWritten ? "ok" : "FAILED",
                 ratesMatch ? "ok" : "FAILED",
                 modernOk ? "ok" : "FAILED",
-                modernRateOk ? "ok" : "FAILED",
+                modernRateResults[0].ok ? "ok" : "FAILED",
+                modernRateResults[1].ok ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
 }
