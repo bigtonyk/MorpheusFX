@@ -461,6 +461,10 @@ int main(int argc, char** argv)
         lfoDivisionWorks = asRate == "Rate" && asQuarter == "1/4";
         std::printf("lfo division: default \"%s\", set \"%s\"\n", asRate.toRawUTF8(),
                     asQuarter.toRawUTF8());
+        // Put the choice back: the division is the session's, so it survives in the plugin,
+        // and the checks below measure patches whose LFO runs at the Hz control. A division
+        // left set would move their sound and the goldens they compare against.
+        division->setValueNotifyingHost(division->getDefaultValue());
     }
 
 

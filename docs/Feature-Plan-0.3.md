@@ -331,8 +331,12 @@ instead. `StressTest` pins one fewer driven parameter (32) and `RandomTest` name
 division among the ids the controller owns.
 
 With that, 1/4 against Rate reads `max abs diff 0.300096 ... sample 5892`, and 1/4 against 2
-bars reads `max abs diff 0.260189 ... sample 5865`, both exit 1. The defect itself is item 13
-of `docs/Plug-in-Followups.md`.
+bars reads `max abs diff 0.260189 ... sample 5865`, both exit 1. The choice now stays in the
+session, which showed up in `HostCheck`: its parameter-identity check set 1/4 and never put
+it back, so the envelope and name-layer checks that came after heard a 2 Hz LFO and their
+comparisons failed (the name layer read 25 of 32 ends mismatched). The check puts the
+choice back now, and the goldens are untouched. The defect itself is item 13 of
+`docs/Plug-in-Followups.md`.
 
 ## Phase 3 progress
 
