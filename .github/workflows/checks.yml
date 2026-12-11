@@ -243,3 +243,17 @@ jobs:
             echo "no acceptance config in adapter/Tests/acceptance"
             exit 1
           fi
+
+      # The step above passes on every push, so nothing in it says a failure is possible. This
+      # one proves it: a probe config built under build/ is given another sound's reference and
+      # must exit 1 as a comparison failure, and two references that are the same bytes must
+      # fail. A copied config whose reference was never re-recorded is the case that would
+      # otherwise pass, because each config is compared with its own file.
+      - name: Check the acceptance gate can fail
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash adapter/Tests/acceptance/gate-selftest.sh \
+            build/pluginval-acceptance/pluginval.exe \
+            build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3 \
+            build/acceptance-selftest

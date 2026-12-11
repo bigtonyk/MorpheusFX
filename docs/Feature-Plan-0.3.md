@@ -59,7 +59,7 @@ from a MIDI message.
 | 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
-| 19 | pluginval acceptance tests (`2.3`-`2.6`) | Done: a host this project does not own renders every config in `adapter/Tests/acceptance/` bit for bit - four today: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz. | S |
+| 19 | pluginval acceptance tests (`2.3`-`2.7`) | Done: a host this project does not own renders every config in `adapter/Tests/acceptance/` bit for bit - four today: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz - and a self-test proves the gate can fail. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
@@ -282,6 +282,20 @@ one, pluginval reads `max abs diff 0.197264 > tolerance 1e-06 (first at channel 
 sample rate (48000) doesn't match the render (96000)` and exits 1. What the three-rate sweep
 of 2.1 measures is the level of a steady tone; what these configs pin is the samples, so a
 rate-dependent read or a module that ignores the rate fails here.
+
+2.7 makes the gate prove it can fail. A gate that only passes says nothing about a wrong
+reference: a config copied with its reference and never re-recorded passes, because each
+config is compared with its own file. `adapter/Tests/acceptance/gate-selftest.sh` hashes the
+reference each manifest names and exits 1 if two are the same bytes, then builds a probe
+config from the render pin's state and input with the Modern patch's reference in place of its
+own, and asserts exit 1 with `"outcome": "failed"` - so a missing file or a bad rate cannot
+stand in for a comparison failure. `checks.yml` runs it after the gate.
+
+With a copied config and its copied reference in the directory, the gate read `configs run: 5`
+and all five passed; the self-test read `two references are the same file:` and exit 1. With
+the probe given the right reference instead of a wrong one, it read `a wrong reference exited
+0, not 1` and exit 1, so the assertion is not a line that always passes. The committed tree
+reads `references: 4 files, all different` and `the acceptance gate can fail`, exit 0.
 
 ## Phase 3 progress
 
