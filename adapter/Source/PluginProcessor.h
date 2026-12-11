@@ -1077,6 +1077,12 @@ private:
     /// write is the level the next block leaves at.
     std::atomic<float>* m_outputTrim{};
 
+    /// The LFO's division (4.3), read every block: the engine resolves it against the tempo
+    /// in force, and a host's write is the rate the next block modulates at. The morph does
+    /// not write it (its policy is None), so this is the only path from the parameter to the
+    /// engine.
+    std::atomic<float>* m_lfoDivision{};
+
     /// The gesture switches (4.4), read every block for the same reason: a host's write is
     /// the capture or the replay the next block runs.
     std::atomic<float>* m_gestureRecord{};

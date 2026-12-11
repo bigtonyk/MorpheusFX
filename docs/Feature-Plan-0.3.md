@@ -311,9 +311,9 @@ render.
 
 2.9 pins a tempo-synced patch in a host. The config applies
 `morphfx-render-tempo-state.bin` - the render pin's settings, with the sequencer stepping
-Position through eight steps of an 1/8 note - and hands pluginval a fixed playhead at 120 bpm
-in 4/4. The reference reads peak 0.219230 (-13.2 dBFS) and rms 0.023068 (-32.7 dBFS), and its
-config hash is `c83320dd10da97d6`.
+Position through eight steps of an 1/8 note and the LFO's division at 1/4 - and hands
+pluginval a fixed playhead at 120 bpm in 4/4. The reference reads peak 0.206869 (-13.7 dBFS)
+and rms 0.022578 (-32.9 dBFS), and its config hash is `c83320dd10da97d6`.
 
 The sequencer is in the sound: with `Sequencer On` set to 0 for the same state and playhead,
 pluginval reads `max abs diff 0.288476 > tolerance 1e-06 (first at channel 0, sample 5124)`
@@ -321,15 +321,18 @@ and exits 1. The tempo is in the sound: at 100 bpm it reads `max abs diff 0.2928
 12288`, and the same with no playhead, so the render follows the transport and not the 65 bpm
 fallback.
 
-The LFO division is not pinned, because it does not reach the engine. With `LFO Division`
-set to Rate or to 2 bars for the same state and playhead, the render is bit-identical; the
-parameter is in the host's list and names its choice, but the sound never reads it. The same
-holds on the render pin's own patch, where the LFO depth does move the samples - setting it
-to 0 moves that render by 0.144092 - so the modulation path itself works and only the
-choice does not. This is an adapter defect, recorded as item 13 of
-`docs/Plug-in-Followups.md`. Adding `LfoDivision` to the published block controls was tried
-during this slice and did not move the render, so the cause lies further along; the day it is
-fixed, the 2.9 reference changes and the gate reports it.
+The division is pinned too, after a defect found and fixed in this slice. A host's choice
+never changed the render: the value was lost in the morph, not in the adapter's publish
+list. `MorphController::publish()` writes every id whose interpolation policy is not `None`,
+taking each value from the two ends' configurations, and `LfoDivision` carried `Stepped`, so
+every block wrote the pair's default 0 - Rate - over the host's choice. Its policy is `None`
+now, like the other controller-owned ids, and `publishAutomatedParameters()` publishes it
+instead. `StressTest` pins one fewer driven parameter (32) and `RandomTest` names the
+division among the ids the controller owns.
+
+With that, 1/4 against Rate reads `max abs diff 0.300096 ... sample 5892`, and 1/4 against 2
+bars reads `max abs diff 0.260189 ... sample 5865`, both exit 1. The defect itself is item 13
+of `docs/Plug-in-Followups.md`.
 
 ## Phase 3 progress
 

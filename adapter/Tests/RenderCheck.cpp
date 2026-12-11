@@ -140,10 +140,9 @@ struct PairSetting
 /// delay times and a mistimed step changes the samples rather than only the phase.
 /// `SequencerLengthBeats` 0.5 is 1/8, so the eight steps repeat every four beats.
 ///
-/// `LfoDivision` 3 is 1/4, one cycle a quarter note, and the patch names it because a
-/// tempo-synced patch should. It does not reach the engine today: changing it to Rate or to 2
-/// bars leaves the render bit-identical, which docs/Feature-Plan-0.3.md record as an open
-/// defect in the adapter. The day it is connected, this reference moves and the gate says so.
+/// `LfoDivision` 3 is 1/4, one cycle a quarter note. The division is the session's, so the
+/// processor publishes it every block and the morph never writes it; setting it to Rate or to
+/// 2 bars moves this render, which is what pins it.
 constexpr std::array kTempoSettings{
     Setting{MorphFX::ParameterId::LfoDepthMs, 12.0f, 9.0f},
     Setting{MorphFX::ParameterId::Envelope, 0.0f, 0.0f},

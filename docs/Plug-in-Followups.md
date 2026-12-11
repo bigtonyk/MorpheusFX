@@ -25,7 +25,7 @@ the ranking points only at what is still open.
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
 | 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval validate and acceptance |
 | 12 | Cover 44.1 and 96 kHz | high | medium | done |
-| 13 | The LFO division never reaches the engine | high | small | open |
+| 13 | The LFO division never reaches the engine | high | small | done |
 
 ## 1. Fill the sixteen pair programs
 
@@ -325,15 +325,22 @@ should be quieter per sample than a 48 kHz one; that is the next thing to measur
 
 4.3's division is a host parameter, it names its choice (`Rate`, `1/4`, `2 bars`) and it reads
 back, and the core resolves it against the tempo: `ProgramCheck` measures 2 Hz for 1/4 at 120
-bpm on a bare engine. In the plugin the value never reaches the engine. The acceptance config
+bpm on a bare engine. In the plugin the value never reached the engine. The acceptance config
 of 2.9 measured it on 2026-12-11: with `LFO Division` set to Rate or to 2 bars, the tempo
-patch's render and the render pin's own patch are both bit-identical to their references,
-while setting the LFO depth to 0 moves the pin's render by 0.144092. So the modulation path
-works and the choice alone is lost.
+patch's render and the render pin's own patch were both bit-identical to their references,
+while setting the LFO depth to 0 moved the pin's render by 0.144092. So the modulation path
+worked and the choice alone was lost.
 
-`publishAutomatedParameters()` carries the morph, the sequencer, the freeze and mute
-switches, the duck, the output trim and the gestures into the engine every block, and it
-does not carry the division. Adding it there was tried during the 2.9 slice and did not move
-the render either, so something else between the parameter and the engine drops the value as
-well; the trace starts at `syncProgramsFromParameters()` and at the engine the crossfade
-publishes. The fix changes the 2.9 reference, so both land in one commit.
+The value was lost in the morph, not in the adapter's publish list.
+`MorphController::publish()` writes every id whose interpolation policy is not `None`,
+taking each value from the two ends' configurations. `LfoDivision` carried `Stepped`, so
+every block wrote the pair's default 0 - Rate - over the host's choice, after
+`publishAutomatedParameters()` had run. Its policy is `None` now, like the other
+controller-owned ids, and the processor publishes it every block instead. A stderr trace of
+the engine, run after the fix, reads `division=3 bpm=120 rate=2` for the 2.9 patch: 1/4 at
+120 bpm is 2 Hz.
+
+The fix landed on 2026-12-11 with the re-recorded 2.9 reference: 1/4 against Rate reads
+`max abs diff 0.300096 ... sample 5892`, and 1/4 against 2 bars reads `max abs diff 0.260189
+... sample 5865`. `StressTest` pins 32 driven parameters now, and `RandomTest` names the
+division among the ids the controller owns.

@@ -870,6 +870,10 @@ PluginProcessor::PluginProcessor()
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::OutputTrim));
     jassert(m_outputTrim != nullptr);
 
+    m_lfoDivision =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::LfoDivision));
+    jassert(m_lfoDivision != nullptr);
+
     m_gestureRecord =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::GestureRecord));
     m_gesturePlay =
@@ -2953,6 +2957,11 @@ void PluginProcessor::publishAutomatedParameters()
     // control block, so a host's write is the depth the next frame ducks by.
     engine.setParameter(MorphFX::ParameterId::Ducking,
                         m_ducking->load(std::memory_order_relaxed));
+    // The LFO's division (4.3) is resolved against the tempo in force by the engine, so a
+    // host's write has to be in the block that modulates at it. The morph does not publish
+    // it - its interpolation policy is None - which is what makes this the only path.
+    engine.setParameter(MorphFX::ParameterId::LfoDivision,
+                        m_lfoDivision->load(std::memory_order_relaxed));
     // The pair's output trim (6.2) travels with the block too: it is the last multiply before
     // the output leaves, so a host's write has to be in the block that plays it. The table
     // marks it None for interpolation, so the morph does not publish an end's copy over it.

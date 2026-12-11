@@ -194,12 +194,13 @@ constexpr std::array<ParameterInfo,
     {ParameterId::MuteB, "muteB", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     // Phase 4.3: the LFO's rate as a division. The value is a choice - 0 is Rate, the Hz
-    // control, and the rest are kLfoDivisions' entries - so the range is the table's and a
-    // morph takes the nearer end rather than averaging two rates that do not exist. Stepped
-    // and controller-owned like the routing mode: the division is the session's, not an
-    // end's, so a preset does not carry it and a morph must not write it.
+    // control, and the rest are kLfoDivisions' entries - so the range is the table's. It is
+    // controller-owned like the tap tempo: the division is the session's, not an end's, so a
+    // preset does not carry it and a morph must not write it. Its policy is None for that
+    // reason. Stepped used to let the controller publish each end's default - Rate - over a
+    // host's value on every block, so the choice never reached the sound.
     {ParameterId::LfoDivision, "lfoDivision", "", 0.0f,
-     static_cast<float>(kLfoDivisionCount - 1), 0.0f, 20.0f, InterpolationPolicy::Stepped,
+     static_cast<float>(kLfoDivisionCount - 1), 0.0f, 20.0f, InterpolationPolicy::None,
      NormalisationCurve::Linear},
     // Plan 4.4: the gesture recorder and its transport. A switch each, off by default, and
     // controller-owned like the pattern: the buffer is a performance action, not an end's
