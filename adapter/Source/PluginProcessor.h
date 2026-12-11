@@ -791,18 +791,35 @@ public:
 
     /// @brief Put the pair on the undo stack (5.4): the editor calls it when a rotary's drag
     ///        starts, which is the burst of moves a hand makes, and the processor calls it
-    ///        before each edit it performs. Message thread only, like the edits themselves.
-    void beginUndoEdit();
+    ///        before each edit it performs. The step carries the name of the control or the
+    ///        press that made it, because the history is a list a player reads (5.4). Message
+    ///        thread only, like the edits themselves.
+    void beginUndoEdit(const juce::String& step);
 
     /// @return whether an edit is waiting to be undone.
     bool canUndo() const;
 
     /// @brief Put the pair back as it was before the last edit and drop that edit from the
     ///        stack. Nothing is pushed, so an undo is not itself an edit and the next press
-    ///        steps further back. A pair put back is a copy rather than a bank selection, so
+    ///        steps further back; restoreUndoStep() reaches any step the history names. A pair
+    ///        put back is a copy rather than a bank selection, so
     ///        both ends lose the register pairing they named, as a copy leaves them.
     /// @return false when nothing is waiting; the pair is unchanged then.
     bool undo();
+
+    /// @brief How many steps the history holds (5.4): the edits a player can still step back
+    ///        through, oldest first.
+    int undoStepCount() const;
+
+    /// @return the name of step `index`, counting from the oldest, or an empty string when
+    ///         the history has no such step
+    juce::String undoStepName(int index) const;
+
+    /// @brief Put the pair back as it was before step `index` and drop that step and every
+    ///        step after it: those edits were made to a pair this one replaces, so the list
+    ///        keeps only the steps the pair can still be at.
+    /// @return false when the history has no such step; the pair is unchanged then
+    bool restoreUndoStep(int index);
 
     /// @brief A/B compare (5.4): swap the live pair with the one the compare slot holds, so an
     ///        edit can be heard against the pair it replaced. The first press stores the live
@@ -939,6 +956,10 @@ private:
         float curve{0.0f};
         float curveFamily{0.0f};
         bool fromFiles{};
+        /// The edit's name (5.4), so the window's list can say what a press would put back.
+        /// Carried by the snapshot rather than kept beside it, so a step cannot arrive with
+        /// another step's name.
+        juce::String step;
     };
 
     /// @return the live pair's snapshot, read from the parameters and the two configurations.
@@ -948,8 +969,9 @@ private:
     ///        the routing and the module set travel with the values.
     void applyPair(const PairSnapshot& snapshot);
 
-    /// @brief Put the live pair on the undo stack, dropping the oldest entry past kUndoDepth.
-    void pushUndo();
+    /// @brief Put the live pair on the undo stack under `step`, dropping the oldest entry past
+    ///        kUndoDepth.
+    void pushUndo(const juce::String& step);
 
     /// 0 for 'a', 1 for 'b', -1 for anything else.
     static int sideIndex(char side);

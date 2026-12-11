@@ -559,7 +559,10 @@ and their module sets, and Position, Curve and Curve Type with them. One turn of
 drag on a routing cell, one choice in a list and one switch in the module chooser are each one
 edit, and a copy, a swap, a capture, an import, a scramble and an A/B swap are each one edit,
 so a press after any of them puts the pair back; a second press steps further back, sixteen
-edits deep. A value a host
+edits deep. A right press on **Undo** lists the steps it can reach, newest first, each named
+by the control or the press that made it: press a line to put that pair back. The line and
+the ones after it go from the list, because those edits were made to a pair the restored one
+replaces. A value a host
 wrote through automation is not an edit the plugin saw the start of, so Undo does not put that
 back - move the control in the window, or reload the project. Loading a project clears the
 history.

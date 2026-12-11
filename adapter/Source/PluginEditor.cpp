@@ -565,7 +565,8 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // not a side: it is lit while a pair is stored, so a project load that clears the slot
     // cannot leave a comparison showing that is no longer there.
     m_undo.setComponentID("undoEdit");
-    m_undo.setTooltip("Put the pair back as it was before the last edit");
+    m_undo.setTooltip("Put the pair back as it was before the last edit. A right press lists "
+                      "the steps Undo can reach, so any of them comes back");
     m_undo.onClick = [this] { undoEdit(); };
     addAndMakeVisible(m_undo);
     m_compareSlot.setComponentID("comparePair");
@@ -1020,6 +1021,56 @@ void PluginEditor::undoEdit()
     refreshEditButtons();
 }
 
+juce::StringArray PluginEditor::undoHistory() const
+{
+    // Newest first: the list starts with the edit one press takes back, and a line is named by
+    // the control or the press that made it. A step with no name still needs a word.
+    juce::StringArray names;
+    for (int step = m_processor.undoStepCount() - 1; step >= 0; --step)
+    {
+        const juce::String name = m_processor.undoStepName(step);
+        names.add(name.isEmpty() ? juce::String("Edit") : name);
+    }
+    return names;
+}
+
+bool PluginEditor::restoreUndoStep(int index)
+{
+    // The list counts from the newest and the processor from the oldest: one conversion, here,
+    // so a line's number cannot mean two steps.
+    if (!m_processor.restoreUndoStep(m_processor.undoStepCount() - 1 - index))
+    {
+        return false;
+    }
+    refreshProgramSurfaces();
+    refreshEditButtons();
+    return true;
+}
+
+void PluginEditor::showUndoHistory()
+{
+    const juce::StringArray names = undoHistory();
+    if (names.isEmpty())
+    {
+        return;
+    }
+
+    juce::PopupMenu menu;
+    for (int i = 0; i < names.size(); ++i)
+    {
+        menu.addItem(i + 1, names[i]);
+    }
+    // The item's number is its line, so the callback needs no list of its own: a step added or
+    // gone between the press and the choice cannot make the number mean another edit.
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&m_undo),
+                       [this](int chosen) {
+                           if (chosen > 0)
+                           {
+                               restoreUndoStep(chosen - 1);
+                           }
+                       });
+}
+
 void PluginEditor::compareWithSlot()
 {
     m_processor.comparePair();
@@ -1277,6 +1328,14 @@ void PluginEditor::doubleClickFromPress(juce::Component* pressed)
 
 void PluginEditor::popupFromPress(juce::Component* pressed)
 {
+    // A right press on Undo opens the history (5.4): every step by name, newest first, so the
+    // press picks the one to put back rather than only the last.
+    if (pressed == &m_undo)
+    {
+        showUndoHistory();
+        return;
+    }
+
     if (pressed == &m_presetName)
     {
         toggleBrowsedFavourite();
@@ -1563,7 +1622,9 @@ void PluginEditor::prepareControl(Control& control, const juce::String& paramete
 
     // A drag is one edit (5.4): the pair before it is what Undo puts back. A host's automation
     // opens no gesture here, and the processor's own edits push their own snapshot.
-    control.slider.onDragStart = [this] { m_processor.beginUndoEdit(); };
+    control.slider.onDragStart = [this, parameterId] {
+        m_processor.beginUndoEdit(controlNameFor(parameterId));
+    };
 
     control.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         m_processor.getValueTreeState(), parameterId, control.slider);
@@ -1701,8 +1762,8 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
                 nameList(box);
             });
         choice.attachment->sendInitialUpdate();
-        choice.box.onChange = [this, &box = choice.box, parameter] {
-            m_processor.beginUndoEdit();
+        choice.box.onChange = [this, &box = choice.box, parameter, step = text] {
+            m_processor.beginUndoEdit(step);
             parameter->setValueNotifyingHost(
                 parameter->convertTo0to1(static_cast<float>(box.getSelectedItemIndex())));
             nameList(box);
@@ -2510,7 +2571,12 @@ void PluginEditor::buildMatrixPage()
                 };
                 // A drag is one edit (5.4), as on a rotary: the routing as it stood is what
                 // Undo puts back.
-                cell.onDragStart = [this] { m_processor.beginUndoEdit(); };
+                cell.onDragStart = [this, letter] {
+                    m_processor.beginUndoEdit(
+                        "Routing " +
+                        juce::String::charToString(static_cast<juce::juce_wchar>(letter))
+                            .toUpperCase());
+                };
                 m_matrixPage.addAndMakeVisible(cell);
             }
         }
@@ -3072,7 +3138,7 @@ void PluginEditor::applyModuleChange(std::size_t side, MorphFX::ModuleType modul
         // a snapshot for a press of it: the toggle is an edit like a copy, and the pair
         // before it is what Undo puts back. Pushed ahead of the write, so the snapshot holds
         // the set the press replaced rather than the one it made.
-        m_processor.beginUndoEdit();
+        m_processor.beginUndoEdit(side == 0 ? "Module set A" : "Module set B");
         m_processor.setModuleSet(side == 0 ? 'a' : 'b', candidate);
         m_moduleRefusals[side].clear();
     }

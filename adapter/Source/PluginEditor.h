@@ -119,6 +119,18 @@ public:
     /// @return the rectangle the tail is drawn in, in the editor's coordinates
     juce::Rectangle<int> tailBar() const;
 
+    /// @brief The undo history (5.4) as the list on **Undo** shows it: newest first, each line
+    ///        named by the control or the press that made the edit. A right press on **Undo**
+    ///        opens the list, and a press on a line puts that step back. Public for the
+    ///        register's reason: a console check reads the lines the window would show without
+    ///        opening a menu, which needs a window this process does not have.
+    juce::StringArray undoHistory() const;
+
+    /// @brief Put the pair back as it was before the step at `index` of undoHistory(), 0 the
+    ///        newest, as a press on that line does. The step and every newer one go.
+    /// @return false when the list has no such line; the pair is unchanged then
+    bool restoreUndoStep(int index);
+
     /// @brief The part of the title row no control occupies, in the editor's coordinates.
     ///
     /// A standalone window has no title bar to hold its own controls (6.2), and the window is
@@ -258,6 +270,11 @@ private:
 
     /// @brief Swap the live pair with the compare slot, then redraw those surfaces.
     void compareWithSlot();
+
+    /// @brief Open the history (5.4) over the Undo button: one line per step, newest first, so
+    ///        the press picks the step to put back rather than only the last one. A list rather
+    ///        than a page, because it is a press and not a place to work.
+    void showUndoHistory();
 
     /// @brief A press on a stored pair's button (3.4): recall when the slot holds a pair, store
     ///        when it is empty, because the first press has nothing to put back.

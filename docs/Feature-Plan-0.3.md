@@ -56,7 +56,7 @@ from a MIDI message.
 | 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
 | 15 | An editor that scales (`5.2`) | A 4K screen at 200% draws the same 620x768 and the same small numbers. | M |
 | 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
-| 17 | Undo a list, not a value (`5.4`) | Sixteen steps exist and a player cannot see them. | S |
+| 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | The morph is the instrument, and no modulation source can move it. | M |
 | 19 | pluginval acceptance tests (`2.3`) | A committed state and input, rendered by a host this project does not own. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
@@ -138,7 +138,7 @@ project opened at another rate scales the span, so the sweep keeps the time it t
 | 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 434 words on the four surfaces, a pinned count, meet 4.5:1 | M |
 | 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
 | 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback - 120 ms at 0.5 draws 1.20 s and 0.9 draws 7.87 s, the bar 15 and 96 px | S |
-| 5.4 | An undo list | ProgramCheck: the history names each step and restores any of them | S |
+| 5.4 | An undo list | ProgramCheck: the history names each step - three edits read back by name - and a press restores the middle one, the two after it gone; the window's list names the dial the edit was made on | S |
 
 5.1 is the old plan's 6.3 and the follow-ups' item 9. The audit comes first because a custom
 look and feel decides how much this costs.
@@ -497,6 +497,21 @@ than six times as long as 0.5; the bar spans the channels' width, so the differe
 length and not a number in a line. Returning a line's delay without its feedback fails that
 one check, `the drawn tail follows the delay and the feedback`, and `progbox` with it, and
 nothing else in the run changes.
+
+5.4 is done, as a list. The sixteen steps were already there; the window had no names for
+them. Each push now carries the name of the control or the press that made it - `Delay A` for
+a rotary, `Routing A` for a cell, `Module set B` for a toggle, `Copy A to B`, `Swap ends`,
+`Capture blend`, `Load preset` for a document, `Scramble`, `Snapshot C` - and the history
+reads oldest first: `ProgramCheck` prints `undo: 3 steps - Delay A, Delay B, Curve`.
+
+A press on any line puts that step back, not only the newest, and the step and the ones after
+it go: those edits were made to a pair the restored one replaces. The check restores the
+middle step of three and finds the 200 ms delay the pair held before it and none of the 600 ms
+the step after it wrote, with one line left in the list. A right press on **Undo** opens the
+same list over the button, newest first, and a press on a line is the restore; the check reads
+the lines the menu would show - `undo list: Morph Position` - and takes the first one, which
+puts the dial back and leaves the list empty. A restore that took the newest step whatever
+line was pressed failed exactly the three restore lines and nothing else.
 
 ## Phase 6 progress
 

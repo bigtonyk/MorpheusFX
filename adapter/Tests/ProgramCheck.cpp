@@ -4226,9 +4226,9 @@ int main()
         setSide(edited, MorphFX::ParameterId::DelayTimeBMs, 'b', 400.0f);
         check(!edited.canUndo(), "a pair that was never edited has nothing to undo");
 
-        edited.beginUndoEdit();
+        edited.beginUndoEdit("Delay A");
         setSide(edited, MorphFX::ParameterId::DelayTimeAMs, 'a', 300.0f);
-        edited.beginUndoEdit();
+        edited.beginUndoEdit("Delay A");
         setSide(edited, MorphFX::ParameterId::DelayTimeAMs, 'a', 450.0f);
         setGlobal(edited, MorphFX::ParameterId::MorphPosition, 0.8f);
 
@@ -4384,6 +4384,76 @@ int main()
             check(fixed.getMorphController().getTopologyA() == before &&
                       tapToggle->getToggleState(),
                   "Undo puts back the module set a toggle replaced, and the light with it");
+        }
+    }
+
+    // The history is a list and not a stack of values (5.4): every edit carries the name of the
+    // control or the press that made it, and a press on any line puts that step back. The
+    // restored step and the ones after it go, because those edits were made to a pair the
+    // restored one replaces.
+    {
+        PluginProcessor named;
+        setSide(named, MorphFX::ParameterId::DelayTimeAMs, 'a', 100.0f);
+        named.beginUndoEdit("Delay A");
+        setSide(named, MorphFX::ParameterId::DelayTimeAMs, 'a', 200.0f);
+        named.beginUndoEdit("Delay B");
+        setSide(named, MorphFX::ParameterId::DelayTimeBMs, 'b', 600.0f);
+        named.beginUndoEdit("Curve");
+        setGlobal(named, MorphFX::ParameterId::MorphCurve, 0.7f);
+
+        juce::String list;
+        for (int step = 0; step < named.undoStepCount(); ++step)
+        {
+            list << (step == 0 ? "" : ", ") << named.undoStepName(step);
+        }
+        std::printf("undo: %d steps - %s\n", named.undoStepCount(), list.toRawUTF8());
+        check(named.undoStepCount() == 3 && named.undoStepName(0) == "Delay A" &&
+                  named.undoStepName(1) == "Delay B" && named.undoStepName(2) == "Curve",
+              "the history names each step, oldest first");
+        check(named.undoStepName(3).isEmpty() && named.undoStepName(-1).isEmpty(),
+              "a step that is not in the history has no name");
+
+        // The middle step, not the newest: the pair goes back to what it held before that edit,
+        // and the two steps after it go with it.
+        check(named.restoreUndoStep(1) &&
+                  sameValue(parameterValue(named, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            200.0f) &&
+                  !sameValue(parameterValue(named, MorphFX::ParameterId::DelayTimeBMs, 'b'),
+                             600.0f),
+              "restoring a step puts back the pair it held, not only the newest");
+        check(named.undoStepCount() == 1 && named.undoStepName(0) == "Delay A",
+              "and the steps after it go, so the list names the ones still reachable");
+        check(named.undo() &&
+                  sameValue(parameterValue(named, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            100.0f),
+              "the step before it still steps back from there");
+    }
+
+    // The window's list (5.4) is the same names, newest first: a right press on Undo and a
+    // press on a line are one conversion away from the processor's step. A menu needs a
+    // window, so the check reads the list the press would show and takes its first line,
+    // which is the press.
+    {
+        PluginProcessor windowed;
+        auto window = std::make_unique<PluginEditor>(windowed);
+        auto* const position = dynamic_cast<juce::Slider*>(window->findChildWithID(
+            PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)));
+        check(position != nullptr && position->onDragStart != nullptr,
+              "the window's Position dial opens an edit");
+        if (position != nullptr)
+        {
+            const float before = globalValue(windowed, MorphFX::ParameterId::MorphPosition);
+            position->onDragStart();
+            position->setValue(0.6, juce::sendNotificationSync);
+            const juce::StringArray names = window->undoHistory();
+            std::printf("undo list: %s\n", names.joinIntoString(", ").toRawUTF8());
+            check(names.size() == 1 && names[0] == "Morph Position",
+                  "the window's list names the dial the edit was made on");
+            check(window->restoreUndoStep(0) &&
+                      sameValue(globalValue(windowed, MorphFX::ParameterId::MorphPosition),
+                                before) &&
+                      window->undoHistory().isEmpty(),
+                  "a press on the list's line puts the pair back and the line goes");
         }
     }
 

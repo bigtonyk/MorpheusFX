@@ -2371,15 +2371,16 @@ bool PluginProcessor::copyEnd(char from, char to)
         return false;
     }
 
-    // The copy is an edit: the pair before it is what undo puts back.
-    pushUndo();
+    // The copy is an edit: the pair before it is what undo puts back, named so the window's
+    // list says which way it went.
+    pushUndo(from == 'a' ? "Copy A to B" : "Copy B to A");
     applyEnd(to, snapshotEnd(from));
     return true;
 }
 
 void PluginProcessor::swapEnds()
 {
-    pushUndo();
+    pushUndo("Swap ends");
 
     // Both ends are read before either is written: a copy in each direction through one
     // snapshot, so the second write cannot read what the first already replaced.
@@ -2456,7 +2457,7 @@ bool PluginProcessor::captureBlend(juce::String& refusal)
     // to both ends leaves that crossfade exactly as it was, which is what makes the pair go on
     // playing the blend instead of a copy of one of its sides.
     // The pair before the capture is what undo puts back.
-    pushUndo();
+    pushUndo("Capture blend");
     applyEnd('a', captured);
     applyEnd('b', captured);
     return true;
@@ -2594,18 +2595,49 @@ void PluginProcessor::applyPair(const PairSnapshot& snapshot)
     // part of this history (3.1).
 }
 
-void PluginProcessor::pushUndo()
+void PluginProcessor::pushUndo(const juce::String& step)
 {
-    m_undoStack.push_back(snapshotPair());
+    PairSnapshot snapshot = snapshotPair();
+    snapshot.step = step;
+    m_undoStack.push_back(std::move(snapshot));
     if (m_undoStack.size() > kUndoDepth)
     {
         m_undoStack.erase(m_undoStack.begin());
     }
 }
 
-void PluginProcessor::beginUndoEdit()
+void PluginProcessor::beginUndoEdit(const juce::String& step)
 {
-    pushUndo();
+    pushUndo(step);
+}
+
+int PluginProcessor::undoStepCount() const
+{
+    return static_cast<int>(m_undoStack.size());
+}
+
+juce::String PluginProcessor::undoStepName(int index) const
+{
+    if (index < 0 || index >= undoStepCount())
+    {
+        return {};
+    }
+    return m_undoStack[static_cast<std::size_t>(index)].step;
+}
+
+bool PluginProcessor::restoreUndoStep(int index)
+{
+    if (index < 0 || index >= undoStepCount())
+    {
+        return false;
+    }
+
+    // The step and every step after it go: those edits were made to a pair this one replaces,
+    // so a list that kept them would name steps the pair can no longer be at.
+    const PairSnapshot snapshot = m_undoStack[static_cast<std::size_t>(index)];
+    m_undoStack.erase(m_undoStack.begin() + index, m_undoStack.end());
+    applyPair(snapshot);
+    return true;
 }
 
 bool PluginProcessor::canUndo() const
@@ -2615,15 +2647,8 @@ bool PluginProcessor::canUndo() const
 
 bool PluginProcessor::undo()
 {
-    if (m_undoStack.empty())
-    {
-        return false;
-    }
-
-    const PairSnapshot snapshot = m_undoStack.back();
-    m_undoStack.pop_back();
-    applyPair(snapshot);
-    return true;
+    // The newest step is the last line of the list, so one press on Undo is a restore of it.
+    return restoreUndoStep(undoStepCount() - 1);
 }
 
 void PluginProcessor::comparePair()
@@ -2639,7 +2664,7 @@ void PluginProcessor::comparePair()
     // A swap is an edit, so the pair it replaces can be put back with Undo as well, and the
     // axis changes place with the pair: Position and Curve are what name the sound the slot
     // stored, so leaving them behind would play the stored values somewhere else on the axis.
-    pushUndo();
+    pushUndo("A/B swap");
     const PairSnapshot live = snapshotPair();
     const PairSnapshot stored = *m_comparePair;
     m_comparePair = live;
@@ -2676,7 +2701,8 @@ bool PluginProcessor::recallSnapshot(int slot)
 
     // The pair a recall replaces goes on the undo stack, so four ideas can be heard in turn
     // and the one that was playing can always be put back.
-    pushUndo();
+    pushUndo("Snapshot " +
+             juce::String::charToString(static_cast<juce::juce_wchar>('A' + slot)));
     applyPair(*m_snapshots[static_cast<std::size_t>(slot)]);
     return true;
 }
@@ -2791,7 +2817,7 @@ void PluginProcessor::scramble(std::uint32_t seed)
     jassert(MorphFX::validateTopology(patch.topology) == MorphFX::GraphError::None);
 
     // A scramble is an edit: the pair before the draw is what undo puts back.
-    pushUndo();
+    pushUndo("Scramble");
 
     // Only the ids a patch owns are written: the Classic and Modern lists are the per-end
     // values, and each is written through the same parameter a hand or a host turns, so the
@@ -3429,8 +3455,13 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
                                                                      : juce::String());
 
     // An import is an edit: the pair before it is what undo puts back. Pushed after the
-    // refusal above, because a refused document changes nothing.
-    pushUndo();
+    // refusal above, because a refused document changes nothing. The step names the document
+    // the way the press that brought it did: a whole pair is a load, one end is an import.
+    const juce::String importedEnd =
+        preset->scope == MorphFX::PresetSchema::Scope::a ? "A" : "B";
+    pushUndo(preset->scope == MorphFX::PresetSchema::Scope::pair
+                 ? juce::String("Load preset")
+                 : "Import end " + importedEnd);
 
     // A document is an explicit write, so it lands at once even while a program change's glide
     // is still travelling; a refused document changes nothing, glide included.
@@ -3603,7 +3634,7 @@ bool PluginProcessor::applyPresetPair(const juce::String& aJson, const juce::Str
 
     // An explicit write, like an import: it lands at once even while a program change's glide
     // is still travelling, and the pair before it is what undo puts back.
-    pushUndo();
+    pushUndo("Two files");
     applyEnd('a', soundOf(*first));
     applyEnd('b', soundOf(*second));
     // applyEnd clears the provenance a copy clears, and a two-file pair is not a copy: the
