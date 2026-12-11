@@ -2,7 +2,9 @@
 // the states and the outputs, and can measure another renderer's output against the first.
 // The second state (2.4) is the first patch with the Modern page in use - the reverb network
 // and a moving second LFO - written and rendered for the second acceptance config, so the two
-// sounds a host is asked to render come from one build and one input.
+// sounds a host is asked to render come from one build and one input. It is rendered again at
+// 44.1 kHz (2.5), with its own input and reference, because a render at another rate is a
+// different set of samples and cannot be checked against the 48 kHz reference.
 //
 // This is the host-free half of Phase 5 task 11: a reference render and a stated
 // tolerance, so an HaloLoop render of the same state and input can be measured against it
@@ -686,17 +688,73 @@ int main(int argc, char** argv)
                     modernDiffers ? "different" : "NOT DIFFERENT", modern.latency);
     }
 
+    // The same Modern patch at 44.1 kHz (2.5), the rate most projects run at. The engine sizes
+    // its delay lines, module memory and LFO periods from the rate a host prepares it with and
+    // rebuilds every coefficient, so this render is a different set of samples: it cannot be
+    // compared with the 48 kHz reference, and has its own input and its own reference instead.
+    constexpr double kModernRate = 44100.0;
+    constexpr int kModernRateBlocks = 259;  // 3.007 s in whole 512-frame blocks
+    const int modernRateFrames = kModernRateBlocks * kBlockSize;
+    bool modernRateOk = true;
+    const juce::AudioBuffer<float> modernRateInput = makeInput(kModernRate, modernRateFrames);
+    const juce::File modernRateInputFile =
+        directory.getChildFile("morphfx-render-input-44100.wav");
+    if (MorphFXChecks::writeWav(modernRateInputFile, modernRateInput, kModernRate, error))
+    {
+        std::printf("wrote: %s\n", modernRateInputFile.getFullPathName().toRawUTF8());
+    }
+    else
+    {
+        std::printf("modern 44100 input: %s\n", error.toRawUTF8());
+        modernRateOk = false;
+    }
+
+    Render modernAtRate;
+    if (modernRateOk &&
+        !renderOnce(formats, bundle, &modernState, modernRateInput, kModernRate,
+                    modernRateFrames, modernAtRate, error))
+    {
+        std::printf("modern 44100 render: %s\n", error.toRawUTF8());
+        modernRateOk = false;
+    }
+    if (modernRateOk)
+    {
+        const juce::File modernRateFile =
+            directory.getChildFile("morphfx-render-modern-44100.wav");
+        if (!MorphFXChecks::writeWav(modernRateFile, modernAtRate.output, kModernRate, error))
+        {
+            std::printf("modern 44100 output: %s\n", error.toRawUTF8());
+            modernRateOk = false;
+        }
+        else
+        {
+            std::printf("wrote: %s\n", modernRateFile.getFullPathName().toRawUTF8());
+        }
+
+        // The patch has to be the same sound at this rate: processed, finite, and with no
+        // latency. Its level is printed rather than compared with the 48 kHz figure, because a
+        // rate change moves it for reasons the reference is not there to catch.
+        const Levels levelsAtRate = levelsOf(modernAtRate.output);
+        const bool audibleAtRate = levelsAtRate.finite && levelsAtRate.peak > 0.0;
+        modernRateOk = modernRateOk && audibleAtRate && modernAtRate.latency == 0;
+        std::printf("modern 44100: %d frames, peak %.6f (%.1f dBFS), rms %.6f (%.1f dBFS),"
+                    " latency %d\n",
+                    modernRateFrames, levelsAtRate.peak, dbfs(levelsAtRate.peak),
+                    levelsAtRate.rms, dbfs(levelsAtRate.rms), modernAtRate.latency);
+    }
+
     const bool ok = stateArrived && deterministic && processes && referenceMatches &&
                     reference.latency == 0 && filesWritten && ratesMatch && modernOk &&
-                    within.value_or(true);
+                    modernRateOk && within.value_or(true);
     std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
-                " rates=%s modern=%s compare=%s\n",
+                " rates=%s modern=%s modern44100=%s compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
                 processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
                 reference.latency == 0 ? "ok" : "FAILED",
                 filesWritten ? "ok" : "FAILED",
                 ratesMatch ? "ok" : "FAILED",
                 modernOk ? "ok" : "FAILED",
+                modernRateOk ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
 }
