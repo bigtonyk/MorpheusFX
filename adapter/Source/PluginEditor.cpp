@@ -80,8 +80,16 @@ constexpr int kLearnStatusWidth = 210;
 /// How long a taken CC stays named (4.1), in milliseconds.
 constexpr double kLearnStatusHoldMs = 3000.0;
 constexpr int kKeyHintHeight = 10;
-constexpr int kMeterHeight = 16;
+constexpr int kMeterHeight = 22;
 constexpr int kMeterGap = 4;
+/// The tail's strip under the two channel bars (5.3): 6 px at the meter's 22, so the channels
+/// keep 5 px each and the title row keeps its 24.
+constexpr int kMeterTailHeight = 6;
+constexpr int kMeterTailGap = 2;
+/// The longest tail the bar draws: 10 s fills it, and a longer one stays full. A tail is a
+/// share of a bar, not a tape measure, and 60 s of echoes from a 2 s delay is not a reading
+/// a player compares. -60 dB is the fall the figure names.
+constexpr float kTailCeilingSeconds = 10.0f;
 constexpr int kMeterClipWidth = 24;
 constexpr int kMeterReadoutWidth = 40;
 /// How long the clip lamp holds after an over: long enough to read after looking away from
@@ -599,6 +607,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // this window existed is not its to show.
     addAndMakeVisible(m_meter);
     m_processor.takeOutputPeak();
+    refreshTail();
 
     // The morph lane (6.1): the axis the pair moves along, drawn where the controls that shape
     // the move are above it and the surfaces it changes are below.
@@ -1134,6 +1143,60 @@ void PluginEditor::refreshMorphLane()
                           read(MorphFX::ParameterId::MorphCurveType));
 }
 
+void PluginEditor::refreshTail()
+{
+    const auto read = [this](MorphFX::ParameterId id, char side) {
+        const auto* value = m_processor.getValueTreeState().getRawParameterValue(
+            PluginProcessor::programParameterId(id, side));
+        return value != nullptr ? value->load() : 0.0f;
+    };
+    // One delay line's tail: each repeat is the last one multiplied by the line's feedback, so
+    // the time to fall 60 dB is the delay times ln(0.001)/ln(|feedback|). A feedback of 0 (or
+    // one too small to measure) leaves the single echo the line plays, and a delay of 0 leaves
+    // nothing.
+    const auto lineTail = [&read](char side, MorphFX::ParameterId delay,
+                                  MorphFX::ParameterId feedback) {
+        const float delaySeconds = read(delay, side) * 0.001f;
+        const float amount = std::abs(read(feedback, side));
+        if (delaySeconds <= 0.0f)
+        {
+            return 0.0f;
+        }
+        if (amount < 0.001f)
+        {
+            return delaySeconds;
+        }
+        return delaySeconds * std::log(0.001f) / std::log(amount);
+    };
+    // Four lines, two an end: the pair is heard as the one that rings last, so the longer tail
+    // is the one the meter draws.
+    float longest = 0.0f;
+    for (const char side : {'a', 'b'})
+    {
+        longest = juce::jmax(longest,
+                             lineTail(side, MorphFX::ParameterId::DelayTimeAMs,
+                                      MorphFX::ParameterId::FeedbackA),
+                             lineTail(side, MorphFX::ParameterId::DelayTimeBMs,
+                                      MorphFX::ParameterId::FeedbackB));
+    }
+    m_meter.setTail(longest);
+}
+
+float PluginEditor::tailSeconds() const
+{
+    return m_meter.tailSeconds();
+}
+
+float PluginEditor::tailFraction() const
+{
+    return m_meter.tailFraction();
+}
+
+juce::Rectangle<int> PluginEditor::tailBar() const
+{
+    return m_meter.tailBar().translated(m_meter.getX(), m_meter.getY());
+}
+
 void PluginEditor::captureBlend()
 {
     juce::String refusal;
@@ -1431,6 +1494,9 @@ void PluginEditor::timerCallback()
     // the clip hold measures from now.
     const PluginProcessor::OutputPeak output = m_processor.takeOutputPeak();
     m_meter.update(output.left, output.right, juce::Time::getMillisecondCounterHiRes());
+    // The tail is the four delay lines' own reading, so a turn, an automation lane or a loaded
+    // program moves it the way it moves the sound.
+    refreshTail();
 
     // A cell can change without this editor touching it - an imported preset, a reloaded
     // project - so the page is read back while it is up.
@@ -1921,6 +1987,11 @@ void PluginEditor::PeakMeter::paint(juce::Graphics& g)
     auto readout = area.removeFromRight(kMeterReadoutWidth);
     area.removeFromRight(kMeterGap);
 
+    // The tail (5.3) takes the strip under the channels: the meter answers "how long" as well
+    // as "how loud", and the title row has no second place to put it.
+    const juce::Rectangle<int> tail = area.removeFromBottom(kMeterTailHeight);
+    area.removeFromBottom(kMeterTailGap);
+
     const int barHeight = juce::jmax(3, (area.getHeight() - 2) / 2);
     juce::Rectangle<int> bars[2]{area.removeFromTop(barHeight), {}};
     area.removeFromTop(2);
@@ -1948,6 +2019,21 @@ void PluginEditor::PeakMeter::paint(juce::Graphics& g)
         }
     }
 
+    // The tail: a bed the length of the bar, and a fill for the seconds it holds. Light grey
+    // rather than a level's green-to-red: it is a time, not a headroom, and a colour would
+    // read as a warning beside a live meter.
+    g.setColour(juce::Colour(0xff101014));
+    g.fillRect(tail);
+    g.setColour(juce::Colour(0xff2c2c36));
+    g.drawRect(tail, 1);
+    const int tailFilled =
+        juce::roundToInt(tailFraction() * static_cast<float>(tail.getWidth()));
+    if (tailFilled > 0)
+    {
+        g.setColour(juce::Colours::lightgrey);
+        g.fillRect(tail.withWidth(tailFilled).reduced(1));
+    }
+
     g.setColour(m_clipped ? juce::Colour(0xffe5484d) : juce::Colour(0xff272730));
     g.fillRoundedRectangle(lamp.toFloat(), 2.0f);
     g.setColour(m_clipped ? juce::Colours::white : juce::Colour(0xff6a6a74));
@@ -1961,6 +2047,42 @@ void PluginEditor::PeakMeter::paint(juce::Graphics& g)
     g.setColour(m_clipped ? juce::Colour(0xffe5484d) : juce::Colours::lightgrey);
     g.setFont(juce::FontOptions(10.0f));
     g.drawText(figure, readout, juce::Justification::centredRight);
+}
+
+juce::Rectangle<int> PluginEditor::PeakMeter::tailBar() const
+{
+    // The same strip paint() uses: the channels' width, at the meter's foot. The lamp and the
+    // readout own the right end, so the tail stops where the bars do.
+    auto area = getLocalBounds().reduced(1);
+    area.removeFromRight(kMeterClipWidth);
+    area.removeFromRight(kMeterGap);
+    area.removeFromRight(kMeterReadoutWidth);
+    area.removeFromRight(kMeterGap);
+    return area.removeFromBottom(kMeterTailHeight);
+}
+
+float PluginEditor::PeakMeter::tailFraction() const
+{
+    return juce::jlimit(0.0f, 1.0f, m_tailSeconds / kTailCeilingSeconds);
+}
+
+void PluginEditor::PeakMeter::setTail(float seconds)
+{
+    const float next = juce::jlimit(0.0f, 60.0f, seconds);
+    if (std::abs(next - m_tailSeconds) < 0.005f)
+    {
+        return;
+    }
+    m_tailSeconds = next;
+    // The figure in the tooltip is the one the bar only shows as a length: a full bar cannot
+    // say whether it holds ten seconds or forty, and the words are not drawn, so the window's
+    // count of drawn words does not move with the reading.
+    setTooltip(juce::String("Output peak in dBFS; the CLIP lamp holds for two seconds after an "
+                            "over. Click to clear it. Echo tail: ") +
+               (next > 0.0f ? juce::String(next, 2) + " s to fall 60 dB, from the longest "
+                                                    "delay line and its feedback"
+                            : juce::String("nothing ringing")));
+    repaint();
 }
 
 void PluginEditor::PeakMeter::mouseDown(const juce::MouseEvent&)

@@ -52,7 +52,7 @@ from a MIDI message.
 | 10 | Accessibility (`5.1`) | Done: Tab reaches every control in reading order, a ring marks it, a screen reader gets a name and a description for each control, and every drawn word meets a 4.5:1 contrast floor. | M |
 | 11 | A/B/C/D snapshots (`3.4`) | Done: four slots on the Sequencer page hold a whole pair each, a press puts one back, a right press stores over one, and a saved project brings all four back. | S |
 | 12 | Master output trim (`6.2`) | Done: one knob and one host parameter set the level the whole pair leaves at, and the ends keep their balance. | S |
-| 13 | Tail display (`5.3`) | The meter says how loud; nothing says how long. | S |
+| 13 | Tail display (`5.3`) | Done: the meter draws how long the echoes take to fall 60 dB, from the delay and the feedback of the longest line. | S |
 | 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
 | 15 | An editor that scales (`5.2`) | A 4K screen at 200% draws the same 620x768 and the same small numbers. | M |
 | 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
@@ -135,9 +135,9 @@ project opened at another rate scales the span, so the sweep keeps the time it t
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 432 words on the four surfaces, a pinned count, meet 4.5:1 | M |
+| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 434 words on the four surfaces, a pinned count, meet 4.5:1 | M |
 | 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
-| 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback | S |
+| 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback - 120 ms at 0.5 draws 1.20 s and 0.9 draws 7.87 s, the bar 15 and 96 px | S |
 | 5.4 | An undo list | ProgramCheck: the history names each step and restores any of them | S |
 
 5.1 is the old plan's 6.3 and the follow-ups' item 9. The audit comes first because a custom
@@ -478,9 +478,25 @@ window's own bed. They are one named shade now, `kSecondaryText`, and the lowest
 6.15:1. Putting the grey back fails that one line and nothing else.
 
 The count is pinned as well - 427 when the floor landed, 432 once the four snapshot buttons
-and their word were added - so the row's number cannot drift: a word that appears or
-disappears fails the line and has to be looked at, the same as one that falls below the
-floor.
+and their word were added, 434 with the output trim's - so the row's number cannot drift: a
+word that appears or disappears fails the line and has to be looked at, the same as one that
+falls below the floor.
+
+5.3 is done, on the meter. A tail is how long an echo line's repeats take to fall 60 dB: its
+delay times `ln(0.001)/ln|feedback|`. The pair is heard as the line that rings last, so the
+window draws the longest of the four, and a bar of 10 s fills the strip; a feedback of 0
+leaves the single echo the line plays and a delay of 0 leaves nothing. The strip is under the
+two channel bars - 6 px of the meter's 22, so the title row keeps its 24 px and the channels
+keep 5 each - and the reading in seconds is the tooltip's, not a drawn word, so the count of
+words above does not move with it.
+
+`ProgramCheck` writes both ends' two lines and reads what the window would draw: `tail: 120 ms
+at 0.50 draws 1.20 s (15 px), 240 ms draws 2.39 s (29 px), 0.90 draws 7.87 s (96 px), 0.00
+draws 0.12 s (1 px)`. Twice the delay draws twice the tail, and a feedback of 0.9 rings more
+than six times as long as 0.5; the bar spans the channels' width, so the difference is a
+length and not a number in a line. Returning a line's delay without its feedback fails that
+one check, `the drawn tail follows the delay and the feedback`, and `progbox` with it, and
+nothing else in the run changes.
 
 ## Phase 6 progress
 

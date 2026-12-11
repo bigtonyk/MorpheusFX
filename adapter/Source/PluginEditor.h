@@ -107,6 +107,18 @@ public:
     ///        to answer a chooser with.
     void loadPresetPairFiles(const juce::File& aFile, const juce::File& bFile);
 
+    /// @brief Draw the tail on the meter from the four delay lines and the longer one's
+    ///        feedback (5.3). The poll calls it, and a console check calls it after writing the
+    ///        parameters, so what the check reads is what the window would draw.
+    void refreshTail();
+
+    /// @return the tail the meter draws, in seconds, and the share of its bar that fills
+    float tailSeconds() const;
+    float tailFraction() const;
+
+    /// @return the rectangle the tail is drawn in, in the editor's coordinates
+    juce::Rectangle<int> tailBar() const;
+
     /// @brief The part of the title row no control occupies, in the editor's coordinates.
     ///
     /// A standalone window has no title bar to hold its own controls (6.2), and the window is
@@ -531,7 +543,8 @@ private:
     bool isOnPage(Page page, const juce::Component* control) const;
 
     /// @brief The output peak meter: a bar per channel, the loudest as a dBFS figure, and a
-    ///        clip lamp that holds after a sample reaches full scale.
+    ///        clip lamp that holds after a sample reaches full scale. The pair's echo tail is
+    ///        the strip under the two bars (5.3): the meter says how long as well as how loud.
     ///
     /// It answers the guide's first troubleshooting entry: an empty meter is the plugin
     /// passing nothing, a moving one puts the silence further down the chain. Fed from the
@@ -552,7 +565,23 @@ private:
         ///        measured on.
         void update(float left, float right, double nowMs);
 
+        /// @brief Draw the pair's echo tail (5.3): how long the echoes take to fall 60 dB,
+        ///        from the longest of the four delay lines and its feedback. Fed by the
+        ///        editor's poll, so the audio thread never touches the meter; 0 s draws
+        ///        nothing.
+        void setTail(float seconds);
+
+        /// @return the tail the bar holds, in seconds
+        float tailSeconds() const { return m_tailSeconds; }
+
+        /// @return the share of the tail's bar the seconds fill, 0 .. 1
+        float tailFraction() const;
+
+        /// @return the rectangle the tail is drawn in: the strip under the two channels
+        juce::Rectangle<int> tailBar() const;
+
     private:
+        float m_tailSeconds{};
         float m_level[2]{};
         /// The loudest of the two bars: the figure the readout names.
         float m_peak{};

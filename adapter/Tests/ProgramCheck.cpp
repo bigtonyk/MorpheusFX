@@ -5029,6 +5029,64 @@ int main()
               "one end's wet removed after the reopen does not play the same middle");
     }
 
+    // The tail the meter draws (5.3): its length is the time the echoes take to fall 60 dB, so
+    // it follows each line's delay and feedback and the longer line is the one it shows.
+    {
+        auto p = std::make_unique<PluginProcessor>();
+        p->prepareToPlay(44100.0, 256);
+        auto editor = std::make_unique<PluginEditor>(*p);
+
+        const auto drawn = [&](float delayMs, float feedback) {
+            for (const char side : {'a', 'b'})
+            {
+                setSide(*p, MorphFX::ParameterId::DelayTimeAMs, side, delayMs);
+                setSide(*p, MorphFX::ParameterId::DelayTimeBMs, side, delayMs);
+                setSide(*p, MorphFX::ParameterId::FeedbackA, side, feedback);
+                setSide(*p, MorphFX::ParameterId::FeedbackB, side, feedback);
+            }
+            editor->refreshTail();
+            return std::make_pair(
+                editor->tailSeconds(),
+                juce::roundToInt(editor->tailFraction() *
+                                 static_cast<float>(editor->tailBar().getWidth())));
+        };
+
+        {
+            auto* const meter = editor->findChildWithID("outputMeter");
+            check(meter != nullptr, "the window has no meter to draw the tail on");
+
+            const auto half = drawn(120.0f, 0.5f);
+            const auto longDelay = drawn(240.0f, 0.5f);
+            const auto loudReturn = drawn(120.0f, 0.9f);
+            const auto oneEcho = drawn(120.0f, 0.0f);
+            std::printf("tail: 120 ms at 0.50 draws %.2f s (%d px), 240 ms draws %.2f s "
+                        "(%d px), 0.90 draws %.2f s (%d px), 0.00 draws %.2f s (%d px)\n",
+                        static_cast<double>(half.first), half.second,
+                        static_cast<double>(longDelay.first), longDelay.second,
+                        static_cast<double>(loudReturn.first), loudReturn.second,
+                        static_cast<double>(oneEcho.first), oneEcho.second);
+
+            check(std::abs(half.first - 1.20f) < 0.02f && half.second > 2 &&
+                      longDelay.first > half.first * 1.9f &&
+                      longDelay.second > half.second &&
+                      loudReturn.first > half.first * 5.0f &&
+                      loudReturn.second > longDelay.second,
+                  "the drawn tail follows the delay and the feedback");
+            check(std::abs(oneEcho.first - 0.12f) < 0.01f && oneEcho.second > 0,
+                  "a line with no feedback draws its single echo");
+
+            // The bar is the strip under the two channels, inside the meter and wide enough to
+            // show a difference: a bar of a few pixels could not follow anything.
+            const juce::Rectangle<int> tail = editor->tailBar();
+            const juce::Rectangle<int> meterArea =
+                meter != nullptr ? meter->getBounds() : juce::Rectangle<int>();
+            check(tail.getWidth() >= 80 && tail.getHeight() >= 4 &&
+                      tail.getBottom() <= meterArea.getBottom() &&
+                      tail.getY() >= meterArea.getY() && meterArea.getHeight() <= 24,
+                  "the tail sits under the channels in the meter's own strip");
+        }
+    }
+
     // The window's way in to a two-file pair (3.3): one button, two files, and a program list
     // that says what plays. The button's place is measured, because the preset row was full
     // before it and a squeezed name would be the first thing to give.

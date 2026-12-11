@@ -58,6 +58,12 @@ channel's peak in dBFS, and a CLIP lamp. The lamp lights when a sample reaches f
 holds for two seconds, and clears early on a click. An empty meter while audio plays means the
 plugin is passing nothing - see Troubleshooting.
 
+Under the two bars the meter draws the **tail**: how long the echoes take to fall 60 dB, from
+the delay and the feedback of the line that rings longest of the four. A longer delay or more
+feedback draws a longer bar, and 10 s fills it. A cushion of feedback leaves a tail of a few
+seconds; no feedback leaves one echo, which is one bar's worth of the delay. The bar is a
+length, not a figure: point at the meter to read the seconds.
+
 ## Controls and gestures
 
 The dials, lists and switches share one set of gestures.
