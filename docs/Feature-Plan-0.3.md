@@ -10,7 +10,7 @@ fails without it, and when the guide describes it the way the window and the hos
 
 ## Where the plugin is
 
-Two complete ends per patch, 88 host parameters, 32 register slots, 18 factory programs, eight
+Two complete ends per patch, 91 host parameters, 32 register slots, 18 factory programs, eight
 modules per end, a 15-version preset document and a `.mfxb` bank file. It builds as a VST3 and
 a standalone on Windows x64, and `v0.2.0` is the first release that reads its own version back
 and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
@@ -19,8 +19,10 @@ and the render pin `cf6591b260cd19ed`. The audio checks now play the 32 factory 
 44.1 and 96 kHz, time a 120 ms echo at each rate, and load the plugin for a mono track.
 
 What the plugin does not yet do: run on a Mac, mount in an Apple host, ship signed, install
-itself, let a player own a program name, morph between two presets that are not a program, or
-hear a MIDI controller.
+itself, let a player own a program name, or morph between two presets that are not a program.
+It does hear a MIDI controller now, through the input the host gives it: a CC a control was
+taught moves that control, and a program change selects its row. Those two are all it reads
+from a MIDI message.
 
 ## Principles
 

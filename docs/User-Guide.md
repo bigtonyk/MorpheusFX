@@ -631,8 +631,9 @@ short crossfade a set change makes. It is a readout; the switches are where a se
 ## Using it in a host
 
 The plug-in is a VST3 effect with one bus in and one out, mono or stereo with the two
-matching, and no MIDI: everything it does is driven by the audio, the host's transport and
-its parameters. It reports no latency while the pitch shifter is idle and 50 ms once a
+matching, and a MIDI input for a learned CC and a program change. The sound itself is driven
+by the audio, the host's transport and its parameters; a note in a MIDI message does nothing.
+It reports no latency while the pitch shifter is idle and 50 ms once a
 **Pitch Level** above 0 engages it, so a host's delay compensation stays in step.
 
 A mono track plays the same patch as a stereo one at the same level. On a steady tone, the
