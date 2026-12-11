@@ -622,8 +622,7 @@ nine destinations per end, named across the top of each block in this order:
 Position is the pair's own axis, so a cell there moves the morph itself: a slow LFO row
 sweeps the sound from one end to the other, and the follower row can push it away while a
 part plays. The other eight are the same the envelope can be pointed at, and the two forms
-add:
-the panel's own **Envelope**, **Envelope Destination** and **Envelope Amount** move one
+add: the panel's own **Envelope**, **Envelope Destination** and **Envelope Amount** move one
 destination from the follower, and a matrix cell moves a destination by its own percent, so
 what a destination receives is the sum of both.
 
