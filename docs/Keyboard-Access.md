@@ -98,7 +98,9 @@ which is the property the lane and the panels already rely on.
 
 ## What this plan does not do
 
-- No visual theme change, and no high-contrast theme: the ring is the contrast work.
+- No visual theme change, and no high-contrast theme. The contrast work is the ring and the
+  4.5:1 floor every drawn word now meets (Plan 5.1); a high-contrast theme is a separate
+  choice no check here asks for.
 - No music keyboard input, no MIDI learn. Both are Phase 4 of `docs/Feature-Plan-0.3.md`.
 - No reordering by a player: one reading order, the same on every open.
 

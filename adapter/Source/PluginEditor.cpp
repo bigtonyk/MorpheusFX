@@ -16,6 +16,10 @@ namespace {
 // of them: a cell that narrow still holds a name, a dial and its value at the width it had.
 constexpr int kLabelHeight = 12;
 constexpr int kTextBoxHeight = 12;
+// The dim words - the keyboard's line, the two pages' hints and the pair's module figure -
+// clear the 4.5:1 contrast floor. JUCE's plain grey reads 4.39 on the window's own bed, and
+// ProgramCheck pins the floor, so the shade is chosen rather than borrowed.
+const juce::Colour kSecondaryText{0xff9a9a9a};
 constexpr int kRowGap = 6;
 constexpr int kDialHeight = 40;
 constexpr int kCellHeight = kLabelHeight + kDialHeight + kTextBoxHeight;
@@ -630,7 +634,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_keyHint.setFont(juce::FontOptions(10.0f));
     m_keyHint.setJustificationType(juce::Justification::centredLeft);
     m_keyHint.setMinimumHorizontalScale(0.7f);
-    m_keyHint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_keyHint.setColour(juce::Label::textColourId, kSecondaryText);
     m_keyHint.setComponentID("keyHint");
     m_keyHint.setTooltip("The keys in full are in the User Guide's Keyboard section");
     addAndMakeVisible(m_keyHint);
@@ -2336,7 +2340,7 @@ void PluginEditor::buildMatrixPage()
                          juce::dontSendNotification);
     m_matrixHint.setFont(juce::FontOptions(10.0f));
     m_matrixHint.setJustificationType(juce::Justification::centredLeft);
-    m_matrixHint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_matrixHint.setColour(juce::Label::textColourId, kSecondaryText);
     m_matrixHint.setComponentID("matrixHint");
     m_matrixPage.addAndMakeVisible(m_matrixHint);
 
@@ -2596,7 +2600,7 @@ void PluginEditor::buildSequencerPage()
     sequence.hint.setFont(juce::FontOptions(10.0f));
     sequence.hint.setJustificationType(juce::Justification::centredLeft);
     sequence.hint.setMinimumHorizontalScale(0.7f);
-    sequence.hint.setColour(juce::Label::textColourId, juce::Colours::grey);
+    sequence.hint.setColour(juce::Label::textColourId, kSecondaryText);
     sequence.hint.setComponentID("sequencerHint");
     sequence.page.addAndMakeVisible(sequence.hint);
 }
@@ -2671,7 +2675,7 @@ void PluginEditor::buildModuleChooser()
 
     m_pairFigure.setFont(juce::FontOptions(11.0f));
     m_pairFigure.setJustificationType(juce::Justification::centredLeft);
-    m_pairFigure.setColour(juce::Label::textColourId, juce::Colours::grey);
+    m_pairFigure.setColour(juce::Label::textColourId, kSecondaryText);
     m_pairFigure.setComponentID("moduleFigurePair");
     m_modernPage.addAndMakeVisible(m_pairFigure);
 

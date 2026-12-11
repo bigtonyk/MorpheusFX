@@ -185,6 +185,11 @@ Every control can be reached and worked without a mouse. Tab steps forward throu
 controls in the order they are drawn, Shift+Tab steps back, and a ring marks the control the
 keys are on.
 
+The window is readable as well as reachable. Each control has a name and a description for a
+screen reader, so the reader says which end a control belongs to and what value it holds.
+Every word is drawn at 4.5 to 1 or better against the surface behind it, which is the
+contrast floor for normal text, so the dim line at the window's foot is still legible.
+
 The window writes the few keys you need first on one line at its foot when it opens. That line
 goes as soon as one of those keys works, so the rest of this section is the part to read.
 

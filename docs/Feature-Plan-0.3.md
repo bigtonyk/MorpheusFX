@@ -47,7 +47,7 @@ hear a MIDI controller.
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | Done: a right press on a control teaches it the next CC, a program change selects its row, and the host's display follows it. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
 | 9 | Record the morph (`4.4`) | Done: a capture holds the position of each block, a replay plays them over the span the capture took, Record and Play are buttons on the Sequencer page, and the project carries the sweep. | M |
-| 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
+| 10 | Accessibility (`5.1`) | Done: Tab reaches every control in reading order, a ring marks it, a screen reader gets a name and a description for each control, and every drawn word meets a 4.5:1 contrast floor. | M |
 | 11 | A/B/C/D snapshots (`3.4`) | One stored pair is enough to compare an edit, not enough to choose between four ideas. | S |
 | 12 | Master output trim (`6.2`) | Two ends can be levelled; the pair as a whole cannot. | S |
 | 13 | Tail display (`5.3`) | The meter says how loud; nothing says how long. | S |
@@ -133,7 +133,7 @@ project opened at another rate scales the span, so the sweep keeps the time it t
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 5.1 | Accessibility and keyboard control | audit first, then names, focus order and a contrast floor, each pinned by a check | M |
+| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and all 427 words on the four surfaces meet 4.5:1 | M |
 | 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
 | 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback | S |
 | 5.4 | An undo list | ProgramCheck: the history names each step and restores any of them | S |
@@ -435,6 +435,20 @@ and compares the hosted A delay with what the host itself gets from row 1: 0.00 
 ms, the row's value rather than the one the pair held. Turning the branch off fails both
 facts and the host's `prog` token. The host's own program index stays the host's: a VST3
 host does not read the plugin's index back, so the row is proved by the values it plays.
+
+## Phase 5 progress
+
+5.1 is done, and the audit it asked for is `docs/Keyboard-Access.md`: the keys were K1 to K9,
+and the names, the focus order and the ring landed with them. What this slice adds is the
+floor the audit left open - the window's words are read, not only reached.
+
+`ProgramCheck` draws each of the four surfaces offscreen and reads every word it finds: the
+colour from the component that carries it, and the surface from the colour that fills most of
+that word's own rectangle. The bar is 4.5:1, WCAG's for normal text. The first run read 427
+words and found seven below it - the keyboard's line, the matrix page's and the sequencer
+page's hints and the pair's module figure - at 4.39:1, all in JUCE's plain grey on the
+window's own bed. They are one named shade now, `kSecondaryText`, and the lowest word reads
+6.15:1. Putting the grey back fails that one line and nothing else.
 
 ## How a slice lands
 

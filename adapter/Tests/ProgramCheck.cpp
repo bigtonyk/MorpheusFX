@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -31,6 +32,25 @@ constexpr float kSlapbackBEndDelayMs = 180.0f;
 bool sameValue(float a, float b)
 {
     return std::abs(a - b) < 1.0e-4f;
+}
+
+/// @brief The contrast between two colours as WCAG states it: the lighter colour's relative
+///        luminance over the darker, each with 0.05 added. 1 is no contrast and 21 is black
+///        on white, so a floor is one number whichever two colours are read.
+float contrastRatio(juce::Colour first, juce::Colour second)
+{
+    const auto luminance = [](juce::Colour colour) {
+        const auto channel = [](float value) {
+            return value <= 0.03928f ? value / 12.92f
+                                     : std::pow((value + 0.055f) / 1.055f, 2.4f);
+        };
+        return 0.2126f * channel(colour.getFloatRed()) +
+               0.7152f * channel(colour.getFloatGreen()) +
+               0.0722f * channel(colour.getFloatBlue());
+    };
+    const float light = std::max(luminance(first), luminance(second));
+    const float dark = std::min(luminance(first), luminance(second));
+    return (light + 0.05f) / (dark + 0.05f);
 }
 
 float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char side)
@@ -2224,6 +2244,141 @@ int main()
         processor.setCurrentProgram(0);
     };
     keyboardChecks();
+
+    // 5.1's contrast floor. The keys, the names and the ring landed as K1 to K9
+    // (docs/Keyboard-Access.md); what the audit left was the floor itself - the words a player
+    // must read, not only reach. Every surface is drawn offscreen and each word on it is read
+    // against the colour that fills most of its own rectangle, so a hint dimmed below the bar
+    // or a bed lightened under it fails here. The bar is 4.5:1, WCAG's for normal text.
+    {
+        auto voiced = std::make_unique<PluginProcessor>();
+        auto editor = std::make_unique<PluginEditor>(*voiced);
+        const auto shot = [&editor] {
+            juce::Image image(juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true,
+                              juce::SoftwareImageType());
+            juce::Graphics g(image);
+            editor->paintEntireComponent(g, true);
+            return image;
+        };
+        // The colour that fills most of the rectangle is the surface: a word's letters cover
+        // less of their own box than the bed does, so the mode is the bed even where a glyph
+        // is bright.
+        const auto surfaceBehind = [](const juce::Image& image, juce::Rectangle<int> area) {
+            const juce::Rectangle<int> inside = area.getIntersection(image.getBounds());
+            std::map<juce::uint32, int> counts;
+            for (int y = inside.getY(); y < inside.getBottom(); ++y)
+            {
+                for (int x = inside.getX(); x < inside.getRight(); ++x)
+                {
+                    ++counts[image.getPixelAt(x, y).getARGB()];
+                }
+            }
+            juce::uint32 common = 0;
+            int most = 0;
+            for (const auto& entry : counts)
+            {
+                if (entry.second > most)
+                {
+                    most = entry.second;
+                    common = entry.first;
+                }
+            }
+            return juce::Colour(common);
+        };
+
+        struct Surface
+        {
+            const char* button;
+            const char* name;
+        };
+        const Surface surfaces[] = {{"classicPage", "Classic"},
+                                    {"matrixPage", "routing"},
+                                    {"modernPage", "Modern"},
+                                    {"sequencerPage", "sequencer"}};
+        int words = 0;
+        int below = 0;
+        float lowest = 100.0f;
+        juce::String lowestWord;
+        juce::String failed;
+        for (const auto& surface : surfaces)
+        {
+            if (auto* const page = dynamic_cast<juce::Button*>(
+                    editor->findChildWithID(surface.button)))
+            {
+                page->setToggleState(true, juce::sendNotification);
+            }
+            const juce::Image image = shot();
+            std::function<void(juce::Component&)> visit;
+            visit = [&](juce::Component& node) {
+                for (juce::Component* const child : node.getChildren())
+                {
+                    if (child == nullptr || !child->isVisible())
+                    {
+                        continue;
+                    }
+                    juce::String text;
+                    juce::Colour ink;
+                    if (auto* const label = dynamic_cast<juce::Label*>(child))
+                    {
+                        text = label->getText();
+                        ink = label->findColour(juce::Label::textColourId);
+                    }
+                    else if (auto* const button = dynamic_cast<juce::TextButton*>(child))
+                    {
+                        text = button->getButtonText();
+                        ink = button->findColour(button->getToggleState()
+                                                     ? juce::TextButton::textColourOnId
+                                                     : juce::TextButton::textColourOffId);
+                    }
+                    else if (auto* const toggle = dynamic_cast<juce::ToggleButton*>(child))
+                    {
+                        text = toggle->getButtonText();
+                        ink = toggle->findColour(juce::ToggleButton::textColourId);
+                    }
+                    else if (auto* const box = dynamic_cast<juce::ComboBox*>(child))
+                    {
+                        text = box->getText();
+                        ink = box->findColour(juce::ComboBox::textColourId);
+                    }
+                    const juce::Rectangle<int> area =
+                        editor->getLocalArea(child, child->getLocalBounds());
+                    if (text.isNotEmpty() && !area.isEmpty() && ink.getAlpha() > 0)
+                    {
+                        const float ratio = contrastRatio(ink, surfaceBehind(image, area));
+                        ++words;
+                        if (ratio < 4.5f)
+                        {
+                            ++below;
+                            if (failed.length() < 240)
+                            {
+                                failed << (failed.isEmpty() ? "" : ", ")
+                                       << child->getComponentID() << " "
+                                       << juce::String(ratio, 2);
+                            }
+                        }
+                        if (ratio < lowest)
+                        {
+                            lowest = ratio;
+                            lowestWord = juce::String(surface.name) + " " +
+                                         child->getComponentID() + " \"" +
+                                         text.substring(0, 20) + "\"";
+                        }
+                    }
+                    visit(*child);
+                }
+            };
+            visit(*editor);
+        }
+        std::printf("contrast: %d words on four surfaces, lowest %.2f:1 (%s)%s\n", words,
+                    static_cast<double>(lowest), lowestWord.toRawUTF8(),
+                    below == 0 ? "" : " MISMATCH");
+        if (below > 0)
+        {
+            std::printf("contrast: %d below the floor: %s\n", below, failed.toRawUTF8());
+        }
+        check(words >= 60 && below == 0,
+              "every word the window draws meets 4.5:1 against the surface behind it");
+    }
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is
     // built from one end's configuration, and a configuration's Position is that end's default;
