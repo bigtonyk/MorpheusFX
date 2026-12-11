@@ -25,6 +25,7 @@ the ranking points only at what is still open.
 | 9 | Accessibility and keyboard control | medium | audit first | not started |
 | 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval validate and acceptance |
 | 12 | Cover 44.1 and 96 kHz | high | medium | done |
+| 13 | The LFO division never reaches the engine | high | small | open |
 
 ## 1. Fill the sixteen pair programs
 
@@ -319,3 +320,20 @@ process, two loads have to agree, latency has to be 0, and peak and rms have to 
 
 The per-sample level difference is recorded, not explained. Nothing here says a 96 kHz project
 should be quieter per sample than a 48 kHz one; that is the next thing to measure.
+
+## 13. The LFO division never reaches the engine
+
+4.3's division is a host parameter, it names its choice (`Rate`, `1/4`, `2 bars`) and it reads
+back, and the core resolves it against the tempo: `ProgramCheck` measures 2 Hz for 1/4 at 120
+bpm on a bare engine. In the plugin the value never reaches the engine. The acceptance config
+of 2.9 measured it on 2026-12-11: with `LFO Division` set to Rate or to 2 bars, the tempo
+patch's render and the render pin's own patch are both bit-identical to their references,
+while setting the LFO depth to 0 moves the pin's render by 0.144092. So the modulation path
+works and the choice alone is lost.
+
+`publishAutomatedParameters()` carries the morph, the sequencer, the freeze and mute
+switches, the duck, the output trim and the gestures into the engine every block, and it
+does not carry the division. Adding it there was tried during the 2.9 slice and did not move
+the render either, so something else between the parameter and the engine drops the value as
+well; the trace starts at `syncProgramsFromParameters()` and at the engine the crossfade
+publishes. The fix changes the 2.9 reference, so both land in one commit.

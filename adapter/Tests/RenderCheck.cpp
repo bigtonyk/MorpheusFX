@@ -125,6 +125,44 @@ constexpr std::array kModernSettings{
     Setting{MorphFX::ParameterId::ReverbLevel, 0.45f, 0.35f},
 };
 
+/// A pair control: one value the whole pair shares, written through the same host parameter a
+/// controller writes rather than one end's copy.
+struct PairSetting
+{
+    MorphFX::ParameterId id;
+    float value;
+};
+
+/// The tempo patch (2.9): the sequencer steps Position, so it means something only when a
+/// host hands over a tempo. No playhead is attached here - pluginval's fixed one records this
+/// patch's reference - so this check writes the state and does not render it. The steps are
+/// not a ramp: each one lands somewhere else between the ends, so a step boundary moves the
+/// delay times and a mistimed step changes the samples rather than only the phase.
+/// `SequencerLengthBeats` 0.5 is 1/8, so the eight steps repeat every four beats.
+///
+/// `LfoDivision` 3 is 1/4, one cycle a quarter note, and the patch names it because a
+/// tempo-synced patch should. It does not reach the engine today: changing it to Rate or to 2
+/// bars leaves the render bit-identical, which docs/Feature-Plan-0.3.md record as an open
+/// defect in the adapter. The day it is connected, this reference moves and the gate says so.
+constexpr std::array kTempoSettings{
+    Setting{MorphFX::ParameterId::LfoDepthMs, 12.0f, 9.0f},
+    Setting{MorphFX::ParameterId::Envelope, 0.0f, 0.0f},
+    Setting{MorphFX::ParameterId::EnvelopeAmount, 0.0f, 0.0f},
+};
+constexpr std::array kTempoControls{
+    PairSetting{MorphFX::ParameterId::LfoDivision, 3.0f},
+    PairSetting{MorphFX::ParameterId::SequencerOn, 1.0f},
+    PairSetting{MorphFX::ParameterId::SequencerLengthBeats, 0.5f},
+    PairSetting{MorphFX::ParameterId::SequencerStep1, 0.0f},
+    PairSetting{MorphFX::ParameterId::SequencerStep2, 0.9f},
+    PairSetting{MorphFX::ParameterId::SequencerStep3, 0.25f},
+    PairSetting{MorphFX::ParameterId::SequencerStep4, 1.0f},
+    PairSetting{MorphFX::ParameterId::SequencerStep5, 0.5f},
+    PairSetting{MorphFX::ParameterId::SequencerStep6, 0.1f},
+    PairSetting{MorphFX::ParameterId::SequencerStep7, 0.75f},
+    PairSetting{MorphFX::ParameterId::SequencerStep8, 0.4f},
+};
+
 double dbfs(double gain)
 {
     return gain > 0.0 ? 20.0 * std::log10(gain) : -200.0;
@@ -180,10 +218,11 @@ struct KnownState
     juce::String document;
 };
 
-template <std::size_t Size, std::size_t Overrides>
+template <std::size_t Size, std::size_t Overrides, std::size_t Controls>
 bool buildState(KnownState& built, juce::String& error,
                 const std::array<Setting, Size>& settings,
-                const std::array<Setting, Overrides>& overrides)
+                const std::array<Setting, Overrides>& overrides,
+                const std::array<PairSetting, Controls>& controls)
 {
     PluginProcessor writer;
 
@@ -199,6 +238,12 @@ bool buildState(KnownState& built, juce::String& error,
     {
         writeProgram(writer, setting.id, 'a', setting.a);
         writeProgram(writer, setting.id, 'b', setting.b);
+    }
+    // Pair controls last: a choice or a switch has one value, and writing it is what a host's
+    // automation lane or the window's own control does.
+    for (const PairSetting& control : controls)
+    {
+        writeMorph(writer, control.id, control.value);
     }
     // The ends differ, so the position interpolates rather than selecting one end's numbers,
     // and it is held still: this render is a fixed patch, not a timed morph.
@@ -264,6 +309,31 @@ juce::MemoryBlock hostEnvelope(const juce::MemoryBlock& pluginState,
     juce::MemoryBlock state;
     juce::AudioProcessor::copyXmlToBinary(*host, state);
     return state;
+}
+
+/// The project state a host stores for `state`, built without a render: an instance is created,
+/// asked for its wrapper state, and the plugin's bytes go inside it. pluginval's `state.file`
+/// must hold this envelope, not the plugin's own document, because a hosted instance reads the
+/// wrapper's element and loads nothing from the document alone.
+bool projectStateFor(juce::AudioPluginFormatManager& formats, const juce::File& bundle,
+                     const KnownState& state, juce::MemoryBlock& projectState,
+                     juce::String& error)
+{
+    std::unique_ptr<juce::AudioPluginInstance> plugin =
+        MorphFXChecks::instantiate(formats, bundle, kSampleRate, kBlockSize, error);
+    if (plugin == nullptr)
+    {
+        return false;
+    }
+    juce::MemoryBlock wrapperState;
+    plugin->getStateInformation(wrapperState);
+    projectState = hostEnvelope(state.bytes, wrapperState);
+    if (projectState.getSize() == 0)
+    {
+        error = "cannot build the host state envelope";
+        return false;
+    }
+    return true;
 }
 
 struct Render
@@ -407,7 +477,8 @@ int main(int argc, char** argv)
 
     juce::String error;
     KnownState state;
-    if (!buildState(state, error, kSettings, std::array<Setting, 0>{}))
+    if (!buildState(state, error, kSettings, std::array<Setting, 0>{},
+                    std::array<PairSetting, 0>{}))
     {
         std::printf("state: %s\n", error.toRawUTF8());
         return 1;
@@ -416,7 +487,8 @@ int main(int argc, char** argv)
                 static_cast<int>(state.bytes.getSize()), state.document.length());
 
     KnownState modernState;
-    if (!buildState(modernState, error, kSettings, kModernSettings))
+    if (!buildState(modernState, error, kSettings, kModernSettings,
+                    std::array<PairSetting, 0>{}))
     {
         std::printf("modern state: %s\n", error.toRawUTF8());
         return 1;
@@ -424,6 +496,15 @@ int main(int argc, char** argv)
     std::printf("modern state: %d bytes, document %d chars\n",
                 static_cast<int>(modernState.bytes.getSize()),
                 modernState.document.length());
+
+    KnownState tempoState;
+    if (!buildState(tempoState, error, kSettings, kTempoSettings, kTempoControls))
+    {
+        std::printf("tempo state: %s\n", error.toRawUTF8());
+        return 1;
+    }
+    std::printf("tempo state: %d bytes, document %d chars\n",
+                static_cast<int>(tempoState.bytes.getSize()), tempoState.document.length());
 
     // Three artefacts and one flag for the RESULT line: each failure names its own file, and
     // none of them stops the render, so one run reports everything it found.
@@ -688,6 +769,27 @@ int main(int argc, char** argv)
                     modernDiffers ? "different" : "NOT DIFFERENT", modern.latency);
     }
 
+    // 2.9: the tempo patch's state only. Its reference is recorded by pluginval with a fixed
+    // playhead, which this check does not attach, so a render here would not be that reference.
+    bool tempoStateOk = true;
+    juce::MemoryBlock tempoProjectState;
+    const juce::File tempoStateFile = directory.getChildFile("morphfx-render-tempo-state.bin");
+    const juce::File tempoDocumentFile =
+        directory.getChildFile("morphfx-render-tempo-state.json");
+    if (!projectStateFor(formats, bundle, tempoState, tempoProjectState, error) ||
+        !tempoStateFile.replaceWithData(tempoProjectState.getData(),
+                                        tempoProjectState.getSize()) ||
+        !tempoDocumentFile.replaceWithText(tempoState.document))
+    {
+        std::printf("cannot write %s\n", tempoStateFile.getFullPathName().toRawUTF8());
+        tempoStateOk = false;
+    }
+    else
+    {
+        std::printf("wrote: %s (%d bytes)\n", tempoStateFile.getFullPathName().toRawUTF8(),
+                    static_cast<int>(tempoProjectState.getSize()));
+    }
+
     // The same Modern patch at the other two rates the plan names: 44.1 kHz (2.5), where most
     // projects run, and 96 kHz (2.6). The engine sizes its delay lines, module memory and LFO
     // periods from the rate a host prepares it with and rebuilds every coefficient, so each of
@@ -768,9 +870,9 @@ int main(int argc, char** argv)
 
     const bool ok = stateArrived && deterministic && processes && referenceMatches &&
                     reference.latency == 0 && filesWritten && ratesMatch && modernOk &&
-                    modernRatesOk && within.value_or(true);
+                    modernRatesOk && tempoStateOk && within.value_or(true);
     std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
-                " rates=%s modern=%s modern44100=%s modern96000=%s compare=%s\n",
+                " rates=%s modern=%s modern44100=%s modern96000=%s tempo=%s compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
                 processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
                 reference.latency == 0 ? "ok" : "FAILED",
@@ -779,6 +881,7 @@ int main(int argc, char** argv)
                 modernOk ? "ok" : "FAILED",
                 modernRateResults[0].ok ? "ok" : "FAILED",
                 modernRateResults[1].ok ? "ok" : "FAILED",
+                tempoStateOk ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
 }

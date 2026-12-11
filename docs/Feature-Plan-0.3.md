@@ -59,7 +59,7 @@ from a MIDI message.
 | 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
-| 19 | pluginval acceptance tests (`2.3`-`2.7`) | Done: a host this project does not own renders every config in `adapter/Tests/acceptance/` bit for bit - four today: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz - and a self-test proves the gate can fail. | S |
+| 19 | pluginval acceptance tests (`2.3`-`2.9`) | Done: a host this project does not own renders every config in `adapter/Tests/acceptance/` bit for bit - five today: the render pin's patch, a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz, and a tempo-synced patch under a fixed playhead - and a self-test proves the gate can fail. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
@@ -88,7 +88,7 @@ builds are already reproducible enough to sign.
 | --- | --- | --- | --- |
 | 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
 | 2.2 | A mono host hears the patch | HostCheck: a mono instance reads 0.89x to 1.12x of one channel of the stereo one on the same tone | S |
-| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 runs every config in `adapter/Tests/acceptance/` - four today: the render pin's patch, and a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz - and each matches its own reference | S |
+| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 runs every config in `adapter/Tests/acceptance/` - five today: the render pin's patch, a Modern page with reverb and a moving LFO at 48, 44.1 and 96 kHz, and a tempo-synced patch under a fixed playhead - and each matches its own reference | S |
 
 2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
 per-sample 48 kHz level at 96 kHz, the delay time was right, and nothing said why. It is
@@ -308,6 +308,28 @@ committed tree reads `references: 4 logs, every config matches its reference`, e
 edited config reads `a reference does not match its config; re-record it with
 --record-missing`, exit 1. The check reads logs the gate already wrote, so it costs no second
 render.
+
+2.9 pins a tempo-synced patch in a host. The config applies
+`morphfx-render-tempo-state.bin` - the render pin's settings, with the sequencer stepping
+Position through eight steps of an 1/8 note - and hands pluginval a fixed playhead at 120 bpm
+in 4/4. The reference reads peak 0.219230 (-13.2 dBFS) and rms 0.023068 (-32.7 dBFS), and its
+config hash is `c83320dd10da97d6`.
+
+The sequencer is in the sound: with `Sequencer On` set to 0 for the same state and playhead,
+pluginval reads `max abs diff 0.288476 > tolerance 1e-06 (first at channel 0, sample 5124)`
+and exits 1. The tempo is in the sound: at 100 bpm it reads `max abs diff 0.292837 ... sample
+12288`, and the same with no playhead, so the render follows the transport and not the 65 bpm
+fallback.
+
+The LFO division is not pinned, because it does not reach the engine. With `LFO Division`
+set to Rate or to 2 bars for the same state and playhead, the render is bit-identical; the
+parameter is in the host's list and names its choice, but the sound never reads it. The same
+holds on the render pin's own patch, where the LFO depth does move the samples - setting it
+to 0 moves that render by 0.144092 - so the modulation path itself works and only the
+choice does not. This is an adapter defect, recorded as item 13 of
+`docs/Plug-in-Followups.md`. Adding `LfoDivision` to the published block controls was tried
+during this slice and did not move the render, so the cause lies further along; the day it is
+fixed, the 2.9 reference changes and the gate reports it.
 
 ## Phase 3 progress
 
