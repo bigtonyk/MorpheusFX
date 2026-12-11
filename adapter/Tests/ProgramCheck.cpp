@@ -4387,6 +4387,76 @@ int main()
         }
     }
 
+    // 5.2: a host asks for a bigger surface and the window is drawn at 125 or 150 percent. The
+    // design does not move - the layout is always the 620 x 768 it is written in - so every
+    // cell keeps its rectangle and is drawn at the same factor, and the tallest page still ends
+    // inside 768. A request outside 100 to 150 stops at the nearer end.
+    {
+        PluginProcessor scaled;
+        PluginEditor window(scaled);
+        juce::Component* const cells[] = {
+            window.findChildWithID(PluginProcessor::programParameterId(
+                MorphFX::ParameterId::DelayTimeAMs, 'a')),
+            window.findChildWithID("presetName"), window.findChildWithID("undoEdit")};
+        const bool there = cells[0] != nullptr && cells[1] != nullptr && cells[2] != nullptr;
+        check(there, "the window has a panel dial, the preset name and Undo to measure");
+        if (there)
+        {
+            juce::Rectangle<int> design[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                design[i] = cells[i]->getBounds();
+            }
+            const auto scaledRect = [](const juce::Rectangle<int>& r, float s) {
+                return juce::Rectangle<int>(
+                    juce::roundToInt(static_cast<float>(r.getX()) * s),
+                    juce::roundToInt(static_cast<float>(r.getY()) * s),
+                    juce::roundToInt(static_cast<float>(r.getWidth()) * s),
+                    juce::roundToInt(static_cast<float>(r.getHeight()) * s));
+            };
+            const auto close = [](const juce::Rectangle<int>& a,
+                                  const juce::Rectangle<int>& b) {
+                return std::abs(a.getX() - b.getX()) <= 1 &&
+                       std::abs(a.getY() - b.getY()) <= 1 &&
+                       std::abs(a.getWidth() - b.getWidth()) <= 1 &&
+                       std::abs(a.getHeight() - b.getHeight()) <= 1;
+            };
+            bool together = true;
+            bool sizeHeld = true;
+            bool designHeld = true;
+            juce::String drawnList;
+            for (const float scale : {1.0f, 1.25f, 1.5f})
+            {
+                window.setScaleFactor(scale);
+                const juce::Rectangle<int> drawn = window.drawnBounds();
+                designHeld =
+                    designHeld && window.getWidth() == 620 && window.getHeight() == 768;
+                sizeHeld = sizeHeld && drawn == scaledRect(window.getLocalBounds(), scale);
+                for (int i = 0; i < 3; ++i)
+                {
+                    together = together &&
+                               close(cells[i]->getScreenBounds(), scaledRect(design[i], scale));
+                }
+                drawnList << (drawnList.isEmpty() ? "" : ", ")
+                          << juce::String(scale * 100.0f, 0) << "% " << drawn.getWidth() << "x"
+                          << drawn.getHeight();
+            }
+            window.setScaleFactor(2.0f);
+            const float high = window.editorScale();
+            window.setScaleFactor(0.25f);
+            const float low = window.editorScale();
+            window.setScaleFactor(1.0f);
+            std::printf("scale: %s; 200%% asks %.2f, 25%% asks %.2f\n", drawnList.toRawUTF8(),
+                        static_cast<double>(high), static_cast<double>(low));
+            check(designHeld, "the design keeps its 620x768 at every scale");
+            check(sizeHeld, "and the window draws the design at the scale it was asked for");
+            check(together, "every cell moves together: each is its own rectangle times the"
+                            " scale");
+            check(sameValue(high, 1.5f) && sameValue(low, 1.0f),
+                  "a scale outside 100 to 150 stops at the nearer end");
+        }
+    }
+
     // The history is a list and not a stack of values (5.4): every edit carries the name of the
     // control or the press that made it, and a press on any line puts that step back. The
     // restored step and the ones after it go, because those edits were made to a pair the

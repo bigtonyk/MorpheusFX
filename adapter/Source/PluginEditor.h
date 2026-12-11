@@ -119,6 +119,21 @@ public:
     /// @return the rectangle the tail is drawn in, in the editor's coordinates
     juce::Rectangle<int> tailBar() const;
 
+    /// @brief Draw the whole surface at `newScale` (5.2), as a host's request does: 100, 125 or
+    ///        150 percent. The design does not move - the layout is always the 620 x 768 it is
+    ///        written in - and one transform draws it bigger, so every cell keeps its rectangle
+    ///        and is drawn at the same factor, and the tallest page still ends inside 768. A
+    ///        request outside the range stops at 100 or 150: below 100 a 64 px cell loses its
+    ///        labels, and above 150 the window is taller than the laptop 6.2 fitted it to.
+    void setScaleFactor(float newScale) override;
+
+    /// @return the factor the surface is drawn at: 1.0, or as far as a host has asked, to 1.5
+    float editorScale() const { return getTransform().getScaleFactor(); }
+
+    /// @return the size the surface draws at: the design's 620 x 768 times the scale, which is
+    ///         the size the host's frame takes
+    juce::Rectangle<int> drawnBounds() const;
+
     /// @brief The undo history (5.4) as the list on **Undo** shows it: newest first, each line
     ///        named by the control or the press that made the edit. A right press on **Undo**
     ///        opens the list, and a press on a line puts that step back. Public for the

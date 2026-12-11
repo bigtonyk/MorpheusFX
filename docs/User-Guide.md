@@ -22,7 +22,10 @@ standalone, this guide, the licence texts and the source offer.
   saved for the next launch as they are set.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
-taskbar showing. If a host gives the plug-in less width, the preset strip closes its gaps and
+taskbar showing. A host that asks for a bigger surface gets it at 125 or 150 percent: the window
+then draws 775 x 960 or 930 x 1152 pixels, the same layout with bigger words and controls. A
+request past 150 percent stops at 150, so the drawing never grows past the surface the layout
+was measured for. If a host gives the plug-in less width, the preset strip closes its gaps and
 narrows its buttons, so **Two files**, **Undo** and **A/B** stay inside the window.
 The standalone is the same 620 x 768 with no title bar at all, so its whole
 window is those pixels: drag it by the strip along its top edge (or with Alt held) and close

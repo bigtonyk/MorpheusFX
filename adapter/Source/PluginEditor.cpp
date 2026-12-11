@@ -67,6 +67,13 @@ constexpr int kSnapshotsLabelWidth = 66;
 /// pair, so the list says what plays instead of naming a row that does not.
 constexpr const char* kTwoFilesRow = "Two files";
 
+/// The scales the window draws at (5.2): 100 percent is the design, 125 and 150 are what a host
+/// asks for on a big display. Below 100 a 64 px cell loses its labels, and above 150 the window
+/// is taller than the 768-tall laptop 6.2 fitted it to, so a request outside the pair stops at
+/// the nearer end rather than drawing a surface nothing is laid out for.
+constexpr float kMinScale = 1.0f;
+constexpr float kMaxScale = 1.5f;
+
 constexpr int kMeterWidth = 196;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
 /// the window's height the drawing is one of the rows the frame spends.
@@ -2214,6 +2221,21 @@ void PluginEditor::paint(juce::Graphics& g)
 
     // The two headings are labels, not paint: the provisional note belongs to the selected
     // slot and changes under the heading, so it has to be a component.
+}
+
+void PluginEditor::setScaleFactor(float newScale)
+{
+    // 5.2: a host's request draws the whole surface bigger, and the design stays the 620 x 768
+    // the layout is written in, so no cell moves and the tallest page still ends inside 768.
+    // The base sets the transform the host's frame is measured against and asserts it owns it,
+    // so the clamp goes in front of that call rather than around it.
+    juce::AudioProcessorEditor::setScaleFactor(juce::jlimit(kMinScale, kMaxScale, newScale));
+}
+
+juce::Rectangle<int> PluginEditor::drawnBounds() const
+{
+    return getLocalBounds().toFloat().transformed(getTransform())
+        .getSmallestIntegerContainer();
 }
 
 void PluginEditor::resized()

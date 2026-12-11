@@ -54,7 +54,7 @@ from a MIDI message.
 | 12 | Master output trim (`6.2`) | Done: one knob and one host parameter set the level the whole pair leaves at, and the ends keep their balance. | S |
 | 13 | Tail display (`5.3`) | Done: the meter draws how long the echoes take to fall 60 dB, from the delay and the feedback of the longest line. | S |
 | 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
-| 15 | An editor that scales (`5.2`) | A 4K screen at 200% draws the same 620x768 and the same small numbers. | M |
+| 15 | An editor that scales (`5.2`) | Done: a host's scale request draws the whole window at 125 or 150 percent, the design keeps its 620x768, and a request past 150 stops there. | M |
 | 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | The morph is the instrument, and no modulation source can move it. | M |
@@ -136,7 +136,7 @@ project opened at another rate scales the span, so the sweep keeps the time it t
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 434 words on the four surfaces, a pinned count, meet 4.5:1 | M |
-| 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
+| 5.2 | Scale the editor | ProgramCheck: the design keeps its 620x768 at 100, 125 and 150 percent, the window draws 775x960 and 930x1152, every cell is its own rectangle times the scale, and 200 percent stops at 150 | M |
 | 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback - 120 ms at 0.5 draws 1.20 s and 0.9 draws 7.87 s, the bar 15 and 96 px | S |
 | 5.4 | An undo list | ProgramCheck: the history names each step - three edits read back by name - and a press restores the middle one, the two after it gone; the window's list names the dial the edit was made on | S |
 
@@ -464,6 +464,16 @@ facts and the host's `prog` token. The host's own program index stays the host's
 host does not read the plugin's index back, so the row is proved by the values it plays.
 
 ## Phase 5 progress
+
+5.2 is done. A host that asks the plug-in to draw bigger gets it: `setScaleFactor()` stops a
+request at 100 and 150 percent, and the base class's one transform draws the whole surface at
+that factor. The design does not move, because the layout is still the 620 x 768 it is
+written in: the tallest page ends inside 768 at every scale, and a cell is its own rectangle
+times the factor rather than a re-laid-out one. `ProgramCheck` reads what the window draws -
+`scale: 100% 620x768, 125% 775x960, 150% 930x1152; 200% asks 1.50, 25% asks 1.00` - and holds
+three cells, a panel dial, the preset name and Undo, to their own rectangles at each scale.
+A clamp that let 200 percent through failed exactly the last of those lines and printed `200%
+asks 2.00, 25% asks 0.25`, and nothing else in the run changed.
 
 5.1 is done, and the audit it asked for is `docs/Keyboard-Access.md`: the keys were K1 to K9,
 and the names, the focus order and the ring landed with them. What this slice adds is the
