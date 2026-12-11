@@ -596,7 +596,9 @@ with the cell at 0 both windows hear path A. Without the engine's move, the cell
 path A in both windows, that line fails, and nothing else in the run changes.
 
 The routing page grew a column by itself, and the contrast pin moves from 434 to 442 words:
-the two new labels and the six new cells' values add eight.
+the two new labels and the six new cells' values add eight. The preset reader's refusal case
+for a cell past the last destination now takes its number from the grid, so it aims past the
+ninth column rather than at a remembered eight.
 
 ## How a slice lands
 
