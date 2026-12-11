@@ -246,11 +246,12 @@ jobs:
             exit 1
           fi
 
-      # A reference records the hash of the config it was rendered from, and pluginval compares
-      # the two on every run. A mismatch is only a warning there - "reference was recorded from
-      # a different config (stale?)" - and the run still passes, so a config edited without a new
-      # reference, a weaker tolerance for one, would quietly weaken the gate. This reads the logs
-      # the step above wrote and turns that warning into a failure. It costs no second render.
+      # A reference records the hash of the config it was rendered from, and pluginval
+      # compares the two on every run. A mismatch is only a warning there - "reference was
+      # recorded from a different config (stale?)" - and the run still passes, so a config
+      # edited without a new reference, a weaker tolerance for one, would quietly weaken the
+      # gate. This reads the logs the step above wrote and turns that warning into a failure.
+      # It costs no second render.
       - name: Check each reference matches its config
         shell: bash
         run: |
