@@ -221,7 +221,7 @@ side's blocks and no `morph`.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
   written; an empty array is a patch that routes nothing.
 - **`source`, `destination`, `depth`** (integer, integer, number) - One cell: the source's row
-  (0 LFO 1, 1 LFO 2, 2 envelope), the destination's `EnvelopeDestination` value (1-8), and the
+  (0 LFO 1, 1 LFO 2, 2 envelope), the destination's `EnvelopeDestination` value (1-9), and the
   share of that destination's span (-1 to 1, signed).
 
 ### Values and ids
@@ -296,7 +296,7 @@ A reader accepts a document only if all of this holds:
    version-8 document has no block and translates to `full()` at both ends, which is the engine
    it played.
 8. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
-   has an integer `source` in 0-2, an integer `destination` in 1-8 and a finite `depth` in
+   has an integer `source` in 0-2, an integer `destination` in 1-9 and a finite `depth` in
    -1 to 1, and no source/destination pair may appear twice in one end. A version-3 document
    has no block and translates to no cells.
 

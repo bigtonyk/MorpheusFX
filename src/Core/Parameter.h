@@ -287,11 +287,15 @@ enum class EnvelopeDestination : std::uint8_t {
     EchoFxLevel = 7,
     /// Path A's output level - the counterpart of EchoFxLevel, for a program side that sits
     /// at the A end of the morph, where path B's level is faded out and cannot be heard.
-    ModFxLevel = 8
+    ModFxLevel = 8,
+    /// The morph itself (6.3). A cell aimed here moves the axis, so an LFO row or the
+    /// follower sweeps the pair from one end to the other. The pair's Position keeps its own
+    /// value: the move is the modulation's, and it is not written back.
+    Position = 9
 };
 
 /// Number of destinations, including None.
-inline constexpr std::uint32_t kEnvelopeDestinationCount = 9;
+inline constexpr std::uint32_t kEnvelopeDestinationCount = 10;
 
 /// @brief Round a parameter value to a destination, clamped into the enum.
 /// Non-finite input is None.

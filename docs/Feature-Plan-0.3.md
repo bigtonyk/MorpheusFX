@@ -57,7 +57,7 @@ from a MIDI message.
 | 15 | An editor that scales (`5.2`) | Done: a host's scale request draws the whole window at 125 or 150 percent, the design keeps its 620x768, and a request past 150 stops there. | M |
 | 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
-| 18 | Position as a matrix destination (`6.3`) | The morph is the instrument, and no modulation source can move it. | M |
+| 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
 | 19 | pluginval acceptance tests (`2.3`) | A committed state and input, rendered by a host this project does not own. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
@@ -153,7 +153,8 @@ look and feel decides how much this costs.
 
 6.1 added a second bus, which is the largest host-surface change in this plan after MIDI. It
 came last for that reason, and because the duck already answers the common case. It is done:
-see Phase 6 progress.
+see Phase 6 progress. 6.3 is done as well: the matrix has a ninth destination, and a cell there
+moves the morph. See Phase 6 progress for both.
 
 ## Sequencing
 
@@ -577,6 +578,25 @@ the generated patch is a patch, and a level the session set is not part of one.
 Effect and monitor levels are the session's rather than the patch's, so a preset does not
 carry the output trim: a document still describes what the patch sounds like at unity, and a
 project saves the level it was monitored at.
+
+6.3 is done. `Position` is the matrix's ninth destination, and a cell aimed there moves the
+morph itself: the engine adds the cell's share of the axis to the target it reads, so an LFO
+row sweeps the pair from one end to the other and the follower row can push it while a part
+plays. The pair's own Position keeps its value - the move is the modulation's and is not
+written back - so a host, a meter and a saved project still read the axis the player set. The
+envelope's own chooser names it too, so the panel reaches the destination without the matrix
+page.
+
+`HostCheck` builds a processor, plays one patch twice with the cell at 100 and at 0, and puts
+one impulse where the LFO is at +1 and one where it is at -1. Path A's delay is 100 ms and path
+B's 550 ms, so each end's echo lands in its own window. The cell's run prints `position: cell
+100 peak 0.000000/0.027480, trough 0.032640/0.000000; cell 0 peak 0.032640/0.000000, trough
+0.032640/0.000000`: the peak window hears only path B and the trough window only path A, and
+with the cell at 0 both windows hear path A. Without the engine's move, the cell's run reads
+path A in both windows, that line fails, and nothing else in the run changes.
+
+The routing page grew a column by itself, and the contrast pin moves from 434 to 442 words:
+the two new labels and the six new cells' values add eight.
 
 ## How a slice lands
 

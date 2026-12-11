@@ -219,7 +219,7 @@ void processAll(juce::AudioProcessor& plugin, juce::AudioBuffer<float>& buffer)
 }
 
 /// Writes one side's program parameter the way a host does, by its parameter id.
-void setSideParameter(juce::AudioPluginInstance& host, char side, MorphFX::ParameterId id,
+void setSideParameter(juce::AudioProcessor& host, char side, MorphFX::ParameterId id,
                       float value)
 {
     const juce::String idText = PluginProcessor::programParameterId(id, side);
@@ -232,7 +232,7 @@ void setSideParameter(juce::AudioPluginInstance& host, char side, MorphFX::Param
 }
 
 /// Writes a global control (the morph pair's own), by its host id and name.
-void setGlobalParameter(juce::AudioPluginInstance& host, const juce::String& id,
+void setGlobalParameter(juce::AudioProcessor& host, const juce::String& id,
                         const juce::String& name, MorphFX::ParameterId parameter, float value)
 {
     if (auto* found = findParameter(host, id, name))
@@ -243,7 +243,7 @@ void setGlobalParameter(juce::AudioPluginInstance& host, const juce::String& id,
 
 /// A single wet repeat at the A end with no feedback or modulation, at Position 0: the patch
 /// the program glide and the tempo repeat are both measured through.
-void prepareWetPatch(juce::AudioPluginInstance& host)
+void prepareWetPatch(juce::AudioProcessor& host)
 {
     for (const char side : {'a', 'b'})
     {
@@ -4693,6 +4693,89 @@ int main(int argc, char** argv)
         }
     }
 
+    // Position is a matrix destination (6.3): a cell aimed there moves the morph itself, so a
+    // row of LFO 1 sweeps the pair from one end to the other. One impulse arrives at the LFO's
+    // peak and one at its trough, and each path's echo is read in its own window: the peak
+    // window hears path B and the trough window path A, which is the ends crossing. The same
+    // patch with the cell at 0 hears path A only, so the cell is what moves it.
+    bool positionCellWorks = false;
+    {
+        constexpr int kSweepFrames = 384000;  // 8 s at 48 kHz, one 0.125 Hz cycle
+        constexpr int kPeakAt = 96000;        // 2 s: the LFO is at +1
+        constexpr int kTroughAt = 288000;     // 6 s: the LFO is at -1
+        constexpr int kEchoAFrames = 4800;    // 100 ms, path A's delay
+        constexpr int kEchoBFrames = 26400;   // 550 ms, path B's delay
+        constexpr int kWindowFrames = 2400;   // 50 ms around each echo
+        constexpr float kLfoHz = 0.125f;
+
+        struct Sweep
+        {
+            bool loaded = false;
+            double peakA = 0.0;
+            double peakB = 0.0;
+            double troughA = 0.0;
+            double troughB = 0.0;
+        };
+
+        // One render with the routing cell at `percent`, written to both ends so the morph's
+        // interpolation keeps the weight as Position moves.
+        const auto sweepOf = [&](int percent) {
+            Sweep result;
+            // The matrix is program data rather than a parameter, so the host has no id for a
+            // cell: this builds the processor itself and writes the cell through the call the
+            // window uses. Both ends carry the same weight, so the morph's interpolation keeps
+            // it as Position moves.
+            PluginProcessor swept;
+            MorphFXChecks::enableMainBuses(swept);
+            swept.prepareToPlay(kSampleRate, kBlockSize);
+            prepareWetPatch(swept);
+            const auto destination =
+                static_cast<std::uint32_t>(MorphFX::EnvelopeDestination::Position);
+            const auto source = static_cast<std::uint32_t>(MorphFX::MatrixSource::Lfo1);
+            for (const char side : {'a', 'b'})
+            {
+                setSideParameter(swept, side, MorphFX::ParameterId::DelayTimeAMs, 100.0f);
+                setSideParameter(swept, side, MorphFX::ParameterId::DelayTimeBMs, 550.0f);
+                setSideParameter(swept, side, MorphFX::ParameterId::LfoFrequencyHz, kLfoHz);
+                if (!swept.setMatrixCell(side, source, destination, percent))
+                {
+                    std::printf("position: the grid refused the Position cell\n");
+                    return result;
+                }
+            }
+            juce::AudioBuffer<float> audio(2, kSweepFrames);
+            audio.clear();
+            addImpulse(audio, kPeakAt);
+            addImpulse(audio, kTroughAt);
+            processAll(swept, audio);
+            const auto echo = [&audio](int start) {
+                return channelEnergy(audio, 0, start, kWindowFrames) +
+                       channelEnergy(audio, 1, start, kWindowFrames);
+            };
+            result.peakA = echo(kPeakAt + kEchoAFrames);
+            result.peakB = echo(kPeakAt + kEchoBFrames);
+            result.troughA = echo(kTroughAt + kEchoAFrames);
+            result.troughB = echo(kTroughAt + kEchoBFrames);
+            result.loaded = true;
+            swept.releaseResources();
+            return result;
+        };
+
+        const Sweep open = sweepOf(0);
+        const Sweep driven = sweepOf(100);
+        const bool peakIsB = driven.peakB > 1.0e-4 && driven.peakA < 0.05 * driven.peakB;
+        const bool troughIsA =
+            driven.troughA > 1.0e-4 && driven.troughB < 0.05 * driven.troughA;
+        const bool openIsA = open.peakA > 1.0e-4 && open.peakB < 0.05 * open.peakA &&
+                             open.troughB < 0.05 * open.troughA;
+        positionCellWorks = open.loaded && driven.loaded && peakIsB && troughIsA && openIsA;
+        std::printf("position: cell 100 peak %.6f/%.6f, trough %.6f/%.6f; cell 0 peak "
+                    "%.6f/%.6f, trough %.6f/%.6f%s\n",
+                    driven.peakA, driven.peakB, driven.troughA, driven.troughB, open.peakA,
+                    open.peakB, open.troughA, open.troughB,
+                    positionCellWorks ? "" : " MISMATCH");
+    }
+
     // A program change from the host's own MIDI input selects the row it names (4.2): the
     // wrapper hands the message to the block, and the row is written on the message thread. The
     // host's own program index is the host's, not the plugin's, so the row is proved by what it
@@ -4972,7 +5055,7 @@ int main(int argc, char** argv)
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s"
-                " key=%s\n",
+                " position=%s key=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5002,6 +5085,7 @@ int main(int argc, char** argv)
                 hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
                 midiLearnWorks ? "ok" : "FAILED", gestureWorks ? "ok" : "FAILED",
+                positionCellWorks ? "ok" : "FAILED",
                 (keyBusWorks && keyDucksWet) ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
@@ -5018,7 +5102,8 @@ int main(int argc, char** argv)
             trimWorks && muteWorks && outputTrimWorks && programChangeWorks &&
             hostProgramWorks &&
             lfoDivisionWorks &&
-            midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet)
+            midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
+            positionCellWorks)
                ? 0
                : 1;
 }

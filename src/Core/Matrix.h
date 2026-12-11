@@ -22,9 +22,9 @@ inline constexpr std::uint32_t kMatrixSourceCount = 3;
 static_assert(static_cast<std::uint32_t>(MatrixSource::Envelope) + 1 == kMatrixSourceCount,
               "the matrix source order is the engine's source table order");
 
-/// Destinations are `EnvelopeDestination`'s real values (1 = `LfoDepth` .. 8 = `ModFxLevel`),
+/// Destinations are `EnvelopeDestination`'s real values (1 = `LfoDepth` .. 9 = `Position`),
 /// so a cell names a destination the same way the stepped parameter does.
-inline constexpr std::uint32_t kMatrixDestinationCount = 8;
+inline constexpr std::uint32_t kMatrixDestinationCount = 9;
 
 inline constexpr std::uint32_t kMatrixCellCount = kMatrixSourceCount * kMatrixDestinationCount;
 
@@ -33,8 +33,8 @@ inline constexpr int kMatrixWeightMax = 100;
 
 /// @brief One morph end's routing: one signed percent per (source, destination).
 ///
-/// Program data, not parameters - 24 bytes, because a parameter per cell would cost 24 ids and
-/// 48 host parameters (Phase-4-S3-Matrix-Representation.md). Zero means the cell is absent,
+/// Program data, not parameters - 27 bytes, because a parameter per cell would cost 27 ids and
+/// 54 host parameters (Phase-4-S3-Matrix-Representation.md). Zero means the cell is absent,
 /// which is why a preset writes only the rest.
 struct MatrixGrid
 {

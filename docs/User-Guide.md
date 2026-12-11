@@ -160,12 +160,14 @@ the other end, because the engine republishes both sides as you edit.
 | Mod FX | 0 to 1 | Level of path A's output. |
 | Echo FX | 0 to 1 | Level of path B's output. |
 | Envelope | 0 to 1 | How strongly the envelope follower works. |
-| Envelope Destination | one of nine | What the follower moves, listed below. |
+| Envelope Destination | one of ten | What the follower moves, listed below. |
 | Envelope Amount | -1 to 1 | How far it moves that destination, and in which direction. |
 
-The nine destinations for the follower are None, LFO Depth, LFO 2 Depth, Feedback A,
-Feedback B, Cross Feedback, Filter Cutoff, Echo FX and Mod FX. None leaves the follower
-running but routed nowhere.
+The ten destinations for the follower are None, LFO Depth, LFO 2 Depth, Feedback A,
+Feedback B, Cross Feedback, Filter Cutoff, Echo FX, Mod FX and Position. None leaves the
+follower running but routed nowhere. Position is the pair's own axis: a source aimed there
+moves the morph, so one row sweeps the sound from one end to the other, and the pair's
+Position control keeps the value it holds.
 
 Feedback values near 0.9 sustain longest; a negative value inverts the repeat it feeds back.
 
@@ -428,6 +430,19 @@ rather than for the part being played. The plug-in's own input still ducks the w
 follows whichever is louder. The key is heard by nothing else. It is read for its level, so
 the sidechain track does not arrive in the output.
 
+To set it up, in this order:
+
+1. Open the plug-in's bus, or I/O, settings in the host. The place differs: some hosts show it
+   in the plug-in window, some on the track's routing page, and some ask for the key at the
+   plug-in's insert.
+2. Switch on the input bus named **Sidechain**. It is off when the plug-in loads.
+3. Send the key track to that bus: a sidechain send from the kick's track, or a route into the
+   plug-in's second input. A mono key and a stereo key both work.
+4. Play both parts together. The kick lowers the wet, and the kick is not heard in the output.
+
+Some hosts give an effect no sidechain input, or no menu to switch one on. There the plug-in
+keeps the bus off, and the duck answers the plug-in's own input as it always did.
+
 ## Routing modes
 
 Each end has a **Routing Mode**: **Stereo** leaves each channel as it arrived and is what every
@@ -590,7 +605,7 @@ other edit.
 ## Matrix page
 
 The matrix routes the three modulation sources - LFO 1, LFO 2 and the envelope follower - to
-eight destinations per end, named across the top of each block in this order:
+nine destinations per end, named across the top of each block in this order:
 
 | Column | Destination |
 | --- | --- |
@@ -602,14 +617,18 @@ eight destinations per end, named across the top of each block in this order:
 | 6 | Filter Cutoff |
 | 7 | Echo FX |
 | 8 | Mod FX |
+| 9 | Position |
 
-They are the same eight the envelope can be pointed at, without None, and the two forms add:
+Position is the pair's own axis, so a cell there moves the morph itself: a slow LFO row
+sweeps the sound from one end to the other, and the follower row can push it away while a
+part plays. The other eight are the same the envelope can be pointed at, and the two forms
+add:
 the panel's own **Envelope**, **Envelope Destination** and **Envelope Amount** move one
 destination from the follower, and a matrix cell moves a destination by its own percent, so
 what a destination receives is the sum of both.
 
 The page holds two blocks of the same grid, end A's above end B's, with the sources down the
-left - LFO 1, LFO 2 and Envelope - and the eight destinations across the top of each block.
+left - LFO 1, LFO 2 and Envelope - and the nine destinations across the top of each block.
 To route, drag a cell's bar right for a positive weight or left for a negative one: the
 number drawn in the bar is the percent of that destination's span the source moves it, from
 -100 to 100 in steps of one, and 0 is no routing at all. The engine reads the cells every
@@ -673,10 +692,10 @@ short crossfade a set change makes. It is a readout; the switches are where a se
 ## Using it in a host
 
 The plug-in is a VST3 effect with one main bus in and one out, mono or stereo with the two
-matching, a second input bus for the duck's key (described under Ducking), and a MIDI input for
-a learned CC and a program change. The sound itself is driven
-by the audio, the host's transport and its parameters; a note in a MIDI message does nothing.
-It reports no latency while the pitch shifter is idle and 50 ms once a
+matching, a second input bus for the duck's key (described under Ducking, with the steps to
+set it up), and a MIDI input for a learned CC and a program change. The sound itself is
+driven by the audio, the host's transport and its parameters; a note in a MIDI message does
+nothing. It reports no latency while the pitch shifter is idle and 50 ms once a
 **Pitch Level** above 0 engages it, so a host's delay compensation stays in step.
 
 A mono track plays the same patch as a stereo one at the same level. On a steady tone, the

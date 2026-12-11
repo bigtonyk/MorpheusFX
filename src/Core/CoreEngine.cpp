@@ -394,6 +394,11 @@ void CoreEngine::applyModulationTargets(int frames) {
     // The levels' own range is 0..1, so the signed displacement is the span.
     move(ParameterId::EchoFxLevel, 1.0f, EnvelopeDestination::EchoFxLevel);
     move(ParameterId::ModFxLevel, 1.0f, EnvelopeDestination::ModFxLevel);
+    // The morph itself (6.3) is a destination like the rest: its span is the whole axis, so a
+    // cell at full weight moves the crossfade from one end to the other. The controller
+    // publishes the pair's own Position every block, so the base is the axis it set and the
+    // modulation is the only part that moves with time.
+    move(ParameterId::MorphPosition, 1.0f, EnvelopeDestination::Position);
 
     // A cutoff is heard in ratios, so it moves in octaves rather than hertz; a positive
     // displacement closes the filter, the direction the stepped pair always moved it.
