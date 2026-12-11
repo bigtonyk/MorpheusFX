@@ -336,13 +336,26 @@ control and a host's automation are replaced in the same block, and the pattern'
 what sounds. Turning it off leaves Position on the step it reached.
 
 The page keeps **Step Division** at its left end with **Sequencer On** beside it, then
-**Record Gesture** and **Play Gesture**, and the eight **Step** dials across the row below,
+**Record Gesture** and **Play Gesture**, a **Snapshots** row of four buttons (A to D) under
+them, and the eight **Step** dials across the row below,
 labelled Step 1 to Step 8 and each set from 0 (end
 A) to 1 (end B). The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight
 steps are saved with the project and in a preset, which is what makes a programmed pattern
 part of the patch.
+
+## Snapshots A to D
+
+Beside the sequencer's switches are four snapshot buttons, A to D. Each holds a whole pair:
+both ends' values, their routing and module sets, and Position, Curve and Curve Type. A press
+on an empty button stores the pair that is playing and lights the button; a press on a lit
+button puts its pair back, so four ideas can be tried in turn without losing any of them. A
+right press stores the playing pair over a slot, so a pair that moved can be kept where it
+was.
+The buttons belong to the window rather than to the project or a preset: a reopened project
+starts with all four dark and empty. Putting a pair back is an edit, so **Undo** returns to
+the pair it replaced.
 
 ## Recording a gesture
 

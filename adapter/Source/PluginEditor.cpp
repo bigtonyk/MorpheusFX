@@ -60,6 +60,9 @@ constexpr int kPresetRowWidth = 604;
 constexpr int kTightRowGap = 2;
 constexpr int kTwoFilesTightWidth = 58;
 constexpr int kEditTightWidth = 44;
+/// The four stored pairs (3.4): one letter a button, under a word that names them.
+constexpr int kSnapshotSlotWidth = 40;
+constexpr int kSnapshotsLabelWidth = 66;
 /// The one row the program list gains while a two-file pair is loaded: no program names that
 /// pair, so the list says what plays instead of naming a row that does not.
 constexpr const char* kTwoFilesRow = "Two files";
@@ -1022,6 +1025,40 @@ void PluginEditor::refreshEditButtons()
     // not a press: lit while a pair is stored, dark once a loaded project clears it.
     m_undo.setEnabled(m_processor.canUndo());
     m_compareSlot.setToggleState(m_processor.hasComparePair(), juce::dontSendNotification);
+    refreshSnapshotButtons();
+}
+
+void PluginEditor::pressSnapshot(int slot)
+{
+    // An empty slot stores and a full one recalls: the first press has nothing to put back, and
+    // every press after it is the recall a player expects.
+    if (!m_processor.recallSnapshot(slot))
+    {
+        m_processor.storeSnapshot(slot);
+    }
+    refreshProgramSurfaces();
+    refreshEditButtons();
+}
+
+void PluginEditor::storeSnapshotButton(int slot)
+{
+    m_processor.storeSnapshot(slot);
+    refreshSnapshotButtons();
+}
+
+void PluginEditor::refreshSnapshotButtons()
+{
+    if (m_sequencerPage == nullptr)
+    {
+        return;
+    }
+
+    SequencerPage& sequence = *m_sequencerPage;
+    for (std::size_t i = 0; i < sequence.snapshots.size(); ++i)
+    {
+        sequence.snapshots[i].setToggleState(m_processor.hasSnapshot(static_cast<int>(i)),
+                                             juce::dontSendNotification);
+    }
 }
 
 void PluginEditor::copyEnd(char from, char to)
@@ -1187,6 +1224,19 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
     // that CC away: one gesture sets and clears, as the browser's star does. A control without
     // a parameter - a label, the strip - is not a target, so the press does nothing.
     const juce::String id = pressed != nullptr ? pressed->getComponentID() : juce::String();
+
+    // A right press on a stored pair's slot (3.4) stores the live pair over it, so a pair that
+    // moved can be kept where it was. The slot is not a parameter, so it is not a learn target.
+    if (id.startsWith("snapshot") && id.length() == 9)
+    {
+        const int slot = id[8] - 'A';
+        if (slot >= 0 && slot < PluginProcessor::kSnapshotCount)
+        {
+            storeSnapshotButton(slot);
+            return;
+        }
+    }
+
     if (id.isEmpty() || m_processor.getValueTreeState().getParameter(id) == nullptr)
     {
         return;
@@ -2536,6 +2586,32 @@ void PluginEditor::buildSequencerPage()
         sequence.play, MorphFX::ParameterId::GesturePlay,
         "Play the recorded gesture over the span the capture took");
 
+    // The four stored pairs (3.4) take a row under the hint: four ideas kept beside the
+    // performance switches. A press stores the pair in an empty slot and recalls it after
+    // that; a right press stores over the slot, the same second gesture a right press uses to
+    // teach a CC. The light is the slot, not a press, so the window never shows a pair that is
+    // not there.
+    sequence.snapshotsLabel.setText("Snapshots", juce::dontSendNotification);
+    sequence.snapshotsLabel.setFont(juce::FontOptions(10.0f));
+    sequence.snapshotsLabel.setJustificationType(juce::Justification::centredLeft);
+    sequence.snapshotsLabel.setColour(juce::Label::textColourId, kSecondaryText);
+    sequence.snapshotsLabel.setComponentID("snapshotsLabel");
+    sequence.page.addAndMakeVisible(sequence.snapshotsLabel);
+    for (std::size_t i = 0; i < sequence.snapshots.size(); ++i)
+    {
+        juce::TextButton& slot = sequence.snapshots[i];
+        const juce::String letter = juce::String::charToString(
+            static_cast<juce::juce_wchar>('A' + static_cast<int>(i)));
+        slot.setButtonText(letter);
+        slot.setComponentID("snapshot" + letter);
+        slot.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3a3a55));
+        slot.setTooltip("Snapshot " + letter +
+                        ": press to store this pair, press again to recall it; a right press "
+                        "stores over it");
+        slot.onClick = [this, i] { pressSnapshot(static_cast<int>(i)); };
+        sequence.page.addAndMakeVisible(slot);
+    }
+
     // The step length is a list of note values, not a continuous control: a step should land
     // on a division. The parameter still counts beats, so the box is bound through a
     // ParameterAttachment that maps a value to the nearest choice; a ComboBoxAttachment would
@@ -2631,6 +2707,19 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
     // controls, and the words are read whole rather than squeezed into what is left.
     page.removeFromTop(kRowGap);
     sequence.hint.setBounds(page.removeFromTop(kLabelHeight));
+
+    // The four stored pairs (3.4) sit under the hint, so they cost a line of the page's spare
+    // height rather than the switches' width, and a narrow host frame cannot squeeze them.
+    page.removeFromTop(kRowGap);
+    auto snapshotRow = page.removeFromTop(kButtonHeight);
+    sequence.snapshotsLabel.setBounds(snapshotRow.removeFromLeft(kSnapshotsLabelWidth));
+    for (std::size_t i = 0; i < sequence.snapshots.size(); ++i)
+    {
+        sequence.snapshots[i].setBounds(
+            snapshotRow.removeFromLeft(kSnapshotSlotWidth)
+                .withSizeKeepingCentre(kSnapshotSlotWidth, kButtonHeight));
+        snapshotRow.removeFromLeft(kRegisterGap);
+    }
 
     page.removeFromTop(kRowGap);
     auto steps = page.removeFromTop(kCellHeight);

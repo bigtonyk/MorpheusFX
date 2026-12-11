@@ -247,6 +247,16 @@ private:
     /// @brief Swap the live pair with the compare slot, then redraw those surfaces.
     void compareWithSlot();
 
+    /// @brief A press on a stored pair's button (3.4): recall when the slot holds a pair, store
+    ///        when it is empty, because the first press has nothing to put back.
+    void pressSnapshot(int slot);
+
+    /// @brief Write the live pair into the slot, over what it held: the right press's job.
+    void storeSnapshotButton(int slot);
+
+    /// @brief Light each slot that holds a pair, so the window never shows an empty one as full.
+    void refreshSnapshotButtons();
+
     /// @brief Put the two edit buttons in step with the processor: nothing to undo until an
     ///        edit is pushed, and the compare button lights while it holds a pair.
     void refreshEditButtons();
@@ -342,6 +352,12 @@ private:
         juce::TextButton play{"Play Gesture"};
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> recordAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playAttachment;
+        /// The four stored pairs (3.4): a press stores the live pair in an empty slot and
+        /// recalls it after that, and a right press stores over a slot that already holds one.
+        /// The light is the slot, so a window that never stored here shows four dark buttons.
+        juce::Label snapshotsLabel;
+        std::array<juce::TextButton, static_cast<std::size_t>(PluginProcessor::kSnapshotCount)>
+            snapshots;
     };
 
     /// A fixed-size array of controls held on the heap, indexed exactly like the std::array it

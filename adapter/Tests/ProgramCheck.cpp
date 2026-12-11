@@ -2297,7 +2297,7 @@ int main()
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor.
-        constexpr int kDrawnWords = 427;
+        constexpr int kDrawnWords = 432;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -2384,7 +2384,7 @@ int main()
             std::printf("contrast: %d below the floor: %s\n", below, failed.toRawUTF8());
         }
         check(words == kDrawnWords && below == 0,
-              "the 427 words the window draws meet 4.5:1 against the surface behind them");
+              "the 432 words the window draws meet 4.5:1 against the surface behind them");
     }
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is
@@ -4435,6 +4435,127 @@ int main()
                   sameValue(parameterValue(compared, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                             120.0f),
               "a swap is an edit, so undo puts the pair it replaced back");
+    }
+
+    // The four stored pairs (3.4): each slot holds the pair and the axis a press put there, so
+    // four ideas can be kept and heard in turn. A press on an empty slot stores, a press after
+    // that recalls, and a right press stores over a slot that already holds a pair.
+    {
+        PluginProcessor storing;
+        PluginEditor slotEditor(storing);
+        auto* const area = slotEditor.findChildWithID("sequencerPageArea");
+        auto* const caption = dynamic_cast<juce::Label*>(
+            area != nullptr ? area->findChildWithID("snapshotsLabel") : nullptr);
+        juce::TextButton* slots[PluginProcessor::kSnapshotCount]{};
+        bool allThere = area != nullptr && caption != nullptr;
+        for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+        {
+            const juce::String letter = juce::String::charToString(
+                static_cast<juce::juce_wchar>('A' + i));
+            slots[i] = dynamic_cast<juce::TextButton*>(
+                area != nullptr ? area->findChildWithID("snapshot" + letter) : nullptr);
+            allThere = allThere && slots[i] != nullptr;
+        }
+
+        if (allThere)
+        {
+            const juce::Rectangle<int> inner = area->getLocalBounds();
+            bool laidOut = caption->getText() == "Snapshots" && caption->isVisible();
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                laidOut = laidOut && slots[i]->isVisible() &&
+                          inner.contains(slots[i]->getBounds()) &&
+                          slots[i]->getWidth() >= 30 && slots[i]->getHeight() >= 18;
+                for (int j = i + 1; j < PluginProcessor::kSnapshotCount; ++j)
+                {
+                    laidOut = laidOut &&
+                              !slots[i]->getBounds().intersects(slots[j]->getBounds());
+                }
+            }
+            std::printf("snapshots: A %dx%d at %d, B %dx%d at %d, C %dx%d at %d, D %dx%d at "
+                        "%d%s\n",
+                        slots[0]->getWidth(), slots[0]->getHeight(), slots[0]->getX(),
+                        slots[1]->getWidth(), slots[1]->getHeight(), slots[1]->getX(),
+                        slots[2]->getWidth(), slots[2]->getHeight(), slots[2]->getX(),
+                        slots[3]->getWidth(), slots[3]->getHeight(), slots[3]->getX(),
+                        laidOut ? "" : " MISMATCH");
+            check(laidOut, "the sequencer page carries four labelled slots that do not touch");
+
+            // Four pairs, each a different sound: the delay and the position name it, and the
+            // second slot takes a routing cell, so a pair is not just its parameters.
+            const float delays[] = {90.0f, 120.0f, 150.0f, 180.0f};
+            const float places[] = {0.1f, 0.3f, 0.5f, 0.7f};
+            bool lit = true;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                setSide(storing, MorphFX::ParameterId::DelayTimeAMs, 'a', delays[i]);
+                setSide(storing, MorphFX::ParameterId::DelayTimeBMs, 'b', 400.0f - delays[i]);
+                setGlobal(storing, MorphFX::ParameterId::MorphPosition, places[i]);
+                storing.setMatrixCell('a', 0, 2, 10 * (i + 1));
+                slots[i]->onClick();
+                lit = lit && slots[i]->getToggleState() && storing.hasSnapshot(i);
+            }
+            check(lit, "the first press on an empty slot stores the pair and lights it");
+
+            // Moved off every stored pair, so each press back has to return its own values
+            // rather than whatever the last one left standing.
+            setSide(storing, MorphFX::ParameterId::DelayTimeAMs, 'a', 300.0f);
+            setGlobal(storing, MorphFX::ParameterId::MorphPosition, 0.9f);
+            storing.setMatrixCell('a', 0, 2, -40);
+            bool returns = true;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                slots[i]->onClick();
+                returns =
+                    returns &&
+                    sameValue(parameterValue(storing, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                              delays[i]) &&
+                    sameValue(globalValue(storing, MorphFX::ParameterId::MorphPosition),
+                              places[i]) &&
+                    storing.getMatrixCell('a', 0, 2) == 10 * (i + 1);
+            }
+            check(returns, "four stored pairs each return the sound they stored");
+
+            // The recall that just played D is an edit of its own, so the pair it replaced can
+            // be put back without another press.
+            check(storing.undo() &&
+                      sameValue(
+                          parameterValue(storing, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                          150.0f) &&
+                      sameValue(globalValue(storing, MorphFX::ParameterId::MorphPosition),
+                                0.5f),
+                  "a recall is an edit, so undo puts the pair it replaced back");
+
+            // A right press is the store, as it is for a learned CC, so a pair that moved can
+            // be kept in the slot it was in without emptying it first.
+            setSide(storing, MorphFX::ParameterId::DelayTimeAMs, 'a', 240.0f);
+            const juce::Point<float> centre = slots[0]->getLocalBounds().toFloat().getCentre();
+            const juce::MouseEvent rightPress(
+                juce::Desktop::getInstance().getMainMouseSource(), centre,
+                juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, slots[0],
+                slots[0], juce::Time::getCurrentTime(), centre, juce::Time::getCurrentTime(), 1,
+                false);
+            slotEditor.pressListenerForCheck().mouseDown(rightPress);
+            bool stored = false;
+            setSide(storing, MorphFX::ParameterId::DelayTimeAMs, 'a', 60.0f);
+            slots[0]->onClick();
+            stored = sameValue(parameterValue(storing, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                               240.0f);
+            check(stored,
+                  "a right press stores the live pair over the slot, and the press recalls it");
+        }
+        else
+        {
+            check(false, "the sequencer page carries four labelled slots that do not touch");
+        }
+
+        // An empty slot answers nothing, so a press before any store leaves the pair alone.
+        PluginProcessor untouched;
+        setSide(untouched, MorphFX::ParameterId::DelayTimeAMs, 'a', 60.0f);
+        check(!untouched.hasSnapshot(2) && !untouched.recallSnapshot(2) &&
+                  sameValue(parameterValue(untouched, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                            60.0f),
+              "an empty slot holds nothing and a press on it changes nothing");
     }
 
     // The strip's pieces (5.3's arrows and name, 5.4's Undo and A/B) are placed by arithmetic,

@@ -815,6 +815,25 @@ public:
     /// @return whether the compare slot holds a pair.
     bool hasComparePair() const;
 
+    /// @brief The four stored pairs (3.4): slots 0 to 3 each hold the pair and the axis a
+    ///        press put there, so a player can set one idea aside, try another and come back.
+    ///        A slot holds the compare slot's data, and like it, it is not a program row or
+    ///        project state: it lives as long as the instance. A recall is an edit the undo
+    ///        stack puts back; a store is not an edit, because it changes what can be recalled
+    ///        rather than what is heard.
+    static constexpr int kSnapshotCount = 4;
+
+    /// @return whether the slot holds a pair. A slot outside 0 to 3 holds nothing.
+    bool hasSnapshot(int slot) const;
+
+    /// @brief Write the live pair into the slot, over whatever it held.
+    void storeSnapshot(int slot);
+
+    /// @brief Put the slot's pair back, over the live one, and push the live pair onto the undo
+    ///        stack first, so a recall can be undone like any other edit.
+    /// @return false when the slot is empty; the pair is unchanged then.
+    bool recallSnapshot(int slot);
+
     /// @brief The end `ParameterId::Preview` names: 'a', 'b', or 0 for the pair.
     ///
     /// A preview is an audition rather than a setting the processor keeps: the value lives in
@@ -1139,6 +1158,9 @@ private:
     std::vector<PairSnapshot> m_undoStack;
     /// The pair A/B compare holds, or empty before the first press.
     std::optional<PairSnapshot> m_comparePair;
+    /// The four stored pairs (3.4), empty until a press stores one.
+    std::array<std::optional<PairSnapshot>, static_cast<std::size_t>(kSnapshotCount)>
+        m_snapshots;
     /// The seed of the last scramble and the one the next press takes (4.3): a counter,
     /// so a session's sequence is reproducible and a bad draw can be reported as a seed.
     std::uint32_t m_scrambleCounter{0};

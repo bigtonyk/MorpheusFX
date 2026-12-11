@@ -50,7 +50,7 @@ from a MIDI message.
 | 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
 | 9 | Record the morph (`4.4`) | Done: a capture holds the position of each block, a replay plays them over the span the capture took, Record and Play are buttons on the Sequencer page, and the project carries the sweep. | M |
 | 10 | Accessibility (`5.1`) | Done: Tab reaches every control in reading order, a ring marks it, a screen reader gets a name and a description for each control, and every drawn word meets a 4.5:1 contrast floor. | M |
-| 11 | A/B/C/D snapshots (`3.4`) | One stored pair is enough to compare an edit, not enough to choose between four ideas. | S |
+| 11 | A/B/C/D snapshots (`3.4`) | Done: four slots on the Sequencer page hold a whole pair each, a press puts one back, and a right press stores over one. | S |
 | 12 | Master output trim (`6.2`) | Two ends can be levelled; the pair as a whole cannot. | S |
 | 13 | Tail display (`5.3`) | The meter says how loud; nothing says how long. | S |
 | 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
@@ -102,7 +102,7 @@ answered, and it was the probe rather than the engine: see Phase 2 progress belo
 | 3.1 | Programs a player can own | ProgramCheck: a renamed row survives save and reopen and shows its name in the box; a saved document adds a row, and its pair returns after a reopen | M |
 | 3.2 | Tag, search and favourite presets | PresetCheck: a tag filters the list; a search finds a file the arrows would not show first | M |
 | 3.3 | Morph any two presets | PresetCheck: two `.mfxp` files become the pair, and the blend renders their middle | M |
-| 3.4 | Snapshots A, B, C and D | ProgramCheck: four stored pairs each return the sound they stored | S |
+| 3.4 | Snapshots A, B, C and D | ProgramCheck: four stored pairs each return the sound they stored, each from its button on the Sequencer page, and a right press stores over a slot | S |
 
 3.1 is the smallest step that makes the library personal, and it needs a place to live: the
 factory rows are program data inside the plugin, so a user row is a document, which is why
@@ -135,7 +135,7 @@ project opened at another rate scales the span, so the sweep keeps the time it t
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 427 words on the four surfaces, a pinned count, meet 4.5:1 | M |
+| 5.1 | Accessibility and keyboard control | ProgramCheck: Tab reaches every control on every page, the ring is drawn on the focused control, four rotaries, a button, four lists and a cell answer a screen reader with a title and a description, and the 432 words on the four surfaces, a pinned count, meet 4.5:1 | M |
 | 5.2 | Scale the editor | ProgramCheck: 100, 125 and 150 percent all fit 768 and every cell moves together | M |
 | 5.3 | The tail, drawn | ProgramCheck: the drawn length follows the delay and the feedback | S |
 | 5.4 | An undo list | ProgramCheck: the history names each step and restores any of them | S |
@@ -377,6 +377,23 @@ strip goes back to the player's folder afterwards. A right press that marks noth
 a press that only ever marks fails `a second right press clears the mark` and `the cleared mark
 leaves the index`.
 
+3.4 is done, on the data the compare slot already held. Four slots take a whole pair each -
+both ends' values, routing and module sets, and Position, Curve and Curve Type - so four ideas
+can be kept and heard in turn. A slot is not a program row, a preset or a project element:
+like the A/B slot, it lives as long as the instance, and a project load starts all four empty.
+A press on an empty slot stores, a press after that recalls, and a right press stores over a
+slot, so a pair that moved can be kept where it was. A recall is pushed onto the undo stack,
+so the pair it replaced comes back with one press of Undo.
+
+`ProgramCheck` stores four pairs that differ in delay, Position and one routing cell, moves
+the live pair off all four, and presses A to D: each press has to return its own values,
+routing and axis included. Dropping the `applyPair()` call from `recallSnapshot()` fails that
+line, `a recall is an edit, so undo puts the pair it replaced back` and `a right press stores
+the live pair over the slot, and the press recalls it`, and nothing else. The window's fact
+is the four buttons: `snapshots: A 40x20 at 74, B 40x20 at 118, C 40x20 at 162, D 40x20 at
+206`, under the word `Snapshots` on the Sequencer page. The contrast check moved from 427
+words to 432 with those five, and its pinned count moved with them.
+
 ## Phase 4 progress
 
 4.1 is done. A right press on a control waits for the next CC, and that CC then moves the
@@ -452,7 +469,8 @@ page's hints and the pair's module figure - at 4.39:1, all in JUCE's plain grey 
 window's own bed. They are one named shade now, `kSecondaryText`, and the lowest word reads
 6.15:1. Putting the grey back fails that one line and nothing else.
 
-The count is pinned at 427 as well, so the row's number cannot drift: a word that appears or
+The count is pinned as well - 427 when the floor landed, 432 once the four snapshot buttons
+and their word were added - so the row's number cannot drift: a word that appears or
 disappears fails the line and has to be looked at, the same as one that falls below the
 floor.
 

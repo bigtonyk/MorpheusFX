@@ -2638,6 +2638,36 @@ bool PluginProcessor::hasComparePair() const
     return m_comparePair.has_value();
 }
 
+bool PluginProcessor::hasSnapshot(int slot) const
+{
+    return slot >= 0 && slot < kSnapshotCount &&
+           m_snapshots[static_cast<std::size_t>(slot)].has_value();
+}
+
+void PluginProcessor::storeSnapshot(int slot)
+{
+    if (slot < 0 || slot >= kSnapshotCount)
+    {
+        return;
+    }
+
+    m_snapshots[static_cast<std::size_t>(slot)] = snapshotPair();
+}
+
+bool PluginProcessor::recallSnapshot(int slot)
+{
+    if (!hasSnapshot(slot))
+    {
+        return false;
+    }
+
+    // The pair a recall replaces goes on the undo stack, so four ideas can be heard in turn
+    // and the one that was playing can always be put back.
+    pushUndo();
+    applyPair(*m_snapshots[static_cast<std::size_t>(slot)]);
+    return true;
+}
+
 void PluginProcessor::syncProgramsFromParameters()
 {
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
