@@ -354,7 +354,9 @@ again to release it, and once more to play the sweep a second time. A new captur
 last one. While a gesture plays it owns Position, and it wins over the
 sequencer.
 
-The buffer is a performance action like a freeze, so a project does not carry it.
+The gesture travels in the project's state, so a project reopens on the sweep it recorded and
+**Play Gesture** plays it again. A preset does not carry it, like a freeze: a preset is the
+sound, and the gesture is a performance.
 
 ## Freeze
 

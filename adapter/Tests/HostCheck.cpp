@@ -4609,58 +4609,112 @@ int main(int argc, char** argv)
         switchOn(MorphFX::ParameterId::GestureRecord, "55", "Record Gesture", 0.0f);
 
         // Replay over a train of impulses. The capture ended at B, so a few silent blocks let
-        // the pair land back on A before the train starts.
-        position(0.0f);
-        for (int block = 0; block < 4; ++block)
-        {
-            silent.clear();
-            juce::MidiBuffer midi;
-            plugin->processBlock(silent, midi);
-        }
-        juce::AudioBuffer<float> audio(2, static_cast<int>(1.4 * 48000.0));
-        audio.clear();
-        constexpr int kImpulseGap = 2400; // 50 ms at 48 kHz
-        for (int frame = 0; frame < audio.getNumSamples(); frame += kImpulseGap)
-        {
-            addImpulse(audio, frame);
-        }
-        switchOn(MorphFX::ParameterId::GesturePlay, "56", "Play Gesture", 1.0f);
-        processAll(*plugin, audio);
-        switchOn(MorphFX::ParameterId::GesturePlay, "56", "Play Gesture", 0.0f);
+        // the pair land back on A before the train starts. The same replay runs on the
+        // instance that captured and on a new one that reads the saved state, because that
+        // second run is what a project does when it reopens.
+        const auto replay = [&](juce::AudioPluginInstance& target, float& quiet, float& loud) {
+            const auto setPosition = [&target](float value) {
+                setGlobalParameter(target, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, value);
+            };
+            const auto setPlay = [&target](float value) {
+                setGlobalParameter(target, "56", "Play Gesture",
+                                   MorphFX::ParameterId::GesturePlay, value);
+            };
 
-        // The amplitude of one impulse's echo: the loudest sample in the window its 40 ms
-        // repeat falls in, which is the level the pair's trim gives it at that moment.
-        const auto echoPeak = [&audio](int impulseFrame) {
-            float peak = 0.0f;
-            const int first = impulseFrame + static_cast<int>(0.02 * 48000.0);
-            const int last = impulseFrame + static_cast<int>(0.08 * 48000.0);
-            for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            setPosition(0.0f);
+            juce::AudioBuffer<float> settle(2, kBlockFrames);
+            for (int block = 0; block < 4; ++block)
             {
-                for (int frame = first; frame < last && frame < audio.getNumSamples(); ++frame)
+                settle.clear();
+                juce::MidiBuffer midi;
+                target.processBlock(settle, midi);
+            }
+
+            juce::AudioBuffer<float> audio(2, static_cast<int>(1.4 * 48000.0));
+            audio.clear();
+            constexpr int kImpulseGap = 2400; // 50 ms at 48 kHz
+            for (int frame = 0; frame < audio.getNumSamples(); frame += kImpulseGap)
+            {
+                addImpulse(audio, frame);
+            }
+            setPlay(1.0f);
+            processAll(target, audio);
+            setPlay(0.0f);
+
+            // The amplitude of one impulse's echo: the loudest sample in the window its 40 ms
+            // repeat falls in, which is the level the pair's trim gives it at that moment.
+            const auto echoPeak = [&audio](int impulseFrame) {
+                float peak = 0.0f;
+                const int first = impulseFrame + static_cast<int>(0.02 * 48000.0);
+                const int last = impulseFrame + static_cast<int>(0.08 * 48000.0);
+                for (int channel = 0; channel < audio.getNumChannels(); ++channel)
                 {
-                    peak = juce::jmax(peak, std::abs(audio.getSample(channel, frame)));
+                    for (int frame = first; frame < last && frame < audio.getNumSamples();
+                         ++frame)
+                    {
+                        peak = juce::jmax(peak, std::abs(audio.getSample(channel, frame)));
+                    }
+                }
+                return peak;
+            };
+            quiet = echoPeak(0);
+            loud = echoPeak(static_cast<int>(1.2 * 48000.0));
+            const float threshold = quiet + (loud - quiet) * 0.5f;
+            double change = -1.0;
+            for (int frame = 0; frame < audio.getNumSamples(); frame += kImpulseGap)
+            {
+                if (echoPeak(frame) >= threshold)
+                {
+                    change = static_cast<double>(frame) / 48000.0;
+                    break;
                 }
             }
-            return peak;
+            return change;
         };
-        const float quiet = echoPeak(0);
-        const float loud = echoPeak(static_cast<int>(1.2 * 48000.0));
-        const float threshold = quiet + (loud - quiet) * 0.5f;
-        double changeSeconds = -1.0;
-        for (int frame = 0; frame < audio.getNumSamples(); frame += kImpulseGap)
-        {
-            if (echoPeak(frame) >= threshold)
-            {
-                changeSeconds = static_cast<double>(frame) / 48000.0;
-                break;
-            }
-        }
+
+        float quiet = 0.0f;
+        float loud = 0.0f;
+        const double changeSeconds = replay(*plugin, quiet, loud);
         // The trims are 24 dB apart, so twice the level is a clear rise after the pair's own
         // blending; the timing is what the fact pins, and it must be the capture's own half.
-        gestureWorks = loud > quiet * 2.0f && changeSeconds > 0.38 && changeSeconds < 0.63;
+        const bool liveGesture = loud > quiet * 2.0f && changeSeconds > 0.38 &&
+                                 changeSeconds < 0.63;
         std::printf("gesture: echo peak %.4f at A, %.4f at B, level rose at %.2f s%s\n",
                     static_cast<double>(quiet), static_cast<double>(loud), changeSeconds,
-                    gestureWorks ? "" : " MISMATCH");
+                    liveGesture ? "" : " MISMATCH");
+
+        // The project carries the gesture (4.4): the state this instance saves, read by a new
+        // one, replays the same sweep at the same point. The save and the load are the
+        // wrapper's own calls, so a buffer the state does not carry fails here.
+        juce::MemoryBlock savedState;
+        plugin->getStateInformation(savedState);
+        juce::String reopenedError;
+        std::unique_ptr<juce::AudioPluginInstance> reopened =
+            instantiate(formats, bundle, reopenedError);
+        float savedQuiet = 0.0f;
+        float savedLoud = 0.0f;
+        double savedChangeSeconds = -1.0;
+        if (reopened != nullptr)
+        {
+            reopened->enableAllBuses();
+            reopened->prepareToPlay(kSampleRate, kBlockSize);
+            reopened->setStateInformation(savedState.getData(),
+                                          static_cast<int>(savedState.getSize()));
+            savedChangeSeconds = replay(*reopened, savedQuiet, savedLoud);
+        }
+        else
+        {
+            std::printf("gesture saved: an instance failed to load: %s\n",
+                        reopenedError.toRawUTF8());
+        }
+        const bool savedGestureWorks = savedLoud > savedQuiet * 2.0f &&
+                                       savedChangeSeconds > 0.38 &&
+                                       savedChangeSeconds < 0.63;
+        std::printf("gesture saved: echo peak %.4f at A, %.4f at B, level rose at %.2f s%s\n",
+                    static_cast<double>(savedQuiet), static_cast<double>(savedLoud),
+                    savedChangeSeconds, savedGestureWorks ? "" : " MISMATCH");
+        gestureWorks = liveGesture && savedGestureWorks;
     }
 
     // The MIDI learn map (4.1) through the host: the wrapper advertises a MIDI input, and the

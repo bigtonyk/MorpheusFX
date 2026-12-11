@@ -46,7 +46,7 @@ hear a MIDI controller.
 | 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | Done: a right press on a control teaches it the next CC, a program change selects its row, and the host's display follows it. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
-| 9 | Record the morph (`4.4`) | Done: a capture holds the position of each block, a replay plays them over the span the capture took, and Record and Play are buttons on the Sequencer page. | M |
+| 9 | Record the morph (`4.4`) | Done: a capture holds the position of each block, a replay plays them over the span the capture took, Record and Play are buttons on the Sequencer page, and the project carries the sweep. | M |
 | 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
 | 11 | A/B/C/D snapshots (`3.4`) | One stored pair is enough to compare an edit, not enough to choose between four ideas. | S |
 | 12 | Master output trim (`6.2`) | Two ends can be levelled; the pair as a whole cannot. | S |
@@ -117,7 +117,7 @@ it, and a rule for what the program list shows while a pair is loaded.
 | 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); the window says which control waits, names the CC it took, and leaves the line empty when the CC goes; HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
 | 4.2 | Program change selects a row | HostCheck: a change through the host's input leaves the pair on the values the host gets from the same row, and the host's program index and name follow it; ProgramCheck: a change selects its row, and one past the last row selects nothing | S |
 | 4.3 | LFO rates as divisions | ProgramCheck: one cycle per division at the tempo in force, 1/4 at 120 bpm is 2 Hz and 1/4 at 90 is 1.5 Hz; the output's own level rises four times in two seconds at 1/4 and once at 2 bars; HostCheck: the host's list holds one division control | S |
-| 4.4 | Record a morph gesture | HostCheck: a one-second sweep of Position, captured through the host, plays back over one second - the pair's level rises at 0.50 s of the replay; ProgramCheck: Record and Play are buttons on the Sequencer page, each writing its own host parameter | M |
+| 4.4 | Record a morph gesture | HostCheck: a one-second sweep of Position, captured through the host, plays back over one second - the pair's level rises at 0.50 s of the replay, and a new instance that reads the saved state plays it back at the same point; ProgramCheck: Record and Play are buttons on the Sequencer page, each writing its own host parameter | M |
 
 4.1 changes `NEEDS_MIDI_INPUT`, which a host reads at scan time, so it is a surface change and
 not a dialog. The learned map belongs to the state, not to the plugin, or a project would sound
@@ -125,7 +125,9 @@ different on another machine.
 
 4.4 reuses the sequencer's clock and the morph's own duration; what is new is a buffer of
 positions and the transport that replays it. Its two switches are host parameters and buttons
-on the Sequencer page at once, so a hand and an automation lane reach the same pair.
+on the Sequencer page at once, so a hand and an automation lane reach the same pair. The buffer
+is not a parameter, so it travels in the project's state under a `GESTURE` element, and a
+project opened at another rate scales the span, so the sweep keeps the time it took.
 
 ## Phase 5: surface
 

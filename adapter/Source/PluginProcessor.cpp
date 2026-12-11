@@ -4208,6 +4208,44 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                                 juce::roundToInt(values[kRegisterRateIndex]));
         }
 
+        // A recorded gesture (4.4) is the controller's buffer, not a parameter: the host has no
+        // id for it, and a project that reopens has to play the sweep it captured. One element
+        // with the points as two lists, and none when nothing was recorded, so a project that
+        // never swept keeps the size it had.
+        if (m_morph.hasGesture())
+        {
+            auto* gesture = xml->createNewChildElement("GESTURE");
+            gesture->setAttribute("version", 1);
+            gesture->setAttribute("count", m_morph.getGesturePointCount());
+            gesture->setAttribute("span", m_morph.getGestureSpanSamples());
+            const auto& points = m_morph.getGesturePositions();
+            const auto& offsets = m_morph.getGestureOffsets();
+            juce::String positions;
+            juce::String times;
+            for (int i = 0; i < m_morph.getGesturePointCount(); ++i)
+            {
+                if (i > 0)
+                {
+                    positions << " ";
+                    times << " ";
+                }
+                // A position is a fraction, so six places carry it; an offset is a count of
+                // frames, which the capture adds as whole blocks and reads back as one.
+                positions << juce::String(points[static_cast<std::size_t>(i)], 6);
+                times << juce::String(
+                    juce::roundToInt(offsets[static_cast<std::size_t>(i)]));
+            }
+            gesture->setAttribute("positions", positions);
+            gesture->setAttribute("offsets", times);
+
+            // The capture's own sample rate is what the span counts in, so a project reopened
+            // at another rate still plays the sweep over the time it took.
+            gesture->setAttribute("rate",
+                                  static_cast<double>(m_engine.getSampleRate() > 0.0
+                                                          ? m_engine.getSampleRate()
+                                                          : 0.0));
+        }
+
         copyXmlToBinary(*xml, destData);
     }
 }
@@ -4419,6 +4457,53 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
             m_morph.setTopologyB(readSet("b"));
         }
         xml->removeChildElement(modules, true);
+    }
+
+    // The gesture (4.4) travels beside the program data for the same reason the matrix does:
+    // it is a buffer the host has no id for. A state that names none clears the one this
+    // instance holds, so a project reopens with the sweep it saved or with none.
+    m_morph.setGesture(0, 0.0, nullptr, nullptr);
+    if (auto* gesture = xml->getChildByName("GESTURE"))
+    {
+        if (gesture->getIntAttribute("version", 0) == 1)
+        {
+            const int count = gesture->getIntAttribute("count", 0);
+            double span = gesture->getDoubleAttribute("span", 0.0);
+            const double rate = gesture->getDoubleAttribute("rate", 0.0);
+            const juce::StringArray positions = juce::StringArray::fromTokens(
+                gesture->getStringAttribute("positions"), " ", "");
+            const juce::StringArray offsets =
+                juce::StringArray::fromTokens(gesture->getStringAttribute("offsets"), " ", "");
+            const int limit = MorphFX::MorphController::kGesturePointCount;
+            if (count >= 2 && count <= limit && positions.size() >= count &&
+                offsets.size() >= count)
+            {
+                // A span is in the saved instance's samples; a project opened at another rate
+                // scales it, so the sweep plays over the time it took rather than over more
+                // or fewer seconds.
+                const double openedAt = m_engine.getSampleRate();
+                if (rate > 0.0 && openedAt > 0.0)
+                {
+                    span *= openedAt / rate;
+                }
+                std::array<float, MorphFX::MorphController::kGesturePointCount> points{};
+                std::array<double, MorphFX::MorphController::kGesturePointCount> times{};
+                double last = 0.0;
+                for (int i = 0; i < count; ++i)
+                {
+                    points[static_cast<std::size_t>(i)] = positions[i].getFloatValue();
+                    // A list that is not ascending cannot be interpolated between its own
+                    // points, so the read holds each offset at the one before it.
+                    last = std::max(last, offsets[i].getDoubleValue());
+                    times[static_cast<std::size_t>(i)] = last;
+                }
+                // The span covers the last point, so a replay reaches the position the capture
+                // ended on rather than stopping before it.
+                span = std::max(span, last);
+                m_morph.setGesture(count, span, points.data(), times.data());
+            }
+        }
+        xml->removeChildElement(gesture, true);
     }
 
     // A state written by the removed saved-pair bank still carries a USERPROGRAMS child.
