@@ -235,14 +235,46 @@ jobs:
             esac
             name=$(basename "$config" .json)
             echo "acceptance: $name"
+            # The log is kept for the step below: pluginval names a reference recorded from
+            # another config there, and that warning is the only statement of the hash it made.
             "$dst/pluginval.exe" test "$config" --plugin "$plugin" \
-              --junit-xml "$dst/$name.xml"
+              --junit-xml "$dst/$name.xml" 2>&1 | tee "$dst/$name.log"
             ran=$((ran + 1))
           done
           if [ "$ran" -eq 0 ]; then
             echo "no acceptance config in adapter/Tests/acceptance"
             exit 1
           fi
+
+      # A reference records the hash of the config it was rendered from, and pluginval compares
+      # the two on every run. A mismatch is only a warning there - "reference was recorded from
+      # a different config (stale?)" - and the run still passes, so a config edited without a new
+      # reference, a weaker tolerance for one, would quietly weaken the gate. This reads the logs
+      # the step above wrote and turns that warning into a failure. It costs no second render.
+      - name: Check each reference matches its config
+        shell: bash
+        run: |
+          set -euo pipefail
+          dst=build/pluginval-acceptance
+          logs=0
+          stale=0
+          for log in "$dst"/*.log; do
+            [ -e "$log" ] || continue
+            logs=$((logs + 1))
+            if grep -q "reference was recorded from a different config" "$log"; then
+              grep "reference was recorded from a different config" "$log"
+              stale=1
+            fi
+          done
+          if [ "$logs" -eq 0 ]; then
+            echo "no acceptance log to read"
+            exit 1
+          fi
+          if [ "$stale" -ne 0 ]; then
+            echo "a reference does not match its config; re-record it with --record-missing"
+            exit 1
+          fi
+          echo "references: $logs logs, every config matches its reference"
 
       # The step above passes on every push, so nothing in it says a failure is possible. This
       # one proves it: a probe config built under build/ is given another sound's reference and

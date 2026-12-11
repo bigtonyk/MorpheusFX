@@ -297,6 +297,18 @@ the probe given the right reference instead of a wrong one, it read `a wrong ref
 0, not 1` and exit 1, so the assertion is not a line that always passes. The committed tree
 reads `references: 4 files, all different` and `the acceptance gate can fail`, exit 0.
 
+2.8 makes a stale reference fail. A reference records the hash of the config it was rendered
+from, and pluginval compares the two on every run, but a mismatch is only a warning -
+`reference was recorded from a different config (stale?)` - and the run still passes. With the
+Modern config's tolerance raised from 1e-6 to 1e-5, the gate read four `PASSED` and exited 0
+while its reference held another hash (recorded `e8b6d89d13aaaaf4`, current
+`6065e3d03822d3e9`): a weaker tolerance would have weakened the gate in silence. The gate step
+now keeps each run's log, and a step after it fails when any log holds that warning. The
+committed tree reads `references: 4 logs, every config matches its reference`, exit 0; the
+edited config reads `a reference does not match its config; re-record it with
+--record-missing`, exit 1. The check reads logs the gate already wrote, so it costs no second
+render.
+
 ## Phase 3 progress
 
 3.1 is done for names, not yet for rows of the player's own. The plugin's own rename call
