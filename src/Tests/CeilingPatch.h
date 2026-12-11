@@ -39,6 +39,12 @@ inline MorphConfiguration ceilingConfiguration() {
     configuration.set(ParameterId::ReverbDampingHz,
                      getParameterInfo(ParameterId::ReverbDampingHz)->minValue);
 
+    // The LFO's division (4.3) is a choice, and its top - two bars - is the slowest the
+    // modulation can run. The ceiling patch is the most expensive case, so it keeps the
+    // LFO on its own rate control, where the table's top of 20 Hz is; that is also what the
+    // patch rendered before the division existed.
+    configuration.set(ParameterId::LfoDivision, 0.0f);
+
     configuration.set(ParameterId::MorphPosition, 0.5f);
 
     for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {

@@ -413,7 +413,13 @@ level rising once, so the check measures the tempo path and not a constant.
 
 `HostCheck` pins the host's side: the wrapper's list holds one LFO Division, its default
 reads `Rate`, and a value set from the host reads back as `1/4`. The count the host sees is
-89, one more than before. LFO 2 keeps its Hz control; a second box would be a second row.
+89, one more than before, and `ParameterIds.txt` gains the id. LFO 2 keeps its Hz control;
+a second box would be a second row.
+
+The new id is not owned by the morph, so the ceiling patch had to decide its end: it keeps
+`Rate`, because the top of 20 Hz is the LFO's expensive setting and two bars is the slowest.
+`StressTest` now drives 33 parameters, and the core suite passes.
+
 ## How a slice lands
 
 1. A measurement that fails today, in an existing check where one fits, or a new console target

@@ -62,8 +62,9 @@ void test_stress_patch_is_the_ceiling() {
     ceiling.applyTo(engine);
 
     // Read the patch back through the engine, so this is about what the render will use rather
-    // than about a value the builder just wrote. The four controls whose hard end is the bottom
-    // of the range are the cutoffs: at their top each filter is a bypass.
+    // than about a value the builder just wrote. Some controls have the bottom of their range
+    // as the hard end: the cutoffs, where the top is each filter's bypass, and the LFO's
+    // division, where Rate keeps the Hz control that the top of 20 Hz belongs to.
     int driven = 0;
     int wrongEnds = 0;
     int wrongTargets = 0;
@@ -76,7 +77,8 @@ void test_stress_patch_is_the_ceiling() {
         const bool darkEnd = parameterId == ParameterId::FilterCutoffHz ||
                              parameterId == ParameterId::FeedbackToneA ||
                              parameterId == ParameterId::FeedbackToneB ||
-                             parameterId == ParameterId::ReverbDampingHz;
+                             parameterId == ParameterId::ReverbDampingHz ||
+                             parameterId == ParameterId::LfoDivision;
         ++driven;
         const float requested = ceiling.get(parameterId);
         if (requested != (darkEnd ? info->minValue : info->maxValue)) {
@@ -94,7 +96,7 @@ void test_stress_patch_is_the_ceiling() {
 
     // Every parameter the controller does not own has to be given an end deliberately, so the
     // count is pinned: a new id makes this fail until someone decides what its ceiling is.
-    CHECK(driven == 32);
+    CHECK(driven == 33);
     CHECK(wrongEnds == 0);
     CHECK(wrongTargets == 0);
 
