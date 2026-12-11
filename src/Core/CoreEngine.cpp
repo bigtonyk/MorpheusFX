@@ -430,8 +430,20 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
 
     // The LFO rate is part of the oscillator step, so it follows the smoothed
     // value once per chunk; the depth is applied per frame below.
-    const float lfoRate =
-        m_smoothers[slot(ParameterId::LfoFrequencyHz)].advance(numFrames);
+    float lfoRate = m_smoothers[slot(ParameterId::LfoFrequencyHz)].advance(numFrames);
+    // A division (4.3) replaces the Hz control with one cycle per division at the tempo in
+    // force, so the modulation sits against the beat and a tempo change carries it along. Rate
+    // - the division's 0 - leaves the smoothed value alone, which is what every patch did
+    // before the choice existed.
+    const float divisionBeats =
+        MorphFX::lfoDivisionBeats(getParameter(ParameterId::LfoDivision));
+    if (divisionBeats > 0.0f) {
+        const float bpm = getParameter(ParameterId::TapTempoBpm);
+        if (bpm > 0.0f) {
+            lfoRate = bpm / (60.0f * divisionBeats);
+        }
+    }
+    m_appliedLfoRateHz.store(lfoRate, std::memory_order_relaxed);
     // The second LFO has its own rate, which advances whether or not the oscillation is built.
     const float lfo2Rate =
         m_smoothers[slot(ParameterId::Lfo2FrequencyHz)].advance(numFrames);

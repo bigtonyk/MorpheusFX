@@ -45,7 +45,7 @@ hear a MIDI controller.
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
 | 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | Done for 4.1: a right press on a control teaches it the next CC. 4.2 remains. | L |
-| 8 | Tempo-synced LFO (`4.3`) | Modulation that sits against the beat is what makes a delay part of the music. | S |
+| 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
 | 9 | Record the morph (`4.4`) | A gesture found by hand is lost when the hand leaves. | M |
 | 10 | Accessibility (`5.1`) | Still not started, and a custom look makes it costlier each release. | M |
 | 11 | A/B/C/D snapshots (`3.4`) | One stored pair is enough to compare an edit, not enough to choose between four ideas. | S |
@@ -116,7 +116,7 @@ it, and a rule for what the program list shows while a pair is loaded.
 | --- | --- | --- | --- |
 | 4.1 | MIDI CC learn | ProgramCheck: a CC moves the parameter it was learned on, through processBlock(); HostCheck: the wrapper advertises a MIDI input and a saved state keeps the map | L |
 | 4.2 | Program change selects a row | HostCheck: a program change arrives at the row it names | S |
-| 4.3 | LFO rates as divisions | HostCheck: a tempo change moves the modulation, as the echoes already move | S |
+| 4.3 | LFO rates as divisions | ProgramCheck: one cycle per division at the tempo in force, 1/4 at 120 bpm is 2 Hz and 1/4 at 90 is 1.5 Hz; the output's own level rises four times in two seconds at 1/4 and once at 2 bars; HostCheck: the host's list holds one division control | S |
 | 4.4 | Record a morph gesture | HostCheck: a recorded Position sweep plays back at the tempo it was recorded at | M |
 
 4.1 changes `NEEDS_MIDI_INPUT`, which a host reads at scan time, so it is a surface change and
@@ -396,6 +396,24 @@ movement is measured on the processor, through the `processBlock()` call a host 
 hosted instance cannot be taught a CC without an editor, so the row above says which check
 holds which half.
 
+4.3 is done. The first LFO's rate can be a division of the tempo instead of a frequency in
+hertz. A list beside the tap offers Rate and six note values; Rate leaves the Hz control in
+charge, so a patch that never picks a division modulates exactly as it did. The division is
+one pair control, not one per end, and a preset does not carry it: like the tap tempo, it
+says how long a quarter note is rather than what the patch sounds like.
+
+The engine reads the division once per chunk and resolves one cycle against `TapTempoBpm`,
+the value the adapter keeps at the tempo in force, so a tempo change moves the modulation the
+way it moves the echoes. `ProgramCheck` measures both: 1/4 at 120 bpm is 2 Hz, 1/4 at 90 bpm
+is 1.5 Hz, 1/8 at 120 bpm is 4 Hz, and Rate hands the LFO back to its Hz control at 7 Hz. It
+then measures the sound: a matrix cell routes the LFO into the wet level, and over two
+seconds the output's level rises four times at 1/4 and once at 2 bars, which is the rate a
+room hears. Switching the division branch off leaves all four rate facts at 0.5 Hz and the
+level rising once, so the check measures the tempo path and not a constant.
+
+`HostCheck` pins the host's side: the wrapper's list holds one LFO Division, its default
+reads `Rate`, and a value set from the host reads back as `1/4`. The count the host sees is
+89, one more than before. LFO 2 keeps its Hz control; a second box would be a second row.
 ## How a slice lands
 
 1. A measurement that fails today, in an existing check where one fits, or a new console target

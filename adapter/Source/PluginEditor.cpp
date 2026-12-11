@@ -411,6 +411,41 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_tap.onClick = [this] { m_processor.tapTempo(); };
     addAndMakeVisible(m_tap);
 
+    // The LFO division (4.3). The parameter counts choices, so the box binds through a
+    // ParameterAttachment rather than a ComboBoxAttachment: an item id would be a list
+    // position, and the value is the choice the engine resolves. Rate is the first choice,
+    // which keeps the Hz control in charge for a session that never syncs.
+    m_lfoDivision.setComponentID("lfoDivision");
+    m_lfoDivision.setTitle("LFO Division");
+    m_lfoDivision.setTooltip("One LFO cycle per note value at the tempo in force; Rate "
+                             "leaves the LFO's own rate control in charge");
+    for (int i = 0; i < MorphFX::kLfoDivisionCount; ++i)
+    {
+        m_lfoDivision.addItem(MorphFX::kLfoDivisions[i].name, i + 1);
+    }
+    if (auto* const parameter =
+            m_processor.getValueTreeState().getParameter(PluginProcessor::parameterId(
+                MorphFX::ParameterId::LfoDivision)))
+    {
+        m_lfoDivisionAttachment = std::make_unique<juce::ParameterAttachment>(
+            *parameter, [this](float value) {
+                m_lfoDivision.setSelectedId(MorphFX::nearestLfoDivision(value) + 1,
+                                            juce::dontSendNotification);
+                nameList(m_lfoDivision);
+            });
+        m_lfoDivisionAttachment->sendInitialUpdate();
+    }
+    m_lfoDivision.onChange = [this] {
+        const int index = m_lfoDivision.getSelectedItemIndex();
+        if (index >= 0 && m_lfoDivisionAttachment != nullptr)
+        {
+            m_lfoDivisionAttachment->setValueAsCompleteGesture(
+                static_cast<float>(index));
+        }
+        nameList(m_lfoDivision);
+    };
+    addAndMakeVisible(m_lfoDivision);
+
     // The program list belongs to the host; the editor shows the same list so a program
     // can be chosen in the standalone, which has no host list to offer.
     m_programLabel.setText("Program", juce::dontSendNotification);
@@ -1882,6 +1917,9 @@ void PluginEditor::resized()
     titleRow.removeFromRight(kRegisterGap);
     m_tap.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
                         .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    titleRow.removeFromRight(kRegisterGap);
+    m_lfoDivision.setBounds(titleRow.removeFromRight(kProgramChoiceWidth)
+                                .withSizeKeepingCentre(kProgramChoiceWidth, kButtonHeight));
 
     // What the row did not use, kept for a standalone window's own controls: it has no title
     // bar to hold a close, and the window is exactly this size, so the layout's leftover is

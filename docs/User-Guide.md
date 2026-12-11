@@ -160,6 +160,85 @@ running but routed nowhere.
 
 Feedback values near 0.9 sustain longest; a negative value inverts the repeat it feeds back.
 
+## LFO Division
+
+The **LFO Division** list beside **Tap** makes the first LFO follow the beat instead of a
+speed in hertz. Pick a note value and one LFO cycle spans it at the tempo in force: 1/4 at
+120 bpm is two cycles a second, and a tempo change moves the modulation with the echoes.
+**Rate** is the first choice and hands the LFO back to its own rate control, so a patch that
+never picks a division sounds as it did. The choice belongs to the session, not to the
+patch: it is saved with the project and a preset does not carry it. The second LFO keeps its
+own rate control.
+
+## Keyboard
+
+Every control can be reached and worked without a mouse. Tab steps forward through the
+controls in the order they are drawn, Shift+Tab steps back, and a ring marks the control the
+keys are on.
+
+The window writes the few keys you need first on one line at its foot when it opens. That line
+goes as soon as one of those keys works, so the rest of this section is the part to read.
+
+| Key | What it does |
+| --- | --- |
+| Tab, Shift+Tab | Step to the next or the previous control |
+| Up and Down arrow | Step the focused control by one step |
+| Shift and an arrow | Ten steps at a time |
+| Page Up, Page Down | A tenth of the control's range |
+| Home, End | The lowest or the highest value |
+| A digit or a letter | Type a value into the focused control |
+| Return | Commit the typed value, or press the focused button |
+| Escape | Abandon the typed value |
+| Space | Press the focused button |
+| Arrow on a list | Pick the next or the previous item; Return opens the list |
+| Delete on the program box | End the row a saved document added |
+| Alt+1, Alt+2, Alt+3, Alt+4 | Classic, Routing, Modern and Seq |
+
+A rename is a press and not a key: a second press on the program box opens the name over it,
+Return commits and Escape cancels, as for a typed value. The keys do not take it, because a
+function key belongs to the host.
+
+The four pages also have their buttons, so the Alt keys are a shortcut and not the only way. On
+a Mac the same keys are Option+1 to Option+4.
+Everything else - Undo, Swap, B to A, A to B, Capture, the morph buttons and the copies - is a
+button reached by Tab and has no key of its own. A key that carries Ctrl or Command, a
+function key, or Alt with anything other than 1 to 4 is left to the host, so the window never
+takes a key your host uses for its own Undo, its own save or its own menus.
+
+In the standalone, Ctrl+, opens the audio settings and Ctrl+W closes the window.
+
+## Troubleshooting
+
+- **No sound in the standalone.** Watch the output meter first. Bars that move while nothing
+  is heard put the silence after the plugin, in the device; an empty meter means the plugin is
+  receiving nothing. Then open the audio settings (Ctrl+, or a right-click) and check the
+  output device and sample rate: the window opens before the device does, so a failed open
+  leaves the editor up and silent.
+- **The plug-in is missing from the host.** Confirm the `MorphFX.vst3` folder is in a directory
+  the host scans, and rescan.
+- **A newer preset will not load fully.** Presets carry their version, and a build older than
+  the file cannot know controls it did not have; open it in the build that wrote it.
+- **Position will not stay where it is put.** The sequencer owns Position while it runs:
+  switch **Sequencer On** off on the Seq page, and the pattern leaves Position on the step it
+  reached.
+- **A module switch will not stay on, or will not stay off.** The figure line under the
+  switches says why: a set needs at least one module, cross feedback needs both delay lines,
+  the LFO needs a delay, and the set has to fit the engine's budget at the format in force.
+- **A preset is not in the strip.** The browser lists `MorpheusFX Presets` in your documents
+  folder and nothing else; a file saved elsewhere opens with **Import**, and a file this
+  build cannot read is left out rather than shown.
+- **Tap did nothing.** Two presses make a tempo and the first only starts the count; a
+  second press between 40 ms and 28 s after it is a tap, and anything else starts again.
+- **The reverb or the pitch is silent.** Both are off at level 0, which is where a patch that
+  has not used them sits; raise **Reverb Level** or **Pitch Level**, and set **Pitch** to the
+  shift wanted.
+
+## Licence and credits
+
+MorphFX is released under the AGPLv3 - see `LICENSE-AGPL-3.0.txt`, which sits beside this
+guide. The notices a binary must carry, covering JUCE and the VST 3 SDK, are in
+`Distribution-Credits.txt`, and `Source-Offer.txt` says where the source of your build is.
+
 ## Programs and registers
 
 The program box at the top left holds **18 programs**: Init, the Slapback working program, and
@@ -573,72 +652,3 @@ control from then on. A second right press takes the CC away. The learned CCs tr
 project, so a reopened set moves the same controls, and a CC nobody taught does nothing.
 The plugin asks the host for a MIDI input, so the track has to send MIDI to it for a CC to
 arrive.
-
-## Keyboard
-
-Every control can be reached and worked without a mouse. Tab steps forward through the
-controls in the order they are drawn, Shift+Tab steps back, and a ring marks the control the
-keys are on.
-
-The window writes the few keys you need first on one line at its foot when it opens. That line
-goes as soon as one of those keys works, so the rest of this section is the part to read.
-
-| Key | What it does |
-| --- | --- |
-| Tab, Shift+Tab | Step to the next or the previous control |
-| Up and Down arrow | Step the focused control by one step |
-| Shift and an arrow | Ten steps at a time |
-| Page Up, Page Down | A tenth of the control's range |
-| Home, End | The lowest or the highest value |
-| A digit or a letter | Type a value into the focused control |
-| Return | Commit the typed value, or press the focused button |
-| Escape | Abandon the typed value |
-| Space | Press the focused button |
-| Arrow on a list | Pick the next or the previous item; Return opens the list |
-| Delete on the program box | End the row a saved document added |
-| Alt+1, Alt+2, Alt+3, Alt+4 | Classic, Routing, Modern and Seq |
-
-A rename is a press and not a key: a second press on the program box opens the name over it,
-Return commits and Escape cancels, as for a typed value. The keys do not take it, because a
-function key belongs to the host.
-
-The four pages also have their buttons, so the Alt keys are a shortcut and not the only way. On
-a Mac the same keys are Option+1 to Option+4.
-Everything else - Undo, Swap, B to A, A to B, Capture, the morph buttons and the copies - is a
-button reached by Tab and has no key of its own. A key that carries Ctrl or Command, a
-function key, or Alt with anything other than 1 to 4 is left to the host, so the window never
-takes a key your host uses for its own Undo, its own save or its own menus.
-
-In the standalone, Ctrl+, opens the audio settings and Ctrl+W closes the window.
-
-## Troubleshooting
-
-- **No sound in the standalone.** Watch the output meter first. Bars that move while nothing
-  is heard put the silence after the plugin, in the device; an empty meter means the plugin is
-  receiving nothing. Then open the audio settings (Ctrl+, or a right-click) and check the
-  output device and sample rate: the window opens before the device does, so a failed open
-  leaves the editor up and silent.
-- **The plug-in is missing from the host.** Confirm the `MorphFX.vst3` folder is in a directory
-  the host scans, and rescan.
-- **A newer preset will not load fully.** Presets carry their version, and a build older than
-  the file cannot know controls it did not have; open it in the build that wrote it.
-- **Position will not stay where it is put.** The sequencer owns Position while it runs:
-  switch **Sequencer On** off on the Seq page, and the pattern leaves Position on the step it
-  reached.
-- **A module switch will not stay on, or will not stay off.** The figure line under the
-  switches says why: a set needs at least one module, cross feedback needs both delay lines,
-  the LFO needs a delay, and the set has to fit the engine's budget at the format in force.
-- **A preset is not in the strip.** The browser lists `MorpheusFX Presets` in your documents
-  folder and nothing else; a file saved elsewhere opens with **Import**, and a file this
-  build cannot read is left out rather than shown.
-- **Tap did nothing.** Two presses make a tempo and the first only starts the count; a
-  second press between 40 ms and 28 s after it is a tap, and anything else starts again.
-- **The reverb or the pitch is silent.** Both are off at level 0, which is where a patch that
-  has not used them sits; raise **Reverb Level** or **Pitch Level**, and set **Pitch** to the
-  shift wanted.
-
-## Licence and credits
-
-MorphFX is released under the AGPLv3 - see `LICENSE-AGPL-3.0.txt`, which sits beside this
-guide. The notices a binary must carry, covering JUCE and the VST 3 SDK, are in
-`Distribution-Credits.txt`, and `Source-Offer.txt` says where the source of your build is.

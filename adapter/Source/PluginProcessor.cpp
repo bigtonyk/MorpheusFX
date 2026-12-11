@@ -914,6 +914,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::Envelope: return "Envelope";
     case MorphFX::ParameterId::Lfo2FrequencyHz: return "LFO 2 Rate";
     case MorphFX::ParameterId::Lfo2DepthMs: return "LFO 2 Depth";
+    case MorphFX::ParameterId::LfoDivision: return "LFO Division";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
@@ -1102,6 +1103,12 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         // A mode is a word: "1.00" says nothing about where the repeats leave.
         return routingModeName(static_cast<int>(std::lround(value)));
     }
+    if (id == MorphFX::ParameterId::LfoDivision)
+    {
+        // The box's name, not the index: "1/4" is the division a cycle spans, and a value
+        // between two choices still names the choice the box shows.
+        return MorphFX::kLfoDivisions[MorphFX::nearestLfoDivision(value)].name;
+    }
     if (id == MorphFX::ParameterId::SequencerLengthBeats)
     {
         // The picker's name, not the beat count: the page offers divisions, and a host's value
@@ -1184,6 +1191,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
             if (text.trim().equalsIgnoreCase(division.name))
             {
                 return division.beats;
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::LfoDivision)
+    {
+        for (int i = 0; i < MorphFX::kLfoDivisionCount; ++i)
+        {
+            if (text.trim().equalsIgnoreCase(MorphFX::kLfoDivisions[i].name))
+            {
+                return static_cast<float>(i);
             }
         }
     }
@@ -1280,6 +1297,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId ducking = MorphFX::ParameterId::Ducking;
     add(parameterId(ducking), parameterName(ducking), ducking,
         MorphFX::getParameterInfo(ducking)->defaultValue);
+
+    // The LFO's division (4.3) is a pair control beside them: one cycle per division at the
+    // tempo in force, and Rate - its 0 - leaves the Hz control in charge for either end.
+    const MorphFX::ParameterId lfoDivision = MorphFX::ParameterId::LfoDivision;
+    add(parameterId(lfoDivision), parameterName(lfoDivision), lfoDivision,
+        MorphFX::getParameterInfo(lfoDivision)->defaultValue);
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any

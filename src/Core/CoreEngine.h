@@ -102,6 +102,13 @@ public:
     /// @brief Value the audio thread is using right now (diagnostics/tests).
     float getSmoothedParameter(ParameterId id) const;
 
+    /// @brief The rate the first LFO ran at in the last chunk (4.3), in hertz.
+    ///
+    /// It is the value the block fed the oscillator: `LfoFrequencyHz`, or the division's rate
+    /// when `LfoDivision` names one, resolved against `TapTempoBpm`. A check reads it to prove
+    /// a tempo change moves the modulation.
+    float lfoRateHz() const { return m_appliedLfoRateHz.load(std::memory_order_relaxed); }
+
     /// @brief The morph's duration in milliseconds: `MorphDurationMs`, or the beat length at
     ///        the tempo in force when `MorphDurationBeats` is above zero (2.3).
     ///
@@ -296,6 +303,8 @@ private:
     // The LFOs' most recent outputs. A cell is applied once per chunk like the envelope's row,
     // so an LFO row is block-rate modulation while the LFO's own depth stays per frame.
     float m_lfoValue{0.0f};
+    /// The rate fed to the first LFO in the last chunk (4.3), for the check's readout.
+    std::atomic<float> m_appliedLfoRateHz{0.0f};
     float m_lfo2Value{0.0f};
     // Owned entirely by the audio thread.
     SmoothedValue m_smoothers[kParameterCount];

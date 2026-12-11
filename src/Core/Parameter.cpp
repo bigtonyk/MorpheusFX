@@ -193,6 +193,14 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::MuteB, "muteB", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // Phase 4.3: the LFO's rate as a division. The value is a choice - 0 is Rate, the Hz
+    // control, and the rest are kLfoDivisions' entries - so the range is the table's and a
+    // morph takes the nearer end rather than averaging two rates that do not exist. Stepped
+    // and controller-owned like the routing mode: the division is the session's, not an
+    // end's, so a preset does not carry it and a morph must not write it.
+    {ParameterId::LfoDivision, "lfoDivision", "", 0.0f,
+     static_cast<float>(kLfoDivisionCount - 1), 0.0f, 20.0f, InterpolationPolicy::Stepped,
+     NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -251,7 +259,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::MuteB,
+static_assert(kParameterTable.back().id == ParameterId::LfoDivision,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -333,6 +341,18 @@ float interpolateParameter(ParameterId id, float from, float to, float position)
         return from * std::pow(to / from, t);
     }
     return from + (to - from) * t;
+}
+
+int nearestLfoDivision(float value) {
+    if (!std::isfinite(value)) {
+        return 0;
+    }
+    const int choice = static_cast<int>(std::lround(value));
+    return std::clamp(choice, 0, kLfoDivisionCount - 1);
+}
+
+float lfoDivisionBeats(float value) {
+    return kLfoDivisions[nearestLfoDivision(value)].beats;
 }
 
 int nearestSequencerDivision(float beats) {

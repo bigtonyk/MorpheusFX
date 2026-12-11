@@ -641,6 +641,11 @@ private:
     juce::Label m_keyHint;
     /// Two presses set the echoes' tempo by hand (2.2): the row's divisions then resolve
     /// against the tapped quarter note until the host's next tempo change.
+    /// The first LFO's rate as a division (4.3): a list beside the tap, because a
+    /// division is musical time like the echoes'. "Rate" leaves the Hz control in charge,
+    /// so the box is the one place a session says the modulation follows the beat.
+    juce::ComboBox m_lfoDivision;
+    std::unique_ptr<juce::ParameterAttachment> m_lfoDivisionAttachment;
     juce::TextButton m_tap{"Tap"};
 
     static constexpr std::size_t kProgramCount = PluginProcessor::kProgramParameterCount;

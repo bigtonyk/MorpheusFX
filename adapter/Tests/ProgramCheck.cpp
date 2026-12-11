@@ -6,6 +6,7 @@
 // loaded (MorphFXHostCheck does that) but there is no editor to pick in. The list itself is
 // also covered there, through the wrapper a host actually talks to.
 
+#include "CoreEngine.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "PresetSchema.h"
@@ -4804,6 +4805,143 @@ int main()
         sendCc(21, 0);
         check(learning->ccForParameter(aDelay) == -1 && dial(aDelay) == learned,
               "a second press takes the CC away");
+    }
+
+    // The LFO's rate as a division (4.3): one cycle per division at the tempo in force, so a
+    // tempo change carries the modulation along the way it carries the echoes.
+    {
+        MorphFX::CoreEngine synced;
+        if (synced.create(48000, 256, 1))
+        {
+            // The rate settles over the Hz control's ramp, so the block renders enough for the
+            // smoother to arrive before it is read.
+            const auto settle = [](MorphFX::CoreEngine& engine) {
+                std::vector<float> silence(256, 0.0f);
+                for (int chunk = 0; chunk < 40; ++chunk)
+                {
+                    engine.process(silence.data(), silence.data(), 128);
+                }
+                return engine.lfoRateHz();
+            };
+            const auto rateAt = [&settle](float division, float bpm, float hz) {
+                MorphFX::CoreEngine engine;
+                if (!engine.create(48000, 256, 1))
+                {
+                    return -1.0f;
+                }
+                engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 200.0f);
+                engine.setParameter(MorphFX::ParameterId::LfoDivision, division);
+                engine.setParameter(MorphFX::ParameterId::TapTempoBpm, bpm);
+                engine.setParameter(MorphFX::ParameterId::LfoFrequencyHz, hz);
+                return settle(engine);
+            };
+
+            const float quarterAt120 = rateAt(3.0f, 120.0f, 0.5f);
+            const float quarterAt90 = rateAt(3.0f, 90.0f, 0.5f);
+            const float eighthAt120 = rateAt(2.0f, 120.0f, 0.5f);
+            const float rateChoice = rateAt(0.0f, 120.0f, 7.0f);
+            std::printf("lfo division: 1/4 at 120 %.4f Hz, at 90 %.4f Hz, 1/8 at 120 %.4f Hz, "
+                        "Rate %.4f Hz\n",
+                        static_cast<double>(quarterAt120), static_cast<double>(quarterAt90),
+                        static_cast<double>(eighthAt120), static_cast<double>(rateChoice));
+            check(std::abs(quarterAt120 - 2.0f) < 1.0e-4f,
+                  "a quarter note at 120 bpm runs the LFO at 2 Hz");
+            check(std::abs(quarterAt90 - 1.5f) < 1.0e-4f,
+                  "a tempo change moves a synced LFO: 1/4 at 90 bpm is 1.5 Hz");
+            check(std::abs(eighthAt120 - 4.0f) < 1.0e-4f,
+                  "the division names the cycle: 1/8 at 120 bpm is 4 Hz");
+            check(std::abs(rateChoice - 7.0f) < 0.05f,
+                  "Rate leaves the LFO's own Hz control in charge");
+
+            // The audio: a matrix cell routes the LFO into the wet level, so the output's own
+            // level rises once per cycle. Two seconds at 1/4 and 120 bpm hold four cycles, and
+            // two bars at the same tempo hold one, so the count is the rate a room would hear.
+            const auto cyclesIn = [](float division, float bpm) {
+                MorphFX::CoreEngine engine;
+                if (!engine.create(48000, 128, 1))
+                {
+                    return -1;
+                }
+                engine.setParameter(MorphFX::ParameterId::Mix, 1.0f);
+                engine.setParameter(MorphFX::ParameterId::ModFxLevel, 0.5f);
+                engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 100.0f);
+                engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.0f);
+                engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.0f);
+                engine.setParameter(MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+                engine.setParameter(MorphFX::ParameterId::LfoDivision, division);
+                engine.setParameter(MorphFX::ParameterId::TapTempoBpm, bpm);
+                engine.setMatrixCell(
+                    static_cast<std::uint32_t>(MorphFX::MatrixSource::Lfo1),
+                    static_cast<std::uint32_t>(MorphFX::EnvelopeDestination::ModFxLevel), 100);
+
+                constexpr int kFrames = 48000 * 3;
+                std::vector<float> in(static_cast<std::size_t>(kFrames), 0.0f);
+                std::vector<float> out(static_cast<std::size_t>(kFrames), 0.0f);
+                for (int i = 0; i < kFrames; ++i)
+                {
+                    in[static_cast<std::size_t>(i)] =
+                        std::sin(6.28318530718f * 441.0f * static_cast<float>(i) / 48000.0f);
+                }
+                engine.process(in.data(), out.data(), kFrames);
+
+                // One envelope, a 20 ms one-pole, and one rising crossing per cycle, counted
+                // over the last two seconds: the first second lets the level settle.
+                float envelope = 0.0f;
+                int cycles = 0;
+                bool low = true;
+                for (int i = 48000; i < kFrames; ++i)
+                {
+                    envelope +=
+                        0.001f * (std::abs(out[static_cast<std::size_t>(i)]) - envelope);
+                    if (low && envelope > 0.5f)
+                    {
+                        low = false;
+                        ++cycles;
+                    }
+                    else if (!low && envelope < 0.2f)
+                    {
+                        low = true;
+                    }
+                }
+                return cycles;
+            };
+            const int quarterCycles = cyclesIn(3.0f, 120.0f);
+            const int barsCycles = cyclesIn(6.0f, 120.0f);
+            std::printf("lfo division audio: 1/4 at 120 %d rises in 2 s, 2 bars %d rises\n",
+                        quarterCycles, barsCycles);
+            check(quarterCycles >= 3 && quarterCycles <= 5 && barsCycles >= 1 &&
+                      barsCycles <= 2 && quarterCycles >= 2 * barsCycles,
+                  "a synced LFO moves the sound at the division's rate");
+        }
+    }
+
+    // The box's own words (4.3): a host's value column and a typed value name the choice.
+    {
+        check(juce::String(PluginProcessor::parameterText(MorphFX::ParameterId::LfoDivision,
+                                                          3.0f)) == "1/4" &&
+                  PluginProcessor::parameterValueFromText(MorphFX::ParameterId::LfoDivision,
+                                                         "1 bar") == 5.0f &&
+                  PluginProcessor::parameterValueFromText(MorphFX::ParameterId::LfoDivision,
+                                                         "Rate") == 0.0f,
+              "the division box names its choices and takes them back");
+
+        const std::unique_ptr<PluginProcessor> carried = std::make_unique<PluginProcessor>();
+        carried->prepareToPlay(48000.0, 256);
+        const juce::String divisionId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::LfoDivision);
+        if (auto* const parameter = carried->getValueTreeState().getParameter(divisionId))
+        {
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(3.0f));
+        }
+        juce::MemoryBlock divisionState;
+        carried->getStateInformation(divisionState);
+        const std::unique_ptr<PluginProcessor> reopened = std::make_unique<PluginProcessor>();
+        reopened->setStateInformation(divisionState.getData(),
+                                      static_cast<int>(divisionState.getSize()));
+        const auto* const readBack =
+            reopened->getValueTreeState().getRawParameterValue(divisionId);
+        check(readBack != nullptr && std::abs(readBack->load() - 3.0f) < 1.0e-4f,
+              "the division survives save and reopen");
     }
 
     std::printf("RESULT %s\n", failures == 0 ? "progbox=ok" : "progbox=FAILED");

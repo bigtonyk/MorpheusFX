@@ -140,7 +140,13 @@ enum class ParameterId : std::uint32_t {
     // keep playing while one end is off.
     MuteA = 52,
     MuteB = 53,
-    Count = 54
+    // Phase 4.3: the first LFO's rate as a division of the tempo in force. 0 is "Rate", the
+    // LFO's own Hz control, so a patch that never picks a division modulates exactly as it
+    // did. Controller-owned like the tap tempo: the division is the session's choice, not a
+    // value of either end, so a morph must not write it and a preset does not carry it. One
+    // cycle is the division at TapTempoBpm, which the adapter keeps at the tempo in force.
+    LfoDivision = 54,
+    Count = 55
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
@@ -161,6 +167,30 @@ inline constexpr SequencerDivision kSequencerDivisions[] = {
 /// @brief How many choices kSequencerDivisions holds.
 inline constexpr int kSequencerDivisionCount =
     static_cast<int>(sizeof(kSequencerDivisions) / sizeof(kSequencerDivisions[0]));
+
+/// One choice the LFO's division box offers (4.3): a name, and the quarter notes one LFO
+/// cycle spans. Rate is the first choice and spans 0, which means the Hz control runs the LFO.
+struct LfoDivision {
+    const char* name;
+    float beats;
+};
+
+inline constexpr LfoDivision kLfoDivisions[] = {{"Rate", 0.0f},  {"1/16", 0.25f},
+                                               {"1/8", 0.5f},  {"1/4", 1.0f},
+                                               {"1/2", 2.0f},  {"1 bar", 4.0f},
+                                               {"2 bars", 8.0f}};
+
+/// @brief How many choices kLfoDivisions holds, Rate included.
+inline constexpr int kLfoDivisionCount =
+    static_cast<int>(sizeof(kLfoDivisions) / sizeof(kLfoDivisions[0]));
+
+/// @brief The choice a parameter value names (4.3): the nearest whole choice, clamped into
+///        the table. 0 is Rate.
+int nearestLfoDivision(float value);
+
+/// @brief The quarter notes one LFO cycle spans at a division value (4.3): 0 for Rate, so the
+///        Hz control is in charge.
+float lfoDivisionBeats(float value);
 
 /// @brief The division a beat count names: the nearest one, and the shorter on a tie.
 ///

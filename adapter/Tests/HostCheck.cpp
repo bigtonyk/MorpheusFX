@@ -359,16 +359,17 @@ int main(int argc, char** argv)
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
-    // depth (4.2) and the two mute switches (4.6) - 22. Then 19 program parameters twice (the
-    // routing mode is 4.4's and the trim 4.5's) and the 13 Modern ids twice (Phase 4 S1's
-    // damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch ids), plus
-    // the wrapper's Bypass and Program: 22 + 38 + 26 + 2 = 88.
+    // depth (4.2), the two mute switches (4.6) and the LFO's division (4.3) - 23. Then 19
+    // program parameters twice (the routing mode is 4.4's and the trim 4.5's) and the 13
+    // Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb
+    // ids and S6's two pitch ids), plus the wrapper's Bypass and Program: 23 + 38 + 26 + 2
+    // = 89.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 88;
+    constexpr int kExpectedParameterCount = 89;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -433,6 +434,24 @@ int main(int argc, char** argv)
     std::printf("new parameters: 22 core ids -> 44 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
+    // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
+    // value column names the choice, and a value set from the host reads back as its name.
+    bool lfoDivisionWorks = false;
+    if (auto* const division =
+            findParameter(*plugin,
+                          PluginProcessor::parameterId(MorphFX::ParameterId::LfoDivision),
+                          "LFO Division"))
+    {
+        const juce::String asRate = division->getText(division->getDefaultValue(), 32);
+        const float quarter =
+            MorphFX::normaliseParameter(MorphFX::ParameterId::LfoDivision, 3.0f);
+        division->setValueNotifyingHost(quarter);
+        const juce::String asQuarter = division->getText(quarter, 32);
+        lfoDivisionWorks = asRate == "Rate" && asQuarter == "1/4";
+        std::printf("lfo division: default \"%s\", set \"%s\"\n", asRate.toRawUTF8(),
+                    asQuarter.toRawUTF8());
+    }
+
 
     // The cutoff is laid out logarithmically in the core parameter table, so the middle
     // of the host's travel must be the geometric mean of 20 Hz and 20 kHz rather than
@@ -4590,7 +4609,7 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s midi=%s\n",
+                " trim=%s mutes=%s lfo=%s midi=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4615,6 +4634,7 @@ int main(int argc, char** argv)
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
                 trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED",
+                lfoDivisionWorks ? "ok" : "FAILED",
                 midiLearnWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
@@ -4628,7 +4648,7 @@ int main(int argc, char** argv)
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
-            trimWorks && muteWorks && midiLearnWorks)
+            trimWorks && muteWorks && lfoDivisionWorks && midiLearnWorks)
                ? 0
                : 1;
 }
