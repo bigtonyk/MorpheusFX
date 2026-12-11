@@ -41,7 +41,7 @@ from a MIDI message.
 | # | Item | Why it matters | Size |
 | --- | --- | --- | --- |
 | 1 | A macOS build (`1.1`, `1.2`) | The download runs on Windows only, and an AU is what many Mac hosts open. | L |
-| 2 | Morph any two presets (`3.3`) | The plugin's promise is travelling between two sounds; today only a stored program can be that pair. | M |
+| 2 | Morph any two presets (`3.3`) | Done: two files become the pair, and the program list says `Two files` while they play. | M |
 | 3 | One level across rates (`2.1`) | The 0.2.0 check read 0.45x to 0.70x at 96 kHz; 2.1 shows the probe caused it and the level holds within 1 dB. | M |
 | 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
 | 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
@@ -55,7 +55,7 @@ from a MIDI message.
 | 13 | Tail display (`5.3`) | Done: the meter draws how long the echoes take to fall 60 dB, from the delay and the feedback of the longest line. | S |
 | 14 | A sidechain key for the duck (`6.1`) | Done: a host's key rides a second input bus, and a signal on it lowers the wet without reaching the output. | M |
 | 15 | An editor that scales (`5.2`) | Done: a host's scale request draws the whole window at 125 or 150 percent, the design keeps its 620x768, and a request past 150 stops there. | M |
-| 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
+| 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
 | 19 | pluginval acceptance tests (`2.3`) | A committed state and input, rendered by a host this project does not own. | S |
