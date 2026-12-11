@@ -1095,6 +1095,10 @@ private:
     /// Interleaved scratch for the core's process() contract. Allocated in
     /// prepareToPlay(); processBlock() never resizes it.
     std::vector<float> m_interleaved;
+    /// The sidechain key (6.1), interleaved at the same channel count as the main bus, so the
+    /// engine reads one stride for both. Sized with m_interleaved; empty until the first
+    /// prepare, which is why a key is only handed over when the buffer holds its channels.
+    std::vector<float> m_interleavedKey;
     int m_numChannels{0};
 
     /// Index of the program last written into the parameters. Read by the host and by

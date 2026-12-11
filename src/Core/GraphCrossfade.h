@@ -260,7 +260,9 @@ public:
 
     /// @brief Render the pair. Adopts a published graph at the block boundary
     ///        and mixes; allocation-free after prepare().
-    void process(const float* input, float* output, int numSamples);
+    /// @param key Interleaved sidechain key (6.1) for the same frames, or nullptr. Both graphs
+    ///        read it, so a fade between two sets ducks on the one key.
+    void process(const float* input, float* output, int numSamples, const float* key = nullptr);
 
 private:
     /// Audio thread: pin the pair to the incoming graph, for a block that could

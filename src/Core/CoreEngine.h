@@ -80,7 +80,11 @@ public:
     /// @param input Interleaved input (numSamples frames * channel count)
     /// @param output Interleaved output
     /// @param numSamples Frame count (any size; chunked internally)
-    void process(const float* input, float* output, int numSamples);
+    /// @param key Interleaved sidechain key (6.1), or nullptr. It has this engine's channel
+    ///        count and covers the same frames as `input`. Ducking follows it and the input, so
+    ///        a key that is louder than the input is what lowers the wet, and a caller that
+    ///        passes none ducks on the input exactly as it did before the bus existed.
+    void process(const float* input, float* output, int numSamples, const float* key = nullptr);
 
     /// @brief Clear all DSP state. Parameter values are preserved.
     void reset();
@@ -253,7 +257,7 @@ public:
 
 private:
     void allocateBuffers(int blockSize);
-    void processChunk(const float* input, float* output, int numFrames);
+    void processChunk(const float* input, float* output, int numFrames, const float* key);
     void syncParameterTargets();
     void snapParameters();
     /// @brief Apply the envelope's stepped pair and every matrix cell to their destinations,
@@ -349,6 +353,10 @@ private:
     /// after a frame has been written, so in place it follows the wet - the signal ducking
     /// lowers - and a duck on it would hear its own gain. Same law, same times, input source.
     float m_duckEnvelope{0.0f};
+    /// The key's follower (6.1): the same law and times on the sidechain bus. It has its own
+    /// state because the two signals are different, and the duck takes whichever is louder - a
+    /// key that is plugged in does not stop the plugin's own input from ducking the wet.
+    float m_duckKeyEnvelope{0.0f};
 
     std::vector<float> m_modBuffer;  // LFO output for one chunk, never audio
     std::vector<float> m_modBuffer2; // second LFO, same contract

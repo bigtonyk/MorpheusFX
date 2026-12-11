@@ -472,7 +472,8 @@ void GraphCrossfade::advanceMix() {
     }
 }
 
-void GraphCrossfade::process(const float* input, float* output, int numSamples) {
+void GraphCrossfade::process(const float* input, float* output, int numSamples,
+                            const float* key) {
     if (!m_prepared || input == nullptr || output == nullptr || numSamples <= 0) {
         return;
     }
@@ -514,11 +515,14 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
     while (offset < numSamples) {
         const int frames = std::min(m_blockSize, numSamples - offset);
         const std::size_t blockOffset = static_cast<std::size_t>(offset) * m_numChannels;
+        const float* const keyChunk = key != nullptr ? key + blockOffset : nullptr;
 
         if (mode == TransitionMode::DualGraphCrossfade) {
-            incoming->engine().process(input + blockOffset, m_scratchB.data(), frames);
+            incoming->engine().process(input + blockOffset, m_scratchB.data(), frames,
+                                       keyChunk);
             if (outgoing != nullptr) {
-                outgoing->engine().process(input + blockOffset, m_scratchA.data(), frames);
+                outgoing->engine().process(input + blockOffset, m_scratchA.data(), frames,
+                                           keyChunk);
             }
 
             for (int frame = 0; frame < frames; ++frame) {
@@ -598,10 +602,12 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples) 
                 outgoing != nullptr && std::min(mixNow, mixEnd) < 0.5f;
             const bool needB = (outgoing == nullptr) || std::max(mixNow, mixEnd) >= 0.5f;
             if (needA) {
-                outgoing->engine().process(input + blockOffset, m_scratchA.data(), frames);
+                outgoing->engine().process(input + blockOffset, m_scratchA.data(), frames,
+                                           keyChunk);
             }
             if (needB) {
-                incoming->engine().process(input + blockOffset, m_scratchB.data(), frames);
+                incoming->engine().process(input + blockOffset, m_scratchB.data(), frames,
+                                           keyChunk);
             }
 
             for (int frame = 0; frame < frames; ++frame) {

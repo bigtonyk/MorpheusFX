@@ -421,6 +421,13 @@ return to lower - and a morph does not move it. The knob is on the **Modern** pa
 end of the row that holds each end's **Filter Type** chooser. A host project and a preset both
 carry it; Freeze and the previews are performance actions, and neither does.
 
+A host can key the duck from another track. The plug-in has a second input bus, named
+**Sidechain**, which is off until the host switches it on and sends a track to it. A signal
+there lowers the wet by the same depth the control holds, so the echoes step back for a kick
+rather than for the part being played. The plug-in's own input still ducks the wet: the duck
+follows whichever is louder. The key is heard by nothing else. It is read for its level, so
+the sidechain track does not arrive in the output.
+
 ## Routing modes
 
 Each end has a **Routing Mode**: **Stereo** leaves each channel as it arrived and is what every
@@ -665,8 +672,9 @@ short crossfade a set change makes. It is a readout; the switches are where a se
 
 ## Using it in a host
 
-The plug-in is a VST3 effect with one bus in and one out, mono or stereo with the two
-matching, and a MIDI input for a learned CC and a program change. The sound itself is driven
+The plug-in is a VST3 effect with one main bus in and one out, mono or stereo with the two
+matching, a second input bus for the duck's key (described under Ducking), and a MIDI input for
+a learned CC and a program change. The sound itself is driven
 by the audio, the host's transport and its parameters; a note in a MIDI message does nothing.
 It reports no latency while the pitch shifter is idle and 50 ms once a
 **Pitch Level** above 0 engages it, so a host's delay compensation stays in step.

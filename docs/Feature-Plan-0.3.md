@@ -53,7 +53,7 @@ from a MIDI message.
 | 11 | A/B/C/D snapshots (`3.4`) | Done: four slots on the Sequencer page hold a whole pair each, a press puts one back, a right press stores over one, and a saved project brings all four back. | S |
 | 12 | Master output trim (`6.2`) | Done: one knob and one host parameter set the level the whole pair leaves at, and the ends keep their balance. | S |
 | 13 | Tail display (`5.3`) | Done: the meter draws how long the echoes take to fall 60 dB, from the delay and the feedback of the longest line. | S |
-| 14 | A sidechain key for the duck (`6.1`) | Ducking reacts to the plugin's own input, which is not how a host's key works. | M |
+| 14 | A sidechain key for the duck (`6.1`) | Done: a host's key rides a second input bus, and a signal on it lowers the wet without reaching the output. | M |
 | 15 | An editor that scales (`5.2`) | Done: a host's scale request draws the whole window at 125 or 150 percent, the design keeps its 620x768, and a request past 150 stops there. | M |
 | 16 | A mono bus check (`2.2`) | pluginval walks the layouts; no check says a mono host hears the same patch. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
@@ -151,8 +151,9 @@ look and feel decides how much this costs.
 | 6.2 | Master output trim | HostCheck: the pair's level moves and both ends keep their balance; ProgramCheck: the trim's knob sits on the Modern page beside the duck, and the contrast check holds 434 words on the four surfaces | S |
 | 6.3 | Position as a matrix destination | HostCheck: an LFO source moves Position and the ends cross | M |
 
-6.1 adds a second bus, which is the largest host-surface change in this plan after MIDI. It
-comes last for that reason, and because the duck already answers the common case.
+6.1 added a second bus, which is the largest host-surface change in this plan after MIDI. It
+came last for that reason, and because the duck already answers the common case. It is done:
+see Phase 6 progress.
 
 ## Sequencing
 
@@ -529,6 +530,30 @@ lines, and removing the press's branch failed exactly `a right press on Undo ope
 history`.
 
 ## Phase 6 progress
+
+6.1 is done. The plugin declares a second input bus, named `Sidechain`, and it starts off, so a
+host that never plugs a key in sees the surface it had before. A host that switches it on hands
+its audio over beside the main input's channels: the key runs the duck's own follower, and the
+louder of the key and the plugin's own input is what lowers the wet. The depth is the same
+control either way, so a keyed patch ducks where the key plays, and an unkeyed one ducks on its
+own input as it always did. The key is read for its level alone, so it never reaches the output.
+
+`HostCheck` loads one instance, finds the bus under its name while it is switched off, switches
+it on, and plays the same second and a half three times. The patch is a 200 ms tone at A with
+one 1000 ms echo, so the repeat arrives after the input's own duck has let go, and the key's
+tone covers that repeat. It prints `key: bus on; wet 2159.984340 with no key, 2159.984340 with
+the key and duck 0, 0.000000 with the key and duck 1`. The first two are the same repeat to the
+last sample, which is what says the key does not reach the output; the third is gone, and the
+only other change in that render is the key's own presence. Turning the key's branch off leaves
+the third at the input's own 1912.602423 and fails that line and the `key` token, and nothing
+else in the run changes.
+
+The key is a bus a host must fill, and the wrapper reads every enabled bus's channels out of the
+one buffer a host passes. A check that passes the main bus alone therefore switches only the
+main bus on: `MorphFXChecks::enableMainBuses` is that call, and `ParamCheck`, `RenderCheck` and
+`HostCheck`'s own instances take it. Nothing they measure moved - the duck still reads
+`0.264660 -> 0.000000 while playing` - and the plugin's own render pin is unchanged at
+`39.303238` and `89.134972`.
 
 6.2 is done. `OutputTrim` (57) is the pair's output level, in decibels, and it sits after the
 dry/wet rather than inside an end's return: -24 to 24 dB, 0 dB at the default, so an untrimmed

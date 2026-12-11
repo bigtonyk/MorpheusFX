@@ -110,7 +110,7 @@ bool render(const juce::File& bundle, const Settings& settings, int programIndex
         std::printf("load failed: %s\n", error.toRawUTF8());
         return false;
     }
-    plugin->enableAllBuses();
+    MorphFXChecks::enableMainBuses(*plugin);
 
     for (auto* entry : plugin->getParameters())
     {

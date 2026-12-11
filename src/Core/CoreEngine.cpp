@@ -271,6 +271,7 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     m_appliedResonance = -1.0f;
     m_envelope = 0.0f;
     m_duckEnvelope = 0.0f;
+    m_duckKeyEnvelope = 0.0f;
     for (int ch = 0; ch < kMaxChannels; ++ch) {
         m_toneStateA[ch] = 0.0f;
         m_toneStateB[ch] = 0.0f;
@@ -296,7 +297,7 @@ void CoreEngine::allocateBuffers(int blockSize) {
     m_muteGain.assign(static_cast<std::size_t>(std::max(1, blockSize)), 1.0f);
 }
 
-void CoreEngine::process(const float* input, float* output, int numSamples) {
+void CoreEngine::process(const float* input, float* output, int numSamples, const float* key) {
     if (!m_isPrepared || input == nullptr || output == nullptr || numSamples <= 0) {
         return;
     }
@@ -304,11 +305,14 @@ void CoreEngine::process(const float* input, float* output, int numSamples) {
     int remaining = numSamples;
     while (remaining > 0) {
         const int chunk = std::min(remaining, m_blockSize);
-        processChunk(input, output, chunk);
+        processChunk(input, output, chunk, key);
 
         const std::size_t advance = static_cast<std::size_t>(chunk) * m_numChannels;
         input += advance;
         output += advance;
+        if (key != nullptr) {
+            key += advance;
+        }
         remaining -= chunk;
     }
 }
@@ -416,7 +420,8 @@ void CoreEngine::applyFilterCoefficients(float cutoff, float resonance) {
     m_appliedResonance = resonance;
 }
 
-void CoreEngine::processChunk(const float* input, float* output, int numFrames) {
+void CoreEngine::processChunk(const float* input, float* output, int numFrames,
+                              const float* key) {
     syncParameterTargets();
     // Everything set before the first block is initial state, not a live
     // change: applying it immediately keeps a preset's timing exact.
@@ -655,7 +660,19 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames) 
                 const float coefficient =
                     level > m_duckEnvelope ? m_envelopeAttack : m_envelopeRelease;
                 m_duckEnvelope += (level - m_duckEnvelope) * coefficient;
-                const float presence = std::min(1.0f, m_duckEnvelope / kDuckPresenceLevel);
+                float presence = std::min(1.0f, m_duckEnvelope / kDuckPresenceLevel);
+                // The key (6.1) runs the same follower on the sidechain bus, and the louder of
+                // the two is what ducks: a keyed patch ducks where the key plays, and an
+                // unkeyed one ducks on its own input as it always did.
+                if (key != nullptr) {
+                    const float keyLevel =
+                        std::fabs(key[static_cast<std::size_t>(i) * m_numChannels]);
+                    const float keyCoefficient =
+                        keyLevel > m_duckKeyEnvelope ? m_envelopeAttack : m_envelopeRelease;
+                    m_duckKeyEnvelope += (keyLevel - m_duckKeyEnvelope) * keyCoefficient;
+                    presence = std::max(
+                        presence, std::min(1.0f, m_duckKeyEnvelope / kDuckPresenceLevel));
+                }
                 m_duckGain[static_cast<std::size_t>(offset)] = 1.0f - ducking * presence;
             }
 
@@ -985,6 +1002,7 @@ void CoreEngine::reset() {
     }
     m_envelope = 0.0f;
     m_duckEnvelope = 0.0f;
+    m_duckKeyEnvelope = 0.0f;
 
     // State was cleared, so there is nothing to glide from: parameters resume
     // at their current targets.
@@ -996,6 +1014,7 @@ void CoreEngine::release() {
     m_modBuffer2.clear();
     m_envelope = 0.0f;
     m_duckEnvelope = 0.0f;
+    m_duckKeyEnvelope = 0.0f;
     m_isPrepared = false;
     m_processedFrames = 0;
 }

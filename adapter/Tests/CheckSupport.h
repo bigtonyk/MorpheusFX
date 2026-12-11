@@ -47,6 +47,19 @@ inline std::unique_ptr<juce::AudioPluginInstance> instantiate(
 
 /// A hosted parameter, by id first and by name second: a host wrapper is allowed to rewrite
 /// ids, and what a check reads is the value the host and the editor both see.
+/// Switch on the buses a check drives: the main input and every output. The key (6.1) stays
+/// off, because the wrapper reads every enabled bus's channels out of the one buffer the host
+/// passes, and a check that passes the main bus alone has none to give it.
+inline void enableMainBuses(juce::AudioProcessor& plugin)
+{
+    juce::AudioProcessor::BusesLayout layout = plugin.getBusesLayout();
+    for (int i = 1; i < layout.inputBuses.size(); ++i)
+    {
+        layout.inputBuses.getReference(i) = juce::AudioChannelSet();
+    }
+    plugin.setBusesLayout(layout);
+}
+
 inline juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& processor,
                                                     const juce::String& id,
                                                     const juce::String& name)

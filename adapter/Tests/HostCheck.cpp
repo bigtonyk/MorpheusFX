@@ -355,7 +355,7 @@ int main(int argc, char** argv)
     }
     std::printf("load: ok\n");
 
-    plugin->enableAllBuses();
+    MorphFXChecks::enableMainBuses(*plugin);
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
@@ -1381,7 +1381,7 @@ int main(int argc, char** argv)
         if (std::unique_ptr<juce::AudioPluginInstance> named =
                 instantiate(formats, bundle, namesError))
         {
-            named->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*named);
             named->setStateInformation(namedState.getData(),
                                        static_cast<int>(namedState.getSize()));
             reloadedName = named->getProgramName(kRenamed);
@@ -1431,7 +1431,7 @@ int main(int argc, char** argv)
             instantiate(formats, bundle, glideError);
         if (gliding != nullptr)
         {
-            gliding->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*gliding);
             gliding->prepareToPlay(kSampleRate, kBlockSize);
             // The shared wet patch with this instance's A delay and Duration. Selecting Init
             // arms a glide of its own, so reset() abandons it and clears the lines: every
@@ -1463,7 +1463,7 @@ int main(int argc, char** argv)
                                 instanceError.toRawUTF8());
                     return instance;
                 }
-                instance->enableAllBuses();
+                MorphFXChecks::enableMainBuses(*instance);
                 instance->prepareToPlay(kSampleRate, kBlockSize);
                 prepareGlider(*instance, delayAMs, durationMs);
                 return instance;
@@ -1573,7 +1573,7 @@ int main(int argc, char** argv)
                 juce::String freshError;
                 if (auto fresh = instantiate(formats, bundle, freshError))
                 {
-                    fresh->enableAllBuses();
+                    MorphFXChecks::enableMainBuses(*fresh);
                     fresh->prepareToPlay(kSampleRate, kBlockSize);
                     prepareWetPatch(*fresh);
                     setGlobalParameter(*fresh, "9", "Morph Position",
@@ -1697,7 +1697,7 @@ int main(int argc, char** argv)
         if (std::unique_ptr<juce::AudioPluginInstance> second =
                 instantiate(formats, bundle, secondError))
         {
-            second->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*second);
             second->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
 
             const auto recalled = [&second](const juce::String& id, const juce::String& name) {
@@ -2603,7 +2603,7 @@ int main(int argc, char** argv)
                     continue;
                 }
 
-                atRate->enableAllBuses();
+                MorphFXChecks::enableMainBuses(*atRate);
                 atRate->prepareToPlay(test.rate, kBlockSize);
                 auto* const ratePosition =
                     MorphFXChecks::findParameter(*atRate, "9", "Morph Position");
@@ -2808,7 +2808,7 @@ int main(int argc, char** argv)
                     why = loadError;
                     return;
                 }
-                instance->enableAllBuses();
+                MorphFXChecks::enableMainBuses(*instance);
                 if (mono)
                 {
                     instance->setPlayConfigDetails(1, 1, kSampleRate, kBlockSize);
@@ -2937,7 +2937,7 @@ int main(int argc, char** argv)
                     continue;
                 }
 
-                probe->enableAllBuses();
+                MorphFXChecks::enableMainBuses(*probe);
                 probe->prepareToPlay(rate, kBlockSize);
                 probe->setCurrentProgram(0);
 
@@ -3040,7 +3040,7 @@ int main(int argc, char** argv)
         if (std::unique_ptr<juce::AudioPluginInstance> second =
                 instantiate(formats, bundle, programError))
         {
-            second->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*second);
             second->setStateInformation(programState.getData(),
                                         static_cast<int>(programState.getSize()));
             const int recalledProgram = second->getCurrentProgram();
@@ -3080,7 +3080,7 @@ int main(int argc, char** argv)
             for (juce::AudioProcessor* const instance :
                  {baseline.get(), missing.get(), future.get(), truncated.get()})
             {
-                instance->enableAllBuses();
+                MorphFXChecks::enableMainBuses(*instance);
             }
 
             // A value the load must overwrite: if it survives, setStateInformation() never
@@ -3322,7 +3322,7 @@ int main(int argc, char** argv)
     if (std::unique_ptr<juce::AudioPluginInstance> opened =
             instantiate(formats, bundle, preparedError))
     {
-        opened->enableAllBuses();
+        MorphFXChecks::enableMainBuses(*opened);
         opened->setStateInformation(engagedState.getData(),
                                     static_cast<int>(engagedState.getSize()));
         opened->prepareToPlay(kSampleRate, kBlockSize);
@@ -3419,9 +3419,9 @@ int main(int argc, char** argv)
         juce::AudioProcessorParameter* preview = nullptr;
         if (pair != nullptr && reference != nullptr)
         {
-            pair->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*pair);
             pair->prepareToPlay(kSampleRate, kBlockSize);
-            reference->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*reference);
             reference->prepareToPlay(kSampleRate, kBlockSize);
             morphPosition = findParameter(*pair, "9", "Morph Position");
             preview = findParameter(*pair, "34", "Preview");
@@ -3514,7 +3514,7 @@ int main(int argc, char** argv)
             instantiate(formats, bundle, tempoError);
         if (synced != nullptr)
         {
-            synced->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*synced);
             synced->prepareToPlay(kSampleRate, kBlockSize);
             synced->setPlayHead(&playHead);
             synced->setCurrentProgram(2);
@@ -3587,7 +3587,7 @@ int main(int argc, char** argv)
             instantiate(formats, bundle, tapError);
         if (tapped != nullptr)
         {
-            tapped->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*tapped);
             tapped->prepareToPlay(kSampleRate, kBlockSize);
             tapped->setPlayHead(&playHead);
             tapped->setCurrentProgram(2);
@@ -3720,7 +3720,7 @@ int main(int argc, char** argv)
             instantiate(formats, bundle, sequenceError);
         if (sequenced != nullptr)
         {
-            sequenced->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*sequenced);
             sequenced->prepareToPlay(kSampleRate, kBlockSize);
             sequenced->setPlayHead(&playHead);
             sequenced->setCurrentProgram(2);
@@ -3887,7 +3887,7 @@ int main(int argc, char** argv)
             instantiate(formats, bundle, freezeError);
         if (freezing != nullptr)
         {
-            freezing->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*freezing);
             freezing->prepareToPlay(kSampleRate, kBlockSize);
             prepareWetPatch(*freezing);
             setSideParameter(*freezing, 'a', MorphFX::ParameterId::DelayTimeAMs, 100.0f);
@@ -3979,7 +3979,7 @@ int main(int argc, char** argv)
             instantiate(formats, bundle, chainError);
         if (chained != nullptr)
         {
-            chained->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*chained);
             chained->prepareToPlay(kSampleRate, kBlockSize);
             prepareWetPatch(*chained);
             setSideParameter(*chained, 'a', MorphFX::ParameterId::DelayTimeAMs, 100.0f);
@@ -4610,6 +4610,89 @@ int main(int argc, char** argv)
                     mono.rightFirst, routingWorks ? "" : " MISMATCH");
     }
 
+    // The key (6.1) is a second input bus, and a signal on it lowers the wet without reaching
+    // the output. The instance is its own, because a host that plugs a key in hands the wrapper
+    // a buffer with the key's channels after the main ones, and this check is the only one that
+    // does. The repeat is a second after the tone, so the duck on that tone has let go by the
+    // time the repeat arrives: what the depth lowers there is the key's doing.
+    bool keyBusWorks = false;
+    bool keyDucksWet = false;
+    {
+        juce::String keyError;
+        std::unique_ptr<juce::AudioPluginInstance> keyed =
+            instantiate(formats, bundle, keyError);
+        if (keyed != nullptr)
+        {
+            constexpr int kKeyFrames = 72000;    // 1.5 s at 48 kHz
+            constexpr int kToneFrames = 9600;    // 200 ms of 1 kHz
+            constexpr int kKeyFrom = 45600;      // 950 ms: before the repeat arrives
+            constexpr int kRepeatFrom = 48480;   // 1010 ms
+            constexpr int kRepeatFrames = 8640;  // 180 ms
+            constexpr float kDelayMs = 1000.0f;
+
+            // The bus is there under its own name and starts off: switching it on is a host's
+            // own layout call, and it is the only thing this instance differs by.
+            const bool named = keyed->getBusCount(true) == 2 &&
+                               keyed->getBus(true, 1)->getName() == "Sidechain" &&
+                               !keyed->getBus(true, 1)->isEnabled();
+            auto layout = keyed->getBusesLayout();
+            layout.inputBuses.getReference(1) = juce::AudioChannelSet::stereo();
+            keyBusWorks = named && keyed->setBusesLayout(layout) &&
+                          keyed->getBus(true, 1)->isEnabled();
+            keyed->prepareToPlay(kSampleRate, kBlockSize);
+
+            prepareWetPatch(*keyed);
+            setSideParameter(*keyed, 'a', MorphFX::ParameterId::DelayTimeAMs, kDelayMs);
+            setSideParameter(*keyed, 'a', MorphFX::ParameterId::DelayTimeBMs, kDelayMs);
+            const juce::String duckId =
+                PluginProcessor::parameterId(MorphFX::ParameterId::Ducking);
+
+            // One render of the same main audio - the tone, then silence - with the key and the
+            // depth as the only differences. The key's tone covers the repeat's own window.
+            const auto wetOfRepeat = [&](bool keyTone, float ducking) {
+                setGlobalParameter(*keyed, duckId, "Ducking", MorphFX::ParameterId::Ducking,
+                                   ducking);
+                juce::AudioBuffer<float> audio(4, kKeyFrames);
+                audio.clear();
+                for (int frame = 0; frame < kToneFrames; ++frame)
+                {
+                    const double phase = 2.0 * juce::MathConstants<double>::pi * 1000.0 *
+                                         static_cast<double>(frame) / kSampleRate;
+                    const float value = 0.5f * static_cast<float>(std::sin(phase));
+                    audio.setSample(0, frame, value);
+                    audio.setSample(1, frame, value);
+                    if (keyTone)
+                    {
+                        audio.setSample(2, kKeyFrom + frame, value);
+                        audio.setSample(3, kKeyFrom + frame, value);
+                    }
+                }
+                processAll(*keyed, audio);
+                return channelEnergy(audio, 0, kRepeatFrom, kRepeatFrames) +
+                       channelEnergy(audio, 1, kRepeatFrom, kRepeatFrames);
+            };
+
+            const double open = wetOfRepeat(false, 0.0f);
+            const double keyedOpen = wetOfRepeat(true, 0.0f);
+            const double keyedDucked = wetOfRepeat(true, 1.0f);
+            // The key's own signal never reaches the output: with the depth at 0 the repeat is
+            // the one it is without a key at all. With the depth open it is gone, and only the
+            // key is left to do it - the main audio is the same in both renders.
+            const bool keyIsSilent =
+                open > 1.0e-4 && std::abs(keyedOpen - open) <= 1.0e-6 * open;
+            keyDucksWet = keyIsSilent && keyedDucked < 0.1 * open;
+            std::printf("key: bus %s; wet %.6f with no key, %.6f with the key and duck 0,"
+                        " %.6f with the key and duck 1%s\n",
+                        keyBusWorks ? "on" : "off", open, keyedOpen, keyedDucked,
+                        keyDucksWet ? "" : " MISMATCH");
+            keyed->releaseResources();
+        }
+        else
+        {
+            std::printf("key: an instance failed to load: %s\n", keyError.toRawUTF8());
+        }
+    }
+
     // A program change from the host's own MIDI input selects the row it names (4.2): the
     // wrapper hands the message to the block, and the row is written on the message thread. The
     // host's own program index is the host's, not the plugin's, so the row is proved by what it
@@ -4783,7 +4866,7 @@ int main(int argc, char** argv)
         double savedChangeSeconds = -1.0;
         if (reopened != nullptr)
         {
-            reopened->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*reopened);
             reopened->prepareToPlay(kSampleRate, kBlockSize);
             reopened->setStateInformation(savedState.getData(),
                                           static_cast<int>(savedState.getSize()));
@@ -4813,7 +4896,7 @@ int main(int argc, char** argv)
         if (std::unique_ptr<juce::AudioPluginInstance> learned =
                 instantiate(formats, bundle, learnError))
         {
-            learned->enableAllBuses();
+            MorphFXChecks::enableMainBuses(*learned);
             learned->prepareToPlay(kSampleRate, kBlockSize);
             const juce::String aDelay =
                 PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a');
@@ -4888,7 +4971,8 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s outtrim=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s\n",
+                " trim=%s mutes=%s outtrim=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s"
+                " key=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -4917,7 +5001,8 @@ int main(int argc, char** argv)
                 programChangeWorks ? "ok" : "FAILED",
                 hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
-                midiLearnWorks ? "ok" : "FAILED", gestureWorks ? "ok" : "FAILED");
+                midiLearnWorks ? "ok" : "FAILED", gestureWorks ? "ok" : "FAILED",
+                (keyBusWorks && keyDucksWet) ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -4933,7 +5018,7 @@ int main(int argc, char** argv)
             trimWorks && muteWorks && outputTrimWorks && programChangeWorks &&
             hostProgramWorks &&
             lfoDivisionWorks &&
-            midiLearnWorks && gestureWorks)
+            midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet)
                ? 0
                : 1;
 }

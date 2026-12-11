@@ -259,7 +259,7 @@ bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundl
         return false;
     }
 
-    plugin->enableAllBuses();
+    MorphFXChecks::enableMainBuses(*plugin);
 
     if (state != nullptr)
     {

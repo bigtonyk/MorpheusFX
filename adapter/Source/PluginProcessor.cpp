@@ -778,6 +778,9 @@ bool PluginProcessor::namedProgramSides(const juce::String& programName,
 PluginProcessor::PluginProcessor()
     : juce::AudioProcessor(BusesProperties()
                                .withInput("Input", juce::AudioChannelSet::stereo(), true)
+                               // The key (6.1) is a bus of its own and starts off, so a host
+                               // that never plugs one sees the surface this plugin had before.
+                               .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
                                .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       m_state(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
@@ -1362,6 +1365,7 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     m_interleaved.assign(static_cast<std::size_t>(juce::jmax(1, samplesPerBlock)) *
                              static_cast<std::size_t>(m_numChannels),
                          0.0f);
+    m_interleavedKey.assign(m_interleaved.size(), 0.0f);
     // The configurations go in before create() so the engine prepares the patch rather than
     // whatever the targets happened to hold: a project that opens with pitch engaged starts at
     // its own level instead of ramping up from 0, and the figure published below is the patch's
@@ -1437,6 +1441,7 @@ void PluginProcessor::releaseResources()
     m_engine.release();
     m_graphs.release();
     m_interleaved.clear();
+    m_interleavedKey.clear();
     m_numChannels = 0;
 }
 
@@ -1525,7 +1530,23 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
     {
         return false;
     }
-    return layouts.getMainInputChannelSet() == out;
+    if (layouts.getMainInputChannelSet() != out)
+    {
+        return false;
+    }
+    // The key (6.1) is an input bus of its own: off, or one or two channels. Its width is not
+    // tied to the main input's, because a host can key a stereo track from a mono bus and the
+    // other way round; the adapter reads whichever channels the host supplies.
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto& key = layouts.inputBuses.getReference(1);
+        if (!key.isDisabled() && key != juce::AudioChannelSet::mono() &&
+            key != juce::AudioChannelSet::stereo())
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 int PluginProcessor::getNumPrograms()
@@ -3192,7 +3213,11 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         }
     }
 
-    const int channels = buffer.getNumChannels();
+    // A host hands every bus over in one buffer: the main input's channels come first and the
+    // key's (6.1) follow. A caller that drives processBlock directly - the checks do - passes
+    // the main bus alone, so the key is read only when the buffer holds its channels.
+    juce::AudioBuffer<float> main = getBusBuffer(buffer, true, 0);
+    const int channels = main.getNumChannels();
     const int frames = buffer.getNumSamples();
     if (channels < 1 || frames < 1 || (!m_engine.isPrepared() && !m_graphs.isPrepared()))
     {
@@ -3204,6 +3229,15 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     {
         jassertfalse;
         return;
+    }
+    juce::AudioBuffer<float> key;
+    if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled())
+    {
+        const int keyChannels = getChannelCountOfBus(true, 1);
+        if (keyChannels > 0 && buffer.getNumChannels() >= channels + keyChannels)
+        {
+            key = getBusBuffer(buffer, true, 1);
+        }
     }
 
     // The glide a program change asked for begins here, before the new row is folded in: the
@@ -3301,20 +3335,39 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     for (int channel = 0; channel < channels; ++channel)
     {
-        const float* const source = buffer.getReadPointer(channel);
+        const float* const source = main.getReadPointer(channel);
         for (int frame = 0; frame < frames; ++frame)
         {
             m_interleaved[static_cast<std::size_t>(frame) * channels + channel] = source[frame];
         }
     }
 
+    // The key is interleaved at the main bus's width, so the engine reads one stride for both
+    // and a mono key drives both channels. Empty when no host has plugged one in, which is the
+    // pointer the engine takes as "no key".
+    const float* keySamples = nullptr;
+    if (key.getNumChannels() > 0 && m_interleavedKey.size() == m_interleaved.size())
+    {
+        const int keyChannels = key.getNumChannels();
+        for (int frame = 0; frame < frames; ++frame)
+        {
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                const int from = channel < keyChannels ? channel : keyChannels - 1;
+                m_interleavedKey[static_cast<std::size_t>(frame) * channels + channel] =
+                    key.getSample(from, frame);
+            }
+        }
+        keySamples = m_interleavedKey.data();
+    }
+
     if (m_graphs.isPrepared())
     {
-        m_graphs.process(m_interleaved.data(), m_interleaved.data(), frames);
+        m_graphs.process(m_interleaved.data(), m_interleaved.data(), frames, keySamples);
     }
     else
     {
-        m_engine.process(m_interleaved.data(), m_interleaved.data(), frames);
+        m_engine.process(m_interleaved.data(), m_interleaved.data(), frames, keySamples);
     }
 
     // The shifter's latency is 0 while it is bypassed and L while it is engaged, and only the
@@ -3330,7 +3383,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     for (int channel = 0; channel < channels; ++channel)
     {
-        float* const destination = buffer.getWritePointer(channel);
+        float* const destination = main.getWritePointer(channel);
         // The meter's window is the buffer the host is handed, not the engine's scratch: a
         // refused prepare or a path that renders nothing has to show as the silence it is.
         // Every channel past the first two folds into the right bar, so a surround block
