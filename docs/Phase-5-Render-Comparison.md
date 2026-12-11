@@ -30,6 +30,12 @@ the input, and pluginval renders them against a reference WAV. pluginval's rende
 files is bit-identical to `morphfx-render-vst3.wav` on this build, so the golden hash below and
 that reference describe one sound.
 
+2.4 added a second acceptance config, and the check writes its three files beside the four
+above: `morphfx-render-modern-state.json`, `morphfx-render-modern-state.bin` and
+`morphfx-render-modern.wav`. The patch is the same document with the second LFO moving a read
+and the reverb network above its off level, so the second reference pins a sound the first
+does not. Its `RESULT` line carries a `modern=` field beside the others.
+
 The command is:
 
 ```

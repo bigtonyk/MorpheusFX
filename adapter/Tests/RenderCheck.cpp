@@ -1,6 +1,10 @@
-// Renders one fixed state through the built MorphFX VST3 with one fixed input, writes the
-// input, the state and the output, and can measure another renderer's output against the
-// first. This is the host-free half of Phase 5 task 11: a reference render and a stated
+// Renders fixed states through the built MorphFX VST3 with one fixed input, writes the input,
+// the states and the outputs, and can measure another renderer's output against the first.
+// The second state (2.4) is the first patch with the Modern page in use - the reverb network
+// and a moving second LFO - written and rendered for the second acceptance config, so the two
+// sounds a host is asked to render come from one build and one input.
+//
+// This is the host-free half of Phase 5 task 11: a reference render and a stated
 // tolerance, so an HaloLoop render of the same state and input can be measured against it
 // later, without this check assuming anything about HaloLoop's callback, buffer or threading.
 //
@@ -105,6 +109,20 @@ constexpr std::array kSettings{
 static_assert(std::size(kSettings) == PluginProcessor::kProgramParameterCount,
               "every program parameter is named, so an added one cannot be left at a default");
 
+/// The second acceptance patch (2.4): a Modern page in use. It is `kSettings` with the second
+/// LFO moving a read by tens of milliseconds, and the reverb network's four ids added above
+/// their off level, so both modules are in the signal path rather than bypassed. Only these
+/// ids differ from the first patch, so the two renders differ where this one says they do.
+constexpr std::array kModernSettings{
+    Setting{MorphFX::ParameterId::LfoDepthMs, 8.0f, 6.0f},
+    Setting{MorphFX::ParameterId::Lfo2FrequencyHz, 0.80f, 0.55f},
+    Setting{MorphFX::ParameterId::Lfo2DepthMs, 35.0f, 20.0f},
+    Setting{MorphFX::ParameterId::ReverbDecayS, 2.5f, 1.8f},
+    Setting{MorphFX::ParameterId::ReverbDampingHz, 6000.0f, 4000.0f},
+    Setting{MorphFX::ParameterId::ReverbWidth, 0.8f, 0.6f},
+    Setting{MorphFX::ParameterId::ReverbLevel, 0.45f, 0.35f},
+};
+
 double dbfs(double gain)
 {
     return gain > 0.0 ? 20.0 * std::log10(gain) : -200.0;
@@ -160,11 +178,22 @@ struct KnownState
     juce::String document;
 };
 
-bool buildState(KnownState& built, juce::String& error)
+template <std::size_t Size, std::size_t Overrides>
+bool buildState(KnownState& built, juce::String& error,
+                const std::array<Setting, Size>& settings,
+                const std::array<Setting, Overrides>& overrides)
 {
     PluginProcessor writer;
 
-    for (const Setting& setting : kSettings)
+    for (const Setting& setting : settings)
+    {
+        writeProgram(writer, setting.id, 'a', setting.a);
+        writeProgram(writer, setting.id, 'b', setting.b);
+    }
+    // Written after the program values, so an override of a program id - the second LFO's
+    // rate and depth - replaces the value the first list set, and a Modern id joins the patch
+    // that list cannot name.
+    for (const Setting& setting : overrides)
     {
         writeProgram(writer, setting.id, 'a', setting.a);
         writeProgram(writer, setting.id, 'b', setting.b);
@@ -376,13 +405,23 @@ int main(int argc, char** argv)
 
     juce::String error;
     KnownState state;
-    if (!buildState(state, error))
+    if (!buildState(state, error, kSettings, std::array<Setting, 0>{}))
     {
         std::printf("state: %s\n", error.toRawUTF8());
         return 1;
     }
     std::printf("state: %d bytes, document %d chars\n",
                 static_cast<int>(state.bytes.getSize()), state.document.length());
+
+    KnownState modernState;
+    if (!buildState(modernState, error, kSettings, kModernSettings))
+    {
+        std::printf("modern state: %s\n", error.toRawUTF8());
+        return 1;
+    }
+    std::printf("modern state: %d bytes, document %d chars\n",
+                static_cast<int>(modernState.bytes.getSize()),
+                modernState.document.length());
 
     // Three artefacts and one flag for the RESULT line: each failure names its own file, and
     // none of them stops the render, so one run reports everything it found.
@@ -592,16 +631,72 @@ int main(int argc, char** argv)
                 static_cast<int>(sizeof(kRates) / sizeof(kRates[0])),
                 kRateLevelBand * 100.0);
 
+    // The second acceptance config (2.4): the Modern page in use, written as its own project
+    // state and rendered once, so pluginval applies that state and compares its render with the
+    // committed reference. The blob is the one this build applies, as the first patch's is.
+    Render modern;
+    juce::MemoryBlock modernProjectState;
+    bool modernOk = true;
+    if (!renderOnce(formats, bundle, &modernState, input, kSampleRate, kFrames, modern, error,
+                    &modernProjectState))
+    {
+        std::printf("modern render: %s\n", error.toRawUTF8());
+        modernOk = false;
+    }
+    else
+    {
+        const juce::File modernStateFile =
+            directory.getChildFile("morphfx-render-modern-state.bin");
+        const juce::File modernDocumentFile =
+            directory.getChildFile("morphfx-render-modern-state.json");
+        const juce::File modernFile = directory.getChildFile("morphfx-render-modern.wav");
+
+        const bool stateWritten =
+            modernProjectState.getSize() > 0 &&
+            modernStateFile.replaceWithData(modernProjectState.getData(),
+                                            modernProjectState.getSize());
+        const bool documentWritten = modernDocumentFile.replaceWithText(modernState.document);
+        const bool renderWritten =
+            MorphFXChecks::writeWav(modernFile, modern.output, kSampleRate, error);
+        if (stateWritten && documentWritten && renderWritten)
+        {
+            std::printf("wrote: %s\n", modernStateFile.getFullPathName().toRawUTF8());
+            std::printf("wrote: %s\n", modernFile.getFullPathName().toRawUTF8());
+        }
+        else
+        {
+            std::printf("modern files: state %s, document %s, render %s\n",
+                        stateWritten ? "ok" : "FAILED", documentWritten ? "ok" : "FAILED",
+                        renderWritten ? "ok" : "FAILED");
+            modernOk = false;
+        }
+
+        // The second patch has to be a different sound, or its reference would pin the first
+        // patch's samples under another name: the reverb and the moving LFO have to reach the
+        // render. Both ends of the comparison are this run's, so nothing stored is involved.
+        const Levels modernLevels = levelsOf(modern.output);
+        const Levels modernDifference = levelsOf(reference.output, &modern.output);
+        const bool modernAudible = modernLevels.finite && modernLevels.peak > 0.0;
+        const bool modernDiffers = modernDifference.finite && modernDifference.peak > 0.0;
+        modernOk = modernOk && modernAudible && modernDiffers && modern.latency == 0;
+        std::printf("modern: peak %.6f (%.1f dBFS), rms %.6f (%.1f dBFS), %s from the stereo"
+                    " render, latency %d\n",
+                    modernLevels.peak, dbfs(modernLevels.peak), modernLevels.rms,
+                    dbfs(modernLevels.rms),
+                    modernDiffers ? "different" : "NOT DIFFERENT", modern.latency);
+    }
+
     const bool ok = stateArrived && deterministic && processes && referenceMatches &&
-                    reference.latency == 0 && filesWritten && ratesMatch &&
+                    reference.latency == 0 && filesWritten && ratesMatch && modernOk &&
                     within.value_or(true);
     std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
-                " rates=%s compare=%s\n",
+                " rates=%s modern=%s compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
                 processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
                 reference.latency == 0 ? "ok" : "FAILED",
                 filesWritten ? "ok" : "FAILED",
                 ratesMatch ? "ok" : "FAILED",
+                modernOk ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
 }

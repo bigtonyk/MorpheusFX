@@ -234,9 +234,10 @@ state and input against a checked-in reference WAV and exits 1 on a mismatch: v2
 it, and 2.0.0 is still a beta. Slice 2.3 of the 0.3 plan took that route anyway on 2026-12-11
 (`v2.0.0-beta3`), so the render half of this item is now closed: a host this project does not
 own renders the render pin's own state and input and matches it bit for bit, and a mismatch
-fails the gate. The beta is the known cost, and the plan records the lifted gate. What stays
-open is a DAW rendering a project, and the editor inside a host, since the gate skips GUI
-tests.
+fails the gate. The beta is the known cost, and the plan records the lifted gate. A second
+config (2.4) adds a Modern page with the reverb on and the second LFO moving, so the host's
+evidence covers a sound the first config leaves out. What stays open is a DAW rendering a
+project, and the editor inside a host, since the gate skips GUI tests.
 
 **Decision, 2026-12-08: no DAW render in the `v0.2.0` gate.** The release ships on
 pluginval's evidence: a host this project does not own loads the bundle, walks its programs

@@ -59,7 +59,7 @@ from a MIDI message.
 | 16 | A mono bus check (`2.2`) | Done: a mono instance reads 1.000x of one channel of the stereo one on the same tone. | S |
 | 17 | Undo a list, not a value (`5.4`) | Done: a right press on Undo lists the steps by name, and a press on any line puts that pair back. | S |
 | 18 | Position as a matrix destination (`6.3`) | Done: a cell aimed at Position moves the morph, so an LFO row sweeps the pair from one end to the other. | M |
-| 19 | pluginval acceptance tests (`2.3`) | Done: a host this project does not own renders the committed state and input, bit for bit the pinned sound. | S |
+| 19 | pluginval acceptance tests (`2.3`, `2.4`) | Done: a host this project does not own renders two committed states and inputs, bit for bit the pinned sounds, one of them a Modern page with reverb and a moving LFO. | S |
 | 20 | MIDI program change (`4.2`) | Done in row 7: a change from the host's input selects its row. | S |
 
 The order is what a player notices first, then what the tree can measure cheaply. A row that
@@ -88,7 +88,7 @@ builds are already reproducible enough to sign.
 | --- | --- | --- | --- |
 | 2.1 | One level across rates | HostCheck: every factory end within 1 dB of its 48 kHz reading on a steady tone, tightened from the 0.30x-1.60x band | M |
 | 2.2 | A mono host hears the patch | HostCheck: a mono instance reads 0.89x to 1.12x of one channel of the stereo one on the same tone | S |
-| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 renders the committed state and input and matches the reference, the render pin's own | S |
+| 2.3 | Acceptance tests in the gate | checks.yml: pluginval 2.0.0 beta3 renders two committed patches - the render pin's own, and a Modern page with reverb and a moving LFO - and each matches its reference | S |
 
 2.1 was the open question from the 0.2.0 work: the ends measured 0.45x to 0.70x of their
 per-sample 48 kHz level at 96 kHz, the delay time was right, and nothing said why. It is
@@ -230,6 +230,26 @@ With A's End Trim moved 1 dB, the sound the state holds changes and the check re
 `max abs diff 0.0155547 > tolerance 1e-06 (first at channel 0, sample 5071)`, exit 1. The
 reference was recorded from this build on a Windows machine; a runner whose arithmetic differs
 would show it as a small difference, and the tolerance is the number to raise then.
+
+2.4 adds a second config, so the gate pins two sounds rather than one. The patch is the render
+pin's own document with the Modern page in use: the second LFO moves a read by 35 ms and 20 ms
+at its ends, and the reverb network runs at a decay of 2.5 s and 1.8 s with a level of 0.45 and
+0.35. `RenderCheck` writes that state and its render as `morphfx-render-modern-*`, and
+`adapter/Tests/acceptance/` holds its blob, its config and its reference, whose config hash is
+`e8b6d89d13aaaaf4`.
+
+The render reads peak 0.141968 (-17.0 dBFS) and rms 0.017717 (-35.0 dBFS), and pluginval's
+render of the committed blob is bit-identical to `RenderCheck`'s: 144384 frames on two
+channels, 0 difference. The second patch has to be a different sound from the first, or its
+reference would pin the same samples under another name: `RenderCheck` fails when its modern
+render is silent, differs by nothing from the stereo render, or gains latency.
+
+Both halves of the claim fail when they should. With the stereo blob in place of the modern
+one, pluginval reads `max abs diff 0.196678 > tolerance 1e-06 (first at channel 0, sample
+5071)` and exits 1. With the reverb's level at 0 in the patch and the rest unchanged, a render
+of that patch differs from the committed reference by 0.0714953, so the reference holds the
+reverb and not only the moving LFO; the comparison is a WAV comparison, since that temporary
+patch is not a committed config. The committed blob passes again at 0 difference.
 
 ## Phase 3 progress
 

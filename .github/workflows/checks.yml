@@ -196,12 +196,16 @@ jobs:
             --output-dir "$dst/logs" \
             "build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
 
-      # 2.3: the sound, not the contract. The step above asks whether a host can load, restore
-      # and automate the plugin; this asks whether one known state and one known input still
-      # render the known sound, when the render is made by a host this project does not own.
-      # The state blob and the reference come from the render pin: RenderCheck writes the state
-      # it applies, the reference is its render, and pluginval's copy of that render is
+      # 2.3 and 2.4: the sound, not the contract. The step above asks whether a host can load,
+      # restore and automate the plugin; this asks whether known states and a known input still
+      # render the known sounds, when the render is made by a host this project does not own.
+      # The state blobs and the references come from the render pin: RenderCheck writes the
+      # states it applies, the references are its renders, and pluginval's copies are
       # bit-identical, so both checks play one patch rather than two assemblies of it.
+      # There are two configs: the render pin's own Stereo patch, and a Modern page in use -
+      # the reverb network on and the second LFO moving a read - which is the sound a host must
+      # render as well. The config names the reference, so a missing reference fails rather than
+      # being recorded here.
       # The tag is beta3, not a stable release: 2.0.0 is the only version with acceptance
       # testing, and docs/Feature-Plan-0.3.md records that the gate on it was lifted on purpose.
       # The stable validate step above stays, so a beta's regressions cannot hide the contract.
@@ -218,6 +222,9 @@ jobs:
           powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
           # The plugin path is a command-line argument, not part of the config, so the config's
           # hash - and the reference it is checked against - is the same on every machine.
-          "$dst/pluginval.exe" test adapter/Tests/acceptance/morphfx-render-stereo.json \
-            --plugin "build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3" \
-            --junit-xml "$dst/acceptance.xml"
+          plugin="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+          for config in morphfx-render-stereo morphfx-render-modern; do
+            echo "acceptance: $config"
+            "$dst/pluginval.exe" test "adapter/Tests/acceptance/$config.json" \
+              --plugin "$plugin" --junit-xml "$dst/$config.xml"
+          done

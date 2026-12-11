@@ -1,0 +1,23 @@
+{
+  "config_hash": "e8b6d89d13aaaaf4",
+  "created_on": {
+    "arch": "x86_64",
+    "date": "2026-12-11T16:40:32.977-05:00",
+    "os": "Windows 10"
+  },
+  "plugin": {
+    "format": "VST3",
+    "manufacturer": "MorphFX",
+    "name": "MorphFX",
+    "uid": "VST3-MorphFX-63dd3749-fb3717ab",
+    "version": "0.2.1"
+  },
+  "pluginval_version": "2.0.0",
+  "render": {
+    "block_size": 512,
+    "length_seconds": 3.008,
+    "num_channels": 2,
+    "num_samples": 144384,
+    "sample_rate": 48000.0
+  }
+}
