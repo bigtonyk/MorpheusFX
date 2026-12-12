@@ -426,6 +426,18 @@ a patch that never touches it renders exactly as it would without it. It sits be
 ride the level of a performance. A preset does not carry it: a document describes the patch
 at unity, and the trim is the level the session monitors at. A project saves it.
 
+## Wet tilt
+
+**Wet Tilt** turns the wet return from dark to bright, from -1 to 1. It shapes what the echoes
+and the room return, and it never touches the dry input, so a part can sit in front of a warm
+echo or a bright one. At 0 the control does nothing at all, so a patch that never touches it
+renders exactly as it would without it. The control splits the return at 3 kHz and moves the
+two bands by up to 6 dB in opposite directions: at 1 the lows leave 6 dB down and the highs
+6 dB up, and at -1 the reverse. It sits beside **Output Trim** on the **Modern** page, and it
+is one host parameter, so an automation lane can move the tone of a performance. The tilt is
+the pair's, not one end's, and a morph does not move it. A preset does not carry it; a project
+saves it.
+
 ## Ducking
 
 **Ducking** lowers the wet while the input is present, by the amount the control holds: at 0 the
@@ -684,8 +696,9 @@ They are labelled with the end they belong to and the unit, so a dial reads
 its block has both; the **Filter Type** chooser for each end is the thirteenth control, on the
 row below the blocks.
 
-That row also holds the pair's two knobs at its right-hand end: **Ducking**, described above,
-and **Output Trim**, the level the whole pair leaves at.
+That row also holds the pair's three knobs at its right-hand end: **Ducking**, described above;
+**Wet Tilt**, the tone of the whole wet return; and **Output Trim**, the level the whole pair
+leaves at.
 
 Under the controls sits the **module chooser**: a line naming what the engine is running,
 then one switch per module (Delay A, Delay B, Cross Feedback, LFO, Filter, Tap Delay, Reverb,
@@ -724,7 +737,8 @@ is not quieter and keeps the whole patch.
   so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`, `A: Pitch Level` and so
   on. The pair's controls are unprefixed: Morph Position, Morph Curve, Morph Curve Type,
   Morph Duration, Morph Beats, Preview, Tap Tempo, Sequencer On, Step Division, Steps 1 to 8,
-  Freeze A and B, Mute A and B, Ducking and Output Trim. The matrix cells and the module sets
+  Freeze A and B, Mute A and B, Ducking, Wet Tilt and Output Trim. The matrix cells and the
+  module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
   and this window's program box change the same thing. A program can be renamed, and the row

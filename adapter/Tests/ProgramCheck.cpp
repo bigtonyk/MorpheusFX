@@ -2305,7 +2305,7 @@ int main()
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor.
-        constexpr int kDrawnWords = 442;
+        constexpr int kDrawnWords = 444;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -2392,7 +2392,7 @@ int main()
             std::printf("contrast: %d below the floor: %s\n", below, failed.toRawUTF8());
         }
         check(words == kDrawnWords && below == 0,
-              "the 442 words the window draws meet 4.5:1 against the surface behind them");
+              "the 444 words the window draws meet 4.5:1 against the surface behind them");
     }
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is
@@ -2765,6 +2765,23 @@ int main()
                   sameValue(static_cast<float>(duckKnob->getValue()), 0.0f),
               "the Ducking knob shows the parameter's value");
 
+        // 7.1's tone tilt is the third knob on that row and is bound the same way: a move
+        // writes the host parameter, and the value it shows is the parameter's.
+        const juce::String tiltId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::WetTilt);
+        auto* const tiltKnob = dynamic_cast<juce::Slider*>(findOnModernPage(editor, tiltId));
+        check(tiltKnob != nullptr, "the Modern page has the pair-wide Wet Tilt knob");
+        if (tiltKnob != nullptr)
+        {
+            tiltKnob->setValue(1.0, juce::sendNotificationSync);
+        }
+        check(sameValue(globalValue(processor, MorphFX::ParameterId::WetTilt), 1.0f),
+              "the Wet Tilt knob writes the host parameter");
+        setGlobal(processor, MorphFX::ParameterId::WetTilt, 0.0f);
+        check(tiltKnob != nullptr &&
+                  sameValue(static_cast<float>(tiltKnob->getValue()), 0.0f),
+              "the Wet Tilt knob shows the parameter's value");
+
         // The knob is new room, not a taller page. The module chooser is the page's last
         // block, so every toggle, both figures and the pair's must sit inside the page's
         // content box with a height of their own: a row added without one being reclaimed
@@ -2781,6 +2798,7 @@ int main()
                    content.contains(component->getBounds());
         };
         bool chooserOnPage = modernPage != nullptr && drawn(duckKnob);
+        chooserOnPage = chooserOnPage && drawn(tiltKnob);
         for (const char* side : {"A", "B"})
         {
             for (std::size_t i = 0; i < MorphFX::kModuleCount; ++i)

@@ -359,17 +359,16 @@ int main(int argc, char** argv)
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
-    // depth (4.2), the two mute switches (4.6) and the LFO's division (4.3) - 23. Then 19
-    // program parameters twice (the routing mode is 4.4's and the trim 4.5's) and the 13
-    // Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type, S5b's four reverb
-    // ids and S6's two pitch ids), plus the wrapper's Bypass and Program: 23 + 38 + 26 + 2
-    // = 89.
+    // depth (4.2), the two mute switches (4.6), the LFO's division (4.3) and the wet tilt
+    // (7.1) - 24. Then 19 program parameters twice (the routing mode is 4.4's and the trim
+    // 4.5's) and the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type,
+    // S5b's four reverb ids and S6's two pitch ids), plus the wrapper's Bypass and Program.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 92;
+    constexpr int kExpectedParameterCount = 93;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -443,6 +442,16 @@ int main(int argc, char** argv)
             "Output Trim"))
     {
         outputTrimEntry = trimEntry->getText(trimEntry->getDefaultValue(), 32) == "0.00";
+    }
+    // The wet return's tone tilt (7.1) is a pair control like the trim: one id, named once and
+    // flat by default. The sound fact is measured further down; this is the entry a host
+    // automates.
+    bool wetTiltEntry = false;
+    if (auto* const tiltEntry =
+            findParameter(*plugin, PluginProcessor::parameterId(MorphFX::ParameterId::WetTilt),
+                          "Wet Tilt"))
+    {
+        wetTiltEntry = tiltEntry->getText(tiltEntry->getDefaultValue(), 32) == "0.00";
     }
 
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
@@ -4245,6 +4254,90 @@ int main(int argc, char** argv)
                     balanceBefore, balanceAfter, outputTrimWorks ? "" : " MISMATCH");
     }
 
+    // 7.1: the wet return's tone tilt. It sits after the loops and before the dry/wet mix, so
+    // it shapes what the echoes and the room return and leaves the input alone. Two steady
+    // tones through one fully wet patch: the low one falls and the high one rises when the
+    // control turns bright. The same patch at Mix 0 is unchanged, because the dry never passes
+    // the tilt.
+    bool wetTiltWorks = false;
+    {
+        const auto framesOf = [](double seconds) {
+            return static_cast<int>(std::lround(seconds * kSampleRate));
+        };
+        // One 60 ms line with 0.4 of feedback, so the wet settles into a steady level that the
+        // window's energy reads; every render builds its own processor, for the reason the
+        // output trim's block does.
+        const auto render = [&](double hertz, float tilt, float mix) {
+            PluginProcessor instance;
+            instance.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+            const auto writeSide = [&instance](MorphFX::ParameterId id, char side,
+                                               float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::programParameterId(id, side))) {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            const auto writePair = [&instance](MorphFX::ParameterId id, float value) {
+                if (auto* parameter = instance.getValueTreeState().getParameter(
+                        PluginProcessor::parameterId(id))) {
+                    parameter->setValueNotifyingHost(
+                        MorphFX::normaliseParameter(id, value));
+                }
+            };
+            for (const char side : {'a', 'b'}) {
+                writeSide(MorphFX::ParameterId::DelayTimeAMs, side, 60.0f);
+                writeSide(MorphFX::ParameterId::FeedbackA, side, 0.4f);
+                writeSide(MorphFX::ParameterId::FeedbackB, side, 0.0f);
+                writeSide(MorphFX::ParameterId::CrossFeedback, side, 0.0f);
+                writeSide(MorphFX::ParameterId::Mix, side, mix);
+                writeSide(MorphFX::ParameterId::Envelope, side, 0.0f);
+                writeSide(MorphFX::ParameterId::EndTrim, side, 0.0f);
+            }
+            writePair(MorphFX::ParameterId::MorphPosition, 0.0f);
+            writePair(MorphFX::ParameterId::Ducking, 0.0f);
+            writePair(MorphFX::ParameterId::OutputTrim, 0.0f);
+            writePair(MorphFX::ParameterId::WetTilt, tilt);
+
+            const int total = framesOf(1.2);
+            juce::AudioBuffer<float> audio(2, total);
+            audio.clear();
+            const double step = 2.0 * juce::MathConstants<double>::pi * hertz / kSampleRate;
+            for (int frame = 0; frame < total; ++frame) {
+                const auto sample = static_cast<float>(0.3 * std::sin(step * frame));
+                audio.setSample(0, frame, sample);
+                audio.setSample(1, frame, sample);
+            }
+            instance.prepareToPlay(kSampleRate, kBlockSize);
+            for (int offset = 0; offset < total; offset += kBlockSize) {
+                const int blockFrames = juce::jmin(kBlockSize, total - offset);
+                juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(),
+                                                audio.getNumChannels(), offset, blockFrames);
+                juce::MidiBuffer midi;
+                instance.processBlock(block, midi);
+            }
+            return channelEnergy(audio, 0, framesOf(0.4), framesOf(1.1));
+        };
+
+        const double lowFlat = render(1000.0, 0.0f, 1.0f);
+        const double highFlat = render(8000.0, 0.0f, 1.0f);
+        const double lowTilted = render(1000.0, 1.0f, 1.0f);
+        const double highTilted = render(8000.0, 1.0f, 1.0f);
+        const double dryLow = render(1000.0, 0.0f, 0.0f);
+        const double dryLowTilted = render(1000.0, 1.0f, 0.0f);
+        const double dryHigh = render(8000.0, 0.0f, 0.0f);
+        const double dryHighTilted = render(8000.0, 1.0f, 0.0f);
+        const double lowMove = 10.0 * std::log10(lowTilted / lowFlat);
+        const double highMove = 10.0 * std::log10(highTilted / highFlat);
+        const double dryLowMove = 10.0 * std::log10(dryLowTilted / dryLow);
+        const double dryHighMove = 10.0 * std::log10(dryHighTilted / dryHigh);
+        wetTiltWorks = wetTiltEntry && lowFlat > 1.0e-6 && highFlat > 1.0e-6 &&
+                       lowMove < -1.0 && highMove > 3.0 && std::abs(dryLowMove) < 0.01 &&
+                       std::abs(dryHighMove) < 0.01;
+        std::printf("wet tilt: 1 kHz %.2f dB, 8 kHz %.2f dB, dry %.3f/%.3f dB%s\n", lowMove,
+                    highMove, dryLowMove, dryHighMove, wetTiltWorks ? "" : " MISMATCH");
+    }
+
     // 4.6: the two switches that turn an end off, and the master that turns the whole effect
     // off by putting both there. An end's return leaves by its own switch, so the other end -
     // and the tap and the room the pair shares - keeps playing, and the paths keep running
@@ -5091,7 +5184,8 @@ int main(int argc, char** argv)
                 " desttext=%s"
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
-                " trim=%s mutes=%s outtrim=%s prog=%s hostprog=%s lfo=%s midi=%s gesture=%s"
+                " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
+                " gesture=%s"
                 " position=%s key=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -5118,6 +5212,7 @@ int main(int argc, char** argv)
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
                 trimWorks ? "ok" : "FAILED", muteWorks ? "ok" : "FAILED",
                 outputTrimWorks ? "ok" : "FAILED",
+                wetTiltWorks ? "ok" : "FAILED",
                 programChangeWorks ? "ok" : "FAILED",
                 hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
@@ -5136,7 +5231,7 @@ int main(int argc, char** argv)
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
             tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
-            trimWorks && muteWorks && outputTrimWorks && programChangeWorks &&
+            trimWorks && muteWorks && outputTrimWorks && wetTiltWorks && programChangeWorks &&
             hostProgramWorks &&
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&

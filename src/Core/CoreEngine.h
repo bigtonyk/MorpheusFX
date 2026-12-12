@@ -333,6 +333,13 @@ private:
     float m_toneStateA[kMaxChannels]{};
     float m_toneStateB[kMaxChannels]{};
 
+    // The wet return's tilt (7.1): a one-pole split per channel, so the control can move the
+    // low and the high band's gains in opposite directions. `m_tiltSplit` is that split's
+    // coefficient, resolved by prepare() from the rate in force. Cleared by prepare() and
+    // reset().
+    float m_tiltState[kMaxChannels]{};
+    float m_tiltSplit{0.0f};
+
     // Ducking (4.2): the wet's gain for every frame of a control block, from the follower's
     // level. A buffer rather than a scalar because the follower runs per frame and the wet is
     // scaled at the end of the block, after the reverb.

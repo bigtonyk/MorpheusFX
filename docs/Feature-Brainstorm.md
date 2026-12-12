@@ -23,7 +23,7 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 4 | Position as a matrix destination | An LFO or an envelope moves the morph itself | HostCheck: a source moves Position and the ends cross | M | done 6.3 |
 | 5 | Random source in the matrix | Expose the constrained randomiser S8 wrote as a per-cell source | DelayTest: a drawn source stays inside its range; HostCheck: the render moves | S | open |
 | 6 | Per-end diffusion | Small randomised all-pass taps before the line; a short delay sounds wide | HostCheck: the tails decorrelate; DelayTest: the render stays finite | M | open |
-| 7 | Tone tilt on the wet return | One control from dark to bright, after the loop | ParamCheck: the tilt changes the wet and leaves the dry | S | open, chosen next |
+| 7 | Tone tilt on the wet return | One control from dark to bright, after the loop | HostCheck: the tilt moves the wet at 1 kHz and 8 kHz and leaves the dry | S | done 7.1 |
 | 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | open |
 | 9 | Freeze with a crossfade | The hold fades in and out, so the latch does not click | HostCheck: the transition has no step; the held level matches | S | dropped, measured |
 | 10 | A sidechain key for the duck | The duck follows a second bus, as a host's key does | HostCheck: a key signal lowers the wet and never reaches the output | M | done 6.1 |
@@ -88,10 +88,9 @@ this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves t
 
 ## What is chosen next
 
-Item 7, the wet return's tone tilt, is the first slice of the plan that follows 0.3. It is a
-sound rather than a control, it needs no new document field, and no dialog stands between it and
-its measurement: a steady tone through a fully wet patch at 1 kHz and at 8 kHz reads two levels,
-and the tilt must move their ratio by what it asks while the dry keeps its own.
+Item 7, the wet return's tone tilt, is done as 7.1: `HostCheck` reads `wet tilt: 1 kHz -2.81
+dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. No later slice is chosen yet; the list above is the
+field it comes from.
 
 The rules for the others stay as they were:
 

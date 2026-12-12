@@ -869,6 +869,8 @@ PluginProcessor::PluginProcessor()
     m_outputTrim =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::OutputTrim));
     jassert(m_outputTrim != nullptr);
+    m_wetTilt = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::WetTilt));
+    jassert(m_wetTilt != nullptr);
 
     m_lfoDivision =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::LfoDivision));
@@ -978,6 +980,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 4.2's ducking depth, a pair control like the freeze switches beside it.
     case MorphFX::ParameterId::Ducking: return "Ducking";
     case MorphFX::ParameterId::OutputTrim: return "Output Trim";
+    case MorphFX::ParameterId::WetTilt: return "Wet Tilt";
     // 4.4's routing: where one end's wet leaves its delay paths.
     case MorphFX::ParameterId::RoutingMode: return "Routing Mode";
     case MorphFX::ParameterId::EndTrim: return "End Trim";
@@ -1327,6 +1330,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId outputTrim = MorphFX::ParameterId::OutputTrim;
     add(parameterId(outputTrim), parameterName(outputTrim), outputTrim,
         MorphFX::getParameterInfo(outputTrim)->defaultValue);
+
+    // The wet return's tone tilt (7.1) is a pair control beside them: there is one wet return,
+    // and the control shapes all of it - both ends, the tap and the room - while the dry stays
+    // as it arrived.
+    const MorphFX::ParameterId wetTilt = MorphFX::ParameterId::WetTilt;
+    add(parameterId(wetTilt), parameterName(wetTilt), wetTilt,
+        MorphFX::getParameterInfo(wetTilt)->defaultValue);
 
     // The LFO's division (4.3) is a pair control beside them: one cycle per division at the
     // tempo in force, and Rate - its 0 - leaves the Hz control in charge for either end.
@@ -3035,6 +3045,11 @@ void PluginProcessor::publishAutomatedParameters()
     // marks it None for interpolation, so the morph does not publish an end's copy over it.
     engine.setParameter(MorphFX::ParameterId::OutputTrim,
                         m_outputTrim->load(std::memory_order_relaxed));
+    // The wet return's tone tilt (7.1) travels with the block for the same reason: it shapes
+    // the wet the block returns, and the table marks it None so the morph does not publish an
+    // end's copy over it.
+    engine.setParameter(MorphFX::ParameterId::WetTilt,
+                        m_wetTilt->load(std::memory_order_relaxed));
     // A gesture (4.4) is captured and replayed in the controller, so both switches travel with
     // the block that reads them.
     engine.setParameter(MorphFX::ParameterId::GestureRecord,

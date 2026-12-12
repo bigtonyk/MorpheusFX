@@ -1849,6 +1849,12 @@ void PluginEditor::buildModernPage()
     adopt(m_outputTrim.label);
     adopt(m_outputTrim.slider);
 
+    // 7.1's tone tilt shapes the same wet return, so it is the third knob on that row.
+    prepareControl(m_wetTilt, PluginProcessor::parameterId(MorphFX::ParameterId::WetTilt),
+                   PluginProcessor::parameterName(MorphFX::ParameterId::WetTilt));
+    adopt(m_wetTilt.label);
+    adopt(m_wetTilt.slider);
+
     buildModuleChooser();
 }
 
@@ -2748,17 +2754,19 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
     // width, the width every other rotary on the page has.
     auto lastRow = page.removeFromTop(kCellHeight);
     page.removeFromTop(kRowGap);
-    // The pair's two knobs take the row's right end, a cell each (6.2): the duck stays where
-    // it was and the output trim sits beside it, so the row keeps one line and the two lists
-    // keep the rest.
+    // The pair's three knobs take the row's right end, a cell each (6.2, 7.1): the duck stays
+    // where it was, the output trim beside it and the tone tilt beside that, so the row keeps
+    // one line and the two lists keep the rest.
     const int pairCellWidth = lastRow.getWidth() / 6;
     const juce::Rectangle<int> duckCell = lastRow.removeFromRight(pairCellWidth);
     const juce::Rectangle<int> trimCell = lastRow.removeFromRight(pairCellWidth);
+    const juce::Rectangle<int> tiltCell = lastRow.removeFromRight(pairCellWidth);
     const int typeWidth = lastRow.getWidth() / 2;
     placeChoice(m_filterTypes[0], lastRow.removeFromLeft(typeWidth));
     placeChoice(m_filterTypes[1], lastRow);
     placeControl(m_ducking, duckCell);
     placeControl(m_outputTrim, trimCell);
+    placeControl(m_wetTilt, tiltCell);
 
     placeModuleChooser(page);
 }

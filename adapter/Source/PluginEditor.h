@@ -780,6 +780,9 @@ private:
     /// The pair's output trim (6.2) beside it: the level every return leaves at, so the whole
     /// patch can be brought to the level a session wants without touching either end.
     Control m_outputTrim;
+    /// The wet return's tone tilt (7.1) beside them: one wet return to shape, so one knob, from
+    /// dark through flat to bright.
+    Control m_wetTilt;
 
     /// The set chooser: eight toggles per end in ModuleType order, each end's figure, and the
     /// pair's. The toggles are the one control on the page that writes program data.

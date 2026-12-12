@@ -42,6 +42,11 @@ constexpr float kEnvelopeDepthSpanMs = 2000.0f;
 // 20 kHz still colours the loop, and the default has to leave the sound it had before the
 // control existed.
 constexpr float kFeedbackToneOpenHz = 20000.0f;
+// The wet tilt (7.1) splits the return at this frequency and moves the two bands by this much
+// at full travel. 3 kHz leaves a 1 kHz tone on the low side and an 8 kHz tone on the high side,
+// which is the pair HostCheck measures.
+constexpr float kWetTiltPivotHz = 3000.0f;
+constexpr float kWetTiltRangeDb = 6.0f;
 
 /// @brief One-pole low-pass coefficient for a cutoff: y += a * (x - y).
 float onePoleCoefficient(float cutoffHz, int sampleRate) {
@@ -275,7 +280,9 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     for (int ch = 0; ch < kMaxChannels; ++ch) {
         m_toneStateA[ch] = 0.0f;
         m_toneStateB[ch] = 0.0f;
+        m_tiltState[ch] = 0.0f;
     }
+    m_tiltSplit = onePoleCoefficient(kWetTiltPivotHz, m_sampleRate);
     m_envelopeAttack =
         1.0f - std::exp(-1.0f / (kEnvelopeAttackMs * 0.001f * static_cast<float>(m_sampleRate)));
     m_envelopeRelease = 1.0f - std::exp(-1.0f / (kEnvelopeReleaseMs * 0.001f *
@@ -518,6 +525,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotMuteA = slot(ParameterId::MuteA);
     const std::size_t slotMuteB = slot(ParameterId::MuteB);
     const std::size_t slotOutputTrim = slot(ParameterId::OutputTrim);
+    const std::size_t slotWetTilt = slot(ParameterId::WetTilt);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -931,12 +939,29 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     output[at + static_cast<std::size_t>(ch)] *= trim;
                 }
             }
+            // The wet return's tilt (7.1) is here, after the end's trim and before the dry/wet
+            // mix: it shapes the whole wet - both ends, the tap and the room - and never the
+            // dry. One one-pole splits the band, and the two halves leave at gains that move
+            // in opposite directions by the same number of decibels, so 0 is flat and the
+            // branch is skipped entirely.
+            const std::size_t index =
+                sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
+            const float tilt = m_smoothers[slotWetTilt].next();
+            if (tilt != 0.0f) {
+                const float lowGain = std::pow(10.0f, -tilt * kWetTiltRangeDb / 20.0f);
+                const float highGain = std::pow(10.0f, tilt * kWetTiltRangeDb / 20.0f);
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    const std::size_t at = index + static_cast<std::size_t>(ch);
+                    const float wet = output[at];
+                    float& low = m_tiltState[ch];
+                    low += m_tiltSplit * (wet - low);
+                    output[at] = low * lowGain + (wet - low) * highGain;
+                }
+            }
             const float mix = m_smoothers[slotMix].next();
             if (mix >= 1.0f) {
                 continue;
             }
-            const std::size_t index =
-                sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 const std::size_t at = index + static_cast<std::size_t>(ch);
                 const float dry = m_dryBuffer[at];
@@ -1004,6 +1029,7 @@ void CoreEngine::reset() {
     for (int ch = 0; ch < kMaxChannels; ++ch) {
         m_toneStateA[ch] = 0.0f;
         m_toneStateB[ch] = 0.0f;
+        m_tiltState[ch] = 0.0f;
     }
     m_envelope = 0.0f;
     m_duckEnvelope = 0.0f;

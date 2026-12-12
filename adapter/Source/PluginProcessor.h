@@ -1084,6 +1084,10 @@ private:
     /// write is the level the next block leaves at.
     std::atomic<float>* m_outputTrim{};
 
+    /// The wet return's tone tilt (7.1), read every block: the engine shapes the wet with it,
+    /// and a host's write is the tilt the next block plays.
+    std::atomic<float>* m_wetTilt{};
+
     /// The LFO's division (4.3), read every block: the engine resolves it against the tempo
     /// in force, and a host's write is the rate the next block modulates at. The morph does
     /// not write it (its policy is None), so this is the only path from the parameter to the

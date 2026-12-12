@@ -217,6 +217,11 @@ constexpr std::array<ParameterInfo,
     // value either end carries.
     {ParameterId::OutputTrim, "outputTrim", "dB", -24.0f, 24.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // 7.1: the wet return's tone tilt. -1 is dark and 1 is bright, and 0 - the default - is
+    // a flat tilt the engine skips, so an untouched patch is bit-identical. None like the duck
+    // and the trim: the tilt is the pair's, and a morph must not publish an end's copy over it.
+    {ParameterId::WetTilt, "wetTilt", "", -1.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -275,7 +280,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::OutputTrim,
+static_assert(kParameterTable.back().id == ParameterId::WetTilt,
               "the table must cover every ParameterId");
 
 } // namespace

@@ -31,6 +31,7 @@
 1694  Mute B
 1669  Ducking
 1698  Output Trim
+1699  Wet Tilt
 1695  LFO Division
 1696  Record Gesture
 1697  Play Gesture

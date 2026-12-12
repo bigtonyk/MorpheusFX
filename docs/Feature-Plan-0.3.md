@@ -10,7 +10,7 @@ fails without it, and when the guide describes it the way the window and the hos
 
 ## Where the plugin is
 
-Two complete ends per patch, 92 host parameters, 32 register slots, 18 factory programs, eight
+Two complete ends per patch, 93 host parameters, 32 register slots, 18 factory programs, eight
 modules per end, a 15-version preset document and a `.mfxb` bank file. It builds as a VST3 and
 a standalone on Windows x64, and `v0.2.0` is the first release that reads its own version back
 and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
@@ -793,17 +793,31 @@ the two new labels and the six new cells' values add eight. The preset reader's 
 for a cell past the last destination now takes its number from the grid, so it aims past the
 ninth column rather than at a remembered eight.
 
+7.1 is done. `WetTilt` (58) is the wet return's tone tilt: -1 is dark and 1 is bright, and 0 -
+the default - is flat, so an untouched patch renders exactly as it did. The control sits after
+the end's trim and before the dry/wet mix, so it shapes both ends, the tap and the room, and
+never the dry input. One one-pole splits the return at 3 kHz and moves the two bands by 6 dB
+in opposite directions at full travel. Its table entry is None like the duck's and the trim's:
+the tilt is the pair's, and a morph must not publish an end's copy over it.
+
+`HostCheck` plays a steady tone through one fully wet 60 ms line at 0.4 feedback, at 1 kHz and
+at 8 kHz, with the control flat and fully bright: `wet tilt: 1 kHz -2.81 dB, 8 kHz 4.22 dB,
+dry 0.000/0.000 dB`. With the engine's branch removed both readings are 0.00 dB and the `tilt`
+token fails; nothing else in the run moves. The same patch at Mix 0 reads 0.000 dB for either
+tone, because the dry never passes the tilt. `ProgramCheck` reads the knob on the Modern page
+beside the duck and the output trim, and the window's word count moves from 442 to 444 - the
+knob's label and its value. The parameter list is 93 ids, `ParameterIds.txt` grew by
+`1699  Wet Tilt`, and the render pin `cf6591b260cd19ed` is still bit-identical: at 0 the branch
+is skipped.
+
+The tilt is the session's, like the output trim: a preset does not carry it and a project does.
+
 ## After this plan
 
 Every slice above is done except 1.3, which waits on the Apple certificate and the six secrets
-`docs/Mac-Signing.md` names. The next slice therefore comes from
-`docs/Feature-Brainstorm.md`, and the one chosen there is item 7: the wet return's tone tilt,
-one control from dark to bright after the echoes and the room, so a patch that sits too dark or
-too bright is fixed at the return instead of inside an end.
-
-Its proof needs no dialog and no new document field: a steady tone through a fully wet patch at
-1 kHz and at 8 kHz reads two levels, and the tilt has to move their ratio by the amount it asks
-while the dry path keeps its own.
+`docs/Mac-Signing.md` names. The wet tilt was the first slice taken from
+`docs/Feature-Brainstorm.md` after this plan closed, and 7.1 is what it became. No later slice
+is chosen yet; that file holds the candidates and the rules they are held to.
 
 The cheapest candidate on that list was measured instead of built. Item 9 asks for a crossfade
 on the freeze latch, because a latch read as a switch is expected to click. `HostCheck` renders

@@ -159,7 +159,13 @@ enum class ParameterId : std::uint32_t {
     // pair control like the duck, with no end and no program row to belong to. 0 dB is
     // unity, so a patch that never trims is untouched.
     OutputTrim = 57,
-    Count = 58
+    // 7.1: the tilt of the wet return, from dark to bright. It is the pair's, like the duck
+    // and the trim - there is one wet return to shape - and 0 is a flat tilt, so a patch that
+    // never turns it renders exactly as it did before the id existed. Controller-owned for the
+    // duck's reason: a morph publishes its two ends, so a pair value it also published would
+    // be overwritten by them.
+    WetTilt = 58,
+    Count = 59
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
