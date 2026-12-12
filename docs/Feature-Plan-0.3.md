@@ -187,16 +187,20 @@ builds it after the package, names it and its hash in the notes, and then measur
 the setup runs silently, the plug-in file is at the standard path, `MorphFXHostCheck` loads
 the installed bundle, and the uninstaller takes both away again. A setup that wrote to the
 build folder, or somewhere only its wizard knows, fails the first file test; one that left
-the bundle behind fails the last.
+the bundle behind fails the last. Measured on a dry run: the setup is 5 139 499 bytes, the
+notes name it and its SHA-256, and `MorphFXHostCheck` on the installed bundle printed
+`RESULT load=ok params=ok ... key=ok`.
 
 On macOS, `tools/make_pkg_macos.sh` builds `MorphFX-<version>-macos.pkg` from three
 `pkgbuild` components that `productbuild` combines: the plug-in in
 `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, and the guide, licence texts and
 offer in `/Library/Application Support/MorphFX`. The app's component is pinned in
 `installer/MacAppComponent.plist`, because a bundle component is relocatable by default and
-an Installer that found a second copy of the app would put it there instead. The Mac job installs it with
-`installer -pkg`, finds those three paths and removes them. The package is not signed or
-notarised, like the zip: that is 1.3, and it waits on the certificate.
+an Installer that found a second copy of the app would put it there instead. The Mac job
+installs it with `installer -pkg`, finds those three paths and removes them. Measured on a
+dry run: the package is 14 662 730 bytes and all three paths appear after the install. The
+package is not signed or notarised, like the zip: that is 1.3, and it waits on the
+certificate.
 
 The zip stays the download for a machine where the setup cannot run, and the guide names it
 that way. A dry run of the release job packages under a local tag, so the installer and its
