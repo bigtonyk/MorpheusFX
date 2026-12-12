@@ -53,7 +53,10 @@ make one, so the slice is written and unproven until the six secrets exist.
 
 - **Windows.** The Windows zip is still unsigned. Slice 1.3 covers both platforms; the Windows
   half needs an Authenticode certificate and `signtool`, and is a separate change.
-- **An installer.** The download is still a zip a player unpacks. Slice 1.4 is the installer.
+- **The package's signature.** Slice 1.4's `.pkg` is built unsigned, like the zip: signing a
+  package needs `productsign` and the same certificate, and the ticket has to be stapled to
+  the package too. Until the certificate exists, a downloaded `.pkg` asks for the same one-time
+  approval.
 - **A notary log in the release.** The submission id is in the job log, not in the notes.
 - **`--deep`.** The signing script uses it, which Apple discourages. A JUCE bundle carries one
   binary, so the shortcut is safe here; a bundle with frameworks would need each one signed

@@ -8,17 +8,34 @@ It installs as a VST3 plug-in and also runs as a standalone application.
 
 ## Installing and opening
 
-Download the Windows package from the releases page at
-<https://github.com/bigtonyk/MorpheusFX/releases> and extract it. It holds the plug-in, the
-standalone, this guide, the licence texts and the source offer.
+Download the installer for your system from the releases page at
+<https://github.com/bigtonyk/MorpheusFX/releases>.
 
-- **Plug-in.** Copy `MorphFX.vst3` into your VST3 directory for an all-users install
-  (`C:\Program Files\Common Files\VST3`), or into your own VST3 folder, then rescan in your
-  host.
-- **Standalone.** Run `MorphFX.exe` from the extracted folder. It opens the saved audio device,
-  or the system default on first run, and remembers the device and the last patch between
-  launches; Ctrl+, or a right-click anywhere in the window opens the device settings: the
-  device type, then the input, the output, the sample rate and the buffer size, which are
+On Windows, run `MorphFX-<version>-windows-x64-setup.exe`. It installs for all users, so every
+host on the machine finds the plug-in:
+
+- **Plug-in.** The setup places `MorphFX.vst3` in `C:\Program Files\Common Files\VST3`, the
+  folder every VST3 host searches, so the host finds it after its next scan.
+- **Standalone.** `MorphFX.exe` is installed under `Program Files\MorphFX`, with an entry in
+  the Start menu and one on the desktop if you ask for it.
+- **Guide and licence.** `User-Guide.md`, the licence texts and the source offer sit beside the
+  standalone.
+- **Uninstall.** Windows Settings > Apps > Installed apps > MorphFX removes the plug-in and the
+  standalone.
+
+The release also carries `MorphFX-<version>-windows-x64.zip` for a machine where the setup
+cannot run: it holds the same files, and the plug-in is a hand copy into your VST3 folder.
+
+On a Mac, run `MorphFX-<version>-macos.pkg`. It places the plug-in in
+`/Library/Audio/Plug-Ins/VST3` and the standalone in `Applications`; the zip is there for a
+hand copy as well. Neither Mac download is signed yet, so the first launch asks for
+Control-click > Open, or System Settings > Privacy & Security > Open Anyway.
+
+- **Standalone.** Run `MorphFX.exe` (Windows) or `MorphFX.app` (Mac). It opens the saved
+  audio device, or the system default on first run, and remembers the device and the last
+  patch between
+  launches; Ctrl+comma, or a right-click anywhere in the window, opens the device settings:
+  the device type, then the input, the output, the sample rate and the buffer size, which are
   saved for the next launch as they are set.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the

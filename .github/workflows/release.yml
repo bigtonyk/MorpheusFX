@@ -157,17 +157,77 @@ jobs:
             --output-dir "$dst/logs" \
             "build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
 
-      # These two gates are a whitelist, not a dry_run test: a tag push, or a dispatch with
-      # dry_run turned off. Any other event has no inputs, so it must not fall through to
-      # publishing, and shortening them to "dry_run is not true" would let it.
+      # The package is written on every run, so a dry run measures the download too. A
+      # dispatch decides no release tag, so it builds under a local tag named after the
+      # project version with -installercheck, the way the Mac job names its branch build: the
+      # tag is not pushed, so the releases page does not change. Publish stays gated below.
       - name: Package from the tag
-        if: github.event_name == 'push' || inputs.dry_run == false
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${TAG:-}"
+          if [ -z "$tag" ]; then
+            version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
+              adapter/CMakeLists.txt)
+            tag="v${version}-installercheck"
+            git config user.name "${{ github.actor }}"
+            git config user.email \
+              "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+            git tag -f "$tag"
+          fi
+          echo "PACKAGE_TAG=$tag" >> "$GITHUB_ENV"
+          python tools/make_release.py \
+            --tag "$tag" \
+            --artefacts build/adapter/MorphFX_artefacts/Release \
+            --out build/dist
+
+      # The installer is the download a player runs: it places the bundle in the folder every
+      # host searches, so the step after this one can find it with no hand copy.
+      - name: Build the installer
+        shell: bash
+        run: |
+          python tools/make_installer.py \
+            --artefacts build/adapter/MorphFX_artefacts/Release \
+            --out build/dist
+
+      # The installer exists now, so the notes can name it and its hash with the rest: every
+      # asset is written from the tag, and a second run of the same tool gives the same bytes.
+      - name: Name the installer in the notes
         shell: bash
         run: |
           python tools/make_release.py \
-            --tag "$TAG" \
+            --tag "$PACKAGE_TAG" \
             --artefacts build/adapter/MorphFX_artefacts/Release \
-            --out build/dist
+            --out build/dist \
+            --setup "$(ls build/dist/*-windows-x64-setup.exe)"
+
+      # The proof the slice names, on this runner: install silently, find the plug-in where a
+      # host searches, load it there with the check the build already ran, and uninstall it.
+      # A setup that wrote to the build folder, or somewhere only its wizard knows, fails the
+      # file tests; one that leaves the bundle behind fails the last two.
+      - name: Install it and find the plug-in without a hand copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          setup=$(ls build/dist/*-windows-x64-setup.exe)
+          MSYS2_ARG_CONV_EXCL='*' "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          installed="/c/Program Files/Common Files/VST3/MorphFX.vst3"
+          test -f "$installed/Contents/x86_64-win/MorphFX.vst3"
+          test -f "/c/Program Files/MorphFX/MorphFX.exe"
+          build/adapter/MorphFXHostCheck_artefacts/Release/MorphFXHostCheck.exe \
+            'C:\Program Files\Common Files\VST3\MorphFX.vst3'
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files/MorphFX/unins000.exe" \
+            /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          # Inno's uninstaller can hand itself to a copy and return before it has finished,
+          # so the wait reads the files rather than the exit.
+          for _ in $(seq 1 60); do
+            if [ ! -e "$installed" ] && [ ! -e "/c/Program Files/MorphFX/MorphFX.exe" ]; then
+              break
+            fi
+            sleep 2
+          done
+          test ! -e "$installed"
+          test ! -e "/c/Program Files/MorphFX/MorphFX.exe"
 
       - name: Publish
         if: github.event_name == 'push' || inputs.dry_run == false
@@ -177,12 +237,12 @@ jobs:
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
-              build/dist/*.zip build/dist/*.tar.gz --clobber
+              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe --clobber
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "MorphFX ${TAG#v}" \
               --notes-file build/dist/RELEASE-NOTES.md \
-              build/dist/*.zip build/dist/*.tar.gz
+              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe
           fi
           # The notes name the hashes of the assets just uploaded.
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \

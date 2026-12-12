@@ -45,7 +45,7 @@ from a MIDI message.
 | 2 | Morph any two presets (`3.3`) | Done: two files become the pair, and the program list says `Two files` while they play. | M |
 | 3 | One level across rates (`2.1`) | The 0.2.0 check read 0.45x to 0.70x at 96 kHz; 2.1 shows the probe caused it and the level holds within 1 dB. | M |
 | 4 | Programs a player can own (`3.1`) | Done: a row can be named, and a saved document gives the pair a row of its own beside the 18 the build ships. | M |
-| 5 | Signing, notarising, installing (`1.3`, `1.4`) | An unsigned download asks the player to trust a warning; a zip asks them to know where a `.vst3` goes. | M |
+| 5 | Signing, notarising, installing (`1.3`, `1.4`) | Done for installing: Windows ships a setup and macOS a package that place the plug-in and the app. An unsigned download still asks the player to trust a warning, which waits on the Apple certificate. | M |
 | 6 | A browser that can be searched (`3.2`) | Done: words filter the strip by name or tag, `*` shows the favourites, and a right press marks one. | M |
 | 7 | MIDI learn and program change (`4.1`, `4.2`) | Done: a right press on a control teaches it the next CC, a program change selects its row, and the host's display follows it. | L |
 | 8 | Tempo-synced LFO (`4.3`) | Done: a box beside the tap makes one LFO cycle a note value at the tempo in force. | S |
@@ -175,6 +175,29 @@ Phase 5 is independent throughout. Phase 6.3 depends on the matrix path, not on 
 - Oversampling. The engine has no aliasing report against it, and the benchmark would have to
   carry a second figure for every case.
 - Mobile. The editor is a desk instrument, and every gesture in the guide assumes a mouse.
+
+## Phase 1 progress
+
+1.4 is done: the download a player runs places the files. On Windows,
+`installer/MorphFX.iss` builds `MorphFX-<version>-windows-x64-setup.exe` through
+`tools/make_installer.py`: the VST3 bundle goes to `C:\Program Files\Common Files\VST3`, the
+folder every host searches, and the standalone to `Program Files\MorphFX` with a Start menu
+entry, the guide, the licence texts, the source offer and an uninstaller. The release job
+builds it after the package, names it and its hash in the notes, and then measures it:
+the setup runs silently, the plug-in file is at the standard path, `MorphFXHostCheck` loads
+the installed bundle, and the uninstaller takes both away again. A setup that wrote to the
+build folder, or somewhere only its wizard knows, fails the first file test; one that left
+the bundle behind fails the last.
+
+On macOS, `tools/make_pkg_macos.sh` builds `MorphFX-<version>-macos.pkg` with `pkgbuild`: the
+plug-in in `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, and the guide, licence
+texts and offer in `/Library/Application Support/MorphFX`. The Mac job installs it with
+`installer -pkg`, finds those three paths and removes them. The package is not signed or
+notarised, like the zip: that is 1.3, and it waits on the certificate.
+
+The zip stays the download for a machine where the setup cannot run, and the guide names it
+that way. A dry run of the release job packages under a local tag, so the installer and its
+install test are measured on every dispatch and every tag rather than only on a release.
 
 ## Phase 2 progress
 

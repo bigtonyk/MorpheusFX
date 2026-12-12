@@ -76,7 +76,16 @@ Third-party notices travel beside this file as Distribution-Credits.txt.
 """
 
 
-def notes(version, tag, commit, zip_name, zip_digest, archive, archive_digest, downloads):
+def notes(version, tag, commit, zip_name, zip_digest, archive, archive_digest, downloads,
+          setup_name=None, setup_digest=None):
+    installer = ""
+    installer_row = ""
+    if setup_name is not None:
+        installer = (f"**`{setup_name}`**\n\n"
+                     "The Windows installer: it places the VST3 plug-in in\n"
+                     "`C:\\Program Files\\Common Files\\VST3` and the standalone under\n"
+                     "`Program Files`, with a Start menu entry and an uninstaller.\n\n")
+        installer_row = f"| `{setup_name}` | `{setup_digest}` |\n"
     return f"""# MorphFX {version}
 
 A delay that morphs: one patch holds two complete settings - the A end and the B end - and
@@ -91,7 +100,7 @@ Built from tag `{tag}` (`{commit}`).
 
 {downloads}
 
-**`{archive}`**
+{installer}**`{archive}`**
 
 The complete corresponding source of this build, as AGPLv3 section 6 requires: the tracked
 tree at the tag. JUCE 8.0.9 is not vendored - it is fetched at configure time, and the
@@ -102,10 +111,10 @@ source offer names the exact clone.
 | File | SHA-256 |
 | --- | --- |
 | `{zip_name}` | `{zip_digest}` |
-| `{archive}` | `{archive_digest}` |
+{installer_row}| `{archive}` | `{archive_digest}` |
 
-Both assets are written by `tools/make_release.py` from this tag, so the package, the
-offer and these hashes cannot describe different commits.
+Every asset is written from this tag, so the package, the installer, the offer and
+these hashes cannot describe different commits.
 
 ## Licence
 
@@ -123,6 +132,8 @@ def main():
                         help="which download to build; the source archive is the same")
     parser.add_argument("--signed", action="store_true",
                         help="the Mac bundles are signed and notarised, so the notes say so")
+    parser.add_argument("--setup", type=pathlib.Path,
+                        help="the Windows installer to name with its hash in the notes")
     args = parser.parse_args()
 
     root = pathlib.Path.cwd()
@@ -199,6 +210,16 @@ def main():
 
     zip_digest = sha256(zip_path)
 
+    # The installer is built after the offer it carries, so the notes name it in a second
+    # run of this tool. A run without it writes the notes the first run wrote.
+    setup_name = None
+    setup_digest = None
+    if args.setup is not None:
+        if not args.setup.exists():
+            sys.exit(f"{args.setup} is missing: build the installer before naming it")
+        setup_name = args.setup.name
+        setup_digest = sha256(args.setup)
+
     if args.platform == "macos":
         signing = macos_signing(args.signed)
         downloads = f"""- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into
@@ -219,13 +240,15 @@ def main():
 
     (args.out / "RELEASE-NOTES.md").write_text(
         notes(version, tag, commit, zip_name, zip_digest, archive_name, archive_digest,
-              downloads),
+              downloads, setup_name, setup_digest),
         encoding="utf-8")
     (args.out / "Source-Offer.txt").write_text(offer_text, encoding="utf-8")
 
     print(f"tag      {tag} -> {commit}")
     print(f"{zip_name}   {zip_path.stat().st_size}  {zip_digest}")
     print(f"{archive_name}  {archive.stat().st_size}  {archive_digest}")
+    if setup_name is not None:
+        print(f"{setup_name}   {args.setup.stat().st_size}  {setup_digest}")
 
 
 def macos_signing(signed):

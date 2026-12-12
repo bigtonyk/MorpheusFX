@@ -24,9 +24,11 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | M3 | The package | `tools/make_release.py --platform macos` stages `MorphFX.vst3`, `MorphFX.app`, the docs and the offer, and zips them with `ditto` | the zip lists `MorphFX.app/Contents/MacOS/MorphFX` with its executable bit |
 | M4 | Continuous integration | `.github/workflows/mac.yml`: a Release build on `macos-14`, the checks that do not pin audio, the package as an artefact, and on a tag the zip attached to that tag's release | the workflow run |
 | M5 | One download for both Macs | `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` and a deployment floor of 11.0 | `lipo -info` on the built binary lists two architectures |
+| M6 | The package as an installer | `tools/make_pkg_macos.sh` builds one `.pkg` with `pkgbuild`: the plug-in in `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, the guide, the licence texts and the offer in `/Library/Application Support/MorphFX` | the Mac job installs it with `installer -pkg` and finds those paths, then removes them |
 
 M1 to M3 are what makes the build correct. M4 is what makes it repeatable. M5 is what makes
-one file right for an Apple silicon Mac and an Intel one.
+one file right for an Apple silicon Mac and an Intel one. M6 is slice 1.4's Mac half: the
+zip stays for a hand copy, and the package is what a player runs.
 
 ## What the Mac job runs, and what it does not
 
@@ -57,6 +59,7 @@ On a Mac, by hand:
     cmake --build build/mac --config Release --target MorphFX_VST3 MorphFX_Standalone
     python3 tools/make_release.py --tag v0.2.0 --platform macos \
         --artefacts build/mac/MorphFX_artefacts/Release --out build/dist
+    tools/make_pkg_macos.sh 0.2.0 build/mac/MorphFX_artefacts/Release build/dist
 
 In CI, a branch build that publishes nothing:
 
@@ -90,7 +93,9 @@ the release itself, and the two cannot overwrite each other's notes.
 ## What this plan does not do
 
 - No Apple silicon-only build: both architectures ship in one binary.
-- No Mac installer or `.pkg`: the zip holds the two bundles and the docs.
+- No signed package: the `.pkg` is built like the zip, unsigned and unnotarised, until the
+  certificate of slice 1.3 exists. It carries the same two bundles and the same docs, so a
+  player who runs it meets the same first-launch warning the zip gives.
 - No Mac-specific look and feel work, and no Mac UI review. The editor is the same one.
 - No change to the audio path or to any parameter, so a preset written on Windows opens on
   a Mac unchanged.
