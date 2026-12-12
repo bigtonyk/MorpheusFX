@@ -187,7 +187,17 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
             adapter/CMakeLists.txt)
-          sudo installer -pkg "build/dist/MorphFX-$version-macos.pkg" -target /
+          pkg="build/dist/MorphFX-$version-macos.pkg"
+          # The payload first: it says which paths the package claims, so a wrong place is
+          # named in the log rather than only failing the test below.
+          echo "the package's payload:"
+          pkgutil --payload-files "$pkg" | head -20
+          sudo installer -pkg "$pkg" -target /
+          echo "the plug-in folder:"
+          ls -la "/Library/Audio/Plug-Ins/VST3" || true
+          find "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3" -maxdepth 2 || true
+          echo "the applications folder:"
+          ls -d /Applications/MorphFX.app || true
           test -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX"
           test -d "/Applications/MorphFX.app"
           test -f "/Library/Application Support/MorphFX/Source-Offer.txt"
