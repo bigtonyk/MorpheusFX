@@ -3558,6 +3558,10 @@ juce::String PluginProcessor::presetAsJson() const
     // action, so the document carries it: one wet return means one value, not one per end.
     preset.ducking = m_ducking->load(std::memory_order_relaxed);
 
+    // The wet tilt (7.1) is the tone the patch is played through rather than a performance
+    // action, so the document carries it from schema version 16: one wet return, one value.
+    preset.wetTilt = m_wetTilt->load(std::memory_order_relaxed);
+
     // The curve family is a morph control like the curve, and the shape it names is part of the
     // sound a preset describes (schema version 8). The document gets the family the engine
     // plays - the choice, not a fractional automation value - so a file reopens as it exported.
@@ -3681,16 +3685,18 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // The family is written with the curve it refines, including for a document that predates
     // it: such a document is Power, which is what its build played. The beat length comes with
     // the millisecond duration it stands in for; a document that predates it says 0 there.
-    // The pair's controls: the axis's five, the duck depth (4.2), then the sequencer's ten
-    // (version 12). A document that predates the sequencer has already been translated to
-    // off and the default pattern, and one that predates the duck to 0, so applying all
-    // sixteen is what makes an old file load as the sound it described.
-    constexpr std::size_t kPairControls = 6 + kSequencerParameterCount;
+    // The pair's controls: the axis's five, the duck depth (4.2), the wet tilt (7.1), then the
+    // sequencer's ten (version 12). A document that predates the sequencer has already been
+    // translated to off and the default pattern, one that predates the duck to 0 and one that
+    // predates the tilt to 0, so applying all seventeen is what makes an old file load as the
+    // sound it described.
+    constexpr std::size_t kPairControls = 7 + kSequencerParameterCount;
     const std::array<MorphFX::ParameterId, kPairControls> morphIds{
         MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
         MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs,
         MorphFX::ParameterId::MorphDurationBeats, MorphFX::ParameterId::Ducking,
-        MorphFX::ParameterId::SequencerOn, MorphFX::ParameterId::SequencerLengthBeats,
+        MorphFX::ParameterId::WetTilt, MorphFX::ParameterId::SequencerOn,
+        MorphFX::ParameterId::SequencerLengthBeats,
         MorphFX::ParameterId::SequencerStep1, MorphFX::ParameterId::SequencerStep2,
         MorphFX::ParameterId::SequencerStep3, MorphFX::ParameterId::SequencerStep4,
         MorphFX::ParameterId::SequencerStep5, MorphFX::ParameterId::SequencerStep6,
@@ -3702,11 +3708,12 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     morphValues[3] = preset->durationMs;
     morphValues[4] = preset->beats;
     morphValues[5] = preset->ducking;
-    morphValues[6] = static_cast<float>(preset->sequencerOn);
-    morphValues[7] = preset->sequencerLengthBeats;
+    morphValues[6] = preset->wetTilt;
+    morphValues[7] = static_cast<float>(preset->sequencerOn);
+    morphValues[8] = preset->sequencerLengthBeats;
     for (std::size_t i = 0; i < kSequencerStepCount; ++i)
     {
-        morphValues[8 + i] = preset->sequencerSteps[i];
+        morphValues[9 + i] = preset->sequencerSteps[i];
     }
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {

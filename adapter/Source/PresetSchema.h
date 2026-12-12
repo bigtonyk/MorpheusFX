@@ -8,12 +8,13 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 14.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 16.
 ///
 /// A preset is one A/B pair: both ends' seventeen Classic values, both ends' Modern values,
 /// the morph's five values (position, curve, family, and the duration in milliseconds and
 /// in beats), the sequencer's pattern (version 12), the pair's duck depth (version 13) and each
-/// end's routing mode (version 14),
+/// end's routing mode (version 14), each end's output trim (version 15) and the pair's wet tilt
+/// (version 16),
 /// in engine units. It is not host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
@@ -24,7 +25,7 @@
 /// version 6 the reverb's four ids, version 7 the shifter's two, version 8 the morph curve
 /// family, version 9 the module set per end, version 10 the morph's beat length, version 11 the
 /// one-end document, version 12 the morph sequencer, version 13 the pair's duck depth,
-/// version 14 the routing mode. An
+/// version 14 the routing mode, version 15 the end trim, version 16 the wet tilt. An
 /// older document is still read, and its faithful translation is the ids and
 /// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
@@ -34,7 +35,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 15;
+inline constexpr int kVersion = 16;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
 /// end, and a one-end document is applied to one end alone - its own unless the importer asks
@@ -68,6 +69,9 @@ inline constexpr int kRoutingModeVersion = 14;
 /// The version that added each end's output trim (4.5). Earlier documents were written by a
 /// build without the control, and 0 dB - unity - is the level their build returned at.
 inline constexpr int kEndTrimVersion = 15;
+/// The version that added the pair's wet tilt (7.1). Earlier documents were written by a build
+/// with a flat wet return, and 0 - the tilt such a patch plays at - is what they translate to.
+inline constexpr int kWetTiltVersion = 16;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.
@@ -101,6 +105,9 @@ struct Preset
     /// The pair's duck depth (schema version 13): one value, because there is one wet return
     /// to lower, and a one-end document carries none - it is not either end's.
     float ducking{};
+    /// The pair's wet tilt (schema version 16): -1 dark to 1 bright, one value because there is
+    /// one wet return to shape, and a one-end document carries none - it is not either end's.
+    float wetTilt{};
     /// The morph sequencer's pattern (schema version 12): whether it runs, how long a step is
     /// held in beats, and the eight Positions it plays. A pattern is the pair's, like the axis,
     /// so a one-end document carries none; a document older than the control played no pattern,
@@ -138,7 +145,7 @@ juce::String toJson(const Preset& preset);
 
 /// @brief Parse and validate a document.
 ///
-/// Accepts versions 1 to 14, translating what a version predates to its default.
+/// Accepts versions 1 to 16, translating what a version predates to its default.
 /// Returns
 /// nothing and sets `error` for anything this reader cannot reproduce exactly: the wrong
 /// document name, a version it does not know, another mode, a missing field, a value outside

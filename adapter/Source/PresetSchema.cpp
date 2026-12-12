@@ -12,10 +12,14 @@ namespace MorphFX::PresetSchema
 // PluginProcessor, beside the ids.
 static_assert(PluginProcessor::kModernIdVersion.back() <= kVersion,
               "no Modern id arrives in a version this build does not write");
-static_assert(PluginProcessor::kProgramIdVersion.back() == kVersion,
-              "the newest program id arrived in the version this build writes");
+// Versions 8 and 16 added a field of the document's own rather than a program id, so the newest
+// id's version is a floor here too.
+static_assert(PluginProcessor::kProgramIdVersion.back() <= kVersion,
+              "no program id arrives in a version this build does not write");
 static_assert(PresetSchema::kEndTrimVersion == PluginProcessor::kProgramIdVersion.back(),
               "the end trim's gate and its place in the id list are one version");
+static_assert(PresetSchema::kWetTiltVersion == kVersion,
+              "the wet tilt's gate and the document version are one");
 
 namespace {
 
@@ -141,6 +145,10 @@ juce::String toJson(const Preset& preset)
         // The pair's duck depth (version 13), at the root rather than under "morph":
         // it is a pair control, not part of the axis. A one-end document carries none.
         root->setProperty("ducking", static_cast<double>(preset.ducking));
+
+        // The pair's wet tilt (version 16), beside the duck's depth and for the same reason:
+        // one wet return means one value, and a one-end document carries none.
+        root->setProperty("wetTilt", static_cast<double>(preset.wetTilt));
     }
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
@@ -492,6 +500,16 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
         if (version >= kDuckingVersion &&
             !readRanged(document, "ducking", "ducking", ParameterId::Ducking,
                         preset.ducking, error))
+        {
+            return std::nullopt;
+        }
+
+        // The pair's wet tilt (version 16). A document older than the control carried no tilt,
+        // and its build returned a flat wet, so 0 is what an older document translates to. From
+        // version 16 the field is required, like every other value the pair carries.
+        if (version >= kWetTiltVersion &&
+            !readRanged(document, "wetTilt", "wetTilt", ParameterId::WetTilt,
+                        preset.wetTilt, error))
         {
             return std::nullopt;
         }

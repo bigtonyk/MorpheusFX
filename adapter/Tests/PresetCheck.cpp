@@ -504,6 +504,62 @@ int main()
         writeMorph(processor, MorphFX::ParameterId::Ducking, 0.0f);
     }
 
+    // The wet tilt (schema version 16). It is a tone the patch is played through, like the
+    // duck's depth, so the document carries it: one wet return means one value, which is why it
+    // sits beside the axis rather than in either end's block. The output trim beside it stays
+    // the session's, because the level a session monitors at is not the sound.
+    {
+        writeMorph(processor, MorphFX::ParameterId::WetTilt, 0.6f);
+        const float storedTilt = morphValue(processor, MorphFX::ParameterId::WetTilt);
+        const juce::String tiltText = processor.presetAsJson();
+        const juce::var tiltDocument = documentFrom(tiltText);
+        check(!tiltDocument.getProperty("wetTilt", {}).isVoid() &&
+                  sameValue(static_cast<float>(numberProperty(tiltDocument, "wetTilt")),
+                            storedTilt),
+              "a pair writes its wet tilt");
+
+        // Round trip from a flat pair, so a reader that ignored the field would leave the 0 it
+        // was given rather than pass on the value it had.
+        writeMorph(processor, MorphFX::ParameterId::WetTilt, 0.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(tiltText, reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::WetTilt), storedTilt),
+              "the wet tilt round trips through the document");
+
+        // A document written before the tilt has none: its build returned a flat wet, and 0 is
+        // the tone such a patch plays at.
+        juce::var older = documentFrom(tiltText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kVersion - 1);
+        older.getDynamicObject()->removeProperty(juce::Identifier("wetTilt"));
+        writeMorph(processor, MorphFX::ParameterId::WetTilt, 1.0f);
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::WetTilt), 0.0f),
+              "the version before the tilt loads with a flat wet");
+
+        // From the tilt's version the field is required, so a current document without it is
+        // refused by name like every other required value.
+        juce::var missing = documentFrom(tiltText);
+        missing.getDynamicObject()->removeProperty(juce::Identifier("wetTilt"));
+        check(!processor.applyPresetJson(textOf(missing), reason) &&
+                  reason.contains("wetTilt"),
+              "a current document without a wet tilt is refused by name");
+
+        // A one-end document is one end's, so it carries none and its import leaves the pair's
+        // tilt where it was.
+        writeMorph(processor, MorphFX::ParameterId::WetTilt, 0.6f);
+        const juce::String endText = processor.endAsJson('a');
+        check(documentFrom(endText).getProperty("wetTilt", {}).isVoid(),
+              "a one-end document carries no wet tilt");
+        writeMorph(processor, MorphFX::ParameterId::WetTilt, -0.25f);
+        juce::String endReason;
+        check(processor.applyPresetJson(endText, endReason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::WetTilt), -0.25f),
+              "a one-end import leaves the pair's wet tilt alone");
+
+        writeMorph(processor, MorphFX::ParameterId::WetTilt, 0.0f);
+    }
+
     // The routing mode (schema version 14) is an end's, so it travels inside that end's block
     // like the rest of the program values. A document older than it carried none, and Stereo is
     // the routing its build played; from 14 the value is required like every other.

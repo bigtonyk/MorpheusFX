@@ -435,8 +435,9 @@ renders exactly as it would without it. The control splits the return at 3 kHz a
 two bands by up to 6 dB in opposite directions: at 1 the lows leave 6 dB down and the highs
 6 dB up, and at -1 the reverse. It sits beside **Output Trim** on the **Modern** page, and it
 is one host parameter, so an automation lane can move the tone of a performance. The tilt is
-the pair's, not one end's, and a morph does not move it. A preset does not carry it; a project
-saves it.
+the pair's, not one end's, and a morph does not move it. A preset and a project both carry it,
+so a saved patch keeps its tone. A preset written before the control loads with the tilt at 0,
+the flat return it was saved with. **Output Trim**, beside it, is the session's alone.
 
 ## Ducking
 
@@ -553,9 +554,10 @@ folder with a name to match (`MorphFX.mfxp`, `MorphFX-A.mfxp`, `MorphFX-B.mfxp`)
 without the extension gets it, an existing file is only replaced after the dialog's warning,
 and the file just written becomes what the strip shows. A preset is the whole pair: the
 Classic values of both ends, the Modern controls, the module sets, the matrix cells, both of
-the morph's durations - the milliseconds and the beat length - the sequencer's pattern and
-the pair's duck depth, and it carries a version so older files still load. **Export** can
-also write one end on its own; importing that file asks which end to write it into, so a B
+the morph's durations - the milliseconds and the beat length - the sequencer's pattern, the
+pair's duck depth and its wet tilt, and it carries a version so older files still load.
+**Export** can also write one end on its own; importing that file asks which end to write it
+into, so a B
 end saved for another patch can become this patch's A without a copy, and only that end
 changes - the other end, the position and the two durations stay as they were. The format is
 documented in the source download, in `docs/Preset-Schema.md`.

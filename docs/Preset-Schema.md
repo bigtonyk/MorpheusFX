@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 14.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 16.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -11,7 +11,8 @@ shifter's two (Phase 4 S6); version 8 the morph curve family (Phase 4 S10); vers
 set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); version 11 the
 one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3);
 version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
-(Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5). Older files still
+(Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
+wet tilt (Feature Plan 7.1). Older files still
 load - see
 "Versioning" - and are written no longer.
 
@@ -24,8 +25,8 @@ eighteen Classic values and thirteen Modern values (feedback damping, the tap st
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
 position, curve, curve family, and the duration in milliseconds and in beats; from
 version 12 the sequencer's pattern: its switch, a step's length in beats and eight
-Positions; and from version 13 the pair's duck depth: how far the wet is lowered while
-the input plays.
+Positions; from version 13 the pair's duck depth: how far the wet is lowered while
+the input plays; and from version 16 the pair's wet tilt: the tone the wet return leaves at.
 An end is that
 end's eighteen and thirteen values, its routing and its module set, with no axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
@@ -70,6 +71,7 @@ never a display name, a widget position or a panel reading.
         }
     },
     "ducking": 0.35,
+    "wetTilt": 0.2,
     "matrix": {
         "a": [
             {
@@ -202,6 +204,11 @@ side's blocks and no `morph`.
   none. A document that predates the control was written by a build that could not duck,
   and 0 - the depth such a patch plays at - is what it translates to. Where Freeze is a
   performance hold, the depth is part of the sound, which is why it is stored.
+- **`wetTilt`** (number) - The pair's wet tilt, -1 to 1: where the wet return's tone sits, from
+  dark to bright (`Wet Tilt`, Feature Plan 7.1). Required from version 16, and one value for
+  the pair, because there is one wet return to shape, so a one-end document carries none. A
+  document that predates the control was written by a build with a flat return, and 0 is what
+  it translates to.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
   one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
@@ -272,14 +279,15 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `14`, or `1` to `13` (not `14.0`, not a string);
+3. `version` is the integer `16`, or `1` to `15` (not `16.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
    - from version 10 - a numeric `beats` in 0 to 32, and - from version 12 - a `sequencer`
    object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the
    nearest division the page offers) and `steps`, an array of exactly eight numbers in 0 to
-   1, and - in a pair document, from version 13 - a numeric `ducking` in 0 to 1;
+   1, - in a pair document, from version 13 - a numeric `ducking` in 0 to 1, and - from
+   version 16 - a numeric `wetTilt` in -1 to 1;
 6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
    names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
    parameter's range. A version-1 document is exempt from all
@@ -331,8 +339,8 @@ one bad value cannot leave a half-imported pair.
 ## Import and export in the adapter
 
 - `PluginProcessor::presetAsJson()` captures the pair: the morph's five values, the duck
-  depth and both ends' values read from the live parameter tree (the same atomics the host and
-  the DSP read).
+  depth, the wet tilt and both ends' values read from the live parameter tree (the same atomics
+  the host and the DSP read).
   `endAsJson('a'/'b')` captures one end as a one-end document, and `applyEnd()` is the path its
   import takes, so a set or a grid cannot travel differently from a copy.
 - `PluginProcessor::applyPresetJson()` validates and writes them, then clears the register
