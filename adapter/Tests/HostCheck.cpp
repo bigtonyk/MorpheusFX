@@ -3928,6 +3928,26 @@ int main(int argc, char** argv)
             const double heldFirst = energyIn(tail, frozeAt + frames(0.02), window);
             const double heldSecond = energyIn(tail, frozeAt + frames(0.12), window);
 
+            // The latch's own step: the largest sample-to-sample move in the 20 ms after a
+            // switch is the click a player would hear, and the 20 ms before it is the tail it
+            // must not exceed. Both are read off the same render, so the figure needs no
+            // second run and the bar is the render's own movement rather than a constant.
+            const auto largestStep = [&](int from, int count) {
+                double largest = 0.0;
+                for (int channel = 0; channel < tail.getNumChannels(); ++channel) {
+                    const float* data = tail.getReadPointer(channel);
+                    for (int frame = std::max(1, from); frame < from + count; ++frame)
+                    {
+                        const double step = std::abs(static_cast<double>(data[frame]) -
+                                                     static_cast<double>(data[frame - 1]));
+                        largest = std::max(largest, step);
+                    }
+                }
+                return largest;
+            };
+            const double stepBefore = largestStep(frozeAt - window, window);
+            const double stepAfter = largestStep(frozeAt, window);
+
             // A burst at the input while A is frozen: a path that holds its loop and takes
             // nothing new leaves the held windows untouched, and one that held at unity but
             // still accepted input rings with the burst one delay later.
@@ -3956,6 +3976,8 @@ int main(int argc, char** argv)
             renderFor(frames(0.5));
             const double decayedFirst = energyIn(tail, thawedAt + frames(0.02), window);
             const double decayedSecond = energyIn(tail, thawedAt + frames(0.12), window);
+            const double thawBefore = largestStep(thawedAt - window, window);
+            const double thawAfter = largestStep(thawedAt, window);
 
             const double heldRatio = heldFirst > 0.0 ? heldSecond / heldFirst : 0.0;
             const double decayedRatio =
@@ -3963,10 +3985,13 @@ int main(int argc, char** argv)
             freezeWorks = std::abs(heldRatio - 1.0) < 0.02 &&
                           decayedRatio > 0.2 && decayedRatio < 0.3 &&
                           std::abs(burstFirstRatio - 1.0) < 0.02 &&
-                          std::abs(burstSecondRatio - 1.0) < 0.02;
+                          std::abs(burstSecondRatio - 1.0) < 0.02 &&
+                          stepAfter <= stepBefore * 1.50 && thawAfter <= thawBefore * 1.50;
             std::printf("freeze: held windows %.3f, thawed windows %.3f (want 1.00 and "
-                        "0.25), burst windows %.3f/%.3f (want 1.00)%s\n",
-                        heldRatio, decayedRatio, burstFirstRatio, burstSecondRatio,
+                        "0.25), burst windows %.3f/%.3f (want 1.00)\n",
+                        heldRatio, decayedRatio, burstFirstRatio, burstSecondRatio);
+            std::printf("freeze latch: step %.6f -> %.6f on, %.6f -> %.6f off (want no move)%s\n",
+                        stepBefore, stepAfter, thawBefore, thawAfter,
                         freezeWorks ? "" : " MISMATCH");
 
             freezing->releaseResources();

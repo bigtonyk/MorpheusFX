@@ -793,6 +793,26 @@ the two new labels and the six new cells' values add eight. The preset reader's 
 for a cell past the last destination now takes its number from the grid, so it aims past the
 ninth column rather than at a remembered eight.
 
+## After this plan
+
+Every slice above is done except 1.3, which waits on the Apple certificate and the six secrets
+`docs/Mac-Signing.md` names. The next slice therefore comes from
+`docs/Feature-Brainstorm.md`, and the one chosen there is item 7: the wet return's tone tilt,
+one control from dark to bright after the echoes and the room, so a patch that sits too dark or
+too bright is fixed at the return instead of inside an end.
+
+Its proof needs no dialog and no new document field: a steady tone through a fully wet patch at
+1 kHz and at 8 kHz reads two levels, and the tilt has to move their ratio by the amount it asks
+while the dry path keeps its own.
+
+The cheapest candidate on that list was measured instead of built. Item 9 asks for a crossfade
+on the freeze latch, because a latch read as a switch is expected to click. `HostCheck` renders
+a 100 ms line at 0.5 feedback, closes the latch and opens it again, and reads the largest
+sample-to-sample step either side of each move: `freeze latch: step 0.000433 -> 0.000216 on,
+0.000216 -> 0.000216 off`. The latch moves the output less than the decay it stops, so a
+crossfade would add a control that hides nothing, and item 9 is dropped. The line is pinned in
+the same check now, so a click added later fails it.
+
 ## How a slice lands
 
 1. A measurement that fails today, in an existing check where one fits, or a new console target
