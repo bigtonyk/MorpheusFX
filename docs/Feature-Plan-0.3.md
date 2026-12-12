@@ -332,6 +332,18 @@ At 120 bpm the reference is then stable: ten checks in a row read `max abs diff 
 binary before the change fails nine of ten runs against that same reference, every failure
 at `max abs diff 0.233985`, so the first block's tempo is what the samples pin.
 
+The echoes had the same one-block lag, and a rendered repeat could hear it. The delay
+milliseconds are host parameters, and only the message thread may write one, so a tempo
+change moved a repeat one block after the block that played the new tempo. `HostCheck`
+measures the block that reads the change: a 120 bpm playhead over a row resolved at 65,
+with no message pumped, gave a repeat at 115.00 ms - the old tempo's 1/8 - where the new
+one asks for 62.50 ms. `processBlock()` resolves the row's divided lines itself now, by the
+rule the message thread uses, and hands them to the controller before the block renders;
+the host's parameter copy still follows on the message thread. The same measurement reads
+62.00 ms, stable over three runs. The figure is the tempo the block handed over - a
+playhead's change or a tap - so a tap outranks the playhead until the host moves: the tap
+case in `HostCheck` still reads 31.00 ms for a 250 ms tap.
+
 All three parts are in the sound. With `Sequencer On` set to 0 for the same state and
 playhead, pluginval reads `max abs diff 0.260117 > tolerance 1e-06 (first at channel 0,
 sample 5540)` and exits 1. At 100 bpm it reads `max abs diff 0.295496 ... sample 6325`, so

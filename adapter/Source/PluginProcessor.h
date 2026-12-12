@@ -874,6 +874,13 @@ private:
     /// so a host change, a tap and a project's opening tempo cannot resolve differently.
     void resolveEchoesAt(double bpm);
 
+    /// Resolve the current row's divided lines into the configurations at the tempo the block
+    /// has handed over - a playhead's change or a tap - by the rule `resolveEchoesAt()` uses.
+    /// The message thread writes the parameters a block later, so without this the first block
+    /// after a host's change repeats at the tempo the host left. Audio thread: atomics and the
+    /// program table only, no allocation.
+    void resolveBlockTempo(double bpm);
+
     /// Write the tempo in force into `ParameterId::TapTempoBpm`, the host's copy of the tap, so
     /// the value a host reads is the tempo the divisions were resolved at.
     void publishTapTempo(double bpm);
@@ -1144,8 +1151,9 @@ private:
     /// Whether each end's values came from an imported preset rather than the current program
     /// row. A tempo change must not re-resolve an imported pair's delays from a row that no
     /// longer describes it, so both the write of the delays and the state's record of this
-    /// flag are needed. Plain bools: written from the message thread, like the bank.
-    std::array<bool, 2> m_importedEnd{};
+    /// flag are needed. Atomic: written from the message thread, and read by the block that
+    /// resolves its own tempo.
+    std::array<std::atomic<bool>, 2> m_importedEnd{};
 
     /// Whether the live pair came from two preset files (3.3): the editor's program list has
     /// one row of its own for it, because no program names that pair. Written and read on the
@@ -1240,6 +1248,12 @@ private:
     /// at the host's tempo, not at the fallback one block of a 3 s render would pin. Written
     /// by the block from the playhead, and by a tap or `setHostTempo()` (a check has none).
     std::atomic<double> m_blockBpm{65.0};
+
+    /// The tempo this block handed to the message thread, from the playhead's change or a tap,
+    /// and has not seen resolved yet. The block resolves the divided delay lines at it before
+    /// the host's parameter copy lands, so an echo does not wait a block for the new tempo.
+    /// Written and read on the audio thread in one block's walk, so a plain double.
+    double m_blockResolveBpm{0.0};
 
     /// The shifter's latency as the block last saw it, and the figure the host has been told.
     /// processBlock() may not call setLatencySamples(), so it records the figure here and hands

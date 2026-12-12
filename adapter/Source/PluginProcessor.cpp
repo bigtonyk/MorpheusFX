@@ -1673,7 +1673,8 @@ void PluginProcessor::setCurrentProgram(int index)
     // The ends now hold a row from the table, not a slot from the bank and not an imported
     // pair: whatever pairing was recorded no longer names what is playing.
     clearRegisterPairing();
-    m_importedEnd = {false, false};
+    m_importedEnd[0].store(false, std::memory_order_relaxed);
+    m_importedEnd[1].store(false, std::memory_order_relaxed);
 }
 
 int PluginProcessor::getNumFactoryPrograms() const
@@ -1798,7 +1799,8 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
         // not a row's divisions. A program load passes false: it clears both and has always
         // written both ends.
         if (isTempoChange &&
-            (m_registerForSide[side].load(std::memory_order_relaxed) >= 0 || m_importedEnd[side]))
+            (m_registerForSide[side].load(std::memory_order_relaxed) >= 0 ||
+             m_importedEnd[side].load(std::memory_order_relaxed)))
         {
             continue;
         }
@@ -1932,6 +1934,63 @@ void PluginProcessor::resolveEchoesAt(double bpm)
     // the new tempo. A playing end's parameters are not rewritten - the write above skipped a
     // paired end - so a re-selection is what makes the re-derived values audible.
     refillShippedRegisters(bpm);
+}
+
+void PluginProcessor::resolveBlockTempo(double bpm)
+{
+    // A host's tempo reaches the delay milliseconds through the message thread, so the block
+    // that reads a change would play one more repeat at the tempo the host left. The block
+    // resolves the row's divided lines itself, by the rule the message thread uses, and the
+    // host's copy of the parameter follows on that thread. Only a change needs this: at the
+    // resolved tempo the lines already hold what this would write.
+    const int index = m_currentProgram.load(std::memory_order_relaxed);
+    const double resolvedBpm = m_resolvedBpm.load(std::memory_order_relaxed);
+    if (bpm <= 0.0 || bpm == resolvedBpm ||
+        !juce::isPositiveAndBelow(index, getNumPrograms()))
+    {
+        return;
+    }
+
+    const auto& divisions = programs()[static_cast<std::size_t>(index)].divisions;
+    const std::array<MorphFX::ParameterId, 2> lines{MorphFX::ParameterId::DelayTimeAMs,
+                                                    MorphFX::ParameterId::DelayTimeBMs};
+    const std::size_t firstLine = programSlot(MorphFX::ParameterId::DelayTimeAMs);
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        // The same two cases the message thread's resolve leaves alone: a register's
+        // milliseconds are the user's effect, and an imported end's are its document's.
+        if (m_registerForSide[side].load(std::memory_order_relaxed) >= 0 ||
+            m_importedEnd[side].load(std::memory_order_relaxed))
+        {
+            continue;
+        }
+
+        auto& configuration = side == 0 ? m_configA : m_configB;
+        const auto& parameters = side == 0 ? m_programA : m_programB;
+        for (std::size_t line = 0; line < 2; ++line)
+        {
+            const int division = divisions[2 * side + line];
+            if (division <= 0)
+            {
+                continue;
+            }
+
+            // A line a hand or a host moved since the last resolve is not the row's division,
+            // and a tempo change leaves it alone.
+            const float resolved = delayMsForDivision(division, resolvedBpm);
+            const float current =
+                parameters[firstLine + line]->load(std::memory_order_relaxed);
+            if (resolved > 0.0f &&
+                std::abs(current - resolved) > 1.0e-3f + 1.0e-6f * std::abs(resolved))
+            {
+                continue;
+            }
+            configuration.set(lines[line], delayMsForDivision(division, bpm));
+        }
+    }
+
+    m_morph.setConfigA(m_configA);
+    m_morph.setConfigB(m_configB);
 }
 
 void PluginProcessor::handleAsyncUpdate()
@@ -2292,7 +2351,7 @@ bool PluginProcessor::selectRegister(char side, int index)
     m_registerForSide[static_cast<std::size_t>(which)].store(index,
                                                              std::memory_order_relaxed);
     // This end is the register's effect now, not an imported pair's.
-    m_importedEnd[static_cast<std::size_t>(which)] = false;
+    m_importedEnd[static_cast<std::size_t>(which)].store(false, std::memory_order_relaxed);
 
     // The timing belongs to the pair: it is written once both ends are slots and both carry a
     // rate. A single selection cannot state it, so it leaves the two controls alone - the same
@@ -2585,7 +2644,7 @@ void PluginProcessor::applyEnd(char side, const EndSnapshot& snapshot)
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 
     m_registerForSide[static_cast<std::size_t>(which)].store(-1, std::memory_order_relaxed);
-    m_importedEnd[static_cast<std::size_t>(which)] = false;
+    m_importedEnd[static_cast<std::size_t>(which)].store(false, std::memory_order_relaxed);
 }
 
 PluginProcessor::PairSnapshot PluginProcessor::snapshotPair() const
@@ -2890,7 +2949,8 @@ void PluginProcessor::scramble(std::uint32_t seed)
     // The parameters are the patch now, from no slot and no row, and both ends are imported,
     // so a later tempo change leaves the drawn delays where they landed.
     clearRegisterPairing();
-    m_importedEnd = {true, true};
+    m_importedEnd[0].store(true, std::memory_order_relaxed);
+    m_importedEnd[1].store(true, std::memory_order_relaxed);
     // A draw is a new patch, not the two files a pair may have come from and not the document
     // that named a row: the program list names the row it is on again.
     m_pairFromFiles = false;
@@ -3206,6 +3266,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                     // A host's tempo and a tap are one decision - the tempo in force - so
                     // they share a pending value, and the one that moved last wins.
                     m_pendingBpm.store(*bpm, std::memory_order_relaxed);
+                    m_blockResolveBpm = *bpm;
                     triggerAsyncUpdate();
                 }
             }
@@ -3234,6 +3295,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         {
             m_appliedTapBpm = tapBpm;
             m_pendingBpm.store(tapBpm, std::memory_order_relaxed);
+            m_blockResolveBpm = tapBpm;
             triggerAsyncUpdate();
         }
     }
@@ -3285,6 +3347,11 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     // to; advance() then publishes the pair for the current morph position, so an
     // edited program is audible without the position moving.
     syncProgramsFromParameters();
+    // The lines the tempo in force divides are resolved here, before the morph publishes them:
+    // the message thread writes the same values to the parameters, one block later. The figure
+    // is the one this block handed over - a host's change or a tap - not the playhead's, which
+    // a tap outranks until the host moves again.
+    resolveBlockTempo(m_blockResolveBpm);
     publishAutomatedParameters();
     // Position is the controller's while it moves and the host's when it writes one: a value
     // that differs from the one the last block saw came from a hand, a host or automation, and
@@ -3562,7 +3629,7 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         applyEnd(writtenA ? 'a' : 'b', snapshot);
         // applyEnd clears the provenance a copy clears, and an import is not a copy: the delays
         // are the document's, so a later tempo change must not re-resolve them.
-        m_importedEnd[writtenA ? 0 : 1] = true;
+        m_importedEnd[writtenA ? 0 : 1].store(true, std::memory_order_relaxed);
         return true;
     }
 
@@ -3651,7 +3718,8 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // The pair is the document now: it comes from no slot and from no program row. The index
     // the host reads is left alone, because the host still needs one.
     clearRegisterPairing();
-    m_importedEnd = {true, true};
+    m_importedEnd[0].store(true, std::memory_order_relaxed);
+    m_importedEnd[1].store(true, std::memory_order_relaxed);
     return true;
 }
 
@@ -3717,7 +3785,8 @@ bool PluginProcessor::applyPresetPair(const juce::String& aJson, const juce::Str
     applyEnd('b', soundOf(*second));
     // applyEnd clears the provenance a copy clears, and a two-file pair is not a copy: the
     // delays are the documents', so a later tempo change must not re-resolve them.
-    m_importedEnd = {true, true};
+    m_importedEnd[0].store(true, std::memory_order_relaxed);
+    m_importedEnd[1].store(true, std::memory_order_relaxed);
     m_pairFromFiles = true;
     // Two files are not one document: a row named by a document is not this pair (3.1).
     setUserRowName({});
@@ -4211,8 +4280,10 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // An imported pair's delays must not be re-resolved from the program row after the
         // project is reloaded, so the provenance travels beside the program index: the index
         // is what the host needs, and these say the values are not that row's.
-        xml->setAttribute("importedA", m_importedEnd[0] ? 1 : 0);
-        xml->setAttribute("importedB", m_importedEnd[1] ? 1 : 0);
+        xml->setAttribute("importedA",
+                          m_importedEnd[0].load(std::memory_order_relaxed) ? 1 : 0);
+        xml->setAttribute("importedB",
+                          m_importedEnd[1].load(std::memory_order_relaxed) ? 1 : 0);
 
         // The tempo the delays were last resolved at travels beside them: a tempo change only
         // rewrites a line that still holds that resolve, so a project opened at another tempo
@@ -4579,7 +4650,8 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // slot holding its own preset instead of guessing at a layout it has never seen.
     fillRegistersFromPresetDump();
     clearRegisterPairing();
-    m_importedEnd = {false, false};
+    m_importedEnd[0].store(false, std::memory_order_relaxed);
+    m_importedEnd[1].store(false, std::memory_order_relaxed);
     if (auto* registers = xml->getChildByName("REGISTERS"))
     {
         if (registers->getIntAttribute("version", 0) == 1)
@@ -4879,8 +4951,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
 
     // A state that predates the flag says nothing, and then the pair is the saved program's.
-    m_importedEnd[0] = xml->getBoolAttribute("importedA", false);
-    m_importedEnd[1] = xml->getBoolAttribute("importedB", false);
+    m_importedEnd[0].store(xml->getBoolAttribute("importedA", false),
+                           std::memory_order_relaxed);
+    m_importedEnd[1].store(xml->getBoolAttribute("importedB", false),
+                           std::memory_order_relaxed);
 
     // The tempo the restored delays were resolved at, so the next change compares against the
     // answer those values came from rather than against this instance's default. A state that

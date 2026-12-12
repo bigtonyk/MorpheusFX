@@ -3535,8 +3535,15 @@ int main(int argc, char** argv)
             const double slowMs =
                 echoArrivalMs(renderImpulse(*synced), kSyncLeadIn, 0.0, kSyncTailMs);
 
-            // The host moves its tempo, the instant way a host does: the next block carries it.
+            // The block that reads a host's tempo plays its own echoes at it. The resolve that
+            // writes the delay milliseconds runs on the message thread, and this render pumps
+            // no message at all, so an echo that waited for that hop would arrive at the tempo
+            // the host left behind. The host moves its tempo, the instant way a host does: the
+            // next block carries it.
             playHead.bpm = 120.0;
+            const double changedMs =
+                echoArrivalMs(renderImpulse(*synced), kSyncLeadIn, 0.0, kSyncTailMs);
+            const bool changeIsRight = std::abs(changedMs - divisionMs(120.0)) <= 2.0;
             settle.clear();
             processAll(*synced, settle);
             const float wanted120 = MorphFX::normaliseParameter(
@@ -3559,11 +3566,12 @@ int main(int argc, char** argv)
             const bool slowIsRight = std::abs(slowMs - divisionMs(65.0)) <= 2.0;
             const bool fastIsRight = std::abs(fastMs - divisionMs(120.0)) <= 2.0;
             tempoSyncWorks = latency == 0 && slowIsRight && fastIsRight &&
-                             slowMs > fastMs + 20.0;
+                             changeIsRight && slowMs > fastMs + 20.0;
             std::printf("tempo sync: 65 bpm repeat %.2f ms (want %.2f), 120 bpm repeat "
-                        "%.2f ms (want %.2f), latency %d%s\n",
-                        slowMs, divisionMs(65.0), fastMs, divisionMs(120.0), latency,
-                        tempoSyncWorks ? "" : " MISMATCH");
+                        "%.2f ms (want %.2f), the change at %.2f ms (want %.2f), latency "
+                        "%d%s\n",
+                        slowMs, divisionMs(65.0), fastMs, divisionMs(120.0), changedMs,
+                        divisionMs(120.0), latency, tempoSyncWorks ? "" : " MISMATCH");
 
             synced->setPlayHead(nullptr);
             synced->releaseResources();

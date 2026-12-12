@@ -355,3 +355,12 @@ stores the playhead's figure in `m_blockBpm`, which `publishAutomatedParameters(
 the engine, so the block about to render is already at the host's tempo. Ten checks in a row
 at 120 bpm then read `max abs diff 0`; the binary before the change fails nine of ten runs
 against the same reference at `max abs diff 0.233985`.
+
+The echoes lagged one block too, and a repeat could hear it: a delay time is a host
+parameter, and only the message thread may write one. `HostCheck` now renders the block
+that reads a change, with no message pumped: a 120 bpm playhead over a row resolved at 65
+put the repeat at 115.00 ms, the old tempo's 1/8, against the new tempo's 62.50 ms.
+`processBlock()` resolves the row's divided lines in the block that hands the tempo over,
+by the message thread's rule, and the host's parameter copy follows as before. The same
+measurement reads 62.00 ms now, the same over three runs. A tap keeps its own tempo: the
+figure resolved is the one the block handed over, not the playhead's.
