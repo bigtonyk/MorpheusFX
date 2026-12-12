@@ -793,6 +793,12 @@ the two new labels and the six new cells' values add eight. The preset reader's 
 for a cell past the last destination now takes its number from the grid, so it aims past the
 ninth column rather than at a remembered eight.
 
+## Phase 7: after this plan
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 7.1 | The wet return's tone tilt | HostCheck: a steady 1 kHz tone falls 2.81 dB and a steady 8 kHz tone rises 4.22 dB through a fully wet patch with the control at 1, and the same patch at Mix 0 reads 0.000 dB for both; ProgramCheck: the knob sits on the Modern page beside the duck and the trim, writes and shows the parameter, and the contrast check holds 444 words | S |
+
 7.1 is done. `WetTilt` (58) is the wet return's tone tilt: -1 is dark and 1 is bright, and 0 -
 the default - is flat, so an untouched patch renders exactly as it did. The control sits after
 the end's trim and before the dry/wet mix, so it shapes both ends, the tap and the room, and
