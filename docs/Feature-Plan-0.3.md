@@ -192,7 +192,9 @@ the bundle behind fails the last.
 On macOS, `tools/make_pkg_macos.sh` builds `MorphFX-<version>-macos.pkg` from three
 `pkgbuild` components that `productbuild` combines: the plug-in in
 `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, and the guide, licence texts and
-offer in `/Library/Application Support/MorphFX`. The Mac job installs it with
+offer in `/Library/Application Support/MorphFX`. The app's component is pinned in
+`installer/MacAppComponent.plist`, because a bundle component is relocatable by default and
+an Installer that found a second copy of the app would put it there instead. The Mac job installs it with
 `installer -pkg`, finds those three paths and removes them. The package is not signed or
 notarised, like the zip: that is 1.3, and it waits on the certificate.
 

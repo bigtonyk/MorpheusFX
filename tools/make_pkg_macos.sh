@@ -43,6 +43,7 @@ pkgbuild --root "$stage/vst" --ownership recommended \
   --identifier com.bigtonyk.morphfx.vst3 --version "$version" \
   --install-location "/Library/Audio/Plug-Ins/VST3" "$stage/vst.pkg"
 pkgbuild --root "$stage/app" --ownership recommended \
+  --component-plist installer/MacAppComponent.plist \
   --identifier com.bigtonyk.morphfx.app --version "$version" \
   --install-location "/Applications" "$stage/app.pkg"
 pkgbuild --root "$stage/docs" --ownership recommended \

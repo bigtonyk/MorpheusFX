@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The standalone's component, as pkgbuild reads it.
+
+  An inferred bundle component is relocatable by default: the Installer may place
+  MorphFX.app wherever a copy with the same bundle id already sits, which on a build machine
+  is the build folder. A player's download must land in Applications, so the component is
+  pinned there: no relocation and no version check against a copy somewhere else.
+-->
+<plist version="1.0">
+<array>
+  <dict>
+    <key>BundleIsRelocatable</key>
+    <false/>
+    <key>BundleIsVersionChecked</key>
+    <false/>
+    <key>BundleHasStrictIdentifier</key>
+    <false/>
+  </dict>
+</array>
+</plist>
