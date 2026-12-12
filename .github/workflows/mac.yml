@@ -188,12 +188,9 @@ jobs:
           version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
             adapter/CMakeLists.txt)
           pkg="build/dist/MorphFX-$version-macos.pkg"
-          # The payload first: it says which paths the package claims, so a wrong place is
-          # named in the log rather than only failing the test below.
-          echo "the package's payload:"
-          pkgutil --payload-files "$pkg" | head -20
-          # The components' own words: an install location and a relocatable flag are what
-          # decide where the app lands, and a log that names them answers a wrong place.
+          # Each component's own words: the install location and the relocatable flag are
+          # what decide where a bundle lands, and the log names them when it goes elsewhere.
+          echo "the package's components:"
           expanded=$(mktemp -d)
           pkgutil --expand "$pkg" "$expanded"
           for info in "$expanded"/*.pkg/PackageInfo; do
@@ -201,19 +198,12 @@ jobs:
             head -3 "$info"
           done
           sudo installer -pkg "$pkg" -target /
-          echo "the plug-in folder:"
-          ls -la "/Library/Audio/Plug-Ins/VST3" || true
-          echo "the files each receipt wrote:"
-          for id in com.bigtonyk.morphfx.vst3 com.bigtonyk.morphfx.app \
-            com.bigtonyk.morphfx.docs; do
-            sudo pkgutil --files "$id" | head -6 || true
-          done
           echo "the applications folder:"
           ls -la /Applications | grep -i morph || echo "no MorphFX in /Applications"
           # -maxdepth is an option of find, so it precedes the paths; after them BSD find
           # reports an unknown primary and the silence looked like an absent app.
-          sudo find -maxdepth 6 /Applications /Library /Users /private/var \
-            -name 'MorphFX.app' -not -path '*/build/*' 2>/dev/null | head -5 || true
+          sudo find -maxdepth 10 /Applications /Library /Users/runner /private/var/tmp \
+            -name 'MorphFX.app' 2>/dev/null | head -8 || true
           test -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX"
           test -d "/Applications/MorphFX.app"
           test -f "/Library/Application Support/MorphFX/Source-Offer.txt"
