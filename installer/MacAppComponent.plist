@@ -11,6 +11,8 @@
 <plist version="1.0">
 <array>
   <dict>
+    <key>RootRelativeBundlePath</key>
+    <string>MorphFX.app</string>
     <key>BundleIsRelocatable</key>
     <false/>
     <key>BundleIsVersionChecked</key>
