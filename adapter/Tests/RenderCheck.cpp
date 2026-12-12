@@ -145,11 +145,13 @@ struct PairSetting
 /// processor publishes it every block and the morph never writes it; setting it to Rate or to
 /// 2 bars moves this render, which is what pins it.
 ///
-/// pluginval plays this patch at 65 bpm, the tempo the plugin falls back on when a host gives
-/// none. A host's transport reaches the plugin one block into the render, so at any other
-/// tempo the first block would run at the fallback and the LFO would start at the fallback's
-/// rate or the host's depending on that race. At 65 the two are the same rate, and the
-/// reference is one set of samples whatever the host's timing.
+/// pluginval plays this patch at 120 bpm in 4/4. A host's playhead is where the tempo is
+/// known, and the block reads it before it renders, so the first block already plays at the
+/// host's tempo (`m_blockBpm`); the echoes still resolve on the message thread a block later,
+/// which this patch does not depend on. The recording was checked ten times in a row and
+/// every run read `max abs diff 0`. The binary before that read failed nine of ten runs
+/// against the same reference, all nine at `max abs diff 0.233985`: the first block's tempo
+/// is pinned by the samples rather than by the order a thread wakes in.
 constexpr std::array kTempoSettings{
     Setting{MorphFX::ParameterId::LfoDepthMs, 12.0f, 9.0f},
     Setting{MorphFX::ParameterId::Envelope, 0.0f, 0.0f},

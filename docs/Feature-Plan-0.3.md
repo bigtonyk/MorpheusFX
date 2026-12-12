@@ -312,25 +312,33 @@ render.
 2.9 pins a tempo-synced patch in a host. The config applies
 `morphfx-render-tempo-state.bin` - the render pin's settings, with the sequencer stepping
 Position through eight steps of an 1/8 note and the LFO's division at 1/4 - and hands
-pluginval a fixed playhead at 65 bpm in 4/4, the tempo the plugin falls back on when a host
-gives none. The reference reads peak 0.218778 (-13.2 dBFS) and rms 0.024814 (-32.1 dBFS),
-and its config hash is `6571f3d79706fd14`.
+pluginval a fixed playhead at 120 bpm in 4/4. The reference reads peak 0.206869 (-13.7
+dBFS) and rms 0.022578 (-32.9 dBFS), and its config hash is `c83320dd10da97d6`.
 
-The playhead is at the fallback tempo for a measured reason. A host's transport reaches the
-plugin one block into the render: a trace of the engine read 65 on the first block and 120
-from the second in one run, and 120 from the first block in another. With a division in the
-patch, that race moves the LFO's starting rate, and the reference was not reproducible - ten
-checks of one recording gave eight passes and two failures, and the two renders parted at
-sample 6333. At 65 bpm the first-block fallback and the host's tempo are the same rate, so
-ten checks in a row matched.
+The playhead sat at the fallback tempo (65 bpm) at first, for a measured reason. The tempo
+reached the engine a block late: `processBlock()` handed the playhead's figure to the
+message thread, which resolved the echoes and published the tempo the engine plays at. A
+trace of the engine read 65 on the first block and 120 from the second in one run, and 120
+from the first block in another. With a division in the patch, that race moved the LFO's
+starting rate, and a recording at another tempo was not reproducible - ten checks of one
+recording gave eight passes and two failures, and the two renders parted at sample 6333.
+
+The tempo now reaches the engine before the first block renders. `processBlock()` stores the
+playhead's figure in `m_blockBpm` and `publishAutomatedParameters()` hands that figure to the
+engine, so the block that is about to render is already at the host's tempo; the message
+thread still resolves the echoes and writes `TapTempoBpm` back to the host. A tap or
+`setHostTempo()` writes the same figure, because a check has no playhead to hand one over.
+At 120 bpm the reference is then stable: ten checks in a row read `max abs diff 0`. The
+binary before the change fails nine of ten runs against that same reference, every failure
+at `max abs diff 0.233985`, so the first block's tempo is what the samples pin.
 
 All three parts are in the sound. With `Sequencer On` set to 0 for the same state and
-playhead, pluginval reads `max abs diff 0.274783 > tolerance 1e-06 (first at channel 0,
-sample 5388)` and exits 1. At 100 bpm it reads `max abs diff 0.316887 ... sample 6203`, so
+playhead, pluginval reads `max abs diff 0.260117 > tolerance 1e-06 (first at channel 0,
+sample 5540)` and exits 1. At 100 bpm it reads `max abs diff 0.295496 ... sample 6325`, so
 the host tempo is in the render. With `LFO Division` set to Rate, 1/4 reads `max abs diff
-0.30803 ... sample 5892`; with it set to 2 bars, `0.290786 ... sample 5819`. Removing the
-playhead altogether matches: at 65 bpm the host's transport and the fallback are the same
-tempo, which is what makes the reference stable.
+0.300096 ... sample 5892`; with it set to 2 bars, `0.259352 ... sample 5869`. Removing the
+playhead altogether reads `0.289512 ... sample 6203`: the render leaves the host's tempo
+altogether, which is the figure a recording at 65 bpm could not show.
 
 The division only reached the sound after a defect found and fixed in this slice. A host's
 choice never changed the render: the value was lost in the morph, not in the adapter's

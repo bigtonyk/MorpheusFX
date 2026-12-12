@@ -7,7 +7,7 @@
     "file": "morphfx-render-tempo-state.bin"
   },
   "playhead": {
-    "bpm": 65,
+    "bpm": 120,
     "time_signature": {
       "numerator": 4,
       "denominator": 4

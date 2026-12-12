@@ -1900,6 +1900,9 @@ void PluginProcessor::publishTapTempo(double bpm)
 void PluginProcessor::recordTempoInForce(double bpm)
 {
     m_resolvedBpm.store(bpm, std::memory_order_relaxed);
+    // A check that names a tempo has no playhead to hand the block one, so the tempo it names
+    // is also the tempo the next block plays at.
+    m_blockBpm.store(bpm, std::memory_order_relaxed);
     // The tempo in force is written to its host copy in the same breath: a parameter left on
     // the last tap would claim a tempo the row no longer plays, and would leave a host unable
     // to tap that value again - nothing would look changed to the block.
@@ -1909,6 +1912,7 @@ void PluginProcessor::recordTempoInForce(double bpm)
 void PluginProcessor::resolveEchoesAt(double bpm)
 {
     const double previousBpm = m_resolvedBpm.exchange(bpm, std::memory_order_relaxed);
+    m_blockBpm.store(bpm, std::memory_order_relaxed);
     // The host's copy of the tempo in force, written before the early return so it is right
     // even when nothing moved: a tap leaves its tempo here, a host's change takes it back.
     publishTapTempo(bpm);
@@ -2930,8 +2934,12 @@ void PluginProcessor::publishAutomatedParameters()
     // were resolved at rather than the raw tap a host may be writing.
     engine.setParameter(MorphFX::ParameterId::MorphDurationBeats,
                         m_durationBeatsValue->load());
+    // The tempo the engine plays this block at: the host's from this block's playhead, so the
+    // LFO's division and the sequencer's steps are already at it in a host's first block. The
+    // resolved figure is what the echoes were rewritten at, and it follows a block later on the
+    // message thread; a tap writes both, because a check's tap has no playhead behind it.
     engine.setParameter(MorphFX::ParameterId::TapTempoBpm,
-                        static_cast<float>(m_resolvedBpm.load(std::memory_order_relaxed)));
+                        static_cast<float>(m_blockBpm.load(std::memory_order_relaxed)));
     // The sequencer's pattern (3.3) travels with the block that plays it: the controller reads
     // On, a step's length and the steps from the engine, so a host's automation of any of them
     // is what the next step uses.
@@ -3184,6 +3192,14 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             m_hostPlaying = position->getIsPlaying();
             if (const auto bpm = position->getBpm())
             {
+                // The engine's tempo is this block's, not the last resolved one: a host's
+                // playhead is where the tempo is known, and the render that follows this read
+                // has to be at it. The async update below still resolves the echoes, so the
+                // parameter path keeps to the message thread.
+                if (*bpm > 0.0)
+                {
+                    m_blockBpm.store(*bpm, std::memory_order_relaxed);
+                }
                 if (*bpm > 0.0 &&
                     m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
                 {

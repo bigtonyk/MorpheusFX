@@ -345,9 +345,13 @@ The fix landed on 2026-12-11 with the re-recorded 2.9 reference: 1/4 against Rat
 ... sample 5819`. `StressTest` pins 32 driven parameters now, and `RandomTest` names the
 division among the ids the controller owns.
 
-The 2.9 playhead sits at 65 bpm, the tempo the plugin falls back on. With a division in the
-patch, any other playhead tempo made the reference unreproducible: a host's transport
-arrives one block into the render, and a trace read 65 then 120 in one run and 120 from the
-first block in another. Ten checks of one recording gave eight passes and two failures,
-parting at sample 6333. At the fallback tempo the two orders are the same rate, and ten
-checks in a row matched.
+The 2.9 playhead moved from 65 bpm to 120 bpm once the adapter knew the host tempo before
+the first block. The tempo used to reach the engine a block late - the block handed it to
+the message thread, which resolved the echoes and published the figure the engine plays at -
+so with a division in the patch the first block ran at the fallback and the LFO started
+there. A trace read 65 then 120 in one run and 120 from the first block in another, and ten
+checks of one 120 bpm recording gave eight passes and two failures. `processBlock()` now
+stores the playhead's figure in `m_blockBpm`, which `publishAutomatedParameters()` hands to
+the engine, so the block about to render is already at the host's tempo. Ten checks in a row
+at 120 bpm then read `max abs diff 0`; the binary before the change fails nine of ten runs
+against the same reference at `max abs diff 0.233985`.

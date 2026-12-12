@@ -1234,6 +1234,13 @@ private:
     /// same tempo does not queue work every time.
     std::atomic<double> m_resolvedBpm{65.0};
 
+    /// The tempo the block that is about to render plays at, which is the host's from the
+    /// block's own playhead rather than the resolved figure the message thread reaches a block
+    /// later. A host's first block then renders the LFO's division and the sequencer's steps
+    /// at the host's tempo, not at the fallback one block of a 3 s render would pin. Written
+    /// by the block from the playhead, and by a tap or `setHostTempo()` (a check has none).
+    std::atomic<double> m_blockBpm{65.0};
+
     /// The shifter's latency as the block last saw it, and the figure the host has been told.
     /// processBlock() may not call setLatencySamples(), so it records the figure here and hands
     /// the message thread the job; the pending one is written by the block, the applied one only
