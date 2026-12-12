@@ -133,16 +133,23 @@ struct PairSetting
     float value;
 };
 
-/// The tempo patch (2.9): the sequencer steps Position, so it means something only when a
-/// host hands over a tempo. No playhead is attached here - pluginval's fixed one records this
-/// patch's reference - so this check writes the state and does not render it. The steps are
-/// not a ramp: each one lands somewhere else between the ends, so a step boundary moves the
-/// delay times and a mistimed step changes the samples rather than only the phase.
-/// `SequencerLengthBeats` 0.5 is 1/8, so the eight steps repeat every four beats.
+/// The tempo patch (2.9): the sequencer steps Position and the first LFO takes its rate from
+/// a division, so both mean something only when a host hands over a tempo. No playhead is
+/// attached here - pluginval's fixed one records this patch's reference - so this check writes
+/// the state and does not render it. The steps are not a ramp: each one lands somewhere else
+/// between the ends, so a step boundary moves the delay times and a mistimed step changes the
+/// samples rather than only the phase. `SequencerLengthBeats` 0.5 is 1/8, so the eight steps
+/// repeat every four beats.
 ///
 /// `LfoDivision` 3 is 1/4, one cycle a quarter note. The division is the session's, so the
 /// processor publishes it every block and the morph never writes it; setting it to Rate or to
 /// 2 bars moves this render, which is what pins it.
+///
+/// pluginval plays this patch at 65 bpm, the tempo the plugin falls back on when a host gives
+/// none. A host's transport reaches the plugin one block into the render, so at any other
+/// tempo the first block would run at the fallback and the LFO would start at the fallback's
+/// rate or the host's depending on that race. At 65 the two are the same rate, and the
+/// reference is one set of samples whatever the host's timing.
 constexpr std::array kTempoSettings{
     Setting{MorphFX::ParameterId::LfoDepthMs, 12.0f, 9.0f},
     Setting{MorphFX::ParameterId::Envelope, 0.0f, 0.0f},

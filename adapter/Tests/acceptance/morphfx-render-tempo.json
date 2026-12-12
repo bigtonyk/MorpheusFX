@@ -1,9 +1,21 @@
 {
   "name": "morphfx-render-tempo",
-  "input": { "audio": "morphfx-render-input.wav" },
-  "state": { "file": "morphfx-render-tempo-state.bin" },
-  "playhead": { "bpm": 120, "time_signature": { "numerator": 4, "denominator": 4 } },
+  "input": {
+    "audio": "morphfx-render-input.wav"
+  },
+  "state": {
+    "file": "morphfx-render-tempo-state.bin"
+  },
+  "playhead": {
+    "bpm": 65,
+    "time_signature": {
+      "numerator": 4,
+      "denominator": 4
+    }
+  },
   "sample_rate": 48000,
   "block_size": 512,
-  "comparison": { "sample": 1e-6 }
+  "comparison": {
+    "sample": 1e-06
+  }
 }

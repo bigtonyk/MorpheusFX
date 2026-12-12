@@ -312,31 +312,40 @@ render.
 2.9 pins a tempo-synced patch in a host. The config applies
 `morphfx-render-tempo-state.bin` - the render pin's settings, with the sequencer stepping
 Position through eight steps of an 1/8 note and the LFO's division at 1/4 - and hands
-pluginval a fixed playhead at 120 bpm in 4/4. The reference reads peak 0.206869 (-13.7 dBFS)
-and rms 0.022578 (-32.9 dBFS), and its config hash is `c83320dd10da97d6`.
+pluginval a fixed playhead at 65 bpm in 4/4, the tempo the plugin falls back on when a host
+gives none. The reference reads peak 0.218778 (-13.2 dBFS) and rms 0.024814 (-32.1 dBFS),
+and its config hash is `6571f3d79706fd14`.
 
-The sequencer is in the sound: with `Sequencer On` set to 0 for the same state and playhead,
-pluginval reads `max abs diff 0.288476 > tolerance 1e-06 (first at channel 0, sample 5124)`
-and exits 1. The tempo is in the sound: at 100 bpm it reads `max abs diff 0.292837 ... sample
-12288`, and the same with no playhead, so the render follows the transport and not the 65 bpm
-fallback.
+The playhead is at the fallback tempo for a measured reason. A host's transport reaches the
+plugin one block into the render: a trace of the engine read 65 on the first block and 120
+from the second in one run, and 120 from the first block in another. With a division in the
+patch, that race moves the LFO's starting rate, and the reference was not reproducible - ten
+checks of one recording gave eight passes and two failures, and the two renders parted at
+sample 6333. At 65 bpm the first-block fallback and the host's tempo are the same rate, so
+ten checks in a row matched.
 
-The division is pinned too, after a defect found and fixed in this slice. A host's choice
-never changed the render: the value was lost in the morph, not in the adapter's publish
-list. `MorphController::publish()` writes every id whose interpolation policy is not `None`,
-taking each value from the two ends' configurations, and `LfoDivision` carried `Stepped`, so
-every block wrote the pair's default 0 - Rate - over the host's choice. Its policy is `None`
-now, like the other controller-owned ids, and `publishAutomatedParameters()` publishes it
-instead. `StressTest` pins one fewer driven parameter (32) and `RandomTest` names the
-division among the ids the controller owns.
+All three parts are in the sound. With `Sequencer On` set to 0 for the same state and
+playhead, pluginval reads `max abs diff 0.274783 > tolerance 1e-06 (first at channel 0,
+sample 5388)` and exits 1. At 100 bpm it reads `max abs diff 0.316887 ... sample 6203`, so
+the host tempo is in the render. With `LFO Division` set to Rate, 1/4 reads `max abs diff
+0.30803 ... sample 5892`; with it set to 2 bars, `0.290786 ... sample 5819`. Removing the
+playhead altogether matches: at 65 bpm the host's transport and the fallback are the same
+tempo, which is what makes the reference stable.
 
-With that, 1/4 against Rate reads `max abs diff 0.300096 ... sample 5892`, and 1/4 against 2
-bars reads `max abs diff 0.260189 ... sample 5865`, both exit 1. The choice now stays in the
-session, which showed up in `HostCheck`: its parameter-identity check set 1/4 and never put
-it back, so the envelope and name-layer checks that came after heard a 2 Hz LFO and their
-comparisons failed (the name layer read 25 of 32 ends mismatched). The check puts the
-choice back now, and the goldens are untouched. The defect itself is item 13 of
-`docs/Plug-in-Followups.md`.
+The division only reached the sound after a defect found and fixed in this slice. A host's
+choice never changed the render: the value was lost in the morph, not in the adapter's
+publish list. `MorphController::publish()` writes every id whose interpolation policy is not
+`None`, taking each value from the two ends' configurations, and `LfoDivision` carried
+`Stepped`, so every block wrote the pair's default 0 - Rate - over the host's choice. Its
+policy is `None` now, like the other controller-owned ids, and
+`publishAutomatedParameters()` publishes it instead. `StressTest` pins one fewer driven
+parameter (32) and `RandomTest` names the division among the ids the controller owns.
+
+The choice now stays in the session, which showed up in `HostCheck`: its parameter-identity
+check set 1/4 and never put it back, so the envelope and name-layer checks that came after
+heard a 2 Hz LFO and their comparisons failed (the name layer read 25 of 32 ends
+mismatched). The check puts the choice back now, and the goldens are untouched. The defect
+itself is item 13 of `docs/Plug-in-Followups.md`.
 
 ## Phase 3 progress
 

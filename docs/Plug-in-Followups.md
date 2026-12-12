@@ -341,6 +341,13 @@ the engine, run after the fix, reads `division=3 bpm=120 rate=2` for the 2.9 pat
 120 bpm is 2 Hz.
 
 The fix landed on 2026-12-11 with the re-recorded 2.9 reference: 1/4 against Rate reads
-`max abs diff 0.300096 ... sample 5892`, and 1/4 against 2 bars reads `max abs diff 0.260189
-... sample 5865`. `StressTest` pins 32 driven parameters now, and `RandomTest` names the
+`max abs diff 0.30803 ... sample 5892`, and 1/4 against 2 bars reads `max abs diff 0.290786
+... sample 5819`. `StressTest` pins 32 driven parameters now, and `RandomTest` names the
 division among the ids the controller owns.
+
+The 2.9 playhead sits at 65 bpm, the tempo the plugin falls back on. With a division in the
+patch, any other playhead tempo made the reference unreproducible: a host's transport
+arrives one block into the render, and a trace read 65 then 120 in one run and 120 from the
+first block in another. Ten checks of one recording gave eight passes and two failures,
+parting at sample 6333. At the fallback tempo the two orders are the same rate, and ten
+checks in a row matched.
