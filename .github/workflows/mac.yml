@@ -188,25 +188,21 @@ jobs:
           version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
             adapter/CMakeLists.txt)
           pkg="build/dist/MorphFX-$version-macos.pkg"
-          # Each component's own words: the install location and the relocatable flag are
-          # what decide where a bundle lands, and the log names them when it goes elsewhere.
-          echo "the package's components:"
-          expanded=$(mktemp -d)
-          pkgutil --expand "$pkg" "$expanded"
-          for info in "$expanded"/*.pkg/PackageInfo; do
-            echo "$(basename "$(dirname "$info")"):"
-            head -3 "$info"
-          done
           sudo installer -pkg "$pkg" -target /
-          echo "the applications folder:"
-          ls -la /Applications | grep -i morph || echo "no MorphFX in /Applications"
-          # -maxdepth is an option of find, so it precedes the paths; after them BSD find
-          # reports an unknown primary and the silence looked like an absent app.
-          sudo find -maxdepth 10 /Applications /Library /Users/runner /private/var/tmp \
-            -name 'MorphFX.app' 2>/dev/null | head -8 || true
-          test -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX"
-          test -d "/Applications/MorphFX.app"
-          test -f "/Library/Application Support/MorphFX/Source-Offer.txt"
+          placed=1
+          [ -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX" ] || placed=0
+          [ -d "/Applications/MorphFX.app" ] || placed=0
+          [ -f "/Library/Application Support/MorphFX/Source-Offer.txt" ] || placed=0
+          if [ "$placed" -ne 1 ]; then
+            echo "the package did not place a file it names; where each one went:"
+            ls -la "/Library/Audio/Plug-Ins/VST3" || true
+            ls -la "/Library/Application Support/MorphFX" || true
+            # -maxdepth is an option of find, so it precedes the paths; after them BSD
+            # find reports an unknown primary and the silence looked like an absent app.
+            sudo find -maxdepth 10 /Applications /Library /Users/runner \
+              -name 'MorphFX.app' 2>/dev/null | head -8 || true
+            exit 1
+          fi
           sudo rm -rf "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3" \
             "/Applications/MorphFX.app" "/Library/Application Support/MorphFX"
           for id in com.bigtonyk.morphfx.vst3 com.bigtonyk.morphfx.app \
