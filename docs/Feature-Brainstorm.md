@@ -89,8 +89,9 @@ this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves t
 ## What is chosen next
 
 Item 7, the wet return's tone tilt, is done as 7.1: `HostCheck` reads `wet tilt: 1 kHz -2.81
-dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. No later slice is chosen yet; the list above is the
-field it comes from.
+dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranks the next three: item
+14 as 8.1, item 5 as 8.2 and item 15 as 8.3. No slice of it is started, and the list above
+stays the field it draws from.
 
 The rules for the others stay as they were:
 

@@ -121,6 +121,12 @@ takes Duration when one of the two buttons starts it. A press of either button a
 panels are live, so the usual shape is Position at 0 while editing end A, then Position at 1
 while editing end B.
 
+A **note** from the host's MIDI input makes the same move without the window: a note-on sends
+the pair to the end it is not at, over Duration, and a second note brings it back, so a
+footswitch can put the move on the beat. Its velocity does not matter, and a note that arrives
+during a move turns the pair around from where it stands. The second press of **Hear A** and
+the second note are the same idea for a hand and for a foot.
+
 The **lane** under the morph row shows the axis the move runs along: A at its left end, B at its
 right, the straight line a half curve gives, the bent line the curve in force gives over it, and
 a marker where Position stands. It follows Position, Curve and Curve Type whichever way they
@@ -724,10 +730,11 @@ short crossfade a set change makes. It is a readout; the switches are where a se
 
 The plug-in is a VST3 effect with one main bus in and one out, mono or stereo with the two
 matching, a second input bus for the duck's key (described under Ducking, with the steps to
-set it up), and a MIDI input for a learned CC and a program change. The sound itself is
-driven by the audio, the host's transport and its parameters; a note in a MIDI message does
-nothing. It reports no latency while the pitch shifter is idle and 50 ms once a
-**Pitch Level** above 0 engages it, so a host's delay compensation stays in step.
+set it up), and a MIDI input for a learned CC, a program change and a note-on that starts the
+pair's glide (see Morph). The sound itself is driven by the audio, the host's transport and
+its parameters; a note-off does nothing. It reports no latency while the pitch shifter is idle
+and 50 ms once a **Pitch Level** above 0 engages it, so a host's delay compensation stays in
+step.
 
 A mono track plays the same patch as a stereo one at the same level. On a steady tone, the
 plugin loaded for one channel reads 1.00x of one channel of the stereo load, so a mono track

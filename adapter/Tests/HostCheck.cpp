@@ -4950,6 +4950,111 @@ int main(int argc, char** argv)
                     static_cast<double>(after.getFloatValue()));
     }
 
+    // A note from the host's MIDI input starts the pair's glide (8.1): the move heads for the
+    // end the pair is not at and lands there after the morph Duration, so a player can put the
+    // move on the beat. Path A is 100 ms and path B is 550 ms, so one impulse says which end
+    // sounds when its echo arrives. The pair's blend is read at the echo, not at the input, so
+    // each impulse sounds before its note: the first at A, the second at B after one note, and
+    // the third back at A after a second note. The same render with no note is the control: it
+    // stays at A.
+    bool noteGlideWorks = false;
+    {
+        constexpr int kFirstAt = 512 * 28;    // 298 ms, before any note
+        constexpr int kNoteOneAt = 512 * 85;  // 906 ms, after both of its echoes
+        constexpr int kSecondAt = 512 * 131;  // 1397 ms, a Duration after the press
+        constexpr int kNoteTwoAt = 512 * 187; // 1994 ms, the second key press
+        constexpr int kThirdAt = 512 * 234;   // 2496 ms, a Duration after the second
+        constexpr int kFrames = 512 * 300;
+        constexpr int kWindowFrames = 1200;  // 25 ms around an echo
+        constexpr int kDurationMs = 400;
+        constexpr int kDelayAMs = 100;
+        constexpr int kDelayBMs = 550;
+
+        struct NoteRun
+        {
+            double firstA = 0.0;
+            double firstB = 0.0;
+            double secondA = 0.0;
+            double secondB = 0.0;
+            double thirdA = 0.0;
+            double thirdB = 0.0;
+        };
+
+        const auto run = [&](bool withNotes) {
+            NoteRun result;
+            setGlobalParameter(*plugin, "9", "Morph Position",
+                               MorphFX::ParameterId::MorphPosition, 0.0f);
+            setGlobalParameter(*plugin, "11", "Morph Duration",
+                               MorphFX::ParameterId::MorphDurationMs,
+                               static_cast<float>(kDurationMs));
+            juce::AudioBuffer<float> audio(2, kFrames);
+            audio.clear();
+            addImpulse(audio, kFirstAt);
+            addImpulse(audio, kSecondAt);
+            addImpulse(audio, kThirdAt);
+            for (int offset = 0; offset < kFrames; offset += kBlockSize)
+            {
+                const int frames = juce::jmin(kBlockSize, kFrames - offset);
+                juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(),
+                                               audio.getNumChannels(), offset, frames);
+                juce::MidiBuffer midi;
+                const bool noteHere =
+                    withNotes && (offset == kNoteOneAt || offset == kNoteTwoAt);
+                if (noteHere)
+                {
+                    midi.addEvent(
+                        juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 0);
+                }
+                plugin->processBlock(block, midi);
+                if (noteHere)
+                {
+                    // The move's start is the message thread's, so it needs the loop to run
+                    // before the next block, as a host's does.
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                }
+            }
+            const auto echo = [&audio](int impulse, int delayMs) {
+                const int start = impulse + 48 * delayMs - kWindowFrames / 2;
+                return energyIn(audio, start, kWindowFrames);
+            };
+            result.firstA = echo(kFirstAt, kDelayAMs);
+            result.firstB = echo(kFirstAt, kDelayBMs);
+            result.secondA = echo(kSecondAt, kDelayAMs);
+            result.secondB = echo(kSecondAt, kDelayBMs);
+            result.thirdA = echo(kThirdAt, kDelayAMs);
+            result.thirdB = echo(kThirdAt, kDelayBMs);
+            return result;
+        };
+
+        const auto only = [](double loud, double quiet) {
+            return loud > 1.0e-5 && quiet < 0.05 * loud;
+        };
+        for (const char side : {'a', 'b'})
+        {
+            setSideParameter(*plugin, side, MorphFX::ParameterId::DelayTimeAMs,
+                             static_cast<float>(kDelayAMs));
+            setSideParameter(*plugin, side, MorphFX::ParameterId::DelayTimeBMs,
+                             static_cast<float>(kDelayBMs));
+        }
+        // The two lines travel from another patch's 40 ms, and the echo of an impulse fed while
+        // they move arrives early or late: one render lets their travel finish before the first
+        // impulse is measured, and its result is thrown away.
+        run(false);
+        const NoteRun noted = run(true);
+        const NoteRun plain = run(false);
+        noteGlideWorks = only(noted.firstA, noted.firstB) &&
+                         only(noted.secondB, noted.secondA) &&
+                         only(noted.thirdA, noted.thirdB) &&
+                         only(plain.firstA, plain.firstB) &&
+                         only(plain.secondA, plain.secondB) &&
+                         only(plain.thirdA, plain.thirdB);
+        std::printf("note glide: A/B after each note %.4f/%.4f, %.4f/%.4f, %.4f/%.4f; with "
+                    "no note %.4f/%.4f, %.4f/%.4f, %.4f/%.4f%s\n",
+                    noted.firstA, noted.firstB, noted.secondA, noted.secondB, noted.thirdA,
+                    noted.thirdB, plain.firstA, plain.firstB, plain.secondA, plain.secondB,
+                    plain.thirdA, plain.thirdB, noteGlideWorks ? "" : " MISMATCH");
+    }
+
     // A recorded gesture (Plan 4.4) plays back at the span it was recorded at. The two ends
     // are the same patch with different output trims, so Position is audible as level alone
     // - no delay-time sweep confuses the measurement. The capture holds A for half a second
@@ -5185,7 +5290,7 @@ int main(int argc, char** argv)
                 " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
-                " gesture=%s"
+                " gesture=%s note=%s"
                 " position=%s key=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -5217,6 +5322,7 @@ int main(int argc, char** argv)
                 hostProgramWorks ? "ok" : "FAILED",
                 lfoDivisionWorks ? "ok" : "FAILED",
                 midiLearnWorks ? "ok" : "FAILED", gestureWorks ? "ok" : "FAILED",
+                noteGlideWorks ? "ok" : "FAILED",
                 positionCellWorks ? "ok" : "FAILED",
                 (keyBusWorks && keyDucksWet) ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -5235,7 +5341,7 @@ int main(int argc, char** argv)
             hostProgramWorks &&
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
-            positionCellWorks)
+            noteGlideWorks && positionCellWorks)
                ? 0
                : 1;
 }

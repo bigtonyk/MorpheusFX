@@ -1,0 +1,130 @@
+# Feature plan 0.4: the next three slices
+
+Written 2026-12-12, after `docs/Feature-Plan-0.3.md` closed. That plan's Phase 7 took the first
+candidate from `docs/Feature-Brainstorm.md`, and 7.1 is what the wet tilt became. This plan
+takes the next three, ranked below. Nothing here ships by being written: a slice is done when a
+measurement in `adapter/Tests/` fails without it, and when the guide describes it the way the
+window and the host show it.
+
+## Where the plugin is
+
+0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 93 host
+parameters, 32 register slots, 18 factory programs, a 16-version preset document and a `.mfxb`
+bank file, and it reads two MIDI messages: a CC a control was taught, and a program change. The
+render pin is `cf6591b260cd19ed`. Nine rows of the brainstorm are open, and this plan takes
+three of them.
+
+## Principles
+
+The four principles of `docs/Feature-Plan-0.3.md` hold here without change. The first one
+decides this plan: a slice is a sound, not a control. Each row below moves what a player hears
+or can reach in one gesture, and each names the check that fails without it.
+
+## Ranking
+
+| # | Item | Why it matters | Size |
+| --- | --- | --- | --- |
+| 1 | `8.1` Morph from a note (item 14) | A key press starts the glide, so the move lands on the beat. The engine already glides; what is missing is the trigger. | M |
+| 2 | `8.2` A random source in the matrix (item 5) | The matrix has three sources and a randomiser that draws inside every range. A fourth source turns a drawn value into a moving one. | S |
+| 3 | `8.3` Momentary freeze and mute (item 15) | Freeze and Mute are latches. A footswitch holds while it is pressed, and a player expects that on the same four buttons. | S |
+
+The order is what a player notices first, then what this tree can measure cheaply. 8.1 is the
+largest because it touches the block's MIDI path and the glide's own start; 8.2 and 8.3 sit on
+paths that already exist.
+
+Each row passed the same four tests before it was ranked: it changes a sound, its proof fails
+today, it does not wait on a definition, and it does not move every golden.
+
+## Phase 8: from the player's hand
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| 8.1 | A note starts the morph | HostCheck: a note-on starts the move and an impulse after Duration lands on the other end, and the same patch without the note stays where it was | M |
+| 8.2 | A random source in the matrix | DelayTest: a drawn source stays inside its range; HostCheck: a cell aimed at the wet level moves the render | S |
+| 8.3 | Momentary freeze and mute | ProgramCheck: a press holds while the button is down, a release ends the hold, and a second press still latches | S |
+
+8.1 needs a rule the plan states before it starts, so the check has one claim to measure: a
+note-on moves Position to the end the pair is not at, over the Duration the session holds -
+milliseconds, or a beat length when `MorphDurationBeats` is above 0. `MorphController` already
+glides a pair, so the work is the trigger and not the motion. The block reads MIDI now for a CC
+and a program change; a note is a third message on the same path, and a note-on while a glide
+runs retargets from where the sound has reached, as a second program change does. Velocity does
+not enter: a footswitch has none, and a second meaning for it would need its own row.
+
+`HostCheck` can measure it the way 6.3 measured the Position cell: path A at 100 ms and path B
+at 550 ms, one impulse where the glide begins, and one after Duration. The first impulse must
+reach A's window and the second B's. The same render with no note is the failure proof, because
+the pair stays on the end it held.
+
+8.2 adds a fourth source row. The grid is program data today: three sources of nine destinations
+per end, 27 signed percent values and so 27 bytes each. A fourth source makes 36 per end, which
+is a preset schema version with the reader taking every older document, and it adds one
+source label and 18 cell values to the routing page, so the 444-word pin moves and is read from
+the run.
+The source wears the constraint the cell already carries: its weight is the range it moves
+inside, so a cell at 20 percent stays inside its span and cannot jump to a value the patch did
+not set. `Randomizer` supplies the draws - SplitMix64 from a seed, deterministic on every
+platform - and its control-thread rule does not change, because the source reads words it drew
+once and not the generator itself.
+
+The two halves of the proof sit in the two checks that already own them. `DelayTest` holds the
+range: a drawn source stays inside its span over a fixed seed, and a run of it is not constant.
+`HostCheck` holds the sound: one cell aimed at the wet level moves the render, and the same
+patch with the cell at 0 does not.
+
+8.3 adds a gesture, not a parameter. `FreezeA` (47), `FreezeB` (48), `MuteA` (52) and `MuteB`
+(53) are switches a host lane writes and a project saves, and that does not change. A press that
+is held is the window's: the switch closes on mouse-down and opens on mouse-up, so a finger on a
+footswitch holds the echo where it is. A short press still latches, because the same button
+carries the gesture the guide already describes, and a press that never lifts ends when the
+pointer leaves the button - the check names both cases.
+
+`ProgramCheck` measures the three states: a press and hold reads the switch on and the echo
+held, a release reads it off, and a press and release shorter than the hold time leaves it on.
+The held level is already pinned by 0.3's freeze latch line, so the new lines are about the
+gesture and not about the sound. A host cannot hold a switch, and this plan does not pretend it
+can: an automation lane writes 0 and 1, and the latch stays the lane's meaning.
+
+## Phase 8 progress
+
+8.1 is done. A note-on from the host's MIDI input starts the pair's glide: the move heads for
+the end the pair is not at, over the morph Duration - milliseconds, or a beat length when the
+count is above 0 - and it lands there. A second note brings it back, and a note during a move
+turns the pair around from where it stands, because the glide takes the end it is heading for
+as its reference. Velocity does not enter, a note-off is not a press, and a glide ends any
+preview, as the window's own Morph button does. The block records the note and the message
+thread starts the move, for the reason a program change waits for that thread: a start writes
+controller state and a parameter.
+
+`HostCheck` sends two notes through the host's input and reads them in the sound. Path A is
+100 ms and path B is 550 ms, so an impulse says which end sounds when its echo arrives, and
+each impulse sounds before its note. The run reads `note glide: A/B after each note
+0.1666/0.0000, 0.0000/0.1417, 0.1541/0.0000; with no note 0.1571/0.0000, 0.1505/0.0000,
+0.1608/0.0000`: A, then B after one note, then A after the second, and A three times when no
+note arrives. With the note's branch removed the run reads A for both notes
+(`0.1666/0.0000, 0.1624/0.0000, 0.1569/0.0000`) and the `note` token fails; nothing else in
+the run moves.
+
+The pair's blend is read at each echo rather than at the impulse, so a window that lands
+during a glide hears the blend of that moment. The check spaces its notes so each impulse's
+both echoes fall while the pair sits still, and its windows stop at the end of the render
+rather than reading past it.
+
+## Not in this plan
+
+| Item | Why it waits |
+| --- | --- |
+| 6 Per-end diffusion | A design pass before it is a slice: four taps per end change every repeat a patch has. |
+| 8 Pitch shift in the feedback loop | Needs a stability report first, because a shifter in a loop can run away. |
+| 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
+| 3 Hand-picked tap divisions | Small value beside 4.3, which already reaches the sound a tempo-synced patch needs. |
+| 21 Bank buttons | A library surface rather than a sound, and the browser's path is the one a check can drive. |
+| 26 A "what changed" line | An aid that competes with the pinned word count, so it needs its own measurement first. |
+
+Linux, AAX, oversampling and mobile stay out for the reasons 0.3 gives.
+
+## How a slice lands
+
+The four steps in `docs/Feature-Plan-0.3.md` hold without change: a measurement that fails
+today, the change with the guide and this table in the same commit, the pinned numbers that
+move, and a green `checks.yml` with the benchmark's table in its log.

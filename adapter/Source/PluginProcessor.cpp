@@ -2003,6 +2003,24 @@ void PluginProcessor::resolveBlockTempo(double bpm)
     m_morph.setConfigB(m_configB);
 }
 
+void PluginProcessor::startNoteGlide()
+{
+    // A note is the window's Morph button without a hand (8.1): the audition ends, because a
+    // glide and a preview cannot both decide what sounds, and the pair heads for the end it is
+    // not at, over the Duration the session holds - milliseconds, or a beat length when the
+    // count is above 0. reverse() takes the end a move is heading for as its reference, so a
+    // note during a move comes back without a jump.
+    if (m_previewValue->load(std::memory_order_relaxed) != 0.0f)
+    {
+        if (auto* parameter = m_state.getParameter(parameterId(MorphFX::ParameterId::Preview)))
+        {
+            parameter->setValueNotifyingHost(
+                MorphFX::normaliseParameter(MorphFX::ParameterId::Preview, 0.0f));
+        }
+    }
+    m_morph.reverse(getEngine());
+}
+
 void PluginProcessor::handleAsyncUpdate()
 {
     // A CC a player taught (4.1) is written here, on the thread that may write a parameter. A
@@ -2035,6 +2053,13 @@ void PluginProcessor::handleAsyncUpdate()
         // a program change: without this the display keeps naming the row that played before.
         updateHostDisplay(
             juce::AudioProcessorListener::ChangeDetails().withProgramChanged(true));
+    }
+
+    // A note a host's input carried (8.1) starts the pair's glide here, for the reason the
+    // program change above waits: the move writes the controller and a parameter.
+    if (m_noteGlide.exchange(false, std::memory_order_relaxed))
+    {
+        startNoteGlide();
     }
 
     // The position a timed move came to rest at: written here because this is the thread that
@@ -3196,10 +3221,11 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 {
     const juce::ScopedNoDenormals noDenormals;
 
-    // The MIDI learn map (4.1) and the program change (4.2): a block reads what it heard and
-    // records it. The write itself happens on the message thread, because
-    // setValueNotifyingHost() is not for this one. A CC while a learn is waiting is the CC
-    // that teaches the control; a program change names the row the pair plays next.
+    // The MIDI learn map (4.1), the program change (4.2) and the note glide (8.1): a block
+    // reads what it heard and records it. The write itself happens on the message thread,
+    // because setValueNotifyingHost() is not for this one. A CC while a learn is waiting
+    // teaches the control; a program change names the row the pair plays next; a note-on
+    // starts the pair's move.
     if (!midiMessages.isEmpty())
     {
         bool heard = false;
@@ -3217,6 +3243,15 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                     m_pendingProgram.store(row, std::memory_order_relaxed);
                     heard = true;
                 }
+                continue;
+            }
+            if (message.isNoteOn())
+            {
+                // A key press starts the pair's glide (8.1): the move and the parameter it
+                // writes are the message thread's, so the block only records that a key went
+                // down. Velocity does not enter, and isNoteOn() already leaves a note-off out.
+                m_noteGlide.store(true, std::memory_order_relaxed);
+                heard = true;
                 continue;
             }
             if (!message.isController())

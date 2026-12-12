@@ -257,7 +257,8 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "MorphFX"; }
-    /// A CC a player taught a parameter moves it (4.1), so the plugin listens to the host's
+    /// A CC a player taught moves a parameter (4.1), a program change names the row the pair
+    /// plays (4.2) and a note-on starts its glide (8.1), so the plugin listens to the host's
     /// MIDI input. Nothing else in a message is read.
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
@@ -869,6 +870,10 @@ private:
     /// resolve. Message thread only: it calls setValueNotifyingHost().
     void refreshTempo();
 
+    /// Start the pair's glide from a note-on (8.1): the end it is not at, over the Duration.
+    /// Message thread only, for the reason the program change waits for it.
+    void startNoteGlide();
+
     /// Write the current row's divided lines - and the bank's readings - against `bpm`, leaving
     /// the lines a tempo change may not claim alone. The one place a tempo becomes delay times,
     /// so a host change, a tap and a project's opening tempo cannot resolve differently.
@@ -1199,6 +1204,10 @@ private:
     /// The row a program change named (4.2), waiting for the message thread; -1 when nothing
     /// is waiting. A row is written into parameters, which that thread may do.
     std::atomic<int> m_pendingProgram{-1};
+    /// Whether a note-on is waiting for the message thread (8.1). The note starts the pair's
+    /// glide, which writes controller state and a parameter, so the block only records it. Two
+    /// notes in one block are one press: a chord is a chord, not a run of turns.
+    std::atomic<bool> m_noteGlide{false};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

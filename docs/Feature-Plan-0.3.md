@@ -11,7 +11,7 @@ fails without it, and when the guide describes it the way the window and the hos
 ## Where the plugin is
 
 Two complete ends per patch, 93 host parameters, 32 register slots, 18 factory programs, eight
-modules per end, a 15-version preset document and a `.mfxb` bank file. It builds as a VST3 and
+modules per end, a 16-version preset document and a `.mfxb` bank file. It builds as a VST3 and
 a standalone on Windows x64, and `v0.2.0` is the first release that reads its own version back
 and fails when it drifts. The gate runs ten adapter checks, the core's `DelayTest`, the CPU and
 allocation benchmark (printed, not compared), pluginval 1.0.4 at level 5 with GUI tests skipped,
@@ -797,7 +797,7 @@ ninth column rather than at a remembered eight.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| 7.1 | The wet return's tone tilt | HostCheck: a steady 1 kHz tone falls 2.81 dB and a steady 8 kHz tone rises 4.22 dB through a fully wet patch with the control at 1, and the same patch at Mix 0 reads 0.000 dB for both; ProgramCheck: the knob sits on the Modern page beside the duck and the trim, writes and shows the parameter, and the contrast check holds 444 words | S |
+| 7.1 | The wet return's tone tilt | HostCheck: a steady 1 kHz tone falls 2.81 dB and a steady 8 kHz tone rises 4.22 dB through a fully wet patch with the control at 1, and the same patch at Mix 0 reads 0.000 dB for both; ProgramCheck: the knob sits on the Modern page beside the duck and the trim, writes and shows the parameter, and the contrast check holds 444 words; PresetCheck: the tilt round trips through a document and the version before it loads flat | S |
 
 7.1 is done. `WetTilt` (58) is the wet return's tone tilt: -1 is dark and 1 is bright, and 0 -
 the default - is flat, so an untouched patch renders exactly as it did. The control sits after
@@ -816,14 +816,19 @@ knob's label and its value. The parameter list is 93 ids, `ParameterIds.txt` gre
 `1699  Wet Tilt`, and the render pin `cf6591b260cd19ed` is still bit-identical: at 0 the branch
 is skipped.
 
-The tilt is the session's, like the output trim: a preset does not carry it and a project does.
+The tilt is the pair's, not the session's. A project saves it, and from preset schema version
+16 a document does too, so a saved patch keeps its tone. `PresetCheck` proves it: a pair at
+0.6 writes `wetTilt` 0.6, a pair set flat reads it back from the document, a document from the
+version before the field loads at 0, one without the field is refused by name, and a one-end
+document carries none and leaves the pair's tilt alone. The output trim beside it stays the
+session's, because the level a session monitors at is not the sound.
 
 ## After this plan
 
 Every slice above is done except 1.3, which waits on the Apple certificate and the six secrets
 `docs/Mac-Signing.md` names. The wet tilt was the first slice taken from
-`docs/Feature-Brainstorm.md` after this plan closed, and 7.1 is what it became. No later slice
-is chosen yet; that file holds the candidates and the rules they are held to.
+`docs/Feature-Brainstorm.md` after this plan closed, and 7.1 is what it became. The next three
+are ranked in `docs/Feature-Plan-0.4.md`; that file holds the reasons and the proofs.
 
 The cheapest candidate on that list was measured instead of built. Item 9 asks for a crossfade
 on the freeze latch, because a latch read as a switch is expected to click. `HostCheck` renders
