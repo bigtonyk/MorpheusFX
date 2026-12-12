@@ -201,8 +201,10 @@ jobs:
             sudo pkgutil --files "$id" | head -6 || true
           done
           echo "the applications folder:"
-          ls -la /Applications | tail -8 || true
-          find /Applications /Library /Users/runner -maxdepth 3 -name 'MorphFX.app' \
+          ls -la /Applications | grep -i morph || echo "no MorphFX in /Applications"
+          # -maxdepth is an option of find, so it precedes the paths; after them BSD find
+          # reports an unknown primary and the silence looked like an absent app.
+          find -maxdepth 3 /Applications /Library /Users/runner -name 'MorphFX.app' \
             2>/dev/null | head -5 || true
           test -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX"
           test -d "/Applications/MorphFX.app"
