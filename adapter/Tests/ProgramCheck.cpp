@@ -1135,7 +1135,15 @@ int main()
                         midi.addEvent(juce::MidiMessage::controllerEvent(1, 23, 100), 0);
                         processor.processBlock(block, midi);
                     }
-                    messages.runDispatchLoopUntil(150);
+                    // The CC is written on the message thread and the line follows on the
+                    // editor's next tick, so the loop waits for the fact: a fixed 150 ms ran
+                    // ahead of the handler on a loaded Mac and failed the second line only.
+                    for (int attempt = 0;
+                         attempt < 100 && learnStatusText(editor) != "CC 23: Delay A";
+                         ++attempt)
+                    {
+                        messages.runDispatchLoopUntil(10);
+                    }
                     check(processor.ccForParameter(aDelayId) == 23,
                           "a CC from the host teaches the armed control");
                     check(learnStatusText(editor) == "CC 23: Delay A",
