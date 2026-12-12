@@ -32,7 +32,10 @@ def project_version(root):
     """The version `adapter/CMakeLists.txt` declares: the number the release is filed under."""
     for line in (root / "adapter" / "CMakeLists.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("project(MorphFXAdapter VERSION "):
-            return line.split("VERSION ", 1)[1].split(")", 1)[0].strip()
+            # The line reads `VERSION 0.2.1 LANGUAGES C CXX`: the number is the first word
+            # after VERSION, and the run that split on the bracket named the setup
+            # `MorphFX-0.2.1 LANGUAGES C CXX-windows-x64-setup.exe`.
+            return line.split("VERSION ", 1)[1].split()[0]
     sys.exit("adapter/CMakeLists.txt states no project version")
 
 
