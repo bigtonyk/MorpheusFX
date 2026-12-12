@@ -195,15 +195,24 @@ jobs:
           sudo installer -pkg "$pkg" -target /
           echo "the plug-in folder:"
           ls -la "/Library/Audio/Plug-Ins/VST3" || true
-          find "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3" -maxdepth 2 || true
+          echo "the files each receipt wrote:"
+          for id in com.bigtonyk.morphfx.vst3 com.bigtonyk.morphfx.app \
+            com.bigtonyk.morphfx.docs; do
+            sudo pkgutil --files "$id" | head -6 || true
+          done
           echo "the applications folder:"
-          ls -d /Applications/MorphFX.app || true
+          ls -la /Applications | tail -8 || true
+          find /Applications /Library /Users/runner -maxdepth 3 -name 'MorphFX.app' \
+            2>/dev/null | head -5 || true
           test -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX"
           test -d "/Applications/MorphFX.app"
           test -f "/Library/Application Support/MorphFX/Source-Offer.txt"
           sudo rm -rf "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3" \
             "/Applications/MorphFX.app" "/Library/Application Support/MorphFX"
-          sudo pkgutil --forget com.bigtonyk.morphfx
+          for id in com.bigtonyk.morphfx.vst3 com.bigtonyk.morphfx.app \
+            com.bigtonyk.morphfx.docs com.bigtonyk.morphfx; do
+            sudo pkgutil --forget "$id" || true
+          done
 
       - name: Keep the package
         uses: actions/upload-artifact@v4

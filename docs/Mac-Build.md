@@ -24,7 +24,7 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | M3 | The package | `tools/make_release.py --platform macos` stages `MorphFX.vst3`, `MorphFX.app`, the docs and the offer, and zips them with `ditto` | the zip lists `MorphFX.app/Contents/MacOS/MorphFX` with its executable bit |
 | M4 | Continuous integration | `.github/workflows/mac.yml`: a Release build on `macos-14`, the checks that do not pin audio, the package as an artefact, and on a tag the zip attached to that tag's release | the workflow run |
 | M5 | One download for both Macs | `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` and a deployment floor of 11.0 | `lipo -info` on the built binary lists two architectures |
-| M6 | The package as an installer | `tools/make_pkg_macos.sh` builds one `.pkg` with `pkgbuild`: the plug-in in `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, the guide, the licence texts and the offer in `/Library/Application Support/MorphFX` | the Mac job installs it with `installer -pkg` and finds those paths, then removes them |
+| M6 | The package as an installer | `tools/make_pkg_macos.sh` builds one `.pkg` from three `pkgbuild` components that `productbuild` combines: the plug-in in `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, the guide, the licence texts and the offer in `/Library/Application Support/MorphFX` | the Mac job installs it with `installer -pkg` and finds those paths, then removes them |
 
 M1 to M3 are what makes the build correct. M4 is what makes it repeatable. M5 is what makes
 one file right for an Apple silicon Mac and an Intel one. M6 is slice 1.4's Mac half: the

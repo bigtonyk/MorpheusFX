@@ -3,13 +3,15 @@
 # standalone where a player looks, and the guide, the licence texts and the source offer in
 # one folder. Run after the Release build and the package:
 #
-#     tools/make_pkg_macos.sh 0.2.2 build/adapter/MorphFX_artefacts/Release build/dist
+#     tools/make_pkg_macos.sh 0.2.1 build/adapter/MorphFX_artefacts/Release build/dist
 #
-# pkgbuild, not productbuild: a component package installs with `installer -pkg` and opens
-# from the Finder, and a distribution's welcome and licence screens are a document this
-# release does not have yet. The package is not signed or notarised - that is slice 1.3, and
-# it waits on the Apple certificate - so a downloaded copy asks for the same one-time
-# approval the zip does.
+# Three components, each with its own install location, combined by productbuild into the
+# one .pkg a player runs. One pkgbuild over a root holding all three placed the plug-in and
+# the documents and left the application out, so each path is its own component and the
+# installer has no bundle to infer a home for.
+#
+# The package is not signed or notarised - that is slice 1.3, and it waits on the Apple
+# certificate - so a downloaded copy asks for the same one-time approval the zip does.
 set -euo pipefail
 
 version=$1
@@ -25,29 +27,31 @@ for path in "$bundle" "$app" "$out/Source-Offer.txt"; do
   fi
 done
 
-root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
-
-plugdir="$root/Library/Audio/Plug-Ins/VST3"
-appdir="$root/Applications"
-docdir="$root/Library/Application Support/MorphFX"
-mkdir -p "$plugdir" "$appdir" "$docdir"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
 
 # ditto keeps a bundle's symlinks and executable bits, which a copy of files would drop.
-ditto "$bundle" "$plugdir/MorphFX.vst3"
-ditto "$app" "$appdir/MorphFX.app"
+mkdir -p "$stage/vst" "$stage/app" "$stage/docs"
+ditto "$bundle" "$stage/vst/MorphFX.vst3"
+ditto "$app" "$stage/app/MorphFX.app"
 for name in User-Guide.md LICENSE-AGPL-3.0.txt Distribution-Credits.txt; do
-  cp "docs/$name" "$docdir/"
+  cp "docs/$name" "$stage/docs/"
 done
-cp "$out/Source-Offer.txt" "$docdir/"
+cp "$out/Source-Offer.txt" "$stage/docs/"
+
+pkgbuild --root "$stage/vst" --ownership recommended \
+  --identifier com.bigtonyk.morphfx.vst3 --version "$version" \
+  --install-location "/Library/Audio/Plug-Ins/VST3" "$stage/vst.pkg"
+pkgbuild --root "$stage/app" --ownership recommended \
+  --identifier com.bigtonyk.morphfx.app --version "$version" \
+  --install-location "/Applications" "$stage/app.pkg"
+pkgbuild --root "$stage/docs" --ownership recommended \
+  --identifier com.bigtonyk.morphfx.docs --version "$version" \
+  --install-location "/Library/Application Support/MorphFX" "$stage/docs.pkg"
 
 pkg="$out/MorphFX-$version-macos.pkg"
-pkgbuild --root "$root" \
-  --ownership recommended \
-  --identifier com.bigtonyk.morphfx \
-  --version "$version" \
-  --install-location / \
-  "$pkg"
+productbuild --package "$stage/vst.pkg" --package "$stage/app.pkg" \
+  --package "$stage/docs.pkg" "$pkg"
 
 echo "version  $version"
 echo "$(basename "$pkg")   $(wc -c < "$pkg" | tr -d ' ')"

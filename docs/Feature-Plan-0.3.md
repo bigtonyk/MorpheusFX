@@ -189,9 +189,10 @@ the installed bundle, and the uninstaller takes both away again. A setup that wr
 build folder, or somewhere only its wizard knows, fails the first file test; one that left
 the bundle behind fails the last.
 
-On macOS, `tools/make_pkg_macos.sh` builds `MorphFX-<version>-macos.pkg` with `pkgbuild`: the
-plug-in in `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, and the guide, licence
-texts and offer in `/Library/Application Support/MorphFX`. The Mac job installs it with
+On macOS, `tools/make_pkg_macos.sh` builds `MorphFX-<version>-macos.pkg` from three
+`pkgbuild` components that `productbuild` combines: the plug-in in
+`/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, and the guide, licence texts and
+offer in `/Library/Application Support/MorphFX`. The Mac job installs it with
 `installer -pkg`, finds those three paths and removes them. The package is not signed or
 notarised, like the zip: that is 1.3, and it waits on the certificate.
 
