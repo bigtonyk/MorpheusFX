@@ -3144,6 +3144,57 @@ int main()
             check(muteHeldDown && muteLetGo, "a held mute ends when the button is let go");
             check(muteTapped, "a short press of the mute latches it");
 
+            // The light reaches a screen reader too. The hold is not a toggle button's click,
+            // so the reader must still hear a switch with an on and an off: the handler's state
+            // is checkable, and checked only while the switch is lit. The value the reader
+            // speaks is the same figure, for a reader that reads words and not state.
+            // Button keeps createAccessibilityHandler() protected, so the calls go through a
+            // Component reference, as the switch events above do with the mouse handlers.
+            const auto handlerOf = [](juce::Button* button) {
+                return button != nullptr
+                           ? static_cast<juce::Component&>(*button).createAccessibilityHandler()
+                           : nullptr;
+            };
+            const auto readerState = [&handlerOf](juce::Button* button) {
+                const auto handler = handlerOf(button);
+                return handler != nullptr ? handler->getCurrentState()
+                                          : juce::AccessibleState();
+            };
+            const auto readerValue = [&handlerOf](juce::Button* button) {
+                const auto handler = handlerOf(button);
+                const auto* value = handler != nullptr ? handler->getValueInterface() : nullptr;
+                return value != nullptr ? value->getCurrentValueAsString()
+                                       : juce::String("<none>");
+            };
+
+            // The freeze is dark after the press that left it. A tap lights it, a second tap
+            // puts it out, and the reader must follow both.
+            sendSwitchEvent(*freezeA, &juce::Component::mouseDown, at(1500), at(1500));
+            sendSwitchEvent(*freezeA, &juce::Component::mouseUp, at(1540), at(1500));
+            const auto freezeOn = readerState(freezeA);
+            const juce::String freezeValueOn = readerValue(freezeA);
+            sendSwitchEvent(*freezeA, &juce::Component::mouseDown, at(1600), at(1600));
+            sendSwitchEvent(*freezeA, &juce::Component::mouseUp, at(1640), at(1600));
+            const auto freezeOff = readerState(freezeA);
+            const juce::String freezeValueOff = readerValue(freezeA);
+
+            // The mute is the other pair, and it is lit at this point.
+            const auto muteOn = readerState(muteA);
+            const juce::String muteValueOn = readerValue(muteA);
+
+            std::printf("reader: freeze %d/%d '%s' off %d/%d '%s' mute %d/%d '%s'\n",
+                        freezeOn.isCheckable(), freezeOn.isChecked(),
+                        freezeValueOn.toRawUTF8(), freezeOff.isCheckable(),
+                        freezeOff.isChecked(), freezeValueOff.toRawUTF8(), muteOn.isCheckable(),
+                        muteOn.isChecked(), muteValueOn.toRawUTF8());
+            check(freezeOn.isCheckable() && freezeOff.isCheckable() &&
+                      muteOn.isCheckable(),
+                  "a freeze and a mute switch are switches to a screen reader, lit or dark");
+            check(freezeOn.isChecked() && !freezeOff.isChecked() && muteOn.isChecked(),
+                  "the reader's checked state follows the switch's light");
+            check(freezeValueOn == "On" && freezeValueOff == "Off" && muteValueOn == "On",
+                  "the reader's value names the switch's state");
+
             std::printf("momentary switches: freeze press %d tap %d second %d hold %d leave ",
                         freezePressed, freezeTapped, freezeSecondDown, freezeHeldDown);
             std::printf("%d, mute hold %d tap %d\n", freezeAfterLeave, muteHeldDown,

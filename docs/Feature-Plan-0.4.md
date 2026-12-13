@@ -155,6 +155,11 @@ still latches, because a key is a press that lifts at once. The buttons keep the
 so a host lane, a restored project and this surface are still one value, and the Effect switch
 is unchanged.
 
+The light still reaches a screen reader. A hold is not a click that toggles, so the switch is
+made toggleable by hand: the reader hears a switch, checked while the lamp is lit, with an On
+or Off value, and a click still does not flip it. `ProgramCheck` builds the handler a window
+would build for a freeze and a mute switch, lit and dark, and reads the state and the value.
+
 `ProgramCheck` reads `momentary switches: freeze press 1 tap 1 second 1 hold 1 leave 1, mute
 hold 1 tap 1` and `RESULT progbox=ok`. Before the change the same lines read `freeze press 0
 tap 1 second 1 hold 0 leave 0, mute hold 0 tap 0` and five checks failed, because a plain

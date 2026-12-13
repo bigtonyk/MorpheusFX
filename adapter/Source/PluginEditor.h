@@ -22,7 +22,14 @@ public:
     /// A press at least this long is a hold rather than a tap.
     static constexpr int kHoldMs = 250;
 
-    explicit HoldSwitch(const juce::String& text) : juce::TextButton(text) {}
+    /// A switch is on or off, and it says so. The hold is the button's own gesture and not a
+    /// click that toggles, so the switch is made toggleable by hand: that is what gives a
+    /// screen reader a checkable switch, the checked state while the lamp is lit, and an On or
+    /// Off value. A click still does not flip it, because clickTogglesState stays off.
+    explicit HoldSwitch(const juce::String& text) : juce::TextButton(text)
+    {
+        setToggleable(true);
+    }
 
     void mouseDown(const juce::MouseEvent& event) override
     {
