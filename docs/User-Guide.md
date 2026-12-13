@@ -668,8 +668,9 @@ left - LFO 1, LFO 2, Envelope and Random - and the nine destinations across the 
 block. **Random** takes a new level between -1 and 1 every 10 ms, so a cell there adds
 movement with no beat. The level follows the audio's own time, not the host's buffer size, so
 a patch moves at the same speed in every host. A buffer longer than 10 ms keeps the level it
-started with and skips the ones inside it. The levels are one fixed draw of 1024, so the
-sequence repeats every 10.24 seconds, and two runs of a patch sound the same. The cell's
+started with and skips the ones inside it. The level comes from the engine's 64-bit count of
+steps, so the sequence repeats only when that count wraps, which is about 5.8 billion years: a
+patch does not loop in a session. Two runs of a patch sound the same. The cell's
 percent still bounds it.
 To route, drag a cell's bar right for a positive weight or left for a negative one: the
 number drawn in the bar is the percent of that destination's span the source moves it, from

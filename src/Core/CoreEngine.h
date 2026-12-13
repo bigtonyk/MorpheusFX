@@ -117,6 +117,14 @@ public:
     ///        count how often the row moves.
     float randomLevel() const { return m_randomValue.load(std::memory_order_relaxed); }
 
+    /// @brief The drawn row's level at a step (8.2), in -1 to 1: the function the audio thread
+    ///        calls once per chunk.
+    ///
+    /// A check reads a far step through it, because the row cannot be played that far. The
+    /// step is the engine's frame count over kRandomStepMs, so the sequence repeats only when
+    /// that 64-bit count wraps.
+    static float randomLevelAt(std::uint64_t step);
+
     /// @brief The morph's duration in milliseconds: `MorphDurationMs`, or the beat length at
     ///        the tempo in force when `MorphDurationBeats` is above zero (2.3).
     ///
@@ -308,15 +316,13 @@ private:
     // The matrix, same contract: program data written off the audio thread and read once per
     // chunk. Zero is an absent cell, so a default engine routes nothing.
     std::atomic<std::int8_t> m_matrixCells[kMatrixCellCount];
-    /// The drawn row's levels (8.2): 1024 values in [-1, 1]. The row takes one every
-    /// kRandomStepMs of audio, so its speed is fixed in time and does not follow the host's
-    /// block size, and the table lasts 10.24 seconds before it starts again. A chunk keeps the
-    /// level of its first frame, because a cell is applied once per chunk, so a block longer
-    /// than one step loses the levels inside it. Filled once when the engine is built, read by
-    /// the audio thread alone.
+    /// The drawn row (8.2): a level in [-1, 1] every kRandomStepMs of audio, chosen by the
+    /// engine's own frame count, so its speed is fixed in time and does not follow the host's
+    /// block size. A chunk keeps the level of its first frame, because a cell is applied once
+    /// per chunk, so a block longer than one step loses the levels inside it. The level is a
+    /// pure function of the step, so the row has no table to wrap: its sequence repeats only
+    /// when the 64-bit frame count wraps, about 5.8 billion years at this step.
     static constexpr float kRandomStepMs = 10.0f;
-    static constexpr std::size_t kRandomLevelCount = 1024;
-    float m_randomLevels[kRandomLevelCount];
     /// The step in frames, resolved by prepare() from kRandomStepMs and the rate in force.
     int m_randomStepFrames{480};
     /// The level the row took in the last chunk: the routing reads it and a check counts its

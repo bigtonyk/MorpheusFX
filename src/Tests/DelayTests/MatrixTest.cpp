@@ -440,10 +440,10 @@ void test_matrix_random_source_steps_at_a_fixed_rate() {
               << small << ", 320-frame blocks: " << large << " in two seconds)\n";
 }
 
-void test_matrix_random_source_repeats_after_its_table() {
-    // The row is a fixed table of 1024 levels at one level per 10 ms, so it takes the same
-    // 1024 values again every 10.24 seconds. That is the cycle a patch gets: the movement has
-    // no beat for ten seconds, and then it starts over.
+void test_matrix_random_source_does_not_repeat() {
+    // The row takes a new level every 10 ms from the engine's own 64-bit frame count, so a
+    // level does not come back at the next 1024-step mark: the sequence a patch hears has no
+    // short period. The run plays 1025 steps and compares the first with the last.
     constexpr int kStepFrames = kSampleRate / 100;  // one level's 10 ms
     constexpr int kCycle = 1024;
     MorphFX::CoreEngine engine;
@@ -451,16 +451,26 @@ void test_matrix_random_source_repeats_after_its_table() {
     std::vector<float> block(static_cast<std::size_t>(kStepFrames), 0.0f);
     std::vector<float> output(block.size(), 0.0f);
     std::vector<float> levels;
-    for (int step = 0; step < 2 * kCycle + 1; ++step) {
+    for (int step = 0; step < kCycle + 1; ++step) {
         engine.process(block.data(), output.data(), kStepFrames);
         levels.push_back(engine.randomLevel());
     }
-    CHECK(levels[0] == levels[kCycle]);
-    CHECK(levels[0] == levels[2 * kCycle]);
     CHECK(levels[0] != levels[1]);
+    CHECK(levels[0] != levels[kCycle]);
+    // The step the chunk read is the one the function gives, so the far steps below are the
+    // row's own levels, not a second sequence.
+    CHECK(MorphFX::CoreEngine::randomLevelAt(0) == levels[0]);
+    CHECK(MorphFX::CoreEngine::randomLevelAt(static_cast<std::uint64_t>(kCycle)) ==
+          levels[kCycle]);
+    // The step count is 64 bits: a step far past any session still answers, and it is not the
+    // first level again.
+    CHECK(MorphFX::CoreEngine::randomLevelAt(1ull << 62) !=
+          MorphFX::CoreEngine::randomLevelAt(0));
 
-    std::cout << "[PASS] matrix: a drawn source repeats after its 1024 levels (10.24 s at "
-              << kSampleRate << " Hz)\n";
+    std::cout << "[PASS] matrix: a drawn source does not repeat after 1024 levels ("
+              << levels[0] << " at the first, " << levels[kCycle] << " after 10.24 s at "
+              << kSampleRate << " Hz; step 2^62 reads "
+              << MorphFX::CoreEngine::randomLevelAt(1ull << 62) << ")\n";
 }
 
 void test_matrix_rejects_cells_out_of_range() {

@@ -32,8 +32,16 @@ float Randomizer::nextUnit() {
     return static_cast<float>(nextWord() >> 40) * 0x1p-24f;
 }
 
-float Randomizer::nextLevel() {
-    return nextUnit() * 2.0f - 1.0f;
+float Randomizer::levelAt(std::uint64_t step, std::uint32_t seed) {
+    // Counter-based SplitMix64: the step stands in for the generator's state, so a level
+    // costs no state and a far step is a direct lookup. The finalizer is a bijection on 64-bit
+    // words, so the sequence repeats only when the step count wraps.
+    std::uint64_t word = step * 0x9E3779B97F4A7C15ull + seed;
+    word = (word ^ (word >> 30)) * 0xBF58476D1CE4E5B9ull;
+    word = (word ^ (word >> 27)) * 0x94D049BB133111EBull;
+    word ^= word >> 31;
+    // The top 24 bits, exactly representable in a float and in [0, 1), then to [-1, 1).
+    return static_cast<float>(word >> 40) * 0x1p-24f * 2.0f - 1.0f;
 }
 
 float Randomizer::drawValue(const ParameterInfo& info) {

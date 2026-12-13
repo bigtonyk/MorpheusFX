@@ -162,6 +162,13 @@ void test_stress_ceiling_does_not_grow() {
     CoreEngine engine;
     CHECK(engine.create(kCeilingRate, kBlock, kCeilingChannels));
     ceiling.applyTo(engine);
+    // The drawn row (8.2) moves every destination at full weight in this patch, so its level
+    // would decide which return peaks higher and the check would measure the draw, not the
+    // loop. Its cells are cleared; the other three rows still move what they always moved.
+    for (std::uint32_t destination = 1; destination <= kMatrixDestinationCount; ++destination) {
+        CHECK(engine.setMatrixCell(static_cast<std::uint32_t>(MatrixSource::Random),
+                                   destination, 0));
+    }
 
     // One second of noise, then silence: the ceiling patch's delay times are two seconds, so
     // its first return fills the third second and its second return the fifth. A stable loop

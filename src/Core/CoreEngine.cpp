@@ -23,7 +23,8 @@ constexpr float kMaxFeedbackGain = 0.9f;
 constexpr float kMaxLoopGain = 0.95f;
 // Hard output safety clamp, independent of the feedback limits.
 constexpr float kOutputCeiling = 4.0f;
-// The drawn row's sequence (8.2): one fixed seed, so two engines in one session agree.
+// The drawn row's sequence (8.2): one fixed seed, so two engines in one session agree and no
+// session draws a different movement.
 constexpr std::uint32_t kDefaultRandomSeed = 20260812u;
 // The follower's times are not specified anywhere yet (Phase-3-Source-Matrix.md, item 8), so
 // they are constants: fast to react, slow to let go.
@@ -106,12 +107,6 @@ CoreEngine::CoreEngine()
     }
     for (auto& cell : m_matrixCells) {
         cell.store(0, std::memory_order_relaxed);
-    }
-    // The drawn row's table (8.2): one fixed draw, so an engine still routes a moving value
-    // and two engines agree. The audio thread only reads it afterwards.
-    Randomizer draw(kDefaultRandomSeed);
-    for (float& level : m_randomLevels) {
-        level = draw.nextLevel();
     }
 }
 
@@ -456,12 +451,10 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     // engine's own frame count, so its speed is fixed in time and does not follow the host's
     // block size. A cell is applied once per chunk, so the chunk keeps the level of its first
     // frame: a block longer than a step skips the levels inside it, and a block shorter than
-    // one keeps every level. The index wraps after the table.
+    // one keeps every level. The level is a function of the step, so there is no table to
+    // wrap: the sequence repeats only when the 64-bit frame count does.
     const auto step = static_cast<std::uint64_t>(m_randomStepFrames);
-    m_randomValue.store(
-        m_randomLevels[static_cast<std::size_t>((m_processedFrames / step) %
-                                                kRandomLevelCount)],
-        std::memory_order_relaxed);
+    m_randomValue.store(randomLevelAt(m_processedFrames / step), std::memory_order_relaxed);
     // The envelope's pair and the matrix cells move their destinations' targets once per
     // chunk. The per-sample loop below is the code this engine had before either existed, so
     // an unassigned row costs nothing per sample.
@@ -1124,6 +1117,10 @@ float CoreEngine::getSmoothedParameter(ParameterId id) const {
         return 0.0f;
     }
     return m_smoothers[slot(id)].getCurrent();
+}
+
+float CoreEngine::randomLevelAt(std::uint64_t step) {
+    return Randomizer::levelAt(step, kDefaultRandomSeed);
 }
 
 float CoreEngine::morphDurationMs() const {

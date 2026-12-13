@@ -116,21 +116,30 @@ speed does not follow the host's buffer size. A cell's weight is still the range
 row moves inside, so a 20 percent cell on a base of 0.5 moves it by at most 0.2 either way.
 The level is chosen from the engine's own frame count, and a cell is applied once per chunk,
 so a chunk keeps the level of its first frame: a block of 10 ms or less keeps every level and
-a longer block skips the levels inside it. The table is 1024 draws one fixed seed makes when
-the engine is built, with `Randomizer`'s SplitMix64, so the row repeats every 10.24 seconds
-and the audio thread allocates nothing. Two engines agree.
+a longer block skips the levels inside it. The level is a pure function of the step:
+`Randomizer::levelAt()` runs SplitMix64's finalizer over the step and one fixed seed, so the
+row has no table to wrap and repeats only when the 64-bit step count wraps, about 5.8 billion
+years at one level per 10 ms. The audio thread allocates nothing and two engines
+agree. The first version drew 1024 levels into a table, so a patch looped every 10.24 seconds;
+this change removes that loop.
 
 `DelayTest` holds the range, the movement and the rate: `a drawn source stays inside its span
-(0.368181 .. 0.619538 for a 20 percent cell on 0.5)` and `a drawn source steps at a fixed 100
+(0.362453 .. 0.613821 for a 20 percent cell on 0.5)` and `a drawn source steps at a fixed 100
 levels a second (64-frame blocks: 200, 320-frame blocks: 200 in two seconds)`. The rate check
-read 1379 and 276 before the change, because a level arrived per block. The cycle is pinned
-too: `a drawn source repeats after its 1024 levels (10.24 s at 44100 Hz)`, so the guide states
-the 10.24 seconds the code plays rather than claiming a movement that never returns.
-`HostCheck` holds the sound: one cell at 100 percent on path A's level makes the 100 ms
-windows of a steady tone
-read `73.388110..606.962291`, and the same patch with the cell at 0 reads
-`299.997825..299.997825`. The routing page drew 462 words before this row and 464 after it, so
-the old 444 pin was stale; the contrast check now pins 464, the count the run reads.
+read 1379 and 276 before the change, because a level arrived per block. The period is pinned
+too: `a drawn source does not repeat after 1024 levels (0.701807 at the first, 0.450906 after
+10.24 s at 44100 Hz; step 2^62 reads 0.11247)`. With the table in place, the same check read
+`-0.565531` at both marks, and the far-step checks failed to build because no function answered
+a step. The ceiling patch's drawn cells are cleared in `test_stress_ceiling_does_not_grow`: the
+row at full weight would decide which return peaks higher, and that check reads the loop's own
+loss. Its returns read `1.04067` then `0.886564` once the row no longer moves them, where the
+patch with the row landed read `1.89991` then `1.98442` and failed the quieter-second check.
+`HostCheck` holds the sound: one cell at 100 percent on path A's level makes the 100 ms windows
+of a steady tone read `53.766272..670.344222`, where the table read
+`73.388110..606.962291`, and the same patch with the cell at 0 reads
+`299.997825..299.997825` either way. The routing page drew 462 words before this row and 464
+after it, so the old 444 pin was stale; the contrast check now pins 464, the count the run
+reads.
 
 The preset document is version 17: a cell may name source 3, and a document written before 17
 that names one is refused, because no build of that version could have written it. The render
