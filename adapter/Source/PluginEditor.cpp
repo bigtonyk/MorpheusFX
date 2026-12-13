@@ -360,13 +360,14 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     refreshPreviewButtons();
 
     // Freezing an end (4.1): a latch, like hearing one, because the hand that presses it then
-    // plays the other end. The button is the parameter, so a host lane and this surface agree.
+    // plays the other end. A press held down holds the freeze only while it is down (8.3), so a
+    // footswitch works here as it does on the floor. The button is the parameter, so a host
+    // lane and this surface agree.
     const auto setUpFreeze = [this](juce::TextButton& button, bool isA) {
         const auto parameter =
             isA ? MorphFX::ParameterId::FreezeA : MorphFX::ParameterId::FreezeB;
         const juce::String id = PluginProcessor::parameterId(parameter);
         button.setComponentID(id);
-        button.setClickingTogglesState(true);
         button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2f6f4f));
         button.setTooltip(isA ? "Hold end A's echo loop; end B keeps running"
                               : "Hold end B's echo loop; end A keeps running");
@@ -387,12 +388,12 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     setUpFreeze(m_freezeA, true);
     setUpFreeze(m_freezeB, false);
 
-    // Turning an end off (4.6): a latch like the freeze switches, and the parameter is the
-    // button, so a host's lane, a restored project and this surface are one value.
+    // Turning an end off (4.6): a latch like the freeze switches, held the same way (8.3), and
+    // the parameter is the button, so a host's lane, a restored project and this surface are
+    // one value.
     const auto setUpMute = [this](juce::TextButton& button, bool isA) {
         const auto parameter = isA ? MorphFX::ParameterId::MuteA : MorphFX::ParameterId::MuteB;
         button.setComponentID(PluginProcessor::parameterId(parameter));
-        button.setClickingTogglesState(true);
         button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff6f2f2f));
         button.setTooltip(isA ? "Turn end A's return off; end B keeps playing"
                               : "Turn end B's return off; end A keeps playing");

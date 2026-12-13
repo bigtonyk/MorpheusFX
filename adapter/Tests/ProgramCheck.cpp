@@ -53,6 +53,26 @@ float contrastRatio(juce::Colour first, juce::Colour second)
     return (light + 0.05f) / (dark + 0.05f);
 }
 
+/// @brief A press, a release or a leave on a switch at a stated time (8.3).
+///
+/// Button keeps its own mouse handlers protected, so the event goes through the component the
+/// button is; the call still reaches the button's override. The event carries the press time,
+/// so a check reads a hold without waiting for one.
+void sendSwitchEvent(juce::Button& button,
+                     void (juce::Component::*handler)(const juce::MouseEvent&),
+                     juce::Time when, juce::Time pressWhen)
+{
+    const juce::Point<float> centre = button.getLocalBounds().toFloat().getCentre();
+    const juce::ModifierKeys mods =
+        handler == &juce::Component::mouseDown
+            ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)
+            : juce::ModifierKeys();
+    const juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(), centre,
+                                 mods, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &button, &button, when,
+                                 centre, pressWhen, 1, false);
+    (static_cast<juce::Component&>(button).*handler)(event);
+}
+
 float parameterValue(PluginProcessor& processor, MorphFX::ParameterId id, char side)
 {
     return processor.getValueTreeState()
@@ -3032,6 +3052,103 @@ int main()
         check(pagesKeepTheMaster && panelsTakeTheEnds && muteA->isVisible() &&
                   muteB->isVisible() && effect->isVisible(),
               "a page keeps the effect switch and takes the two end switches with it");
+    }
+
+    // 8.3: a press holds while the button is down. Freeze and Mute are the four switches a
+    // footswitch drives, so a held press closes its switch and a release before the hold time
+    // leaves it latched. The mouse event's own time is the press's length, so the check reads a
+    // 40 ms tap and a 400 ms hold without waiting for either one.
+    {
+        PluginProcessor holding;
+        // A block runs before the switch is read, so the instance is prepared for one, as a
+        // host prepares it before the first call.
+        holding.prepareToPlay(44100.0, 256);
+        PluginEditor holdEditor(holding);
+        const auto findSwitch = [&holdEditor](MorphFX::ParameterId id) {
+            return dynamic_cast<juce::Button*>(
+                holdEditor.findChildWithID(PluginProcessor::parameterId(id)));
+        };
+        auto* const freezeA = findSwitch(MorphFX::ParameterId::FreezeA);
+        auto* const muteA = findSwitch(MorphFX::ParameterId::MuteA);
+        const auto switchValue = [&holding](MorphFX::ParameterId id) {
+            const auto* raw = holding.getValueTreeState().getRawParameterValue(
+                PluginProcessor::parameterId(id));
+            return raw != nullptr ? raw->load() : -1.0f;
+        };
+        check(freezeA != nullptr && muteA != nullptr,
+              "the freeze and mute switches the gesture drives are on the surface");
+        if (freezeA != nullptr && muteA != nullptr)
+        {
+            const juce::Time start = juce::Time::getCurrentTime();
+            const auto at = [start](int milliseconds) {
+                return start + juce::RelativeTime::milliseconds(milliseconds);
+            };
+
+            // A press, held: the switch closes at once, and the block that follows reads the
+            // freeze the button shows, so the echo is held and not only the lamp lit.
+            sendSwitchEvent(*freezeA, &juce::Component::mouseDown, at(0), at(0));
+            const bool freezePressed = switchValue(MorphFX::ParameterId::FreezeA) >= 0.5f;
+            juce::AudioBuffer<float> heldBlock(2, 256);
+            heldBlock.clear();
+            juce::MidiBuffer heldMidi;
+            holding.processBlock(heldBlock, heldMidi);
+            const bool freezeReached =
+                holding.getEngine().getParameter(MorphFX::ParameterId::FreezeA) >= 0.5f;
+            check(freezePressed && freezeReached,
+                  "a press closes the freeze while the button is down");
+
+            // A tap: the release comes before the hold time, so the switch stays where the
+            // press put it.
+            sendSwitchEvent(*freezeA, &juce::Component::mouseUp, at(40), at(0));
+            const bool freezeTapped = switchValue(MorphFX::ParameterId::FreezeA) >= 0.5f;
+            check(freezeTapped, "a short press of the freeze latches it");
+
+            // A second press on the latch: the switch is on while the finger is down and the
+            // tap takes the latch off, because a latch is a press that flips.
+            sendSwitchEvent(*freezeA, &juce::Component::mouseDown, at(100), at(100));
+            const bool freezeSecondDown = switchValue(MorphFX::ParameterId::FreezeA) >= 0.5f;
+            sendSwitchEvent(*freezeA, &juce::Component::mouseUp, at(140), at(100));
+            const bool freezeSecondUp = switchValue(MorphFX::ParameterId::FreezeA) < 0.5f;
+            check(freezeSecondDown && freezeSecondUp,
+                  "a second press of the freeze takes its latch off");
+
+            // A hold: the switch is closed for as long as the button is down, and the release
+            // opens it, so a hand on a footswitch holds the echo and then lets it go.
+            sendSwitchEvent(*freezeA, &juce::Component::mouseDown, at(200), at(200));
+            const bool freezeHeldDown = switchValue(MorphFX::ParameterId::FreezeA) >= 0.5f;
+            sendSwitchEvent(*freezeA, &juce::Component::mouseUp, at(600), at(200));
+            const bool freezeLetGo = switchValue(MorphFX::ParameterId::FreezeA) < 0.5f;
+            check(freezeHeldDown && freezeLetGo,
+                  "a held freeze ends when the button is let go");
+
+            // A press that leaves the button without lifting ends there: a hand that slides
+            // off must not leave the echo frozen.
+            sendSwitchEvent(*freezeA, &juce::Component::mouseDown, at(700), at(700));
+            const bool freezeBeforeLeave = switchValue(MorphFX::ParameterId::FreezeA) >= 0.5f;
+            sendSwitchEvent(*freezeA, &juce::Component::mouseExit, at(740), at(700));
+            const bool freezeAfterLeave = switchValue(MorphFX::ParameterId::FreezeA) < 0.5f;
+            sendSwitchEvent(*freezeA, &juce::Component::mouseUp, at(800), at(700));
+            check(freezeBeforeLeave && freezeAfterLeave &&
+                      switchValue(MorphFX::ParameterId::FreezeA) < 0.5f,
+                  "a press that leaves the button ends its hold");
+
+            // The mute switch is the same gesture: a hold holds the mute while the button is
+            // down, and a tap latches it.
+            sendSwitchEvent(*muteA, &juce::Component::mouseDown, at(900), at(900));
+            const bool muteHeldDown = switchValue(MorphFX::ParameterId::MuteA) >= 0.5f;
+            sendSwitchEvent(*muteA, &juce::Component::mouseUp, at(1300), at(900));
+            const bool muteLetGo = switchValue(MorphFX::ParameterId::MuteA) < 0.5f;
+            sendSwitchEvent(*muteA, &juce::Component::mouseDown, at(1400), at(1400));
+            sendSwitchEvent(*muteA, &juce::Component::mouseUp, at(1440), at(1400));
+            const bool muteTapped = switchValue(MorphFX::ParameterId::MuteA) >= 0.5f;
+            check(muteHeldDown && muteLetGo, "a held mute ends when the button is let go");
+            check(muteTapped, "a short press of the mute latches it");
+
+            std::printf("momentary switches: freeze press %d tap %d second %d hold %d leave ",
+                        freezePressed, freezeTapped, freezeSecondDown, freezeHeldDown);
+            std::printf("%d, mute hold %d tap %d\n", freezeAfterLeave, muteHeldDown,
+                        muteTapped);
+        }
     }
 
 

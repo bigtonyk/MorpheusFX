@@ -95,8 +95,10 @@ The dials, lists and switches share one set of gestures.
 - **Lists.** Curve Type, Filter Type, Routing Mode, the envelope's destination, Step Division,
   and the program and register boxes all open on a click and take one choice.
 - **Switches.** A press latches it and the lit state is the state, so a host automating the
-  same parameter moves the button. The **Effect** switch is a press on both ends' **Mute**
-  switches at once rather than a third state of its own.
+  same parameter moves the button. **Freeze** and **Mute** also hold: the switch is on for as
+  long as the button is down, a press held for a quarter second lets go when you lift your
+  finger, and a short press still latches. The **Effect** switch is a press on both ends'
+  **Mute** switches at once rather than a third state of its own.
 - **Matrix cells.** Each cell is a bar: drag it right for a positive weight and left for a
   negative one, and the number in the bar is the value.
 - **Undo counts gestures, not values.** A whole drag of a dial or a cell, one choice in a
@@ -417,6 +419,10 @@ sound, and the gesture is a performance.
 the A end sounds as, B the B end's. A frozen path stops taking input and keeps repeating what
 it held, while the other path keeps running, so one end can be a sustained texture under a live
 one. The frozen path's read head stops too, so the held texture does not drift with the LFO.
+A press and hold freezes only while the button is down, which is what a footswitch does: press,
+hold, and let go to hear the echo run again. A short press latches the freeze as before, so a
+finger still leaves it on.
+
 Freeze is a performance action, not part of the patch: a preset does not carry it and a morph
 does not move it. The tap and the reverb sit after the two echo paths: the tap still hears
 the input, and the reverb is fed the wet blend that includes the tap, so they keep answering

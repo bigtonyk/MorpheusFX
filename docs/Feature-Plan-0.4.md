@@ -73,17 +73,19 @@ range: a drawn source stays inside its span over a fixed seed, and a run of it i
 patch with the cell at 0 does not.
 
 8.3 adds a gesture, not a parameter. `FreezeA` (47), `FreezeB` (48), `MuteA` (52) and `MuteB`
-(53) are switches a host lane writes and a project saves, and that does not change. A press that
-is held is the window's: the switch closes on mouse-down and opens on mouse-up, so a finger on a
-footswitch holds the echo where it is. A short press still latches, because the same button
-carries the gesture the guide already describes, and a press that never lifts ends when the
-pointer leaves the button - the check names both cases.
+(53) are switches a host lane writes and a project saves, and that does not change. A press
+closes the switch at once, so the hand hears what it pressed. A release before the hold time -
+250 ms - leaves the switch as the press left it: a short press latches, and a second tap on a
+latch takes it off. A longer press is a hold, and the switch opens when the button is let go. A
+press the pointer leaves without lifting ends there too. The length is the mouse event's own
+time, not a clock the switch keeps, so the check reads a 400 ms hold without waiting for one.
 
-`ProgramCheck` measures the three states: a press and hold reads the switch on and the echo
-held, a release reads it off, and a press and release shorter than the hold time leaves it on.
-The held level is already pinned by 0.3's freeze latch line, so the new lines are about the
-gesture and not about the sound. A host cannot hold a switch, and this plan does not pretend it
-can: an automation lane writes 0 and 1, and the latch stays the lane's meaning.
+`ProgramCheck` measures the states: a press reads the switch on and the block that follows
+reads the engine's own freeze on, a release past the hold time reads it off, a tap latches, a
+second tap unlatches, and a press that leaves the button ends its hold. Mute carries the same
+gesture. The held level is already pinned by 0.3's freeze latch line, so the new lines are
+about the gesture and not about the sound. A host cannot hold a switch, and this plan does not
+pretend it can: an automation lane writes 0 and 1, and the latch stays the lane's meaning.
 
 ## Phase 8 progress
 
@@ -144,6 +146,20 @@ reads.
 The preset document is version 17: a cell may name source 3, and a document written before 17
 that names one is refused, because no build of that version could have written it. The render
 pin does not move, because a patch with no drawn cell routes nothing.
+
+8.3 is done. The four switches are a `HoldSwitch`: a press closes the switch at once, a release
+before 250 ms latches it as the press left it, a longer press opens it when the button is let
+go, and a press the pointer leaves ends there. A press on a latched switch holds it on while the
+finger is down, and the tap takes the latch off, so a latch stays a press that flips. Return
+still latches, because a key is a press that lifts at once. The buttons keep their attachments,
+so a host lane, a restored project and this surface are still one value, and the Effect switch
+is unchanged.
+
+`ProgramCheck` reads `momentary switches: freeze press 1 tap 1 second 1 hold 1 leave 1, mute
+hold 1 tap 1` and `RESULT progbox=ok`. Before the change the same lines read `freeze press 0
+tap 1 second 1 hold 0 leave 0, mute hold 0 tap 0` and five checks failed, because a plain
+button toggles on the release and never on the press. The guide's switch bullet and its Freeze
+section state the hold.
 
 ## Not in this plan
 

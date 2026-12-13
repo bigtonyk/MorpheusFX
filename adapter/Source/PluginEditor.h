@@ -9,6 +9,70 @@
 
 #include "PluginProcessor.h"
 
+/// @brief A switch a footswitch can hold (8.3).
+///
+/// A press closes the switch at once, so the hand that presses hears it. A release before
+/// kHoldMs leaves the switch as the press left it - a tap latches, which is what a switch here
+/// has always done. A longer press is a hold: the switch opens when the button is let go, and a
+/// press the pointer leaves without lifting ends there too. The length comes from the mouse
+/// events' own times, so a hold is the events' own figure and not a clock of the switch's.
+class HoldSwitch final : public juce::TextButton
+{
+public:
+    /// A press at least this long is a hold rather than a tap.
+    static constexpr int kHoldMs = 250;
+
+    explicit HoldSwitch(const juce::String& text) : juce::TextButton(text) {}
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        m_held = true;
+        m_pressedAt = event.eventTime;
+        m_pressedState = getToggleState();
+        setToggleState(true, juce::sendNotificationSync);
+        juce::TextButton::mouseDown(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (m_held)
+        {
+            m_held = false;
+            const bool longPress = event.eventTime - m_pressedAt >=
+                                   juce::RelativeTime::milliseconds(kHoldMs);
+            // A tap toggles the latch; a hold ends off, because the hand let go.
+            setToggleState(longPress ? false : !m_pressedState, juce::sendNotificationSync);
+        }
+        juce::TextButton::mouseUp(event);
+    }
+
+    void mouseExit(const juce::MouseEvent& event) override
+    {
+        if (m_held)
+        {
+            m_held = false;
+            setToggleState(false, juce::sendNotificationSync);
+        }
+        juce::TextButton::mouseExit(event);
+    }
+
+    /// Return is a press that lifts at once (K2), so the switch latches as a click does.
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (key.isKeyCode(juce::KeyPress::returnKey))
+        {
+            setToggleState(!getToggleState(), juce::sendNotificationSync);
+            return true;
+        }
+        return juce::TextButton::keyPressed(key);
+    }
+
+private:
+    juce::Time m_pressedAt;
+    bool m_pressedState{};
+    bool m_held{};
+};
+
 /// @brief Minimal editor: a program selector, a register chooser and store for each end,
 ///        the three morph controls with timed moves, a page selector (Classic panels, routing,
 ///        Modern), plus a rotary for every program parameter and the Modern ones on their own
@@ -709,17 +773,18 @@ private:
     juce::TextButton m_hearA{"Hear A"};
     juce::TextButton m_hearB{"Hear B"};
     /// Freezing either end (4.1): a latch that holds that end's echo loop while the other
-    /// stays live. The attachments make the buttons and the host parameters one value.
-    juce::TextButton m_freezeA{"Freeze A"};
-    juce::TextButton m_freezeB{"Freeze B"};
+    /// stays live, and a hold (8.3) for as long as the button is down. The attachments make the
+    /// switches and the host parameters one value.
+    HoldSwitch m_freezeA{"Freeze A"};
+    HoldSwitch m_freezeB{"Freeze B"};
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_freezeAttachmentB;
     /// Turning one end off (4.6): each button is its end's Mute switch, so a host lane and this
     /// surface agree. It sits on the panel it turns off, at its heading's right end, and so it
     /// goes with the panels when a page takes their place: the master beside the title is the
     /// switch that stays, because the pair's state is not one surface's.
-    juce::TextButton m_muteA{"Mute A"};
-    juce::TextButton m_muteB{"Mute B"};
+    HoldSwitch m_muteA{"Mute A"};
+    HoldSwitch m_muteB{"Mute B"};
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_muteAttachmentA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_muteAttachmentB;
     /// The whole effect on and off (4.6): both ends' switches at once, so it is on while either
