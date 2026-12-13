@@ -530,7 +530,7 @@ int main()
         // the tone such a patch plays at.
         juce::var older = documentFrom(tiltText);
         older.getDynamicObject()->setProperty("version",
-                                              MorphFX::PresetSchema::kVersion - 1);
+                                              MorphFX::PresetSchema::kWetTiltVersion - 1);
         older.getDynamicObject()->removeProperty(juce::Identifier("wetTilt"));
         writeMorph(processor, MorphFX::ParameterId::WetTilt, 1.0f);
         check(processor.applyPresetJson(textOf(older), reason) &&
@@ -1242,7 +1242,17 @@ int main()
         return textOf(doc);
     };
     rejections.push_back(
-        {"a cell from a source that does not exist", documentWithCell(3, 6, 0.5)});
+        {"a cell from a source that does not exist",
+         documentWithCell(static_cast<int>(MorphFX::kMatrixSourceCount), 6, 0.5)});
+    // The drawn row arrived with version 17: a document written before it that names a fourth
+    // source is refused, because no build of that version could have written the cell.
+    {
+        juce::var doc = documentFrom(documentWithCell(3, 6, 0.5));
+        doc.getDynamicObject()->setProperty(
+            "version", MorphFX::PresetSchema::kRandomSourceVersion - 1);
+        rejections.push_back(
+            {"a cell from the drawn row in an older document", textOf(doc)});
+    }
     rejections.push_back(
         {"a cell aimed at destination zero", documentWithCell(0, 0, 0.5)});
     const int pastLastDestination =

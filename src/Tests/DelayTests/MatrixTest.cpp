@@ -11,7 +11,7 @@
 #include <vector>
 
 // Phase 4, slice S4: the modulation matrix's cells. Program data, not parameters: a fixed
-// 3 x 8 grid of signed percents of a destination's span, interpolated across the morph and
+// 4 x 9 grid of signed percents of a destination's span, interpolated across the morph and
 // applied once per chunk alongside the envelope's stepped pair.
 //
 // What is pinned here is the S3 record's list: an engine nobody set a cell on and an engine
@@ -368,6 +368,99 @@ void test_matrix_configuration_carries_cells() {
 
     std::cout << "[PASS] matrix: a configuration captures its cells and writes them back, "
                  "clearing the ones it does not carry\n";
+}
+
+void test_matrix_random_source_stays_inside_its_span() {
+    // The fourth row (8.2) is a drawn source: a level in [-1, 1] that takes a new level every
+    // 10 ms of audio. A cell's weight is the range it moves inside, so a 20 percent cell on the
+    // wet level - whose span is its whole 0..1 range - moves a base of 0.5 by at most 0.2
+    // either way, and a run of it is not one value.
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kBlockSize, 1));
+    engine.setParameter(MorphFX::ParameterId::EchoFxLevel, 0.5f);
+    constexpr std::uint32_t kRandom = 3;  // MatrixSource::Random, the row this slice adds.
+    CHECK(engine.setMatrixCell(
+        kRandom, static_cast<std::uint32_t>(MorphFX::EnvelopeDestination::EchoFxLevel), 20));
+
+    // Silence is enough: the row moves a target, not a signal, and the parameter's own ramp
+    // says how far the block reached.
+    std::vector<float> block(static_cast<std::size_t>(kBlockSize), 0.0f);
+    std::vector<float> output(block.size(), 0.0f);
+    float lowest = 1.0f;
+    float highest = 0.0f;
+    for (int chunk = 0; chunk < 64; ++chunk) {
+        engine.process(block.data(), output.data(), kBlockSize);
+        const float level = engine.getSmoothedParameter(MorphFX::ParameterId::EchoFxLevel);
+        lowest = std::min(lowest, level);
+        highest = std::max(highest, level);
+    }
+
+    CHECK(lowest >= 0.3f - 1.0e-4f);
+    CHECK(highest <= 0.7f + 1.0e-4f);
+    CHECK(highest - lowest > 0.02f);
+
+    std::cout << "[PASS] matrix: a drawn source stays inside its span (" << lowest << " .. "
+              << highest << " for a 20 percent cell on 0.5)\n";
+}
+
+void test_matrix_random_source_steps_at_a_fixed_rate() {
+    // The row (8.2) takes a new level every 10 ms of audio whatever the host block size is,
+    // so a patch keeps its speed in every host. Two seconds hold 200 levels, and both runs
+    // below use blocks shorter than one step, so no level is skipped.
+    constexpr int kFrames = 2 * kSampleRate;
+    constexpr int kSteps = 200;
+
+    const auto countSteps = [](int blockSize) {
+        MorphFX::CoreEngine engine;
+        if (!engine.create(kSampleRate, blockSize, 1)) {
+            return -1;
+        }
+        std::vector<float> block(static_cast<std::size_t>(blockSize), 0.0f);
+        std::vector<float> output(block.size(), 0.0f);
+        int steps = 0;
+        float previous = engine.randomLevel();
+        for (int frames = 0; frames < kFrames; frames += blockSize) {
+            engine.process(block.data(), output.data(), blockSize);
+            const float level = engine.randomLevel();
+            if (level != previous) {
+                ++steps;
+                previous = level;
+            }
+        }
+        return steps;
+    };
+
+    const int small = countSteps(64);
+    const int large = countSteps(320);
+    CHECK(small >= kSteps - 2 && small <= kSteps + 2);
+    CHECK(large >= kSteps - 2 && large <= kSteps + 2);
+
+    std::cout << "[PASS] matrix: a drawn source steps at a fixed 100 levels a second (64-frame "
+                 "blocks: "
+              << small << ", 320-frame blocks: " << large << " in two seconds)\n";
+}
+
+void test_matrix_random_source_repeats_after_its_table() {
+    // The row is a fixed table of 1024 levels at one level per 10 ms, so it takes the same
+    // 1024 values again every 10.24 seconds. That is the cycle a patch gets: the movement has
+    // no beat for ten seconds, and then it starts over.
+    constexpr int kStepFrames = kSampleRate / 100;  // one level's 10 ms
+    constexpr int kCycle = 1024;
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kSampleRate, kStepFrames, 1));
+    std::vector<float> block(static_cast<std::size_t>(kStepFrames), 0.0f);
+    std::vector<float> output(block.size(), 0.0f);
+    std::vector<float> levels;
+    for (int step = 0; step < 2 * kCycle + 1; ++step) {
+        engine.process(block.data(), output.data(), kStepFrames);
+        levels.push_back(engine.randomLevel());
+    }
+    CHECK(levels[0] == levels[kCycle]);
+    CHECK(levels[0] == levels[2 * kCycle]);
+    CHECK(levels[0] != levels[1]);
+
+    std::cout << "[PASS] matrix: a drawn source repeats after its 1024 levels (10.24 s at "
+              << kSampleRate << " Hz)\n";
 }
 
 void test_matrix_rejects_cells_out_of_range() {

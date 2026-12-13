@@ -32,6 +32,10 @@ float Randomizer::nextUnit() {
     return static_cast<float>(nextWord() >> 40) * 0x1p-24f;
 }
 
+float Randomizer::nextLevel() {
+    return nextUnit() * 2.0f - 1.0f;
+}
+
 float Randomizer::drawValue(const ParameterInfo& info) {
     if (info.interpolation == InterpolationPolicy::Stepped) {
         // A choice between whole values: draw one of them, not a fraction of the way between.

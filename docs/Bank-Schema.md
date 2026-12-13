@@ -13,7 +13,7 @@ A bank is the **user register bank**: thirty-two slots, each one effect - the ei
 program values in `kProgramParameters` order plus the panel MORPH rate that effect was
 played at - with the two ends paired freely from it. It is:
 
-- **not a preset.** A preset (schema version 16, `docs/Preset-Schema.md`) is one A/B pair's
+- **not a preset.** A preset (schema version 17, `docs/Preset-Schema.md`) is one A/B pair's
 sound; a bank is a library of single effects and names no end, no position and no morph
 axis. - **not project state.** The state's `REGISTERS` element carries only the slots its
 user stored, so a project follows the build's seeds wherever it has not been edited. A bank

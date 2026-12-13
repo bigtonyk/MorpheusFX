@@ -641,8 +641,8 @@ other edit.
 
 ## Matrix page
 
-The matrix routes the three modulation sources - LFO 1, LFO 2 and the envelope follower - to
-nine destinations per end, named across the top of each block in this order:
+The matrix routes the four modulation sources - LFO 1, LFO 2, the envelope follower and the
+drawn row - to nine destinations per end, named across the top of each block in this order:
 
 | Column | Destination |
 | --- | --- |
@@ -664,7 +664,13 @@ destination from the follower, and a matrix cell moves a destination by its own 
 what a destination receives is the sum of both.
 
 The page holds two blocks of the same grid, end A's above end B's, with the sources down the
-left - LFO 1, LFO 2 and Envelope - and the nine destinations across the top of each block.
+left - LFO 1, LFO 2, Envelope and Random - and the nine destinations across the top of each
+block. **Random** takes a new level between -1 and 1 every 10 ms, so a cell there adds
+movement with no beat. The level follows the audio's own time, not the host's buffer size, so
+a patch moves at the same speed in every host. A buffer longer than 10 ms keeps the level it
+started with and skips the ones inside it. The levels are one fixed draw of 1024, so the
+sequence repeats every 10.24 seconds, and two runs of a patch sound the same. The cell's
+percent still bounds it.
 To route, drag a cell's bar right for a positive weight or left for a negative one: the
 number drawn in the bar is the percent of that destination's span the source moves it, from
 -100 to 100 in steps of one, and 0 is no routing at all. The engine reads the cells every

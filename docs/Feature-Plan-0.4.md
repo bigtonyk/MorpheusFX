@@ -9,7 +9,7 @@ window and the host show it.
 ## Where the plugin is
 
 0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 93 host
-parameters, 32 register slots, 18 factory programs, a 16-version preset document and a `.mfxb`
+parameters, 32 register slots, 18 factory programs, a 17-version preset document and a `.mfxb`
 bank file, and it reads two MIDI messages: a CC a control was taught, and a program change. The
 render pin is `cf6591b260cd19ed`. Nine rows of the brainstorm are open, and this plan takes
 three of them.
@@ -109,6 +109,32 @@ The pair's blend is read at each echo rather than at the impulse, so a window th
 during a glide hears the blend of that moment. The check spaces its notes so each impulse's
 both echoes fall while the pair sits still, and its windows stop at the end of the render
 rather than reading past it.
+
+8.2 is done. The matrix holds a fourth source row, `Random`: a drawn level in -1 to 1 that
+takes a new level every 10 ms of audio, so a cell there adds movement with no beat, and its
+speed does not follow the host's buffer size. A cell's weight is still the range the
+row moves inside, so a 20 percent cell on a base of 0.5 moves it by at most 0.2 either way.
+The level is chosen from the engine's own frame count, and a cell is applied once per chunk,
+so a chunk keeps the level of its first frame: a block of 10 ms or less keeps every level and
+a longer block skips the levels inside it. The table is 1024 draws one fixed seed makes when
+the engine is built, with `Randomizer`'s SplitMix64, so the row repeats every 10.24 seconds
+and the audio thread allocates nothing. Two engines agree.
+
+`DelayTest` holds the range, the movement and the rate: `a drawn source stays inside its span
+(0.368181 .. 0.619538 for a 20 percent cell on 0.5)` and `a drawn source steps at a fixed 100
+levels a second (64-frame blocks: 200, 320-frame blocks: 200 in two seconds)`. The rate check
+read 1379 and 276 before the change, because a level arrived per block. The cycle is pinned
+too: `a drawn source repeats after its 1024 levels (10.24 s at 44100 Hz)`, so the guide states
+the 10.24 seconds the code plays rather than claiming a movement that never returns.
+`HostCheck` holds the sound: one cell at 100 percent on path A's level makes the 100 ms
+windows of a steady tone
+read `73.388110..606.962291`, and the same patch with the cell at 0 reads
+`299.997825..299.997825`. The routing page drew 462 words before this row and 464 after it, so
+the old 444 pin was stale; the contrast check now pins 464, the count the run reads.
+
+The preset document is version 17: a cell may name source 3, and a document written before 17
+that names one is refused, because no build of that version could have written it. The render
+pin does not move, because a patch with no drawn cell routes nothing.
 
 ## Not in this plan
 

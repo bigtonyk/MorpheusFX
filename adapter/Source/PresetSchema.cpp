@@ -18,8 +18,10 @@ static_assert(PluginProcessor::kProgramIdVersion.back() <= kVersion,
               "no program id arrives in a version this build does not write");
 static_assert(PresetSchema::kEndTrimVersion == PluginProcessor::kProgramIdVersion.back(),
               "the end trim's gate and its place in the id list are one version");
-static_assert(PresetSchema::kWetTiltVersion == kVersion,
-              "the wet tilt's gate and the document version are one");
+static_assert(PresetSchema::kWetTiltVersion <= kVersion,
+              "the wet tilt arrives no later than the document version this build writes");
+static_assert(PresetSchema::kRandomSourceVersion == kVersion,
+              "the drawn row's gate and the document version are one");
 
 namespace {
 
@@ -647,6 +649,12 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                 error = "matrix is not an object";
                 return std::nullopt;
             }
+            // The drawn row is version 17's (8.2). An older document was written by a build
+            // with three rows, so a fourth in one names a row that build could not have
+            // written, and it is refused rather than folded onto the envelope.
+            const int sourceCount = version >= kRandomSourceVersion
+                                        ? static_cast<int>(kMatrixSourceCount)
+                                        : static_cast<int>(kMatrixSourceCount) - 1;
             for (std::size_t side = firstSide; side < firstSide + sideCount; ++side) {
                 const char letter = side == 0 ? 'a' : 'b';
                 const juce::var cells = matrix.getProperty(letter == 'a' ? "a" : "b", {});
@@ -669,7 +677,7 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                         return std::nullopt;
                     }
 
-                                        int source = 0;
+                    int source = 0;
                     int destination = 0;
                     if (!readWhole(cell, "source", at + ".source", source, error) ||
                         !readWhole(cell, "destination", at + ".destination", destination,
@@ -678,7 +686,7 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                         return std::nullopt;
                     }
 
-                    if (source < 0 || source >= static_cast<int>(kMatrixSourceCount)) {
+                    if (source < 0 || source >= sourceCount) {
                         error = at + ".source " + juce::String(source) + " is not a source";
                         return std::nullopt;
                     }

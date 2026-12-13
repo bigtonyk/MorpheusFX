@@ -4906,6 +4906,78 @@ int main(int argc, char** argv)
                     positionCellWorks ? "" : " MISMATCH");
     }
 
+    // A drawn source in the matrix (8.2) moves the render: one cell on path A's level makes
+    // each 100 ms window of the return a different level, because the row arrives at a new
+    // level every 10 ms of audio whatever the block size is. The same patch with the cell at 0
+    // gives every window the same level, so the cell is what moves it. Path A is the one the
+    // patch plays at Position 0, and its level is `ModFxLevel`; the other path's level would
+    // move nothing until the pair crosses.
+    bool randomSourceWorks = false;
+    {
+        constexpr int kRenderFrames = 48000 * 3;
+        constexpr int kSkipFrames = 14400;   // 300 ms: both paths' echoes have arrived
+        constexpr int kWindowFrames = 4800;  // 100 ms, ten levels of the row
+        constexpr float kWetBase = 0.5f;
+        constexpr std::uint32_t kRandomSource = 3;  // MatrixSource::Random (8.2)
+
+        // One render with the cell at `percent`, written at both ends, so a morph cannot hide
+        // it. Returns the lowest and highest window energy after the echoes arrive.
+        const auto spreadOf = [&](int percent) {
+            PluginProcessor run;
+            MorphFXChecks::enableMainBuses(run);
+            run.prepareToPlay(kSampleRate, kBlockSize);
+            prepareWetPatch(run);
+            const auto destination =
+                static_cast<std::uint32_t>(MorphFX::EnvelopeDestination::ModFxLevel);
+            for (const char side : {'a', 'b'})
+            {
+                setSideParameter(run, side, MorphFX::ParameterId::DelayTimeAMs, 100.0f);
+                setSideParameter(run, side, MorphFX::ParameterId::DelayTimeBMs, 550.0f);
+                setSideParameter(run, side, MorphFX::ParameterId::ModFxLevel, kWetBase);
+                if (!run.setMatrixCell(side, kRandomSource, destination, percent))
+                {
+                    std::printf("random: the grid refused the path A level cell\n");
+                    return std::pair{0.0, 0.0};
+                }
+            }
+            juce::AudioBuffer<float> audio(2, kRenderFrames);
+            for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            {
+                auto* samples = audio.getWritePointer(channel);
+                for (int frame = 0; frame < kRenderFrames; ++frame)
+                {
+                    const double seconds = static_cast<double>(frame) / kSampleRate;
+                    samples[frame] = static_cast<float>(
+                        0.5 * std::sin(juce::MathConstants<double>::twoPi * 1000.0 * seconds));
+                }
+            }
+            processAll(run, audio);
+            double lowest = 0.0;
+            double highest = 0.0;
+            bool first = true;
+            for (int start = kSkipFrames; start + kWindowFrames <= kRenderFrames;
+                 start += kWindowFrames)
+            {
+                const double energy = energyIn(audio, start, kWindowFrames);
+                lowest = first ? energy : juce::jmin(lowest, energy);
+                highest = first ? energy : juce::jmax(highest, energy);
+                first = false;
+            }
+            run.releaseResources();
+            return std::pair{lowest, highest};
+        };
+
+        const auto quiet = spreadOf(0);
+        const auto drawn = spreadOf(100);
+        const bool steady = quiet.first > 0.0 && quiet.second < quiet.first * 1.001;
+        const bool moves = drawn.first > 0.0 && drawn.second > drawn.first * 1.2;
+        randomSourceWorks = steady && moves;
+        std::printf("random source: cell 100 windows %.6f..%.6f, cell 0 windows "
+                    "%.6f..%.6f%s\n",
+                    drawn.first, drawn.second, quiet.first, quiet.second,
+                    randomSourceWorks ? "" : " MISMATCH");
+    }
+
     // A program change from the host's own MIDI input selects the row it names (4.2): the
     // wrapper hands the message to the block, and the row is written on the message thread. The
     // host's own program index is the host's, not the plugin's, so the row is proved by what it
@@ -5291,7 +5363,7 @@ int main(int argc, char** argv)
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
-                " position=%s key=%s\n",
+                " position=%s random=%s key=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5324,6 +5396,7 @@ int main(int argc, char** argv)
                 midiLearnWorks ? "ok" : "FAILED", gestureWorks ? "ok" : "FAILED",
                 noteGlideWorks ? "ok" : "FAILED",
                 positionCellWorks ? "ok" : "FAILED",
+                randomSourceWorks ? "ok" : "FAILED",
                 (keyBusWorks && keyDucksWet) ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
@@ -5341,7 +5414,7 @@ int main(int argc, char** argv)
             hostProgramWorks &&
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
-            noteGlideWorks && positionCellWorks)
+            noteGlideWorks && positionCellWorks && randomSourceWorks)
                ? 0
                : 1;
 }

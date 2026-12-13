@@ -14,12 +14,15 @@ enum class MatrixSource : std::uint8_t
 {
     Lfo1 = 0,
     Lfo2 = 1,
-    Envelope = 2
+    Envelope = 2,
+    /// A drawn level in [-1, 1] the engine's table supplies, one every 10 ms (8.2): movement a
+    /// patch asks for that has no beat, and a value the cell still bounds.
+    Random = 3
 };
 
-inline constexpr std::uint32_t kMatrixSourceCount = 3;
+inline constexpr std::uint32_t kMatrixSourceCount = 4;
 // The engine indexes its source table by the enum's value; keep the two in step.
-static_assert(static_cast<std::uint32_t>(MatrixSource::Envelope) + 1 == kMatrixSourceCount,
+static_assert(static_cast<std::uint32_t>(MatrixSource::Random) + 1 == kMatrixSourceCount,
               "the matrix source order is the engine's source table order");
 
 /// Destinations are `EnvelopeDestination`'s real values (1 = `LfoDepth` .. 9 = `Position`),
@@ -33,8 +36,8 @@ inline constexpr int kMatrixWeightMax = 100;
 
 /// @brief One morph end's routing: one signed percent per (source, destination).
 ///
-/// Program data, not parameters - 27 bytes, because a parameter per cell would cost 27 ids and
-/// 54 host parameters (Phase-4-S3-Matrix-Representation.md). Zero means the cell is absent,
+/// Program data, not parameters - 36 bytes, because a parameter per cell would cost 36 ids and
+/// 72 host parameters (Phase-4-S3-Matrix-Representation.md). Zero means the cell is absent,
 /// which is why a preset writes only the rest.
 struct MatrixGrid
 {

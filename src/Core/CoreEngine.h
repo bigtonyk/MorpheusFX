@@ -113,6 +113,10 @@ public:
     /// a tempo change moves the modulation.
     float lfoRateHz() const { return m_appliedLfoRateHz.load(std::memory_order_relaxed); }
 
+    /// @brief The drawn row's level in the last chunk (8.2), in -1 to 1. A check reads it to
+    ///        count how often the row moves.
+    float randomLevel() const { return m_randomValue.load(std::memory_order_relaxed); }
+
     /// @brief The morph's duration in milliseconds: `MorphDurationMs`, or the beat length at
     ///        the tempo in force when `MorphDurationBeats` is above zero (2.3).
     ///
@@ -304,6 +308,20 @@ private:
     // The matrix, same contract: program data written off the audio thread and read once per
     // chunk. Zero is an absent cell, so a default engine routes nothing.
     std::atomic<std::int8_t> m_matrixCells[kMatrixCellCount];
+    /// The drawn row's levels (8.2): 1024 values in [-1, 1]. The row takes one every
+    /// kRandomStepMs of audio, so its speed is fixed in time and does not follow the host's
+    /// block size, and the table lasts 10.24 seconds before it starts again. A chunk keeps the
+    /// level of its first frame, because a cell is applied once per chunk, so a block longer
+    /// than one step loses the levels inside it. Filled once when the engine is built, read by
+    /// the audio thread alone.
+    static constexpr float kRandomStepMs = 10.0f;
+    static constexpr std::size_t kRandomLevelCount = 1024;
+    float m_randomLevels[kRandomLevelCount];
+    /// The step in frames, resolved by prepare() from kRandomStepMs and the rate in force.
+    int m_randomStepFrames{480};
+    /// The level the row took in the last chunk: the routing reads it and a check counts its
+    /// changes. Atomic because the check is not the audio thread.
+    std::atomic<float> m_randomValue{0.0f};
     // The LFOs' most recent outputs. A cell is applied once per chunk like the envelope's row,
     // so an LFO row is block-rate modulation while the LFO's own depth stays per frame.
     float m_lfoValue{0.0f};

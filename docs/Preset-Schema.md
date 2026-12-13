@@ -12,9 +12,8 @@ set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); vers
 one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3);
 version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
 (Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
-wet tilt (Feature Plan 7.1). Older files still
-load - see
-"Versioning" - and are written no longer.
+wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2). Older
+files still load - see "Versioning" - and are written no longer.
 
 ---
 
@@ -228,8 +227,9 @@ side's blocks and no `morph`.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
   written; an empty array is a patch that routes nothing.
 - **`source`, `destination`, `depth`** (integer, integer, number) - One cell: the source's row
-  (0 LFO 1, 1 LFO 2, 2 envelope), the destination's `EnvelopeDestination` value (1-9), and the
-  share of that destination's span (-1 to 1, signed).
+  (0 LFO 1, 1 LFO 2, 2 envelope, 3 the drawn row from version 17), the destination's
+  `EnvelopeDestination` value (1-9), and the share of that destination's span (-1 to 1,
+  signed).
 
 ### Values and ids
 
@@ -279,7 +279,7 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `16`, or `1` to `15` (not `16.0`, not a string);
+3. `version` is the integer `17`, or `1` to `16` (not `17.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
@@ -304,9 +304,11 @@ A reader accepts a document only if all of this holds:
    version-8 document has no block and translates to `full()` at both ends, which is the engine
    it played.
 8. `matrix`, when present, is an object whose `a` and `b` are arrays of cell objects; each cell
-   has an integer `source` in 0-2, an integer `destination` in 1-9 and a finite `depth` in
-   -1 to 1, and no source/destination pair may appear twice in one end. A version-3 document
-   has no block and translates to no cells.
+   has an integer `source` in 0-3, an integer `destination` in 1-9 and a finite `depth` in
+   -1 to 1, and no source/destination pair may appear twice in one end. A source of 3 is the
+   drawn row of version 17, so an older document that names one is refused: no build before
+   that version could have written the cell. A version-3 document has no block and translates
+   to no cells.
 
 A value outside its range is **refused, not clamped**: clamping would silently import a sound
 nobody wrote. A failure names the field and, for a range failure, the value and the range.

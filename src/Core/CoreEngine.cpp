@@ -5,6 +5,7 @@
 #include "LFO.h"
 #include "MathConstants.h"
 #include "PitchShifter.h"
+#include "Randomizer.h"
 #include "ReverbNetwork.h"
 
 #include <algorithm>
@@ -22,6 +23,8 @@ constexpr float kMaxFeedbackGain = 0.9f;
 constexpr float kMaxLoopGain = 0.95f;
 // Hard output safety clamp, independent of the feedback limits.
 constexpr float kOutputCeiling = 4.0f;
+// The drawn row's sequence (8.2): one fixed seed, so two engines in one session agree.
+constexpr std::uint32_t kDefaultRandomSeed = 20260812u;
 // The follower's times are not specified anywhere yet (Phase-3-Source-Matrix.md, item 8), so
 // they are constants: fast to react, slow to let go.
 constexpr float kEnvelopeAttackMs = 10.0f;
@@ -103,6 +106,12 @@ CoreEngine::CoreEngine()
     }
     for (auto& cell : m_matrixCells) {
         cell.store(0, std::memory_order_relaxed);
+    }
+    // The drawn row's table (8.2): one fixed draw, so an engine still routes a moving value
+    // and two engines agree. The audio thread only reads it afterwards.
+    Randomizer draw(kDefaultRandomSeed);
+    for (float& level : m_randomLevels) {
+        level = draw.nextLevel();
     }
 }
 
@@ -283,6 +292,8 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_tiltState[ch] = 0.0f;
     }
     m_tiltSplit = onePoleCoefficient(kWetTiltPivotHz, m_sampleRate);
+    m_randomStepFrames =
+        std::max(1, static_cast<int>(std::lround(kRandomStepMs * 0.001f * m_sampleRate)));
     m_envelopeAttack =
         1.0f - std::exp(-1.0f / (kEnvelopeAttackMs * 0.001f * static_cast<float>(m_sampleRate)));
     m_envelopeRelease = 1.0f - std::exp(-1.0f / (kEnvelopeReleaseMs * 0.001f *
@@ -364,7 +375,8 @@ void CoreEngine::applyModulationTargets(int frames) {
 
     // A cell's weight is a percent of the destination's span, and the source's own level
     // scales it - the follower's for the envelope row, the oscillator's for an LFO row.
-    const float sources[kMatrixSourceCount] = {m_lfoValue, m_lfo2Value, envelopeScale};
+    const float sources[kMatrixSourceCount] = {m_lfoValue, m_lfo2Value, envelopeScale,
+                                               m_randomValue.load(std::memory_order_relaxed)};
     for (std::uint32_t source = 0; source < kMatrixSourceCount; ++source) {
         if (sources[source] == 0.0f) {
             continue;  // an idle source routes nothing, whatever its cells say
@@ -440,6 +452,16 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     if (m_processedFrames == 0) {
         snapParameters();
     }
+    // The drawn row (8.2) takes a new level every kRandomStepMs of audio, chosen by the
+    // engine's own frame count, so its speed is fixed in time and does not follow the host's
+    // block size. A cell is applied once per chunk, so the chunk keeps the level of its first
+    // frame: a block longer than a step skips the levels inside it, and a block shorter than
+    // one keeps every level. The index wraps after the table.
+    const auto step = static_cast<std::uint64_t>(m_randomStepFrames);
+    m_randomValue.store(
+        m_randomLevels[static_cast<std::size_t>((m_processedFrames / step) %
+                                                kRandomLevelCount)],
+        std::memory_order_relaxed);
     // The envelope's pair and the matrix cells move their destinations' targets once per
     // chunk. The per-sample loop below is the code this engine had before either existed, so
     // an unassigned row costs nothing per sample.

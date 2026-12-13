@@ -35,7 +35,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 16;
+inline constexpr int kVersion = 17;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
 /// end, and a one-end document is applied to one end alone - its own unless the importer asks
@@ -72,6 +72,9 @@ inline constexpr int kEndTrimVersion = 15;
 /// The version that added the pair's wet tilt (7.1). Earlier documents were written by a build
 /// with a flat wet return, and 0 - the tilt such a patch plays at - is what they translate to.
 inline constexpr int kWetTiltVersion = 16;
+/// The version that added the matrix's drawn row (8.2). Earlier documents had three sources, so
+/// a fourth in one is refused: no build before this one could have written it.
+inline constexpr int kRandomSourceVersion = 17;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.

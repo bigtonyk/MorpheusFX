@@ -157,14 +157,14 @@ constexpr std::size_t matrixCellIndex(std::size_t side, std::uint32_t source,
     return side * MorphFX::kMatrixCellCount + MorphFX::MatrixGrid::index(source, destination);
 }
 
-/// An end's labels are its three source names, then its eight destination names.
+/// An end's labels are its four source names, then its eight destination names.
 constexpr std::size_t matrixLabelIndex(std::size_t side, std::uint32_t slot)
 {
     return side * kMatrixSlotsPerSide + slot;
 }
 
-/// The name of one matrix row. The engine's sources are LFO 1, LFO 2 and the envelope, in
-/// MatrixSource order.
+/// The name of one matrix row. The engine's sources are LFO 1, LFO 2, the envelope and the
+/// drawn row, in MatrixSource order.
 juce::String matrixSourceName(std::uint32_t source)
 {
     switch (source)
@@ -172,6 +172,7 @@ juce::String matrixSourceName(std::uint32_t source)
     case 0: return "LFO 1";
     case 1: return "LFO 2";
     case 2: return "Envelope";
+    case 3: return "Random";
     }
     return {};
 }

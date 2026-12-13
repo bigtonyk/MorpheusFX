@@ -41,6 +41,12 @@ public:
     /// @brief Draw one patch: a valid module set and two ends inside every range.
     RandomizedPatch nextPatch();
 
+    /// @brief One level for the matrix's drawn row (8.2), in [-1, 1).
+    ///
+    /// The engine keeps a table of these and takes one every 10 ms, so the audio thread never
+    /// runs the generator.
+    float nextLevel();
+
 private:
     /// @brief One SplitMix64 word.
     std::uint64_t nextWord();

@@ -2304,8 +2304,9 @@ int main()
                                     {"modernPage", "Modern"},
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
-        // has to be looked at, and not only a word that falls below the floor.
-        constexpr int kDrawnWords = 444;
+        // has to be looked at, and not only a word that falls below the floor. 464 is the count
+        // the run reads after 8.2's drawn row added its two labels, one per end.
+        constexpr int kDrawnWords = 464;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -2392,7 +2393,8 @@ int main()
             std::printf("contrast: %d below the floor: %s\n", below, failed.toRawUTF8());
         }
         check(words == kDrawnWords && below == 0,
-              "the 444 words the window draws meet 4.5:1 against the surface behind them");
+              "the pinned word count the window draws meets 4.5:1 against the surface behind "
+              "it");
     }
 
     // 2.3: a glide whose way crosses a module-set change. The graph adopted at the crossing is
@@ -3635,7 +3637,8 @@ int main()
         reloaded.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
         check(reloaded.getMatrixCell('a', 2, 6) == 60, "a project save keeps the edit");
         check(reloaded.getMatrixCell('a', 2, 5) == 0, "and leaves the cells beside it alone");
-        check(!matrix.setMatrixCell('c', 0, 1, 10) && !matrix.setMatrixCell('a', 3, 1, 10),
+        check(!matrix.setMatrixCell('c', 0, 1, 10) &&
+                  !matrix.setMatrixCell('a', MorphFX::kMatrixSourceCount, 1, 10),
               "a side or a slot outside the grid is refused");
 
         if (button != nullptr)
