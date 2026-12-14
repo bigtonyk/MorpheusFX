@@ -34,7 +34,7 @@ TransitionMode chooseTransitionMode(const TransitionBudget& budget) {
 
 bool GraphCrossfade::prepare(int sampleRate, int blockSize, int numChannels,
                              const GraphTopology& topology,
-                             const MorphConfiguration& configuration) {
+                             const MorphConfiguration& configuration, DiffusionTable table) {
     release();
     if (sampleRate <= 0 || blockSize <= 0 || numChannels <= 0) {
         return false;
@@ -62,7 +62,7 @@ bool GraphCrossfade::prepare(int sampleRate, int blockSize, int numChannels,
     m_ringFrames = 0;
 
     PreparedGraph* const first = m_pool.beginBuild();
-    if (first == nullptr || !first->configure(topology, configuration) ||
+    if (first == nullptr || !first->configure(topology, configuration, table) ||
         !m_pool.publish(first)) {
         release();
         return false;
@@ -190,7 +190,8 @@ void GraphCrossfade::reportRetirementStall() {
 }
 
 bool GraphCrossfade::beginChange(const GraphTopology& topology,
-                                 const MorphConfiguration& configuration) {
+                                 const MorphConfiguration& configuration,
+                                 DiffusionTable table) {
     if (!m_prepared) {
         return false;
     }
@@ -219,7 +220,7 @@ bool GraphCrossfade::beginChange(const GraphTopology& topology,
 
     // configure() refuses an invalid set, or one this format cannot hold, before it allocates;
     // abandoning the slot is all a refused change leaves to clean up.
-    if (!graph->configure(topology, configuration) || !m_pool.publish(graph)) {
+    if (!graph->configure(topology, configuration, table) || !m_pool.publish(graph)) {
         m_pool.abandonBuild();
         return false;
     }

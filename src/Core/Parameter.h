@@ -172,12 +172,10 @@ enum class ParameterId : std::uint32_t {
     // adapter gives each end its own copy, a morph takes the nearer end (a division has no
     // meaning between two of them) and a preset stores it.
     TapDivision = 59,
-    // 6a: an end's diffusion depth, before its line (`docs/Design-6-Per-End-Diffusion.md`). One
-    // value per end, like the trim and the routing mode, so the adapter gives each end its own
-    // copy, a morph interpolates it and a preset stores it. 0 is the default and the bypass - a
-    // patch that never asks for it renders exactly as it did, which is why no golden moves - and
-    // the amount scales the all-pass taps' coefficient, so a move deepens the smear rather than
-    // moving it.
+    // 6a: an end's diffusion depth, before its line. One value per end like the trim, so the
+    // adapter gives each end a copy, a morph interpolates it and a preset stores it. 0 is the
+    // default and the bypass, so no golden moves; the amount scales the taps' coefficient, so a
+    // move deepens the smear rather than moving it.
     Diffusion = 60,
     Count = 61
 };

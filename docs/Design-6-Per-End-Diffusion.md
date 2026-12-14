@@ -34,23 +34,27 @@ source, which is what "randomised" means here - incommensurate lengths, chosen o
 | B | left | 4.1, 10.3, 16.7, 23.3 | 54.4 |
 | B | right | 6.1, 12.7, 19.3, 26.9 | 65.0 |
 
-The two ends differ, so an A/B patch widens by two different textures and a morph between them
-moves from one smear to the other. The two channels of one end differ, so one end alone is
-wide.
+The two channels differ, so one end alone is wide. The two ends differ too, so a pair that runs
+two graphs widens by two textures. A single engine plays the morph between the ends, so it
+holds one table - the A end's - and the ends differ by depth there. Two sets in one engine
+would mean both chains running and their outputs blended, and the sum of two all-pass outputs
+combs.
 
 Each stage's coefficient is the same number: `g = 0.7 * amount`. The amount is the control, 0
-to 1, and 0 is a bypass - the stage is not called, so the render is byte for byte the render
-this build makes now. That default is the reason the item can land at all: every golden, every
-pinned render and every factory slot keeps its sound.
+to 1, and 0 is a bypass - a stage with no coefficient passes its input, so the render is byte
+for byte the render this build makes now. That default is the reason the item can land at all:
+every golden, every pinned render and every factory slot keeps its sound.
 
-Memory is small and it is paid at prepare time. The four chains hold 229.2 ms of line and their
-state, so at 192 kHz stereo the two ends' chains hold about 176 KB between them. That figure
-is the chains' alone. It does not join `moduleBytesFor`, because that table describes a module
-set a player can turn off, and the chains cannot be turned off: they are part of the delay
-path, and amount 0 bypasses them without freeing their lines. The engine already reports a
-buffer this way, for the reverb's four lines and the shifter's line, and the chains take the
-same shape: `getDiffusionBufferBytes()`. The module table's figure and its pin stay where they
-are. The delay path's allocation is unchanged at every other rate.
+Memory is small and it is paid at prepare time. One chain holds 21,081 frames at 192 kHz
+stereo for the A end and 22,925 for B, so the ends hold 84,324 and 91,700 bytes and a pair of
+graphs 176,024 - about 172 KB. That figure is the chains' alone. It does not join
+`moduleBytesFor`, because that table describes a module set a player can turn off, and the
+chains cannot be turned off: they are part of the delay path, and amount 0 bypasses them
+without freeing their lines. The engine already reports a buffer this way, for the reverb's
+four lines and the shifter's line, and the chains take the same shape:
+`getDiffusionBufferBytes()`, which reads 84,324 for A and 91,700 for B at 192 kHz stereo. The
+module table's figure and its pin stay where they are. The delay path's allocation is unchanged
+at every other rate.
 
 ## Where the taps sit, and why
 
@@ -147,37 +151,43 @@ Measured by this slice, and failing before it:
 
 | Item | What lands |
 | --- | --- |
-| Engine | a `Diffuser` class, four stages a channel, prepared off the audio thread, owned twice by the engine |
+| Engine | a `Diffuser` class, four stages a channel, prepared off the audio thread, owned once by the engine |
 | Path | the chain between the shifter's wet input and the end's write, bypassed at 0 |
-| Memory | `getDiffusionBufferBytes()`, about 176 KB for both ends at 192 kHz stereo; `moduleBytesFor` unchanged |
+| Memory | `getDiffusionBufferBytes()`: 84,324 bytes for A and 91,700 for B at 192 kHz stereo, 176,024 for a pair; `moduleBytesFor` unchanged |
 | Tests | `src/Tests/DelayTests/DiffusionTest.cpp`, `ParamCheck`'s width line |
 
 Measured by this slice, and failing before it:
 
 - `ParamCheck`: one burst, rendered twice at amount 0 and 0.7; the wet's two channels are
-  compared over the repeat's window. Before: `diffusion: a diffused end reads 1.000 apart` and
-  `[FAIL] a diffused end separates its two channels`, exit 1. After: the target is 0.90 or
-  less, pinned at the value the first render reads.
+  compared over the repeat's window. Before: `diffusion: amount 0 reads 1.000 apart, amount 0.7
+  reads 1.000 apart` and `[FAIL] a diffused end separates its two channels`, exit 1. After:
+  0.467 against a bar of 0.90, and the figure is printed so a change in the chain shows in it.
 - `DiffusionTest`: the render stays finite and bounded. A 10 s burst at amount 1 and feedback
   0.9: every sample finite, and the peak under a stated ceiling. Before the stages exist the
   amount changes nothing, so the line reads the same finite render - that one is a guard, not
   evidence.
-- `DiffusionTest`: the first repeat still lands where it did. The peak of the repeat's envelope
-  stays within 2 ms of the no-diffusion peak, so the chain smears the onset without moving the
-  loop's time.
+- `DiffusionTest`: the first repeat still lands where it did. The echo begins at its delay at
+  every amount, because a stage's own term arrives with its input, so the chain smears the
+  onset without moving the loop's time.
 - `DiffusionTest`: amount 0 is the golden's render, sample for sample. A chain that runs even at
   0 fails here, and so does one whose bypass costs a sample of delay.
-- `ResourceTest`: the chains' bytes read at the prepared rate, and the module table's figure
-  reads what it read before, so a chain counted there fails this line.
-- `ParamCheck`: a sweep of the amount from 0.9 to 0.1 leaves no step above the ceiling, which is
-  what the smoothing of a program value is for.
+- `DiffusionTest`: the chain's bytes read at the prepared rate and match the prediction, so the
+  figure is pinned where the module table is not.
+- `DiffusionTest`: the two ends' tables differ, and a graph prepared for B holds B's bytes.
+  Before the end reached the graph, both ends read the same figure.
+
+The slice's own readings: `diffusion: amount 0 reads 1.000 apart, amount 0.7 reads 0.467 apart`
+in `ParamCheck`, and `0.339` in the core test, whose burst is shorter. The core test also reads
+`the echo begins at 4410 (expected 4410)`, `max |out| = 1.30908` at the ceiling, `0
+allocations` and `84324 bytes at 192 kHz stereo`.
 
 ## What the docs gain
 
-- `docs/Feature-Plan-0.5.md`: item 6 leaves "Not in this plan", the preface names a
-  19-version preset, and each slice gets its progress paragraph with the numbers it reads.
-- `docs/Feature-Brainstorm.md`: item 6 becomes `done 6a, 6b`, and its note on the algebra points
-  here.
+- `docs/Feature-Plan-0.5.md`: item 6 leaves "Not in this plan" once 6b lands, the preface
+  names a 19-version preset, and each slice gets its progress paragraph with the numbers it
+  reads.
+- `docs/Feature-Brainstorm.md`: item 6 becomes `6a and 6b done`, and its note on the algebra
+  points here.
 - `docs/Preset-Schema.md`: version 19 and the two keys.
 - `docs/User-Guide.md`: one paragraph - what the dial does, where it sits, and that 0 is off.
   The word budget is re-pinned after the paragraph is written.
@@ -196,9 +206,9 @@ Measured by this slice, and failing before it:
 
 ## Decided at build time
 
-- The width the first render reads, which becomes the pin. This pass states the bar, 0.90,
-  because a chain with these lengths should fall well below it, but the number is the
-  measurement's to name.
+- The width the first render reads. This pass states the bar, 0.90, and the check keeps the
+  bar rather than a pin: it prints 0.467, so a change in the chain shows in the figure while a
+  small numerical shift does not fail the build.
 - The exact peak ceiling for the finite render, chosen against the burst's own level.
 - Whether the narrowed routing list fits. The check answers it. If "Ping-pong" does not fit
   one cell, the dial takes the tap-division row's spare cell, which is 40 px tall and holds a

@@ -1,6 +1,7 @@
 #include "CoreEngine.h"
 
 #include "DelayLine.h"
+#include "Diffuser.h"
 #include "Filter.h"
 #include "LFO.h"
 #include "MathConstants.h"
@@ -98,6 +99,7 @@ CoreEngine::CoreEngine()
     , m_filter(std::make_unique<Filter>())
     , m_reverb(std::make_unique<ReverbNetwork>())
     , m_pitch(std::make_unique<PitchShifter>())
+    , m_diffuser(std::make_unique<Diffuser>())
 {
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(i));
@@ -214,6 +216,10 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     } else {
         dropModule(m_tapDelay);
     }
+
+    // The diffuser (6b) sits on the way in, before both lines, so it is prepared whatever the
+    // set: no set names it, 0 is the bypass, and its memory is small enough to keep.
+    m_diffuser->prepare(m_sampleRate, m_numChannels, m_diffusionTable);
 
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
@@ -519,6 +525,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotCutoff = slot(ParameterId::FilterCutoffHz);
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
     const std::size_t slotMix = slot(ParameterId::Mix);
+    const std::size_t slotDiffusion = slot(ParameterId::Diffusion);
     const std::size_t slotModFx = slot(ParameterId::ModFxLevel);
     const std::size_t slotEchoFx = slot(ParameterId::EchoFxLevel);
     const std::size_t slotToneA = slot(ParameterId::FeedbackToneA);
@@ -611,6 +618,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
         const float tapFeedback = m_smoothers[slotTapFeedback].advance(frames);
         const float tapLevel = m_smoothers[slotTapLevel].advance(frames);
         const bool tapActive = hasTap && tapLevel > 0.0f;
+
+        // The diffusion (6b), resolved once per control block like the rest: the amount scales
+        // the stage coefficient, so a move deepens the smear rather than moving it, and 0
+        // leaves a coefficient that passes the input.
+        const float diffusion = m_smoothers[slotDiffusion].advance(frames);
+        m_diffuser->setCoefficient(Diffuser::kMaxCoefficient * diffusion);
 
         // The reverb's controls, resolved once per control block like the rest. Level 0 is
         // the bypass: the network is not read, written or added to, so an untouched patch
@@ -796,10 +809,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
 
                 // A frozen path's loop is its own output at unity: no new input and no cross
                 // feed, so nothing written after the switch closed can change what it holds.
+                // The diffuser smears what both lines hear, before either write: the loop
+                // recycles it, so every repeat carries the first one's texture. It runs even
+                // when a path is frozen, so unfreezing starts from recent audio.
+                const float diffused = m_diffuser->processSample(ch, wetIn);
                 frameA[ch] = freezeA ? outA
-                                     : wetIn + selfA * feedbackA + cross * feedbackB;
+                                     : diffused + selfA * feedbackA + cross * feedbackB;
                 frameB[ch] = freezeB ? outB
-                                     : wetIn + selfB * feedbackB + cross * feedbackA;
+                                     : diffused + selfB * feedbackB + cross * feedbackA;
 
                 const float levelA = outA * modLevel;
                 const float levelB = outB * echoLevel;
@@ -1023,6 +1040,9 @@ void CoreEngine::reset() {
     if (hasModule(ModuleType::TapDelay)) {
         m_tapDelay->reset();
     }
+    // The diffuser is always prepared, so it is always cleared: a reset must not replay a smear
+    // from before it.
+    m_diffuser->reset();
     if (hasModule(ModuleType::Lfo)) {
         m_lfo->reset();
         m_lfo2->reset();
@@ -1096,6 +1116,14 @@ std::size_t CoreEngine::getReverbBufferBytes() const {
 
 std::size_t CoreEngine::getPitchBufferBytes() const {
     return hasModule(ModuleType::Pitch) ? m_pitch->getBufferBytes() : 0;
+}
+
+std::size_t CoreEngine::getDiffusionBufferBytes() const {
+    return m_diffuser->getBufferBytes();
+}
+
+void CoreEngine::setDiffusionTable(DiffusionTable table) {
+    m_diffusionTable = table;
 }
 
 void CoreEngine::refreshPreparedLatency() {

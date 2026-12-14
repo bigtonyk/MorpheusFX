@@ -87,9 +87,11 @@ public:
 
     /// @brief Prepare the pool and build the first graph. Allocates: call off
     ///        the audio thread.
+    /// @param table the end the first graph plays, for its diffusion lengths (6b)
     /// @return false for an unsupported format or an invalid topology
     bool prepare(int sampleRate, int blockSize, int numChannels,
-                 const GraphTopology& topology, const MorphConfiguration& configuration);
+                 const GraphTopology& topology, const MorphConfiguration& configuration,
+                 DiffusionTable table = DiffusionTable::A);
 
     /// @brief Release both graphs' memory. Call with the audio thread stopped.
     void release();
@@ -111,7 +113,8 @@ public:
     /// @return false when there is no prepared pool, the topology is invalid, a
     ///         published graph is still waiting to be adopted, or the previous
     ///         outgoing graph has not been retired
-    bool beginChange(const GraphTopology& topology, const MorphConfiguration& configuration);
+    bool beginChange(const GraphTopology& topology, const MorphConfiguration& configuration,
+                     DiffusionTable table = DiffusionTable::A);
 
     /// @brief Control thread: how many beginChange() calls were refused because a
     ///        finished outgoing graph was waiting for collectRetired().

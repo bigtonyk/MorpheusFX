@@ -148,9 +148,9 @@ constexpr std::size_t kTrimIndex = programIndex(MorphFX::ParameterId::EndTrim);
 constexpr std::size_t kTapDivisionIndex =
     programIndex(MorphFX::ParameterId::TapDivision);
 constexpr std::size_t kDiffusionIndex = programIndex(MorphFX::ParameterId::Diffusion);
-// The choosers get the width of two cells in the grid's later rows and the amount, the trim and
-// the diffusion take one each, which only works while the envelope pair, the routing mode, the
-// trim, the tap division and the diffusion close the list in that order.
+// The panel's last rows assume the envelope pair, the routing mode, the trim, the tap division
+// and the diffusion close the list in that order: the destination takes two cells, the routing
+// list, the trim and the diffusion one each.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == kRoutingModeIndex &&
                   kRoutingModeIndex + 1 == kTrimIndex &&
@@ -2732,20 +2732,17 @@ void PluginEditor::resized()
         placeControl(m_programs[side * kProgramCount + kAmountIndex], envelopeRow);
 
         // The routing mode (4.4) takes the row under the envelope pair: a mode is a choice, so
-        // it is a list like the destination rather than a dial. One cell holds "Ping-pong" -
-        // 66.8 px of the 91 a cell's box leaves - and the row's other two cells belong to the
-        // trim and, from 6a, the end's diffusion. One row holds all three, so the panels take
-        // no height for the dial.
+        // it is a list rather than a dial. One cell holds "Ping-pong" in its 95 px box, and the
+        // row's other two cells hold the trim and, from 6a, the end's diffusion. One row holds
+        // all three, so the dial takes no height from the panels.
         auto routingRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + (lastRow + 1) * kCellHeight,
                                                 panel.getWidth(), kCellHeight);
         placeChoice(m_routingModes[side], routingRow.removeFromLeft(cellWidth));
-        // The end's trim (4.5) takes the next cell: a level is a fraction, so it is a dial
-        // rather than a list.
+        // The end's trim (4.5) is a level, so it is a dial rather than a list.
         placeControl(m_programs[side * kProgramCount + kTrimIndex],
                      routingRow.removeFromLeft(cellWidth));
-        // 6a's depth is the last cell: a smear before the end's line, so it sits beside the
-        // trim as the other control of the end's echo rather than on the Modern page.
+        // 6a's depth takes the last cell: a smear before the end's line, beside the trim.
         placeControl(m_programs[side * kProgramCount + kDiffusionIndex], routingRow);
 
         // The hand-picked tap division (9.2) takes the row under the routing mode: both of this

@@ -14,7 +14,10 @@ bool PreparedGraph::setFormat(int sampleRate, int blockSize, int numChannels) {
 }
 
 bool PreparedGraph::configure(const GraphTopology& topology,
-                              const MorphConfiguration& configuration) {
+                              const MorphConfiguration& configuration,
+                              DiffusionTable table) {
+    // The end is fixed before the engine allocates its chain, so a graph costs one table.
+    m_engine.setDiffusionTable(table);
     if (m_sampleRate <= 0 || m_blockSize <= 0 || m_numChannels <= 0) {
         return false;
     }

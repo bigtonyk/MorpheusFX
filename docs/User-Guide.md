@@ -185,7 +185,7 @@ the other end, because the engine republishes both sides as you edit.
 | Mix | 0 to 1 | Dry to wet. |
 | Mod FX | 0 to 1 | Level of path A's output. |
 | Echo FX | 0 to 1 | Level of path B's output. |
-| Diffusion | 0 to 1 | Width that end's echo will have; the smear arrives with 6b. |
+| Diffusion | 0 to 1 | How wide that end's echo sounds; heard on the first repeat. |
 | Envelope | 0 to 1 | How strongly the envelope follower works. |
 | Envelope Destination | one of ten | What the follower moves, listed below. |
 | Envelope Amount | -1 to 1 | How far it moves that destination, and in which direction. |
@@ -341,9 +341,9 @@ automate it like any other parameter, the newest write winning over the host's o
 
 Each panel has a **Diffusion** dial beside its routing mode, and it sets how wide that end's
 echo will sound: 0 leaves the echo as it was and 1 is the widest smear. The dial is saved with a
-preset and with a bank slot, and a morph moves between the two ends' values. This build does not
-change the sound yet - the all-pass taps that make the smear arrive with the next slice, 6b - so
-the dial plays the echo an older build plays. A host reaches the same value as a parameter.
+preset and with a bank slot, and a morph moves between the two ends' values. The smear is on
+the way into the end's line, so the first repeat already carries it and every repeat keeps it;
+the echoes stay at their delay time. A host reaches the same value as a parameter.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - its values plus a rate for that end - and choosing

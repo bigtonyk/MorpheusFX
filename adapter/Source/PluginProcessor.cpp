@@ -458,14 +458,10 @@ std::array<Program, kProgramCount> buildPrograms()
             defaultForSide(id, 'b');
     }
 
-    // Values in the parameter's own unit, in kProgramParameters order: delay A, delay
-    // B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
-    // resonance, mix, mod FX, echo FX, envelope, LFO 2 rate, LFO 2 depth, envelope
-    // destination, envelope amount, routing mode, end trim, tap division, diffusion - for A,
-    // then the same twenty-one for B. Every value added since the first two programs is
-    // neutral: the program has to sound as it did before the control existed, and Stereo, no
-    // trim, Row and no diffusion are what it played. The row is written flat, so a value left
-    // out would shift B's block by one: the comment above is the count the list must keep.
+    // Values in the parameter's own unit, in kProgramParameters order: A's twenty-one values,
+    // then B's. The controls added since the first two programs are neutral - Stereo, no trim,
+    // Row, no diffusion - so the row sounds as it did. The list is written flat, so a value
+    // left out shifts B's block by one.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -1452,7 +1448,8 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
         // place (S12b). The single engine is released so a project never pays for both.
         m_engine.release();
         if (!m_graphs.prepare(static_cast<int>(sampleRate), samplesPerBlock, m_numChannels,
-                              preparedSet, m_morph.configurationAt(preparedPosition)))
+                              preparedSet, m_morph.configurationAt(preparedPosition),
+                              endOf(preparedSet)))
         {
             reportRefusedPrepare(sampleRate);
         }
@@ -1548,7 +1545,7 @@ void PluginProcessor::adoptGraphFor(float position)
         }
         return;
     }
-    if (!m_graphs.beginChange(wanted, m_morph.configurationAt(position)))
+    if (!m_graphs.beginChange(wanted, m_morph.configurationAt(position), endOf(wanted)))
     {
         return;
     }
@@ -2693,6 +2690,12 @@ float PluginProcessor::soundingPosition() const
     return preview == 'a' ? 0.0f
          : preview == 'b' ? 1.0f
                           : m_positionValue->load(std::memory_order_relaxed);
+}
+
+MorphFX::DiffusionTable PluginProcessor::endOf(const MorphFX::GraphTopology& topology) const
+{
+    return topology == m_morph.getTopologyA() ? MorphFX::DiffusionTable::A
+                                              : MorphFX::DiffusionTable::B;
 }
 
 char PluginProcessor::previewedEnd() const

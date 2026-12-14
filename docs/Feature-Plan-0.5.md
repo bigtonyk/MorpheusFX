@@ -249,11 +249,32 @@ before this slice - 9.2 added the tap division and left them at 59 and 32 while 
 60 and the patch already drove 33 - so `DelayTest` was failing at the commit 6a started from,
 and 6a moves the two to 61 and 34.
 
+6b is the sound 6a's dial describes. `Diffuser` holds four all-pass stages a channel at fixed
+lengths, on the way in and outside the loop, so the first repeat carries the smear and every
+repeat recycles it. An amount of 0 passes the input, so the render pin does not move. A pair
+that runs two graphs gives each graph its own end's lengths, so an A/B morph widens by two
+textures; a single engine plays the morph, so it holds the A end's table and the ends differ by
+depth there. Two sets in one engine would mean both chains running and a blend of two all-pass
+outputs, and that sum combs. The end travels from the adapter through the pool to the graph's
+engine, so a graph costs one table: 84,324 bytes for A and 91,700 for B at 192 kHz stereo, and
+176,024 for a pair.
+
+The first measurement is the width. `ParamCheck` writes the wet alone, renders one mono burst
+twice - at 0 and at 0.7 - and correlates the two channels over the burst. It read `diffusion:
+amount 0 reads 1.000 apart, amount 0.7 reads 1.000 apart` and `[FAIL] a diffused end separates
+its two channels`, exit 1. The run after it reads `amount 0.7 reads 0.467 apart`, against a bar
+of 0.90. `src/Tests/DelayTests/DiffusionTest.cpp` pins the rest: `84324 bytes at 192 kHz
+stereo`, the echo begins at 4410 at every amount, the ceiling render peaks at 1.309 and stays
+finite, and process() makes no allocation. The chain is not counted in `moduleBytesFor`: it is
+part of the delay path and cannot be turned off, so `getDiffusionBufferBytes()` reports it. The
+per-end tables read `the ends take different lengths (max diff 0.416701)`, `84324 bytes for one
+end at 192 kHz stereo, 91700 for the other` and `a graph prepared for B holds B's lengths`.
+The render pin still reads `reference=ok`, because a single engine keeps the A table.
+
 ## Not in this plan
 
 | Item | Why it waits |
 | --- | --- |
-| 6 Per-end diffusion | 6a is done: `Diffusion` (60) is a program value per end, each panel's dial sits in its routing row beside the trim, and the preset is version 19. 6b, the diffuser itself, waits - `docs/Design-6-Per-End-Diffusion.md` decides it: four all-pass taps per end and per channel, on the way in and outside the loop, with a true bypass at 0, so no golden moves. |
 | 8 Pitch shift in the feedback loop | Needs a stability report first, because a shifter in a loop can run away. |
 | 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
 

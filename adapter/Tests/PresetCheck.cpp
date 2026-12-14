@@ -631,8 +631,9 @@ int main()
               "each end's diffusion round trips through the document");
 
         juce::var older = documentFrom(spreadText);
+        // The document the diffusion predates: the version before the one this build writes.
         older.getDynamicObject()->setProperty("version",
-                                              MorphFX::PresetSchema::kDiffusionVersion - 1);
+                                              MorphFX::PresetSchema::kVersion - 1);
         const auto dropDepth = [](const juce::var& end) {
             auto* const block = end.getDynamicObject();
             for (const char side : {'a', 'b'})

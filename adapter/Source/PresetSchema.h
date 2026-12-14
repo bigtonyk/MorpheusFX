@@ -76,9 +76,6 @@ inline constexpr int kWetTiltVersion = 16;
 /// The version that added the matrix's drawn row (8.2). Earlier documents had three sources, so
 /// a fourth in one is refused: no build before this one could have written it.
 inline constexpr int kRandomSourceVersion = 17;
-/// The version that added each end's diffusion depth (6a). Earlier documents were written by a
-/// build with no diffuser, and 0 - the depth such a build played at - is what they translate to.
-inline constexpr int kDiffusionVersion = 19;
 /// The versions this reader translates, by filling the Modern ids each one predates with their
 /// default. They are read, never written. Which version introduced which id lives beside the
 /// list itself (`PluginProcessor::kModernIdVersion`), so the two cannot drift.

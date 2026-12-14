@@ -967,6 +967,11 @@ private:
     /// heading for even while a move runs.
     float soundingPosition() const;
 
+    /// Which end a graph's set belongs to. The pair exists only while the two ends name
+    /// different sets, so a set that is not A's is B's; each graph then takes its own end's
+    /// diffusion tap lengths (6b).
+    MorphFX::DiffusionTable endOf(const MorphFX::GraphTopology& topology) const;
+
     /// Pick up host automation of the A/B program parameters. Values that have not
     /// changed are left alone, so the common case is a compare per parameter.
     void syncProgramsFromParameters();

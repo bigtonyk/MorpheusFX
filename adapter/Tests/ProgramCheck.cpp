@@ -3152,11 +3152,10 @@ int main()
               "each end's trim is a dial laid out beside the routing mode");
     }
 
-    // 6a's diffusion: the dial takes the third place of each end's routing row, so the row is
-    // three one-cell controls - the mode list, the trim and the diffusion. A list in one cell
-    // holds "Ping-pong" at 66.8 px inside the 91 its box leaves, and each end's dial has to be
-    // laid out on the panel rather than existing at 0 x 0, then write the parameter a host
-    // reads.
+    // 6a's diffusion: the third cell of each end's routing row, so the row is three one-cell
+    // controls - the mode list, the trim and the diffusion. One cell holds "Ping-pong" at
+    // 66.8 px inside its 95 px box, each end's dial is laid out rather than at 0 x 0, and the
+    // dial writes the parameter a host reads.
     {
         PluginProcessor spread;
         PluginEditor spreadEditor(spread);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Diffuser.h"
 #include "GraphTopology.h"
 #include "Matrix.h"
 #include "Parameter.h"
@@ -219,6 +220,14 @@ public:
     ///        create()/prepare()).
     std::size_t getPitchBufferBytes() const;
 
+    /// @brief Bytes the diffusion chain holds (0 before create()/prepare()). It is not part of
+    ///        the module figure: no set names it.
+    std::size_t getDiffusionBufferBytes() const;
+
+    /// @brief Which end's tap lengths the next prepare() gives the chain. A pair of graphs sets
+    ///        its own end; a single engine keeps the default, because it plays the morph.
+    void setDiffusionTable(DiffusionTable table);
+
     /// @brief Republish the prepared latency from the prepared modules and the current targets.
     ///
     /// configure() writes a graph's configuration after prepare() has read its targets, so the
@@ -300,6 +309,9 @@ private:
     std::unique_ptr<ReverbNetwork> m_reverb;
     /// The shifter (S6). Runs first, over the frame, before the delay paths read their input.
     std::unique_ptr<PitchShifter> m_pitch;
+    /// The diffusion chain before both lines (6b). Always prepared: 0 is the bypass.
+    std::unique_ptr<Diffuser> m_diffuser;
+    DiffusionTable m_diffusionTable{DiffusionTable::A};
 
     // The host's musical position, for the sequencer (3.3). Plain members, not atomics: the
     // audio thread writes them at the start of a block and reads them later in the same one,

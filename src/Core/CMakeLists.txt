@@ -4,6 +4,8 @@ add_library(MorphFXCore
     CoreEngine.cpp
     DelayLine.h
     DelayLine.cpp
+    Diffuser.h
+    Diffuser.cpp
     Filter.h
     Filter.cpp
     GraphCrossfade.h

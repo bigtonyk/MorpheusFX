@@ -125,6 +125,16 @@ void test_tap_passes_through_the_shared_filter();
 void test_tap_follows_the_morph_crossfade();
 void test_tap_is_part_of_the_wet_signal();
 
+// Defined in DiffusionTest.cpp.
+void test_diffusion_default_is_the_old_render();
+void test_diffusion_separates_the_channels();
+void test_diffusion_keeps_the_echo_at_its_time();
+void test_diffusion_stays_bounded();
+void test_diffusion_process_makes_no_allocations();
+void test_diffusion_tables_differ_per_end();
+void test_diffusion_memory_is_measured();
+void test_diffusion_graph_takes_its_end();
+
 // Defined in MatrixTest.cpp.
 void test_matrix_default_routes_nothing();
 void test_matrix_pair_and_cell_are_one_row();
@@ -630,6 +640,15 @@ int main() {
     test_tap_passes_through_the_shared_filter();
     test_tap_follows_the_morph_crossfade();
     test_tap_is_part_of_the_wet_signal();
+
+    test_diffusion_default_is_the_old_render();
+    test_diffusion_separates_the_channels();
+    test_diffusion_keeps_the_echo_at_its_time();
+    test_diffusion_stays_bounded();
+    test_diffusion_process_makes_no_allocations();
+    test_diffusion_tables_differ_per_end();
+    test_diffusion_memory_is_measured();
+    test_diffusion_graph_takes_its_end();
 
     test_matrix_default_routes_nothing();
     test_matrix_pair_and_cell_are_one_row();

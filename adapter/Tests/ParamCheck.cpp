@@ -469,6 +469,57 @@ int main(int argc, char** argv)
                 routingNames ? "" : " MISMATCH");
     passes("the routing mode names the choice each value is", routingNames);
 
+    // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
+    // the channels take different lengths, so a mono burst leaves them apart. The measure is
+    // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
+    {
+        // One signal on both channels, so a render the chain leaves alone stays together.
+        juce::AudioBuffer<float> mono(kChannels, kFrames);
+        mono.clear();
+        const int burst = static_cast<int>(0.25 * kRate);
+        for (int frame = 0; frame < burst; ++frame)
+        {
+            const float value = static_cast<float>(
+                0.25 * std::sin(2.0 * juce::MathConstants<double>::pi * 1000.0 * frame /
+                                kRate));
+            mono.setSample(0, frame, value);
+            mono.setSample(1, frame, value);
+        }
+        const auto correlation = [](const juce::AudioBuffer<float>& audio) {
+            const int first = static_cast<int>(0.05 * kRate);
+            const int last = static_cast<int>(0.24 * kRate);
+            double cross = 0.0;
+            double left = 0.0;
+            double right = 0.0;
+            for (int frame = first; frame < last; ++frame)
+            {
+                const double l = audio.getSample(0, frame);
+                const double r = audio.getSample(1, frame);
+                cross += l * r;
+                left += l * l;
+                right += r * r;
+            }
+            return (left > 0.0 && right > 0.0) ? cross / std::sqrt(left * right) : 0.0;
+        };
+        // The wet alone, so the two channels are what the diffuser made of one signal. The
+        // settings are host values, and Mix 1 is fully wet.
+        Render plain;
+        Render spread;
+        const bool measured =
+            render(bundle, {{"A: Mix", 1.0f}}, -1, mono, plain) &&
+            render(bundle, {{"A: Mix", 1.0f}, {"A: Diffusion", 0.7f}}, -1, mono, spread);
+        if (!measured)
+        {
+            std::printf("RESULT driver=failed\n");
+            return 1;
+        }
+        const double flat = correlation(plain.audio);
+        const double apart = correlation(spread.audio);
+        std::printf("diffusion: amount 0 reads %.3f apart, amount 0.7 reads %.3f apart\n",
+                    flat, apart);
+        passes("a diffused end separates its two channels", flat > 0.99 && apart < 0.90);
+    }
+
     // A renumbered parameter table keeps every figure above intact - the plugin still plays -
     // and breaks automation and saved presets instead, which no render can show. The ids are
     // the only evidence, so they are compared against a committed list.

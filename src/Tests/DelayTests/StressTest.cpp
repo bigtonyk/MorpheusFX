@@ -96,8 +96,6 @@ void test_stress_patch_is_the_ceiling() {
 
     // Every parameter the controller does not own has to be given an end deliberately, so the
     // count is pinned: a new id makes this fail until someone decides what its ceiling is.
-    std::printf("stress: %u parameters driven to a hard end\n",
-                static_cast<unsigned>(driven));
     CHECK(driven == 34);
     CHECK(wrongEnds == 0);
     CHECK(wrongTargets == 0);

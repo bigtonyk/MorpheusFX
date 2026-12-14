@@ -35,8 +35,10 @@ public:
     /// buffers and is never processed. An invalid description, or a set the format cannot
     /// hold, is refused and nothing is written, so an unpublished graph can never carry a
     /// set the engine cannot run.
+    /// @param table which end's diffusion tap lengths the engine takes (6b)
     /// @return false for an invalid topology, an over-budget set, or a slot with no format
-    bool configure(const GraphTopology& topology, const MorphConfiguration& configuration);
+    bool configure(const GraphTopology& topology, const MorphConfiguration& configuration,
+                   DiffusionTable table = DiffusionTable::A);
 
     /// @brief Free the engine's memory and clear the configuration.
     ///
