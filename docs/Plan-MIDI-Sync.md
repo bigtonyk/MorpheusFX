@@ -1,0 +1,86 @@
+# Plan: MIDI sync
+
+Written 2026-12-14. This is a new row, not one of the six the brainstorm still holds. It plans
+the tempo and the transport the plugin takes from MIDI clock, so a player whose host sends no
+playhead still gets delays locked to the beat. Nothing here ships by being written: a slice is
+done when a measurement in `adapter/Tests/` fails without it.
+
+## What sync means here
+
+A MIDI clock is 24 messages per quarter note, sent by a drum machine, a hardware sequencer or a
+DAW. The plugin already reads three MIDI messages: a taught CC, a program change and a note. It
+does not read the clock. So a player with a clock and no playhead gets a free-running delay, and
+a player with a clock and a playhead gets the host's tempo, which is right.
+
+The feature is: the plugin takes its tempo from the clock when the host gives none, and its
+transport from the clock's start, continue and stop. It adds no sound. A patch with no clock
+arriving renders as it does today.
+
+## Where the plugin is
+
+The tempo path exists and is measured. A host's playhead writes `m_hostBpm`; a tap writes
+`TapTempoBpm`; both hand a value to `m_pendingBpm`, and the message thread resolves the row's
+divisions at it. The block resolves its own copy for the render that follows. The transport is
+`applyTransport()`: the host's ppq and playing flag when it has them, `clearTransport()`
+otherwise. The sequencer and a duration in beats follow that transport.
+
+So the work is a reader and a source, not a new tempo path. The clock's tempo enters where the
+playhead's does, and the clock's position enters where the playhead's does.
+
+## Rules, stated before the work
+
+1. The host's playhead wins. A clock is used when the host reports no tempo. A tap is a manual
+   override that holds until the next host tempo or the next clock.
+2. The block measures the clock in samples, not in wall-clock time. The sample rate is exact and
+   the OS clock is not: the tempo is `60 * sampleRate / (samplesPerClock * 24)`.
+3. The tempo is the mean of the last 24 intervals, one beat. A new value resolves only when it
+   differs from the tempo in force by more than 0.5%, so a steady clock does not rewrite the
+   divisions 24 times a beat.
+4. No clock for one second holds the last tempo in force. It does not fall to 0, and it does not
+   fall back to the host's.
+5. Start sets the plugin's own ppq to 0 and plays. Continue resumes. Stop freezes. The ppq
+   advances 1/24 beat per clock, and the engine takes it only when the host has no position.
+6. The block records; the message thread resolves. This is the split the playhead already uses,
+   because `setValueNotifyingHost()` is not for the audio thread.
+7. With no clock, the render is the pin: `cf6591b260cd19ed`, bit-identical.
+
+## Slices
+
+| Slice | Change | Proven by | Size |
+| --- | --- | --- | --- |
+| M1 | The clock reader and the tempo | HostCheck: 24 clocks at 120 bpm make the echo the row's division at 120; a second instance with no clock keeps the host's tempo; RenderCheck stays bit-identical | S |
+| M2 | Transport and the plugin's own ppq | HostCheck: a start plus clocks advances the sequencer one step per beat, stop freezes it, continue resumes from the stop | M |
+| M3 | A source switch: host, clock or tap | ParamCheck: the switch is stepped and survives a save; HostCheck: a clock is ignored while the switch says host | S |
+
+M1 first, because it is the whole claim and it needs no new parameter. M2 is the transport, and
+it is the larger half: the engine's transport is the host's today, so the plugin needs a ppq of
+its own that the block advances and the engine reads. M3 is the switch that lets a player choose
+a clock while the host also sends a tempo. It costs a parameter, a schema step from 19 to 20 and
+a home on a window that is full on every row, so it lands only if M1 and M2 show a player needs
+it.
+
+## Costs and risks
+
+- `HostCheck`'s `processAll()` passes an empty `MidiBuffer`. M1 needs a variant that carries
+  MIDI, which is a small change to the harness and the first thing M1 does.
+- Many hosts do not route clock to a plugin. The fallback is today's behaviour, and the guide
+  must say so plainly, or a player will read silence as a fault.
+- A clock that jitters, or a device that sends 48 clocks per beat, would move the tempo on every
+  interval. Rule 3 is the guard, and its 0.5% is a number the check pins.
+- The clock arrives on the audio thread at 24 per beat. The reader must not allocate, and the
+  resolve must stay on the message thread.
+
+## Not in this plan
+
+| Item | Why it waits |
+| --- | --- |
+| MIDI timecode | It is a position, not a tempo, and no delay needs it. |
+| Song position pointer | The sequencer needs a start, not a bar number. |
+| Clock output | The plugin produces no MIDI, and a follower has no reason to lead. |
+| A division per clock source | The row's divisions already relate the two lines; a second set would be a second row. |
+
+## How a slice lands
+
+The four steps in `docs/Feature-Plan-0.3.md` hold without change: a measurement that fails
+today, the change with the guide and this table in the same commit, the pinned numbers that
+move, and a green `checks.yml` with the benchmark's table in its log.
