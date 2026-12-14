@@ -458,17 +458,17 @@ std::array<Program, kProgramCount> buildPrograms()
             defaultForSide(id, 'b');
     }
 
-    // Values in the parameter's own unit, in kProgramParameters order: A's twenty-one values,
+    // Values in the parameter's own unit, in kProgramParameters order: A's twenty-two values,
     // then B's. The controls added since the first two programs are neutral - Stereo, no trim,
-    // Row, no diffusion - so the row sounds as it did. The list is written flat, so a value
-    // left out shifts B's block by one.
+    // Row, no diffusion, no shift - so the row sounds as it did. The list is written flat, so a
+    // value left out shifts B's block by one.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                    0.0f,
+                    0.0f, 0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                    0.0f}};
+                    0.0f, 0.0f}};
 
     // One program per Vortex preset, filled from the same provisional sheet the register
     // bank plays: the pair's two ends are the preset's A and B versions, so a row is the
@@ -1005,6 +1005,8 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 6a's depth: it names the smear the taps give, not the taps themselves, so a host's column
     // reads the amount a player dialled.
     case MorphFX::ParameterId::Diffusion: return "Diffusion";
+    // 8a's shift: the amount each repeat comes back by, so the name says where it acts.
+    case MorphFX::ParameterId::LoopPitch: return "Loop Pitch";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -1080,6 +1082,11 @@ juce::String PluginProcessor::tapDivisionName(int choice)
     // The table is the core's, so the list, the host's text and the pick cannot drift; a value
     // outside it names Row, the direction the core clamps in.
     return MorphFX::kTapDivisions[MorphFX::nearestTapDivision(static_cast<float>(choice))].name;
+}
+
+juce::String PluginProcessor::loopPitchName(int semitones)
+{
+    return (semitones > 0 ? "+" : "") + juce::String(semitones);
 }
 
 juce::String PluginProcessor::previewEndName(int value)
@@ -4308,8 +4315,8 @@ juce::String PluginProcessor::bankAsJson() const
     root->setProperty("version", 1);
 
     // Every slot is named, stored or not, so a reader that keeps its own seeds still learns
-    // which of them the writer's library holds. A stored slot carries its eighteen program
-    // values under the parameter ids and the panel rate those values played at.
+    // which of them the writer's library holds. A stored slot carries its program values under
+    // the parameter ids and the panel rate those values played at.
     juce::Array<juce::var> slots;
     for (std::size_t slot = 0; slot < kNumRegisters; ++slot)
     {
@@ -4629,7 +4636,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                 child->setAttribute("p" + juce::String(static_cast<int>(i)),
                                     static_cast<double>(values[i]));
             }
-            // The rate is a panel integer, not one of the eighteen program values.
+            // The rate is a panel integer, not one of the program values.
             child->setAttribute("morphRate",
                                 juce::roundToInt(values[kRegisterRateIndex]));
         }

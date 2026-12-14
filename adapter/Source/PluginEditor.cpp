@@ -148,17 +148,20 @@ constexpr std::size_t kTrimIndex = programIndex(MorphFX::ParameterId::EndTrim);
 constexpr std::size_t kTapDivisionIndex =
     programIndex(MorphFX::ParameterId::TapDivision);
 constexpr std::size_t kDiffusionIndex = programIndex(MorphFX::ParameterId::Diffusion);
-// The panel's last rows assume the envelope pair, the routing mode, the trim, the tap division
-// and the diffusion close the list in that order: the destination takes two cells, the routing
-// list, the trim and the diffusion one each.
+constexpr std::size_t kLoopPitchIndex = programIndex(MorphFX::ParameterId::LoopPitch);
+// The panel's last rows assume the envelope pair, the routing mode, the trim, the tap division,
+// the diffusion and the loop pitch close the list in that order: the destination takes two
+// cells, the routing list, the trim and the diffusion one each, and the loop pitch shares the
+// tap-division row's spare cell.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == kRoutingModeIndex &&
                   kRoutingModeIndex + 1 == kTrimIndex &&
                   kTrimIndex + 1 == kTapDivisionIndex &&
                   kTapDivisionIndex + 1 == kDiffusionIndex &&
-                  kDiffusionIndex + 1 == PluginProcessor::kProgramParameterCount,
+                  kDiffusionIndex + 1 == kLoopPitchIndex &&
+                  kLoopPitchIndex + 1 == PluginProcessor::kProgramParameterCount,
               "the chooser layout assumes the envelope pair, the routing mode, the trim, the "
-              "tap division and the diffusion close kProgramParameters");
+              "tap division, the diffusion and the loop pitch close kProgramParameters");
 
 constexpr std::size_t kMatrixSlotsPerSide =
     MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
@@ -346,6 +349,15 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
                 prepareNamedChoice(m_tapDivisions[side], parameterId, label,
                                    static_cast<int>(MorphFX::kTapDivisionCount),
                                    &PluginProcessor::tapDivisionName);
+                continue;
+            }
+            // 8a's shift is a choice of whole semitones, so it is a list too, and it sits in
+            // the spare cell of the tap-division row.
+            if (i == kLoopPitchIndex)
+            {
+                prepareNamedChoice(m_loopPitch[side], parameterId, label,
+                                   PluginProcessor::kLoopPitchCount,
+                                   &PluginProcessor::loopPitchName);
                 continue;
             }
             prepareControl(m_programs[side * kProgramCount + i], parameterId, label);
@@ -1982,9 +1994,17 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
     choice.label.setComponentID(parameterId + "Label");
     addAndMakeVisible(choice.label);
 
+    auto* const parameter = m_processor.getValueTreeState().getParameter(parameterId);
+    // A list's item n holds the value n steps above its parameter's range's bottom: the
+    // destination, the routing mode and the tap division start at 0, and 8a's shift starts at
+    // -12. The item's name is asked for that value, so the box and the parameter agree.
+    const int lowest =
+        parameter != nullptr
+            ? static_cast<int>(std::lround(parameter->getNormalisableRange().start))
+            : 0;
     for (int i = 0; i < itemCount; ++i)
     {
-        choice.box.addItem(itemName(i), i + 1);
+        choice.box.addItem(itemName(i + lowest), i + 1);
     }
     choice.box.setComponentID(parameterId);
     // What a screen reader says (K7): the label as the title, and the item the list is on with
@@ -1994,23 +2014,23 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
     nameList(choice.box);
     addAndMakeVisible(choice.box);
 
-    if (auto* parameter = m_processor.getValueTreeState().getParameter(parameterId))
+    if (parameter != nullptr)
     {
         // The parameter reaches the list through the attachment; the list reaches the
         // parameter through the press below, which is also where the undo snapshot goes in
         // front of the write. One writer, so the pair Undo puts back is the one before the
         // choice rather than after it.
         choice.attachment = std::make_unique<juce::ParameterAttachment>(
-            *parameter,             [&box = choice.box](float value) {
-                box.setSelectedItemIndex(static_cast<int>(std::lround(value)),
+            *parameter,             [&box = choice.box, lowest](float value) {
+                box.setSelectedItemIndex(static_cast<int>(std::lround(value)) - lowest,
                                          juce::dontSendNotification);
                 nameList(box);
             });
         choice.attachment->sendInitialUpdate();
-        choice.box.onChange = [this, &box = choice.box, parameter, step = text] {
+        choice.box.onChange = [this, &box = choice.box, parameter, step = text, lowest] {
             m_processor.beginUndoEdit(step);
-            parameter->setValueNotifyingHost(
-                parameter->convertTo0to1(static_cast<float>(box.getSelectedItemIndex())));
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(
+                static_cast<float>(box.getSelectedItemIndex() + lowest)));
             nameList(box);
         };
     }
@@ -2753,10 +2773,10 @@ void PluginEditor::resized()
                                                 panel.getY() + (lastRow + 2) * kCellHeight,
                                                 panel.getWidth(),
                                                 kLabelHeight + kChoiceHeight + 2);
-        m_tapDivisions[side].label.setBounds(divisionRow.removeFromTop(kLabelHeight));
-        auto divisionBox = divisionRow.removeFromLeft(2 * cellWidth);
-        m_tapDivisions[side].box.setBounds(divisionBox.withSizeKeepingCentre(
-            divisionBox.getWidth() - kChoiceInset, kChoiceHeight));
+        placeChoice(m_tapDivisions[side], divisionRow.removeFromLeft(2 * cellWidth));
+        // 8a's shift takes the row's spare cell: a list beside the division reads as its
+        // neighbour rather than as a new row, so the row holds both.
+        placeChoice(m_loopPitch[side], divisionRow);
     }
 }
 
@@ -2921,11 +2941,14 @@ void PluginEditor::buildMatrixPage()
         m_classicControls.push_back(&m_routingModes[side].box);
         m_classicControls.push_back(&m_tapDivisions[side].label);
         m_classicControls.push_back(&m_tapDivisions[side].box);
+        m_classicControls.push_back(&m_loopPitch[side].label);
+        m_classicControls.push_back(&m_loopPitch[side].box);
         for (std::size_t i = 0; i < kProgramCount; ++i)
         {
             // Those slots are the choosers, prepended above as m_destinations, the routing
-            // mode and the tap division.
-            if (i == kDestinationIndex || i == kRoutingModeIndex || i == kTapDivisionIndex)
+            // mode, the tap division and the loop pitch.
+            if (i == kDestinationIndex || i == kRoutingModeIndex || i == kTapDivisionIndex ||
+                i == kLoopPitchIndex)
             {
                 continue;
             }

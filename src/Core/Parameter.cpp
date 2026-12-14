@@ -233,6 +233,11 @@ constexpr std::array<ParameterInfo,
     // the coefficient rather than stepping it.
     {ParameterId::Diffusion, "diffusion", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // 8a: an end's loop pitch. A choice like the tap division, so a morph takes the nearer end
+    // rather than averaging two shifts; 0 is the bypass and the default, so a patch that never
+    // shifts renders as it did.
+    {ParameterId::LoopPitch, "loopPitch", "st", -12.0f, 12.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Stepped, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -291,7 +296,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::Diffusion,
+static_assert(kParameterTable.back().id == ParameterId::LoopPitch,
               "the table must cover every ParameterId");
 
 } // namespace

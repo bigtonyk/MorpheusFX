@@ -368,7 +368,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 97;
+    constexpr int kExpectedParameterCount = 99;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -4549,8 +4549,8 @@ int main(int argc, char** argv)
 
 
     // 4.3: a scramble is a patch the host's parameters and state can carry. The draw is
-    // deterministic from a seed, so the check names what it expects - all thirty-one per-end
-    // ids (the eighteen program values and the thirteen Modern ones) carrying the seed's draw
+    // deterministic from a seed, so the check names what it expects - all thirty-five per-end
+    // ids (the twenty-two program values and the thirteen Modern ones) carrying the seed's draw
     // bit for bit, one valid set at both ends, the pair's own controls untouched - and what a
     // project must keep.
     bool scrambleWorks = false;

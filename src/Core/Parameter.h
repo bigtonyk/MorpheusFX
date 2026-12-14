@@ -177,7 +177,11 @@ enum class ParameterId : std::uint32_t {
     // default and the bypass, so no golden moves; the amount scales the taps' coefficient, so a
     // move deepens the smear rather than moving it.
     Diffusion = 60,
-    Count = 61
+    // 8a: the shift each repeat comes back by, inside the end's loop. Stepped over whole
+    // semitones, one value per end like the diffusion depth, and 0 is the bypass, so a patch
+    // that never shifts renders as it did.
+    LoopPitch = 61,
+    Count = 62
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

@@ -631,9 +631,8 @@ int main()
               "each end's diffusion round trips through the document");
 
         juce::var older = documentFrom(spreadText);
-        // The document the diffusion predates: the version before the one this build writes.
-        older.getDynamicObject()->setProperty("version",
-                                              MorphFX::PresetSchema::kVersion - 1);
+        // The document the diffusion predates: version 18, the one before it arrived.
+        older.getDynamicObject()->setProperty("version", 18);
         const auto dropDepth = [](const juce::var& end) {
             auto* const block = end.getDynamicObject();
             for (const char side : {'a', 'b'})
@@ -668,6 +667,61 @@ int main()
 
         writeProgram(processor, MorphFX::ParameterId::Diffusion, 'a', 0.0f);
         writeProgram(processor, MorphFX::ParameterId::Diffusion, 'b', 0.0f);
+    }
+
+    // An end's loop pitch (schema version 20) travels inside that end's block like the rest of
+    // the program values. A document older than it carried none, and 0 - the bypass - is the
+    // shift such a build played; from 20 the value is required like every other.
+    {
+        juce::String pitchReason;
+        writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'a', 7.0f);
+        writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'b', -5.0f);
+        const juce::String pitchText = processor.presetAsJson();
+        check(processor.applyPresetJson(pitchText, pitchReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopPitch, 'a'),
+                            7.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopPitch, 'b'),
+                            -5.0f),
+              "each end's loop pitch round trips through the document");
+
+        juce::var older = documentFrom(pitchText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kVersion - 1);
+        const auto dropPitch = [](const juce::var& end) {
+            auto* const block = end.getDynamicObject();
+            for (const char side : {'a', 'b'})
+            {
+                const juce::String key = PluginProcessor::programParameterId(
+                    MorphFX::ParameterId::LoopPitch, side);
+                block->removeProperty(juce::Identifier(key));
+            }
+        };
+        dropPitch(sideOf(older, 'a'));
+        dropPitch(sideOf(older, 'b'));
+        writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'a', 9.0f);
+        writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'b', 9.0f);
+        check(processor.applyPresetJson(textOf(older), pitchReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopPitch, 'a'),
+                            0.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopPitch, 'b'),
+                            0.0f),
+              "a version-19 document reads each end's loop pitch as off");
+
+        const juce::String pitchKeyA = PluginProcessor::programParameterId(
+            MorphFX::ParameterId::LoopPitch, 'a');
+        juce::var missingPitch = documentFrom(pitchText);
+        missingPitch.getDynamicObject()
+            ->getProperty("parameters")
+            .getDynamicObject()
+            ->getProperty("a")
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier(pitchKeyA));
+        check(!processor.applyPresetJson(textOf(missingPitch), pitchReason) &&
+                  pitchReason.contains(pitchKeyA),
+              "a version-20 document without a loop pitch is refused by name");
+
+        writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'b', 0.0f);
     }
 
     // The end trim (schema version 15) is an end's, so it travels inside that end's block. A

@@ -59,7 +59,7 @@ public:
     /// processor stores the name and the window types it.
     static constexpr int kProgramNameLength = 48;
 
-    static constexpr std::size_t kProgramParameterCount = 21;
+    static constexpr std::size_t kProgramParameterCount = 22;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -82,16 +82,18 @@ public:
             MorphFX::ParameterId::RoutingMode,
             MorphFX::ParameterId::EndTrim,
             MorphFX::ParameterId::TapDivision,
-            MorphFX::ParameterId::Diffusion};
-    static_assert(kProgramParameters.back() == MorphFX::ParameterId::Diffusion,
+            MorphFX::ParameterId::Diffusion,
+            MorphFX::ParameterId::LoopPitch};
+    static_assert(kProgramParameters.back() == MorphFX::ParameterId::LoopPitch,
                   "the program list is appended to, never reordered");
     /// The preset version each program id arrived in, in kProgramParameters order: every id a
     /// version-1 document carried is 1, the routing mode (4.4) joined in 14, the end trim
-    /// (4.5) in 15, the tap division (9.2) in 18 and the diffusion (6a) in 19. A document older
-    /// than an id's version did not carry it, and that id's default is the sound it described.
+    /// (4.5) in 15, the tap division (9.2) in 18, the diffusion (6a) in 19 and the loop pitch
+    /// (8a) in 20. A document older than an id's version did not carry it, and that id's
+    /// default is the sound it described.
     /// The reader gate is PresetSchema's, beside the version it translates.
     static constexpr std::array<int, kProgramParameterCount> kProgramIdVersion{
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18, 19};
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18, 19, 20};
 
     /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
     ///        preset document or register slot. They are exposed to the host as the same A/B
@@ -188,6 +190,12 @@ public:
     ///        `MorphFX::kTapDivisions` order: 0 "Row", then the note values. A value outside
     ///        the table names Row, which is the direction the core clamps in.
     static juce::String tapDivisionName(int choice);
+
+    /// @brief Name of one `ParameterId::LoopPitch` value (8a): its whole semitones, with a sign
+    ///        on the upward ones.
+    static juce::String loopPitchName(int step);
+    /// The values `loopPitchName` names: -12 to +12 whole semitones.
+    static constexpr int kLoopPitchCount = 25;
 
     /// @brief Name of one filter type, in `ParameterId::FilterType` order: 0 low-pass,
     ///        1 high-pass, 2 band-pass. A value outside the three names is low-pass, which is
@@ -320,7 +328,7 @@ public:
     /// drew, so a change reaches the list on the next tick without a comparison of every name.
     int listVersion() const;
 
-    /// @brief The source's user bank: 32 registers, each one effect - the eighteen program
+    /// @brief The source's user bank: 32 registers, each one effect - the twenty-two program
     ///        parameters in kProgramParameters order, then the effect's panel MORPH rate at
     ///        kRegisterRateIndex - with the two ends paired freely from it. The slots ship
     ///        holding the 32 presets in panel order (slot n is nA, slot 16+n is nB), filled
@@ -505,7 +513,7 @@ public:
     void resolveTapDivision(char side);
 
     /// @brief This pair as a portable preset document (`docs/Preset-Schema.md`): both ends'
-    ///        twenty-one Classic and thirteen Modern values in engine units and the three morph
+    ///        twenty-two Classic and thirteen Modern values in engine units and the three morph
     ///        controls, under the
     ///        document's version. No host state, no program or register name and nothing from
     ///        the user bank: the document is the sound, and the same one is read by a bridge
@@ -574,7 +582,7 @@ public:
     /// the row is a name for the sound, not part of it.
     void endUserRow() { setUserRowName({}); }
 
-    /// @brief One end as a document of its own (schema version 11): its twenty-one Classic
+    /// @brief One end as a document of its own (schema version 11): its twenty-two Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
     ///        durations belong to the pair. `end` records where it was written from; importing
@@ -764,7 +772,7 @@ public:
     ///        answers false.
     bool registerRateIsClamped(std::size_t slot) const;
 
-    /// @brief Pair one end freely: write that register's twenty-one values into the side's
+    /// @brief Pair one end freely: write that register's twenty-two values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor
     ///        and the DSP read, so the bank adds storage and no second copy of the patch.
     ///        When the other end is also a slot and both carry a rate, the pair's morph timing
@@ -797,7 +805,7 @@ public:
     /// @return false for a slot outside the bank, or for a move onto itself (nothing changes)
     bool moveRegister(int from, int to);
 
-    /// @brief Copy one end's whole setting onto the other: its twenty-one Classic values, its
+    /// @brief Copy one end's whole setting onto the other: its twenty-two Classic values, its
     ///        thirteen Modern values, its routing grid and its module set. The morph controls
     ///        are the pair's rather than a side's, so Position and the timing stay where they
     ///        are. The destination is the source's effect now, not the register or imported

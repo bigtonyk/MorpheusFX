@@ -2567,8 +2567,9 @@ int main()
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
-        // took it from 464 to 466, 9.1b's bank name to 467, and 9.2's two lists to 473.
-        constexpr int kDrawnWords = 477;
+        // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
+        // to 477, and 8a's two labels and their two values to 483.
+        constexpr int kDrawnWords = 483;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3239,6 +3240,72 @@ int main()
         std::printf("diffusion: A graph %zu bytes, B graph %zu bytes\n", bytesA, bytesB);
         check(bytesA == bytesForA && bytesB == bytesForB,
               "each graph of a two-set pair takes its own end's diffusion lengths");
+    }
+
+    // 8a's loop pitch: the list takes the tap-division row's spare cell, beside the division
+    // and under its own label, and it writes the parameter a host reads at both ends of its
+    // range.
+    // The cell is one column wide, so the check measures the box against its longest name and
+    // against the cell it sits in.
+    {
+        PluginProcessor pitch;
+        PluginEditor pitchEditor(pitch);
+        const juce::String pitchId =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::LoopPitch, 'a');
+        auto* const label =
+            dynamic_cast<juce::Label*>(pitchEditor.findChildWithID(pitchId + "Label"));
+        auto* const box = dynamic_cast<juce::ComboBox*>(pitchEditor.findChildWithID(pitchId));
+        const juce::String divisionId =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::TapDivision, 'a');
+        auto* const divisionLabel =
+            dynamic_cast<juce::Label*>(pitchEditor.findChildWithID(divisionId + "Label"));
+        auto* const divisionBox =
+            dynamic_cast<juce::ComboBox*>(pitchEditor.findChildWithID(divisionId));
+        const int cell = label != nullptr ? label->getWidth() : 0;
+        float longest = 0.0f;
+        if (box != nullptr)
+        {
+            const juce::Font font = box->getLookAndFeel().getComboBoxFont(*box);
+            for (int i = 0; i < box->getNumItems(); ++i)
+            {
+                longest = juce::jmax(longest, juce::GlyphArrangement::getStringWidth(
+                                                  font, box->getItemText(i)));
+            }
+        }
+        // The parameter's range starts at -12, so the list's first item is that value and a
+        // host's 0 - the bypass - is its thirteenth. A list that numbered by item would call
+        // the bypass "-12" and write an octave for it, so both directions are checked.
+        const int shownDefault = box != nullptr ? box->getSelectedItemIndex() : -1;
+        const juce::String shownText = box != nullptr ? box->getText() : juce::String();
+        auto* const reached = pitch.getValueTreeState().getRawParameterValue(pitchId);
+        float highEnd = -100.0f;
+        float lowEnd = -100.0f;
+        if (box != nullptr && reached != nullptr)
+        {
+            box->setSelectedItemIndex(24, juce::sendNotificationSync);
+            highEnd = reached->load();
+            box->setSelectedItemIndex(0, juce::sendNotificationSync);
+            lowEnd = reached->load();
+        }
+        std::printf("loop pitch: %s, box %d px in a %d px cell, longest name %.1f px, "
+                    "shows \"%s\" at a host's 0, writes %.0f at the top item and %.0f at "
+                    "the bottom\n",
+                    box != nullptr ? "on A's tap-division row" : "absent",
+                    box != nullptr ? box->getWidth() : 0, cell,
+                    static_cast<double>(longest), shownText.toRawUTF8(),
+                    static_cast<double>(highEnd), static_cast<double>(lowEnd));
+        check(label != nullptr && box != nullptr && divisionLabel != nullptr &&
+                  divisionBox != nullptr && box->getNumItems() == 25 && cell > 0 &&
+                  box->getWidth() <= cell &&
+                  longest <= static_cast<float>(box->getWidth()) &&
+                  pitchEditor.getLocalBounds().contains(box->getBounds()) &&
+                  label->getX() == divisionLabel->getRight() &&
+                  label->getY() == divisionLabel->getY() &&
+                  box->getY() == divisionBox->getY() && shownDefault == 12 &&
+                  shownText == "0" && sameValue(highEnd, 12.0f) &&
+                  sameValue(lowEnd, -12.0f),
+              "the loop pitch list sits in the tap-division row's spare cell and writes its "
+              "parameter");
     }
 
     // 4.6's switches: each end's mute is a toggle on its own panel's heading, and the master

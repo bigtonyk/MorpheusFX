@@ -288,6 +288,27 @@ never passes the loop shifter. The two gates that hold are the shifter's gain at
 the loop's ceiling including it. The item lands in two slices: 8a is the control, 8b is the
 shifter in the loop, and the render pin stays where it is because 0 is the bypass.
 
+8a is the control. `LoopPitch` is a program value at 61, so the host's list grows to 99 - `a61`
+94940 and `b61` 95901 - the preset is version 20 and the bank key is `p61`. The first
+measurement is the panel cell. With the list absent, `ProgramCheck` read `loop pitch: absent,
+box 0 px in a 0 px cell, longest name 0.0 px, shows "" at a host's 0, writes -100 at the top
+item and -100 at the bottom` and `[FAIL] the loop pitch list sits in the tap-division row's
+spare cell and writes its parameter`, `RESULT progbox=FAILED`, exit 1.
+
+The design pass said a stepped slider. The cell holds a labelled list beside the division, so
+the control is a list of whole semitones, and it reads `loop pitch: on A's tap-division row, box
+97 px in a 101 px cell, longest name 27.5 px, shows "0" at a host's 0, writes 12 at the top
+item and -12 at the bottom`. The check's own first run found a fault in the shared list helper:
+it wrote the item's index, so the item named `0` wrote +12 semitones, and the display named the
+bypass `-12`. The helper now offsets by the parameter's own lowest value, which is -12 for the
+shift and 0 for the destination, the routing mode and the tap division, so those three keep
+their bounds. The drawn word count moves from 477 to 483 - the two labels and their two values -
+and the other checks read `each end's loop pitch round trips through the document`, `a
+version-19 document reads each end's loop pitch as off`, `a version-20 document without a loop
+pitch is refused by name`, `parameters: 99 (expected 99)` and `ids 99 compared with
+ParameterIds.txt`. The render pin does not move: `RenderCheck` reads `reference=ok` with the
+shift at 0.
+
 ## Not in this plan
 
 | Item | Why it waits |

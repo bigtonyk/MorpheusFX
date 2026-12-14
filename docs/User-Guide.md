@@ -186,6 +186,7 @@ the other end, because the engine republishes both sides as you edit.
 | Mod FX | 0 to 1 | Level of path A's output. |
 | Echo FX | 0 to 1 | Level of path B's output. |
 | Diffusion | 0 to 1 | How wide that end's echo sounds; heard on the first repeat. |
+| Loop Pitch | -12 to +12 semitones | How far each repeat moves in pitch; 0 is off. |
 | Envelope | 0 to 1 | How strongly the envelope follower works. |
 | Envelope Destination | one of ten | What the follower moves, listed below. |
 | Envelope Amount | -1 to 1 | How far it moves that destination, and in which direction. |
@@ -344,6 +345,14 @@ echo will sound: 0 leaves the echo as it was and 1 is the widest smear. The dial
 preset and with a bank slot, and a morph moves between the two ends' values. The smear is on
 the way into the end's line, so the first repeat already carries it and every repeat keeps it;
 the echoes stay at their delay time. A host reaches the same value as a parameter.
+
+Each panel has a **Loop Pitch** list in the tap-division row's last cell, and it sets how far
+each repeat comes back shifted: 0 leaves the echo where it is, +12 sends it an octave up on
+every pass, so a delay becomes a shimmer, and -12 sends it an octave down. The shift is
+stepped over whole semitones, it is saved with a preset and with a bank slot, and a morph
+takes the nearer end's value rather than averaging two shifts. The repeats stay at their
+delay time plus 50 ms, which is the shifter's own length. A host reaches the same value as a
+parameter.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
 slots, each holding one effect - its values plus a rate for that end - and choosing

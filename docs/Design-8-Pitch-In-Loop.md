@@ -68,10 +68,10 @@ the 8 MiB budget, so a graph still fits with about 725 KB to spare. `getLoopPitc
   ends, which is the bypass its build played.
 - Bank: `p61`, no version change. A file without the key keeps the value the slot ships with.
 - Register slot: one more cell, 23 values (22 program values and the panel rate), shipped 0.
-- Panel: the tap-division row's third cell, which is free and about 40 px tall. A stepped value
-  fits a slider there rather than a dial, and the row takes no height from the panels. The
-  candidate is the row's spare cell; `ProgramCheck` measures the cell and the longest name and
-  decides, as it did for 6a's dial.
+- Panel: the tap-division row's third cell, which is free and about 40 px tall. 8a's check
+  found the cell holds a labelled list beside the division - box 97 px in a 101 px cell, longest
+  name 27.5 px - so the stepped value is a list of whole semitones rather than the slider this
+  pass first named. The row takes no height from the panels.
 
 ## What the sound does
 
@@ -143,8 +143,10 @@ Measured by this slice, and failing before it:
 
 ## Decided at build time
 
-- Whether the tap-division row's spare cell holds the slider and its longest name. The check
-  answers it; if it does not fit, the control moves to the Modern page and this pass comes back
-  before code.
+- Whether the tap-division row's spare cell holds the control and its longest name. 8a
+  answered it: the cell holds a labelled list, and the slider this pass named became that list.
+- What the list's items write. The shared helper wrote an item's index, which is right for the
+  three lists whose range starts at 0; 8a's starts at -12, so the helper now offsets by the
+  parameter's own lowest value.
 - The peak and low-frequency figures for the stability run, which the first render names.
 - Whether +12 is worth its aliasing. That is a listen, not a check.

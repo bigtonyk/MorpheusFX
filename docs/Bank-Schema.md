@@ -9,7 +9,7 @@ button exists, a bank file is written and read through those two calls.
 
 ## What a bank is
 
-A bank is the **user register bank**: thirty-two slots, each one effect - the twenty-one
+A bank is the **user register bank**: thirty-two slots, each one effect - the twenty-two
 program values in `kProgramParameters` order plus the panel MORPH rate that effect was
 played at - with the two ends paired freely from it. It is:
 

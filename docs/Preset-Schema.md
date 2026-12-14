@@ -13,7 +13,8 @@ one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Pla
 version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
 (Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
 wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2);
-version 18 the per-end tap division (Feature Plan 9.2) and version 19 each end's diffusion
+version 18 the per-end tap division (Feature Plan 9.2), version 19 each end's diffusion and
+version 20 each end's loop pitch
 (slice 6a). Older files still load - see "Versioning" - and are written no longer.
 
 ---
@@ -21,14 +22,14 @@ version 18 the per-end tap division (Feature Plan 9.2) and version 19 each end's
 ## What a preset is
 
 A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
-Classic values and thirteen Modern values (feedback damping, the tap structure, the
+twenty-two Classic values and thirteen Modern values (feedback damping, the tap structure, the
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
 position, curve, curve family, and the duration in milliseconds and in beats; from
 version 12 the sequencer's pattern: its switch, a step's length in beats and eight
 Positions; from version 13 the pair's duck depth: how far the wet is lowered while
 the input plays; and from version 16 the pair's wet tilt: the tone the wet return leaves at.
 An end is that
-end's twenty-one Classic and thirteen Modern values, its routing and its module set, with no
+end's twenty-two Classic and thirteen Modern values, its routing and its module set, with no
 axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
 
