@@ -4322,6 +4322,43 @@ bool PluginProcessor::loadBankToFile(const juce::File& file, juce::String& error
     return applyBankJson(file.loadFileAsString(), error);
 }
 
+juce::File PluginProcessor::bankFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+        .getChildFile("MorpheusFX Banks");
+}
+
+juce::File PluginProcessor::bankFileNamed(const juce::File& folder, const juce::String& name)
+{
+    juce::String legal = juce::File::createLegalFileName(name.trim());
+    if (legal.endsWithIgnoreCase(".mfxb"))
+    {
+        legal = legal.dropLastCharacters(5).trim();
+    }
+    // A name of dots alone would be a directory or a file with no name of its own.
+    if (legal.removeCharacters(".").isEmpty())
+    {
+        legal = kStandingBankName;
+    }
+    return folder.getChildFile(legal + ".mfxb");
+}
+
+juce::StringArray PluginProcessor::bankNamesIn(const juce::File& folder)
+{
+    juce::StringArray names;
+    if (!folder.isDirectory())
+    {
+        return names;
+    }
+    // One level deep and one extension: a bank is a file of the folder, not of the disk.
+    for (const juce::File& file : folder.findChildFiles(juce::File::findFiles, false, "*.mfxb"))
+    {
+        names.add(file.getFileNameWithoutExtension());
+    }
+    names.sort(true);
+    return names;
+}
+
 void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     // The parameters are the state. copyState() flushes the live values into the tree

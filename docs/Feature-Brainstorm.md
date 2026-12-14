@@ -58,7 +58,7 @@ different gestures on one button.
 | 18 | Programs a player can own | A row gets a name the player chooses | ProgramCheck: a renamed row survives save and reopen | M | done 3.1 |
 | 19 | Tag, search and favourite | The browser finds a file the arrows would not show first | PresetCheck: a tag filters and a search finds | M | done 3.2 |
 | 20 | Draw near this patch | `scramble(seed)` exists; a near draw uses the blend machinery | ProgramCheck: a near draw stays inside a stated distance | S | open |
-| 21 | Bank buttons | The `.mfxb` file exists and no button opens it | RegisterCheck: a saved bank reads back from the window's path | S | open |
+| 21 | Bank buttons | A press writes the `.mfxb` bank and a press reads it back | RegisterCheck: a saved bank reads back from the window's path | S | done 9.1, 9.1b |
 
 Item 20 has one open question: what distance means. The plan should state it in the player's
 terms before the slice starts. Item 21 needs a path a console check can drive, which is why the
@@ -89,9 +89,10 @@ this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves t
 ## What is chosen next
 
 Item 7, the wet return's tone tilt, is done as 7.1: `HostCheck` reads `wet tilt: 1 kHz -2.81
-dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranks the next three: item
-14 as 8.1, item 5 as 8.2 and item 15 as 8.3. No slice of it is started, and the list above
-stays the field it draws from.
+dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranked item 14 as 8.1, item
+5 as 8.2 and item 15 as 8.3, and all three are done. `docs/Feature-Plan-0.5.md` ranks the next
+three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3. The list above stays
+the field it draws from.
 
 The rules for the others stay as they were:
 

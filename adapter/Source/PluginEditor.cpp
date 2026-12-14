@@ -47,6 +47,14 @@ constexpr int kRegisterLabelWidth = 44;
 constexpr int kRegisterChoiceWidth = 190;
 constexpr int kRegisterGap = 4;
 constexpr int kRegisterStoreWidth = 58;
+/// The bank's two presses (9.1): "Save bank" and "Load bank" are two words each at the 20 px
+/// height, so the row's buttons are wider than the copies beside the meter.
+constexpr int kBankButtonWidth = 74;
+/// The bank's name and the list of banks beside it (9.1b): the name takes the width
+/// "MorpheusFX Bank" needs at the row's height, and the list shows the folder's names in the
+/// same width, so a name is a press and a name rather than a figure.
+constexpr int kBankNameWidth = 118;
+constexpr int kBankListWidth = 118;
 constexpr int kCopyButtonWidth = 58;
 /// The two-file pair's button (3.3): wider than the edit pair because "Two files" is two words
 /// and the button draws no icon. The preset row had the width: the name keeps 350 px beside it.
@@ -642,6 +650,46 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         prepareRegisterChoice(side);
     }
 
+    // The bank row (9.1, 9.1b): the bank is the 32 registers, so its row sits with them. The
+    // name is the file a press writes, the list is the folder's other banks, and the presses
+    // write and read the file the name gives.
+    m_bankName.setComponentID("bankName");
+    m_bankName.setTooltip("The bank's name: press to type another");
+    m_bankName.onClick = [this] { beginBankName(); };
+    addAndMakeVisible(m_bankName);
+    // The box the name is typed in, over the name it replaces: a field used once a session is
+    // not worth a column of the row, and the preset name's box works the same way (3.2).
+    m_bankNameEdit.setComponentID("bankNameEdit");
+    m_bankNameEdit.setFont(juce::FontOptions(13.0f));
+    m_bankNameEdit.setIndents(4, 1);
+    m_bankNameEdit.setJustification(juce::Justification::centredLeft);
+    m_bankNameEdit.setInputRestrictions(64);
+    m_bankNameEdit.setVisible(false);
+    m_bankNameEdit.onReturnKey = [this] { commitBankName(); };
+    m_bankNameEdit.onEscapeKey = [this] { cancelBankName(); };
+    m_bankNameEdit.onFocusLost = [this] { cancelBankName(); };
+    addChildComponent(m_bankNameEdit);
+    m_bankList.setComponentID("bankList");
+    m_bankList.setTooltip("The banks in the folder: pick one to name it");
+    m_bankList.onChange = [this] { setBankName(m_bankList.getText()); };
+    addAndMakeVisible(m_bankList);
+    refreshBankList();
+
+    m_bankSave.setComponentID("saveBank");
+    m_bankSave.setTooltip("Write all 32 registers to the bank file");
+    m_bankSave.onClick = [this] { saveBank(); };
+    addAndMakeVisible(m_bankSave);
+    m_bankLoad.setComponentID("loadBank");
+    m_bankLoad.setTooltip("Read the bank file over this session's 32 registers");
+    m_bankLoad.onClick = [this] { loadBank(); };
+    addAndMakeVisible(m_bankLoad);
+    m_bankStatus.setFont(juce::FontOptions(10.0f));
+    m_bankStatus.setJustificationType(juce::Justification::centredLeft);
+    m_bankStatus.setMinimumHorizontalScale(0.7f);
+    m_bankStatus.setColour(juce::Label::textColourId, kSecondaryText);
+    m_bankStatus.setComponentID("bankStatus");
+    addAndMakeVisible(m_bankStatus);
+
     buildModernPage();
     buildMatrixPage();
     buildSequencerPage();
@@ -954,6 +1002,99 @@ void PluginEditor::setPresetFolder(const juce::File& folder)
     m_presetFolder = folder;
     m_browsedPreset = juce::File();
     refreshPresetBrowser();
+}
+
+void PluginEditor::setBankFile(const juce::File& file)
+{
+    m_bankFile = file;
+    m_bankName.setButtonText(file.getFileNameWithoutExtension());
+    // The words described the file the row held, so a row pointed at another one starts blank.
+    m_bankStatus.setText({}, juce::dontSendNotification);
+    refreshBankList();
+}
+
+void PluginEditor::setBankName(const juce::String& name)
+{
+    m_bankFile = PluginProcessor::bankFileNamed(m_bankFile.getParentDirectory(), name);
+    // The row shows the name the file took rather than the words that were typed: a name with
+    // no letter left is the standing bank's, and the row says which file a press will use.
+    m_bankName.setButtonText(m_bankFile.getFileNameWithoutExtension());
+    // The words described the file the row held, so another name starts blank. The list is left
+    // as it is: a pick from it arrives in its own callback, and rebuilding the rows there would
+    // clear the list the press came from. A save refills it, where a new file can appear.
+    m_bankStatus.setText({}, juce::dontSendNotification);
+}
+
+void PluginEditor::beginBankName()
+{
+    m_bankNameEdit.setText(m_bankName.getButtonText(), juce::dontSendNotification);
+    m_bankNameEdit.setVisible(true);
+    m_bankNameEdit.toFront(true);
+    m_bankNameEdit.selectAll();
+    m_bankNameEdit.grabKeyboardFocus();
+}
+
+void PluginEditor::commitBankName()
+{
+    const juce::String typed = m_bankNameEdit.getText();
+    m_bankNameEdit.setVisible(false);
+    setBankName(typed);
+}
+
+void PluginEditor::cancelBankName()
+{
+    m_bankNameEdit.setVisible(false);
+}
+
+void PluginEditor::refreshBankList()
+{
+    m_bankList.clear(juce::dontSendNotification);
+    int itemId = 1;
+    const juce::StringArray names =
+        PluginProcessor::bankNamesIn(m_bankFile.getParentDirectory());
+    for (const juce::String& name : names)
+    {
+        m_bankList.addItem(name, itemId++);
+    }
+    // Nothing is selected: the name is the button's, and a pick here is a change of name rather
+    // than a second way of showing the one the row already holds.
+}
+
+bool PluginEditor::saveBank()
+{
+    const juce::Result made = m_bankFile.getParentDirectory().createDirectory();
+    if (made.failed())
+    {
+        m_bankStatus.setText(made.getErrorMessage(), juce::dontSendNotification);
+        return false;
+    }
+    juce::String error;
+    if (!m_processor.saveBankToFile(m_bankFile, error))
+    {
+        m_bankStatus.setText(error, juce::dontSendNotification);
+        return false;
+    }
+    m_bankStatus.setText("Saved " + m_bankFile.getFileName(), juce::dontSendNotification);
+    // The folder now holds a file it may not have had, so the list offers the name it wrote.
+    refreshBankList();
+    return true;
+}
+
+bool PluginEditor::loadBank()
+{
+    juce::String error;
+    if (!m_processor.loadBankToFile(m_bankFile, error))
+    {
+        m_bankStatus.setText(error, juce::dontSendNotification);
+        return false;
+    }
+    // A read replaces every slot and clears both pairings, so the choosers and the headings
+    // say what the bank holds now rather than what it held before the press.
+    refreshRegisterItems(0);
+    refreshRegisterItems(1);
+    refreshPanelHeadings();
+    m_bankStatus.setText("Loaded " + m_bankFile.getFileName(), juce::dontSendNotification);
+    return true;
 }
 
 void PluginEditor::beginPresetFilter()
@@ -2413,6 +2554,30 @@ void PluginEditor::resized()
     }
     m_keyHint.setBounds(hintStrip);
 
+    // The bank's row (9.1) takes the working area's foot above the keyboard's line: the bank is
+    // the 32 registers the panels name, so it belongs under them, and the panels' spare height
+    // pays for the row. It goes when a page takes the panels' place, for the register row's
+    // reason - the bank is what those registers are.
+    auto bankRow = area.withTrimmedBottom(kKeyHintHeight + kRowGap)
+                       .removeFromBottom(kButtonHeight);
+    // The name leads the row: the presses act on the bank the name gives, and the list is the
+    // folder's other names beside it.
+    m_bankName.setBounds(bankRow.removeFromLeft(kBankNameWidth)
+                             .withSizeKeepingCentre(kBankNameWidth, kButtonHeight));
+    // The box takes its bounds when it opens, like the program rename's: a field that is not
+    // being typed in is out of the window's way rather than a second rectangle over the name.
+    bankRow.removeFromLeft(kRegisterGap);
+    m_bankList.setBounds(bankRow.removeFromLeft(kBankListWidth)
+                             .withSizeKeepingCentre(kBankListWidth, kButtonHeight));
+    bankRow.removeFromLeft(kRegisterGap);
+    m_bankSave.setBounds(bankRow.removeFromLeft(kBankButtonWidth)
+                             .withSizeKeepingCentre(kBankButtonWidth, kButtonHeight));
+    bankRow.removeFromLeft(kRegisterGap);
+    m_bankLoad.setBounds(bankRow.removeFromLeft(kBankButtonWidth)
+                             .withSizeKeepingCentre(kBankButtonWidth, kButtonHeight));
+    bankRow.removeFromLeft(kRegisterGap);
+    m_bankStatus.setBounds(bankRow);
+
     const int panelWidth = (area.getWidth() - kRowGap) / 2;
     m_panelA = area.removeFromLeft(panelWidth);
     area.removeFromLeft(kRowGap);
@@ -2622,7 +2787,11 @@ void PluginEditor::buildMatrixPage()
 
     // The panels are the editor's own members rather than a container, so the page hides them
     // by list. The envelope chooser's pair is included: it is a panel control too.
-    m_classicControls = {&m_panelHeadings[0], &m_panelHeadings[1], &m_muteA, &m_muteB};
+    // The name's box is not in the list: a page would make it visible at the window's corner,
+    // where it has no bounds, and the program rename's box is left out for the same reason.
+    m_classicControls = {&m_panelHeadings[0], &m_panelHeadings[1], &m_muteA, &m_muteB,
+                         &m_bankName,      &m_bankList,       &m_bankSave,
+                         &m_bankLoad,      &m_bankStatus};
     for (std::size_t side = 0; side < 2; ++side)
     {
         m_classicControls.push_back(&m_registerChoices[side].label);

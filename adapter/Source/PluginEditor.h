@@ -172,6 +172,34 @@ public:
     ///        documents folder may hold nothing on the machine that runs the check.
     void setPresetFolder(const juce::File& folder);
 
+    /// @brief Point the bank's two presses at another file (9.1). Public for the preset
+    ///        folder's reason: a console check has to give the presses a file it wrote,
+    ///        because this machine's documents folder may hold nothing.
+    void setBankFile(const juce::File& file);
+
+    /// @brief Name the bank the row writes and reads (9.1b): the file becomes `<name>.mfxb`
+    ///        in the row's folder, and the row shows the name it took. One standing file made a
+    ///        player keep one bank, so a name is what lets a second one exist beside it.
+    void setBankName(const juce::String& name);
+
+    /// @brief Type the bank's name (9.1b): the box opens over the name, as the preset name's
+    ///        box does, because the row has no width for a field a session uses once. Public
+    ///        for the browser's reason: the console check drives the press a mouse would.
+    void beginBankName();
+
+    /// @brief Take the box's words as the bank's name, as Return does.
+    void commitBankName();
+
+    /// @brief Write the bank to the file the row uses, as a press on **Save bank** does: the
+    ///        folder the file names is made first, so a first press needs no hand-made folder.
+    /// @return false with the reason in the row when the file cannot be written
+    bool saveBank();
+
+    /// @brief Read the file the row uses over this instance's bank, as a press on **Load bank**
+    ///        does, and put the two choosers and the headings in step with what it held.
+    /// @return false with the reason in the row when the file is refused, and nothing changes
+    bool loadBank();
+
     /// @brief Load two preset files as the A and B ends (3.3), without the two dialogs: the
     ///        path the button takes once both files are chosen. Public so a console check can
     ///        load a pair it wrote, for the preset browser's reason: the process has no window
@@ -551,6 +579,13 @@ private:
     ///        unit, the store disabled until a slot is chosen.
     void prepareRegisterChoice(std::size_t side);
 
+    /// @brief Fill the bank's list from the folder the row writes to (9.1b), leaving nothing
+    ///        selected: the list is what a player picks from, and the name is the button's.
+    void refreshBankList();
+
+    /// Put the name's box away without taking its words, as Escape and a lost focus do.
+    void cancelBankName();
+
     /// Label on top, rotary filling the rest of the cell.
     static void placeControl(Control& control, juce::Rectangle<int> cell);
 
@@ -832,6 +867,24 @@ private:
     std::array<Choice, 2> m_routingModes;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
+
+    /// The bank's row (9.1, 9.1b): 5.1 defined the `.mfxb` document and nothing in the window
+    /// reached it, so a library could travel only through something other than the plugin.
+    /// The name is the file a press writes, the list is the folder's other banks, **Save bank**
+    /// writes all 32 slots and **Load bank** reads one back, and the words beside them name the
+    /// file a press wrote or say why a read was refused.
+    juce::TextButton m_bankName{PluginProcessor::kStandingBankName};
+    /// The box the name is typed in, over the name it replaces while it is open.
+    juce::TextEditor m_bankNameEdit;
+    /// The banks the row's folder holds (9.1b): a library made last week is a row here rather
+    /// than a name a player has to remember.
+    juce::ComboBox m_bankList;
+    juce::TextButton m_bankSave{"Save bank"};
+    juce::TextButton m_bankLoad{"Load bank"};
+    juce::Label m_bankStatus;
+    /// The file the presses use: the standing bank in the player's own folder unless a check
+    /// points the row at one it wrote, for the preset folder's reason.
+    juce::File m_bankFile{PluginProcessor::bankFileNamed(PluginProcessor::bankFolder())};
 
     /// Modern mode's own page, drawn from kModernParameters rather than kProgramParameters:
     /// the Classic panel is unchanged by a Modern id existing, and the page's heading says

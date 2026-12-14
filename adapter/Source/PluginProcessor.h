@@ -663,6 +663,32 @@ public:
     ///        because a bank names no end. Message-thread call, like the state hooks.
     bool loadBankToFile(const juce::File& file, juce::String& error);
 
+    /// @brief The folder a bank is written to: "MorpheusFX Banks" in the user's documents,
+    ///        beside the presets a browser reads and for the browser's reason - a press writes
+    ///        a path a check can drive. A name changes the file inside the folder, not the
+    ///        folder, so the row needs no dialog and the list has one place to look.
+    static juce::File bankFolder();
+
+    /// @brief The name a bank has before a player gives it one (9.1b): the file a new window
+    ///        writes, and what a name with no letters left becomes. One spelling, because the
+    ///        window shows it and `bankFileNamed()` makes the file from it.
+    static constexpr const char* kStandingBankName = "MorpheusFX Bank";
+
+    /// @brief The file one named bank is written to (9.1b): `<name>.mfxb` in `folder`, or the
+    ///        standing bank's file when `name` is empty.
+    ///
+    /// A name is a file name, so the text a file system refuses is taken out, a name that ends
+    /// in `.mfxb` is not doubled, and a name with no letters left is the standing bank's. The
+    /// result always sits in `folder`, so a name cannot reach another directory.
+    static juce::File bankFileNamed(const juce::File& folder, const juce::String& name = {});
+
+    /// @brief The names of the banks in `folder` (9.1b): the `.mfxb` files one level deep,
+    ///        sorted without regard to case. That is the list a player picks a bank from, and
+    ///        the folder is made only when a press writes there, so a missing folder is an
+    ///        empty list. Nothing here reads or changes the processor, so a console check can
+    ///        list a folder it wrote.
+    static juce::StringArray bankNamesIn(const juce::File& folder);
+
     /// @brief Set one cell of one end's routing.
     ///
     /// A cell is program data rather than a parameter, so this is the only path an edit takes

@@ -2324,9 +2324,10 @@ int main()
                                     {"modernPage", "Modern"},
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
-        // has to be looked at, and not only a word that falls below the floor. 464 is the count
-        // the run reads after 8.2's drawn row added its two labels, one per end.
-        constexpr int kDrawnWords = 464;
+        // has to be looked at, and not only a word that falls below the floor. 467 is the count
+        // the run reads after 9.1b added the bank's name, which goes with the panels; 9.1's two
+        // presses took it from 464 to 466.
+        constexpr int kDrawnWords = 467;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;

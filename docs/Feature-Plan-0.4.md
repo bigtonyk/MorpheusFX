@@ -174,7 +174,7 @@ section state the hold.
 | 8 Pitch shift in the feedback loop | Needs a stability report first, because a shifter in a loop can run away. |
 | 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
 | 3 Hand-picked tap divisions | Small value beside 4.3, which already reaches the sound a tempo-synced patch needs. |
-| 21 Bank buttons | A library surface rather than a sound, and the browser's path is the one a check can drive. |
+| 21 Bank buttons | A library surface rather than a sound, and the browser's path is the one a check can drive. Taken by `docs/Feature-Plan-0.5.md` as 9.1. |
 | 26 A "what changed" line | An aid that competes with the pinned word count, so it needs its own measurement first. |
 
 Linux, AAX, oversampling and mobile stay out for the reasons 0.3 gives.

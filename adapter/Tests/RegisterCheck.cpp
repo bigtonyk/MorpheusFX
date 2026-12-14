@@ -1332,6 +1332,198 @@ int main()
         presetFile.deleteFile();
     }
 
+    // Feature Plan 9.1 and 9.1b: the window's own path to the bank. 5.1 wrote the document and
+    // read it, and no press in the window reached either, so a player who wants to carry a
+    // library had to reach the file another way. One standing file meant one bank as well, so
+    // the row also gives the bank a name and lists the folder's banks.
+    {
+        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getChildFile("MorphFXRegisterCheckBank");
+        folder.deleteRecursively();
+        const juce::File pressFile = folder.getChildFile("MorphFXRegisterCheck.mfxb");
+        const juce::File firstBank = folder.getChildFile("First.mfxb");
+        const juce::File secondBank = folder.getChildFile("Second.mfxb");
+        juce::MessageManager& messages = *juce::MessageManager::getInstance();
+
+        // The standing file sits in a folder of its own, so the presses write somewhere the
+        // window can name rather than into the user's documents folder itself.
+        check(PluginProcessor::bankFolder().getFileName() == "MorpheusFX Banks",
+              "the bank's standing folder is named for the plugin");
+
+        // A name is a file name without its extension. The characters a file system refuses are
+        // taken out, so "A/B" stays in the folder, and a name with no letters is the standing
+        // bank's.
+        check(PluginProcessor::bankFileNamed(folder, "Live") ==
+                      folder.getChildFile("Live.mfxb") &&
+                  PluginProcessor::bankFileNamed(folder, "Live.mfxb") ==
+                      folder.getChildFile("Live.mfxb") &&
+                  PluginProcessor::bankFileNamed(folder, "A/B") ==
+                      folder.getChildFile("AB.mfxb") &&
+                  PluginProcessor::bankFileNamed(folder, "  ") ==
+                      folder.getChildFile("MorpheusFX Bank.mfxb") &&
+                  PluginProcessor::bankFileNamed(folder, "...") ==
+                      folder.getChildFile("MorpheusFX Bank.mfxb"),
+              "a bank's name names one file in the folder");
+
+        PluginProcessor ui;
+        PluginEditor editor(ui);
+        editor.setBankFile(pressFile);
+        auto* const save = dynamic_cast<juce::Button*>(editor.findChildWithID("saveBank"));
+        auto* const load = dynamic_cast<juce::Button*>(editor.findChildWithID("loadBank"));
+        auto* const name = dynamic_cast<juce::Button*>(editor.findChildWithID("bankName"));
+        auto* const list = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("bankList"));
+        auto* const status = dynamic_cast<juce::Label*>(editor.findChildWithID("bankStatus"));
+        check(save != nullptr && load != nullptr && name != nullptr && list != nullptr &&
+                  status != nullptr,
+              "the registers' surface holds the bank's name, its list and the two presses");
+        if (save != nullptr && load != nullptr && name != nullptr && list != nullptr &&
+            status != nullptr)
+        {
+            // Every control of the row is inside the window and apart from the others: one off
+            // the edge or under its neighbour is one a hand cannot use.
+            const juce::Component* const row[] = {name, list, save, load, status};
+            const juce::Rectangle<int> window = editor.getLocalBounds();
+            bool fits = true;
+            for (std::size_t i = 0; i < 5; ++i)
+            {
+                fits = fits && window.contains(row[i]->getBounds());
+                for (std::size_t j = i + 1; j < 5; ++j)
+                {
+                    fits = fits && !row[i]->getBounds().intersects(row[j]->getBounds());
+                }
+            }
+            check(fits, "the bank's name, list, presses and words fit the window apart");
+            check(name->getButtonText() == "MorphFXRegisterCheck",
+                  "the name shows the bank the row writes");
+
+            // A stored slot is what a bank carries. The press writes the file the window names,
+            // and the folder it needs is made by the press rather than by a hand.
+            setSide(ui, MorphFX::ParameterId::DelayTimeAMs, 'a', 287.0f);
+            check(ui.storeRegister('a', 11), "the slot a press will carry stores");
+            save->triggerClick();
+            messages.runDispatchLoopUntil(100);
+            std::printf("bank presses: saved \"%s\"\n", status->getText().toRawUTF8());
+            check(pressFile.existsAsFile() &&
+                      status->getText() == "Saved MorphFXRegisterCheck.mfxb",
+                  "a press writes the bank to the file the window names");
+
+            // The file is a bank and not only a file: a second instance reads it and plays the
+            // slot the press carried.
+            PluginProcessor other;
+            juce::String error;
+            const bool readElsewhere =
+                other.loadBankToFile(pressFile, error) && other.selectRegister('a', 11) &&
+                std::abs(parameterValue(other, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                         287.0f) < 1.0e-4f;
+            check(readElsewhere, "the file a press wrote is the bank a second instance reads");
+
+            // The instance's own bank moves on, and the press puts it back: a read is what the
+            // file says rather than what the window held.
+            setSide(ui, MorphFX::ParameterId::DelayTimeAMs, 'a', 111.0f);
+            check(ui.storeRegister('a', 11), "the slot the file carries is overwritten");
+            load->triggerClick();
+            messages.runDispatchLoopUntil(100);
+            std::printf("bank presses: loaded \"%s\"\n", status->getText().toRawUTF8());
+            const bool loaded =
+                ui.getRegisterForSide('a') == -1 && ui.selectRegister('a', 11) &&
+                std::abs(parameterValue(ui, MorphFX::ParameterId::DelayTimeAMs, 'a') - 287.0f) <
+                    1.0e-4f;
+            check(loaded, "a press reads the bank back over what the instance held");
+            check(status->getText() == "Loaded MorphFXRegisterCheck.mfxb",
+                  "the row names the file a read came from");
+
+            // A press with no file behind it says why and changes nothing, so a failed read
+            // cannot look like one that worked.
+            const float held = parameterValue(ui, MorphFX::ParameterId::DelayTimeAMs, 'a');
+            pressFile.deleteFile();
+            load->triggerClick();
+            messages.runDispatchLoopUntil(100);
+            std::printf("bank presses: refused \"%s\"\n", status->getText().toRawUTF8());
+            check(status->getText().startsWith("no file at ") &&
+                      std::abs(parameterValue(ui, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                               held) < 1.0e-4f,
+                  "a read with no file says why and changes nothing");
+
+            // A bank has a name (9.1b), typed in a box over it as the preset name is (3.2):
+            // the press opens the box and Return takes its words.
+            auto* const box =
+                dynamic_cast<juce::TextEditor*>(editor.findChildWithID("bankNameEdit"));
+            check(box != nullptr, "the bank's name has a box to type in");
+            if (box != nullptr)
+            {
+                name->triggerClick();
+                messages.runDispatchLoopUntil(100);
+                box->setText("First", juce::dontSendNotification);
+                box->onReturnKey();
+                messages.runDispatchLoopUntil(100);
+            }
+            check(name->getButtonText() == "First",
+                  "the words typed in the box name the bank");
+
+            // Two banks, two files: the same slot holds a different effect in each.
+            setSide(ui, MorphFX::ParameterId::DelayTimeAMs, 'a', 287.0f);
+            check(ui.storeRegister('a', 11), "the first bank's slot stores");
+            save->triggerClick();
+            messages.runDispatchLoopUntil(100);
+            const juce::String firstSaid = status->getText();
+            check(firstBank.existsAsFile() && firstSaid == "Saved First.mfxb",
+                  "a named press writes the bank under its name");
+
+            editor.setBankName("Second");
+            setSide(ui, MorphFX::ParameterId::DelayTimeAMs, 'a', 111.0f);
+            check(ui.storeRegister('a', 11), "the second bank's slot stores");
+            save->triggerClick();
+            messages.runDispatchLoopUntil(100);
+            std::printf("bank names: %s, then \"%s\"\n", firstSaid.toRawUTF8(),
+                        status->getText().toRawUTF8());
+            check(secondBank.existsAsFile() && firstBank.existsAsFile() &&
+                      status->getText() == "Saved Second.mfxb",
+                  "a second name keeps both banks rather than overwriting one");
+
+            // Each file is its own bank: an instance reads 287 ms from the first and 111 from
+            // the second, so a name is a library and not a label.
+            PluginProcessor reader;
+            const bool firstReads =
+                reader.loadBankToFile(firstBank, error) && reader.selectRegister('a', 11) &&
+                std::abs(parameterValue(reader, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                         287.0f) < 1.0e-4f;
+            const bool secondReads =
+                reader.loadBankToFile(secondBank, error) && reader.selectRegister('a', 11) &&
+                std::abs(parameterValue(reader, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                         111.0f) < 1.0e-4f;
+            check(firstReads, "the first named bank reads back its own effect");
+            check(secondReads, "the second named bank reads back its own effect");
+
+            // The list is the folder: both names are rows, and a pick names the row and its
+            // file, so a press on Load reads the bank the pick chose.
+            int firstRow = -1;
+            juce::String rows;
+            for (int i = 0; i < list->getNumItems(); ++i)
+            {
+                rows << (i == 0 ? "" : ", ") << list->getItemText(i);
+                if (list->getItemText(i) == "First")
+                {
+                    firstRow = i;
+                }
+            }
+            std::printf("bank names: the list holds %s\n", rows.toRawUTF8());
+            check(list->getNumItems() == 2 && firstRow >= 0,
+                  "the list names both banks in the folder");
+            if (firstRow >= 0)
+            {
+                list->setSelectedItemIndex(firstRow, juce::sendNotificationSync);
+                messages.runDispatchLoopUntil(100);
+                load->triggerClick();
+                messages.runDispatchLoopUntil(100);
+                check(name->getButtonText() == "First" && ui.selectRegister('a', 11) &&
+                          std::abs(parameterValue(ui, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                                   287.0f) < 1.0e-4f,
+                      "a pick from the list reads that bank back");
+            }
+        }
+        folder.deleteRecursively();
+    }
+
     // Feature Plan 5.2: the housekeeping a library needs the day it can be carried. A move is
     // one effect changing slots - not a copy and not a selection - so the slot it lands in has
     // to play what the slot it left held, and the slot it left has to be the preset it ships
