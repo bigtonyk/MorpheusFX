@@ -11,9 +11,9 @@ guide describes it the way the window and the host show it.
 0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 97 host
 parameters, 32 register slots, 18 factory programs, a 19-version preset document and a `.mfxb`
 bank file, and it reads three MIDI messages: a taught CC, a program change and a note. The
-render pin is `cf6591b260cd19ed`. Six rows of the brainstorm are open - item 6 by its second
-slice - and this plan takes two
-of them; the third row here is the aid the brainstorm lists.
+render pin is `cf6591b260cd19ed`. Six rows of the brainstorm are open, and this plan takes
+three of them; the fourth row here is the aid the brainstorm lists. Item 8 joins the ranking on
+the strength of its stability report.
 
 ## Principles
 
@@ -30,6 +30,7 @@ says why in its own paragraph: the sound is already there, and what it lacks is 
 | 9.1c | A save that says it replaced (item 21) | A save under a name the folder held replaced that bank in silence, so a name typed in error read as a new library. | S |
 | 9.2 | Hand-picked tap divisions (item 3) | A player picks a division per end, so a patch can be tuned to a tempo without editing a row. | S |
 | 9.3 | A "what changed" line (item 26) | A program load names the two values that moved, so a recall is not a guess. | S |
+| 8 | Pitch in the loop (item 8) | A repeat comes back shifted, so a delay becomes a shimmer. | L |
 
 9.1 leads because the document and its reader already exist, so the slice is the path a player
 reaches rather than new data. 9.2 is the only open row that changes a sound and needs no
@@ -275,11 +276,22 @@ mapping forced to A it reads `21084` twice and `[FAIL] each graph of a two-set p
 own end's diffusion lengths`, `RESULT progbox=FAILED`, exit 1. The render pin still reads
 `reference=ok`, because a single engine keeps the A table.
 
+## Item 8: pitch in the loop
+
+Item 8 is the largest sound change on the brainstorm, and the plan holds it no longer. The
+stability report (`docs/Stability-8-Pitch-In-Loop.md`) finds the loop bounded: the 0.95 ceiling
+and the shifter's unity gain hold it at 20x, and the output clamp holds the rest. The design
+pass (`docs/Design-8-Pitch-In-Loop.md`) takes the item into the plan and corrects two of the
+report's four gates. The delay range does not need to drop, because the main line holds `T` and
+the shifter's own line holds its 50 ms. The reported latency does not change, because the dry
+never passes the loop shifter. The two gates that hold are the shifter's gain at or below 1 and
+the loop's ceiling including it. The item lands in two slices: 8a is the control, 8b is the
+shifter in the loop, and the render pin stays where it is because 0 is the bypass.
+
 ## Not in this plan
 
 | Item | Why it waits |
 | --- | --- |
-| 8 Pitch shift in the feedback loop | The stability report is written: `docs/Stability-8-Pitch-In-Loop.md`. It finds the loop bounded - the 0.95 ceiling and the shifter's unity gain hold it at 20x, and the output clamp holds the rest - and names four gates: the delay range drops to 1950 ms, the shifter's gain stays at or below 1, the loop's ceiling includes it, and the reported latency counts it once. The plan decides. |
 | 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
 
 Linux, AAX, oversampling and mobile stay out for the reasons 0.3 gives.

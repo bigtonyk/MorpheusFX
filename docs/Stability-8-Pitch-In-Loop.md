@@ -57,18 +57,19 @@ So the loop cannot grow without bound. The risks are audible, not runaway:
 
 ## The gates the item must meet
 
-- **The delay time must drop to 1950 ms while the shifter is in the loop.** The loop's period is
-  `T + 50 ms`, and the line holds 2000 ms. A patch at the top of the range would otherwise read
-  past the line's end.
+- **The delay time does not need to drop.** The design pass re-derived this gate: the main line
+  holds `T`, and the shifter's own line holds its 50 ms, so a patch at 2000 ms reads inside
+  both. The loop's period is `T + 50 ms`, but nothing reads that far from the main line.
 - **The shifter's magnitude gain must stay at or below 1.** The two-head crossfade gives that
   today. A future change that sums the heads without the raised-cosine pair would break the
   argument, so a check has to pin it.
 - **The loop's ceiling must include the shifter.** `limitCrossGain()` bounds the two feedback
   gains. It does not know about a module in the loop, so the item must keep the shifter's gain
   inside that bound rather than add a second gain of its own.
-- **The reported latency must count the shifter once.** The host's delay compensation is the
-  shifter's 50 ms, not 50 ms per pass. The first repeat arrives 50 ms later than it does now,
-  and every golden moves with it.
+- **The reported latency does not change.** The design pass re-derived this gate too: the dry
+  never passes the loop shifter, so the host's compensation stays what it is. The wet's first
+  repeat arrives 50 ms later, which is a change in the delay's sound, not in the plugin's
+  latency. No golden moves, because 0 is the bypass.
 
 ## What must be measured before it ships
 
@@ -87,6 +88,6 @@ So the loop cannot grow without bound. The risks are audible, not runaway:
 
 The item is safe to build. The loop's existing 0.95 ceiling and the shifter's unity magnitude
 gain bound it at 20x, and the output clamp holds the rest. It is not safe to build without the
-four gates above, and the aliasing and low-frequency risks are sound questions that only a
-listen can settle. The plan can take the item, with the delay range cut to 1950 ms and the five
-checks above as its evidence.
+two gates that hold - the shifter's gain at or below 1, and the loop's ceiling including it -
+and the aliasing and low-frequency risks are sound questions that only a listen can settle. The
+plan takes the item, with the five checks above as its evidence.

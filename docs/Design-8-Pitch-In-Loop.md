@@ -1,0 +1,150 @@
+# Design: pitch shift in the feedback loop (item 8)
+
+The item is one line: "Plus or minus twelve semitones, stepped; a delay becomes a shimmer." This
+pass settles what that means, where the shifter sits, what it costs, and what the checks
+measure. It takes the item into the plan, on the strength of
+`docs/Stability-8-Pitch-In-Loop.md`.
+
+## What the loop is now
+
+- Each path writes `wetIn + self * feedback + cross * feedback`, and the gains are bounded: a
+  self gain is at most 0.9, and `limitCrossGain()` keeps `|self| + |cross|` at or below 0.95.
+- The shifter (S6) sits outside the loop, on the way in. Its window is 50 ms, its reported
+  latency is 50 ms, and its level blends it with its own delayed dry.
+- The dry is the input, or the input delayed by the shifter's latency while that shifter is
+  engaged. The host's delay compensation is that figure.
+- Every output sample passes `sanitize()`, which clamps it to ±4.0.
+
+## The four gates, and the two this pass corrects
+
+The stability report named four gates. Two hold as written, and two do not survive the design.
+
+- **The shifter's gain stays at or below 1.** Holds. The two heads use raised-cosine gains that
+  sum to 1 in amplitude, so `|out| <= max|in|`. The item must not add a gain of its own, and a
+  check pins the figure.
+- **The loop's ceiling includes the shifter.** Holds. The shifter adds no magnitude gain, so the
+  existing 0.95 bound still describes the loop. The item adds no second gain.
+- **The delay range drops to 1950 ms.** Corrected: it does not. The main line holds `T`, and the
+  shifter's own line holds its 50 ms. The loop's period is `T + 50 ms`, but nothing reads that
+  far from the main line, so a patch at 2000 ms stays inside both lines.
+- **The reported latency counts the shifter once.** Corrected: it does not change. The dry never
+  passes the loop shifter, so the host's compensation stays what it is. The wet's first repeat
+  arrives 50 ms later, which is a change in the delay's sound, not in the plugin's latency. The
+  render pin does not move, because 0 is the bypass.
+
+## Where the shifter sits
+
+On the feedback sum, inside the loop, before the write:
+
+```
+read -> damp -> self and cross gains -> shifter -> write
+```
+
+- One shifter per path, because the two writes differ: a shared shifter would mix the paths'
+  feedback and break the cross-feed's shape.
+- The input shifter stays where it is. The two are separate stages with separate controls.
+- A frozen path (4.1) keeps its loop, and its shifter keeps running, as the diffuser does, so
+  unfreezing starts from recent audio.
+- The shifter is bypassed at 0 semitones: it reads and writes nothing, reports no latency, and
+  the loop is exactly the loop this build has.
+
+## The stage
+
+- Always present, not a module. No set names it, so it does not join the module chooser, the
+  module table or `moduleBytesFor`. The diffuser (6b) is the precedent.
+- Two shifters per engine, one per path, each with the shifter's 100 ms line.
+- Memory: 153,600 bytes a shifter at 192 kHz stereo, as the input shifter already measures, so
+  307,200 an engine and 614,400 for a pair, about 600 KB. The full module set holds 7,339,264 of
+the 8 MiB budget, so a graph still fits with about 725 KB to spare. `getLoopPitchBufferBytes()`
+  reports the stage's own bytes, as the diffuser's accessor does.
+
+## The control
+
+- `LoopPitch` at 61, stepped, -12 to +12 semitones, 0 by default and 0 is the bypass. One value
+  per end, like the trim and the diffusion, so the adapter gives each end a copy, a morph
+  interpolates it and a preset stores it.
+- Host ids: 99 (97 plus the two copies), pinned in `ParameterIds.txt`.
+- Preset: version 20, `a61` and `b61` inside each end. A version-19 document reads 0 at both
+  ends, which is the bypass its build played.
+- Bank: `p61`, no version change. A file without the key keeps the value the slot ships with.
+- Register slot: one more cell, 23 values (22 program values and the panel rate), shipped 0.
+- Panel: the tap-division row's third cell, which is free and about 40 px tall. A stepped value
+  fits a slider there rather than a dial, and the row takes no height from the panels. The
+  candidate is the row's spare cell; `ProgramCheck` measures the cell and the longest name and
+  decides, as it did for 6a's dial.
+
+## What the sound does
+
+- Each pass shifts the content by the ratio `r = 2^(semitones/12)`, so the repeats climb or fall
+  by that ratio every time. The loop's period grows by the shifter's 50 ms.
+- Upward, the content crosses Nyquist and folds back: the level stays bounded, but the sound
+  turns harsh at the top of the range.
+- Downward, the content collects near DC, where the loop has no high-pass. The output stays
+  finite, but a low-frequency component can eat headroom.
+- The head swap's phase jump moves the loop's comb each pass, so a steady tone can pulse.
+
+## The slices
+
+### Slice 8a - the control
+
+| Item | What lands |
+| --- | --- |
+| Id and host parameters | `LoopPitch` at 61, `kProgramParameters` 21 to 22, the host's list 97 to 99 (`a61`, `b61`), the program-version table 20 |
+| Preset | schema 20, two keys per end, the older-document default |
+| Register slot | one more cell, shipped 0, written to a bank as `p61` |
+| Panel | the stepped slider in the tap-division row's spare cell |
+| Panels' asserts | the chooser-layout static assert now closes with the new id |
+
+Measured by this slice, and failing before it:
+
+- `ProgramCheck`: the control is absent, then it is on the panel, writes the parameter a host
+  reads, and its cell holds its longest name.
+- `PresetCheck`: the round trip, a version-19 document reading 0, and a version-20 document
+  without the key refused by name.
+- `HostCheck`: 97 becomes 99, and both names are reachable as `A: Loop Pitch` and
+  `B: Loop Pitch`.
+- `RenderCheck`: the golden re-renders byte for byte, because the default is 0.
+- `RegisterCheck`: a stored slot keeps its value, and a bank written before the key reads 0.
+
+### Slice 8b - the shifter in the loop
+
+| Item | What lands |
+| --- | --- |
+| Engine | two `PitchShifter` stages, one per path, prepared off the audio thread, bypassed at 0 |
+| Path | the feedback sum, between the gains and the write |
+| Memory | `getLoopPitchBufferBytes()`, 307,200 bytes an engine at 192 kHz stereo; `moduleBytesFor` unchanged |
+| Tests | `src/Tests/DelayTests/LoopPitchTest.cpp`, `HostCheck`'s octave repeat |
+
+Measured by this slice, and failing before it:
+
+- `DelayTest`: a repeat lands an octave up at +12. The second repeat's peak frequency is twice
+  the first's, within a stated tolerance.
+- `DelayTest`: the loop's period is `T + 50 ms` at +12, and `T` at 0.
+- `DelayTest`: the shifter's magnitude gain, measured from its impulse response, is at or below
+  1.0 at +12 and -12.
+- `DelayTest`: the stability run. Feedback 0.9 on both paths, +12 and -12, ten seconds of noise:
+  every sample finite, the peak at or below 4.0, and the energy below 20 Hz reported.
+- `HostCheck`: a repeat lands an octave up, which is the item's own claim.
+- `RenderCheck`: the golden re-renders byte for byte at 0, so the bypass is exact.
+
+## Refused, and why
+
+- **Reusing the input shifter.** It would move the existing feature and every golden, and the
+  input shifter's place is the input. The item is about the loop.
+- **A module in the set.** A stage that is always present would add a row to the chooser and a
+  module to every preset for no choice a player would make. The diffuser's shape is the
+  precedent.
+- **Delaying the dry by the loop shifter's latency.** The dry does not pass the loop, so the
+  host's compensation does not change. Delaying it would add 50 ms for nothing.
+- **A continuous semitone control.** The item says stepped, and a stepped value is a table a
+  check can name.
+- **One shifter for both paths.** The two writes differ, so a shared shifter would mix the
+  paths' feedback and break the cross-feed's shape.
+
+## Decided at build time
+
+- Whether the tap-division row's spare cell holds the slider and its longest name. The check
+  answers it; if it does not fit, the control moves to the Modern page and this pass comes back
+  before code.
+- The peak and low-frequency figures for the stability run, which the first render names.
+- Whether +12 is worth its aliasing. That is a listen, not a check.

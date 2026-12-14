@@ -24,14 +24,15 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 5 | Random source in the matrix | Expose the constrained randomiser S8 wrote as a per-cell source | DelayTest: a drawn source stays inside its range; HostCheck: the render moves | S | open |
 | 6 | Per-end diffusion | Small randomised all-pass taps before the line; a short delay sounds wide | HostCheck: the tails decorrelate; DelayTest: the render stays finite | M | 6a and 6b done |
 | 7 | Tone tilt on the wet return | One control from dark to bright, after the loop | HostCheck: the tilt moves the wet at 1 kHz and 8 kHz and leaves the dry | S | done 7.1 |
-| 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | report written |
+| 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | design pass written |
 | 9 | Freeze with a crossfade | The hold fades in and out, so the latch does not click | HostCheck: the transition has no step; the held level matches | S | dropped, measured |
 | 10 | A sidechain key for the duck | The duck follows a second bus, as a host's key does | HostCheck: a key signal lowers the wet and never reaches the output | M | done 6.1 |
 
-Notes on the larger items. Item 8 needs a new engine stage, so it moves every golden. It is the
-largest sound change on this list, and its stability report is
-`docs/Stability-8-Pitch-In-Loop.md`. Item 6 is small in controls and large in algebra: four
-all-pass taps per end change every repeat a patch already has. Its design pass is
+Notes on the larger items. Item 8 needs a new engine stage, and it is the largest sound change
+on this list. Its stability report is `docs/Stability-8-Pitch-In-Loop.md` and its design pass is
+`docs/Design-8-Pitch-In-Loop.md`. The stage is bypassed at 0, so the render pin does not move.
+Item 6 is small in controls and large in algebra: four all-pass taps per end change every repeat
+a patch already has. Its design pass is
 `docs/Design-6-Per-End-Diffusion.md`: 6a lands the depth as a program value and the dial that
 sets it, and 6b is the taps themselves. Item 9 was dropped on
 2026-12-12 by measurement, not by taste: `HostCheck` reads the largest sample step either side
