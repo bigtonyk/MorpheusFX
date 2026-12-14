@@ -81,13 +81,16 @@ So the loop cannot grow without bound. The risks are audible, not runaway:
 - `DelayTest`: the shifter's magnitude gain, measured as the peak of its impulse response over
   the window, is at or below 1.0 at ±12 semitones.
 - `HostCheck`: a repeat lands an octave up at +12, which is the item's own claim.
-- `RenderCheck`: the goldens move, because the shifter's latency joins the loop. The item has to
-  say by how much before it starts.
+- `RenderCheck`: the golden does not move, because 0 is the bypass and a bypassed stage reads
+  and writes nothing. (This bullet first said the goldens move; the design pass re-derived it,
+  and 8b measured it: `reference: cf6591b260cd19ed bit-identical`.)
 
 ## Verdict
 
 The item is safe to build. The loop's existing 0.95 ceiling and the shifter's unity magnitude
-gain bound it at 20x, and the output clamp holds the rest. It is not safe to build without the
+gain bound it at 20x, and the output clamp holds the rest. Both gates are measured now: the
+shifter reads 1.000 at +12 and -12 from a constant input, and the loop holds at 0.87 peak with
+0.0869 rms below 20 Hz at +12 and 0.81 with 0.0870 at -12. It is not safe to build without the
 two gates that hold - the shifter's gain at or below 1, and the loop's ceiling including it -
 and the aliasing and low-frequency risks are sound questions that only a listen can settle. The
 plan takes the item, with the five checks above as its evidence.

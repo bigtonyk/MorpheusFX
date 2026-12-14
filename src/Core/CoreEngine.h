@@ -224,6 +224,10 @@ public:
     ///        the module figure: no set names it.
     std::size_t getDiffusionBufferBytes() const;
 
+    /// @brief Bytes the two loop shifters hold (0 before create()/prepare()), both paths
+    ///        together. Not part of the module figure: no set names them.
+    std::size_t getLoopPitchBufferBytes() const;
+
     /// @brief Which end's tap lengths the next prepare() gives the chain. A pair of graphs sets
     ///        its own end; a single engine keeps the default, because it plays the morph.
     void setDiffusionTable(DiffusionTable table);
@@ -312,6 +316,9 @@ private:
     /// The diffusion chain before both lines (6b). Always prepared: 0 is the bypass.
     std::unique_ptr<Diffuser> m_diffuser;
     DiffusionTable m_diffusionTable{DiffusionTable::A};
+    /// The loop's own shifters (8b), A then B: one per path, on the sum that path writes.
+    /// Always prepared: 0 is the bypass.
+    std::unique_ptr<PitchShifter> m_loopPitch[2];
 
     // The host's musical position, for the sequencer (3.3). Plain members, not atomics: the
     // audio thread writes them at the start of a block and reads them later in the same one,

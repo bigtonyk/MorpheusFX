@@ -135,6 +135,14 @@ void test_diffusion_tables_differ_per_end();
 void test_diffusion_memory_is_measured();
 void test_diffusion_graph_takes_its_end();
 
+// Defined in LoopPitchTest.cpp.
+void test_loop_pitch_default_is_the_old_render();
+void test_loop_pitch_shifts_each_repeat();
+void test_loop_pitch_adds_the_shifter_latency();
+void test_loop_pitch_gain_stays_inside_unity();
+void test_loop_pitch_memory_is_measured();
+void test_loop_pitch_stays_bounded();
+
 // Defined in MatrixTest.cpp.
 void test_matrix_default_routes_nothing();
 void test_matrix_pair_and_cell_are_one_row();
@@ -649,6 +657,13 @@ int main() {
     test_diffusion_tables_differ_per_end();
     test_diffusion_memory_is_measured();
     test_diffusion_graph_takes_its_end();
+
+    test_loop_pitch_default_is_the_old_render();
+    test_loop_pitch_shifts_each_repeat();
+    test_loop_pitch_adds_the_shifter_latency();
+    test_loop_pitch_gain_stays_inside_unity();
+    test_loop_pitch_memory_is_measured();
+    test_loop_pitch_stays_bounded();
 
     test_matrix_default_routes_nothing();
     test_matrix_pair_and_cell_are_one_row();

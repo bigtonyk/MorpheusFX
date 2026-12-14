@@ -3,6 +3,7 @@ add_executable(DelayTest
     main_DelayTest.cpp
     DelayLineTest.cpp
     DiffusionTest.cpp
+    LoopPitchTest.cpp
     ParameterTest.cpp
     MorphTest.cpp
     TopologyTest.cpp

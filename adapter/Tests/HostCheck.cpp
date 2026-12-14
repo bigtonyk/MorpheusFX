@@ -5453,6 +5453,84 @@ int main(int argc, char** argv)
         }
     }
 
+    // 8b's own claim, through the plugin a host loads: a repeat lands an octave up at +12, on
+    // the end the morph is on. The ends take different delays - A 250 ms and B 700 ms - so a
+    // repeat lands at 300 or at 750, and a check that set both ends alike could not say which
+    // end it read. This block first ran on the shared instance, which still played the program
+    // the checks before it had loaded: that program's mix and set decided what came back, not
+    // this block's writes. It now loads its own instance and reads the position back.
+    bool loopPitchOctave = false;
+    if (std::unique_ptr<juce::AudioPluginInstance> shifted =
+            instantiate(formats, bundle, error))
+    {
+        MorphFXChecks::enableMainBuses(*shifted);
+        shifted->prepareToPlay(kSampleRate, kBlockSize);
+        setSideParameter(*shifted, 'a', MorphFX::ParameterId::DelayTimeAMs, 250.0f);
+        setSideParameter(*shifted, 'b', MorphFX::ParameterId::DelayTimeAMs, 700.0f);
+        for (const char side : {'a', 'b'})
+        {
+            setSideParameter(*shifted, side, MorphFX::ParameterId::FeedbackA, 0.6f);
+            setSideParameter(*shifted, side, MorphFX::ParameterId::FeedbackB, 0.0f);
+            setSideParameter(*shifted, side, MorphFX::ParameterId::CrossFeedback, 0.0f);
+            setSideParameter(*shifted, side, MorphFX::ParameterId::Mix, 1.0f);
+            setSideParameter(*shifted, side, MorphFX::ParameterId::LoopPitch, 12.0f);
+        }
+        // The morph goes to A, and the block reads the position back: a write that landed
+        // nowhere is the fault this block found, and a check that assumed it had landed would
+        // not see it again.
+        setGlobalParameter(*shifted, "9", "Morph Position",
+                           MorphFX::ParameterId::MorphPosition, 0.0f);
+        auto* const position = findParameter(*shifted, "9", "Morph Position");
+        const float positionNow = position != nullptr ? position->getValue() : -1.0f;
+
+        // A 500 Hz burst at 100 ms, then silence: A's first repeat lands at 400 ms and B's at
+        // 850 ms, and the two windows below are those repeats' first 25 ms.
+        const int leadIn = static_cast<int>(kSampleRate * 0.1);
+        const int frames = static_cast<int>(kSampleRate * 1.5);
+        juce::AudioBuffer<float> stream(2, frames);
+        stream.clear();
+        const int burst = static_cast<int>(kSampleRate * 0.02);
+        for (int frame = 0; frame < burst; ++frame)
+        {
+            const double phase =
+                2.0 * juce::MathConstants<double>::pi * 500.0 * frame / kSampleRate;
+            const float value = 0.3f * static_cast<float>(std::sin(phase));
+            stream.setSample(0, leadIn + frame, value);
+            stream.setSample(1, leadIn + frame, value);
+        }
+        processAll(*shifted, stream);
+
+        const auto powerAt = [&](double hz, double atMs) {
+            const int first = leadIn + static_cast<int>(kSampleRate * atMs);
+            const int last = first + static_cast<int>(kSampleRate * 0.025);
+            const double coeff =
+                2.0 * std::cos(2.0 * juce::MathConstants<double>::pi * hz / kSampleRate);
+            double s1 = 0.0;
+            double s2 = 0.0;
+            for (int i = first; i < last; ++i)
+            {
+                const double s0 = stream.getSample(0, i) + coeff * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            return s1 * s1 + s2 * s2 - coeff * s1 * s2;
+        };
+        const double high = powerAt(1000.0, 0.30);
+        const double low = powerAt(500.0, 0.30);
+        const double other = powerAt(1000.0, 0.75);
+        loopPitchOctave = std::abs(positionNow) < 1.0e-4f && high > 4.0 * low &&
+                          high > 10.0 * other && high > 1.0e-6;
+        std::printf("loop pitch: A's repeat 1 kHz %.4f at 0.5 kHz %.4f, B's %.4f, position "
+                    "%.2f%s\n",
+                    high, low, other, static_cast<double>(positionNow),
+                    loopPitchOctave ? "" : " MISMATCH");
+        shifted->releaseResources();
+    }
+    else
+    {
+        std::printf("loop pitch: the second instance did not load\n");
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -5464,7 +5542,7 @@ int main(int argc, char** argv)
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
-                " position=%s random=%s key=%s\n",
+                " position=%s random=%s key=%s looppitch=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5499,7 +5577,8 @@ int main(int argc, char** argv)
                 noteGlideWorks ? "ok" : "FAILED",
                 positionCellWorks ? "ok" : "FAILED",
                 randomSourceWorks ? "ok" : "FAILED",
-                (keyBusWorks && keyDucksWet) ? "ok" : "FAILED");
+                (keyBusWorks && keyDucksWet) ? "ok" : "FAILED",
+                loopPitchOctave ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -5517,7 +5596,7 @@ int main(int argc, char** argv)
             hostProgramWorks &&
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
-            noteGlideWorks && positionCellWorks && randomSourceWorks)
+            noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave)
                ? 0
                : 1;
 }

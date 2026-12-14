@@ -100,6 +100,7 @@ CoreEngine::CoreEngine()
     , m_reverb(std::make_unique<ReverbNetwork>())
     , m_pitch(std::make_unique<PitchShifter>())
     , m_diffuser(std::make_unique<Diffuser>())
+    , m_loopPitch{std::make_unique<PitchShifter>(), std::make_unique<PitchShifter>()}
 {
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterInfo* info = getParameterInfo(static_cast<ParameterId>(i));
@@ -220,6 +221,12 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     // The diffuser (6b) sits on the way in, before both lines, so it is prepared whatever the
     // set: no set names it, 0 is the bypass, and its memory is small enough to keep.
     m_diffuser->prepare(m_sampleRate, m_numChannels, m_diffusionTable);
+
+    // The loop's two shifters (8b) are prepared the same way: one per path, always present,
+    // and 0 is the bypass.
+    for (auto& shifter : m_loopPitch) {
+        shifter->initialize(m_sampleRate, m_numChannels);
+    }
 
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
@@ -513,6 +520,9 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     float frameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float frameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float tapFrame[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+    // What each loop writes before 8b's shifter runs over it: the smeared input and both gains.
+    float loopFrameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+    float loopFrameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
 
     const std::size_t slotDelayA = slot(ParameterId::DelayTimeAMs);
     const std::size_t slotDelayB = slot(ParameterId::DelayTimeBMs);
@@ -526,6 +536,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotResonance = slot(ParameterId::FilterResonance);
     const std::size_t slotMix = slot(ParameterId::Mix);
     const std::size_t slotDiffusion = slot(ParameterId::Diffusion);
+    const std::size_t slotLoopPitch = slot(ParameterId::LoopPitch);
     const std::size_t slotModFx = slot(ParameterId::ModFxLevel);
     const std::size_t slotEchoFx = slot(ParameterId::EchoFxLevel);
     const std::size_t slotToneA = slot(ParameterId::FeedbackToneA);
@@ -624,6 +635,20 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
         // leaves a coefficient that passes the input.
         const float diffusion = m_smoothers[slotDiffusion].advance(frames);
         m_diffuser->setCoefficient(Diffuser::kMaxCoefficient * diffusion);
+
+        // The loop pitch (8b), resolved once per control block like the rest. A step of the
+        // range engages both shifters at unity level; at 0 they are not called at all, so the
+        // loop runs the arithmetic it ran before the id existed.
+        const float loopPitch = m_smoothers[slotLoopPitch].advance(frames);
+        const bool loopPitchActive = std::abs(loopPitch) >= 0.5f;
+        for (auto& shifter : m_loopPitch) {
+            if (loopPitchActive) {
+                shifter->setSemitones(loopPitch);
+                shifter->setLevel(1.0f);
+            } else {
+                shifter->setLevel(0.0f);
+            }
+        }
 
         // The reverb's controls, resolved once per control block like the rest. Level 0 is
         // the bypass: the network is not read, written or added to, so an untouched patch
@@ -811,12 +836,18 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                 // feed, so nothing written after the switch closed can change what it holds.
                 // The diffuser smears what both lines hear, before either write: the loop
                 // recycles it, so every repeat carries the first one's texture. It runs even
-                // when a path is frozen, so unfreezing starts from recent audio.
+                // when a path is frozen, so unfreezing starts from recent audio. 8b's shift
+                // runs over the same frame, once both paths have it, so a frozen path still
+                // feeds its shifter.
                 const float diffused = m_diffuser->processSample(ch, wetIn);
-                frameA[ch] = freezeA ? outA
-                                     : diffused + selfA * feedbackA + cross * feedbackB;
-                frameB[ch] = freezeB ? outB
-                                     : diffused + selfB * feedbackB + cross * feedbackA;
+                if (freezeA) {
+                    frameA[ch] = outA;
+                }
+                if (freezeB) {
+                    frameB[ch] = outB;
+                }
+                loopFrameA[ch] = diffused + selfA * feedbackA + cross * feedbackB;
+                loopFrameB[ch] = diffused + selfB * feedbackB + cross * feedbackA;
 
                 const float levelA = outA * modLevel;
                 const float levelB = outB * echoLevel;
@@ -838,6 +869,31 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     const float tapHead = m_tapDelay->readSample(ch, tapOffset);
                     tapAdd[ch] = tapLevel * 0.5f * (tapMain + tapHead);
                     tapFrame[ch] = wetIn + tapFeedback * tapMain;
+                }
+            }
+
+            // 8b's shifters, one per path, run once per frame on the sum that path writes, so
+            // every repeat comes back by the ratio and the loop's period grows by the
+            // shifter's 50 ms. The input enters through them too, which is why the first
+            // repeat lands one shifter length after the delay. Each writes its own frame: the
+            // shifter pushes its input after it reads, so it cannot write over it.
+            if (loopPitchActive) {
+                float shiftedA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+                float shiftedB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+                float shiftedDry[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+                m_loopPitch[0]->processFrame(loopFrameA, shiftedA, shiftedDry);
+                m_loopPitch[1]->processFrame(loopFrameB, shiftedB, shiftedDry);
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    loopFrameA[ch] = shiftedA[ch];
+                    loopFrameB[ch] = shiftedB[ch];
+                }
+            }
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                if (!freezeA) {
+                    frameA[ch] = loopFrameA[ch];
+                }
+                if (!freezeB) {
+                    frameB[ch] = loopFrameB[ch];
                 }
             }
 
@@ -1043,6 +1099,9 @@ void CoreEngine::reset() {
     // The diffuser is always prepared, so it is always cleared: a reset must not replay a smear
     // from before it.
     m_diffuser->reset();
+    for (auto& shifter : m_loopPitch) {
+        shifter->reset();
+    }
     if (hasModule(ModuleType::Lfo)) {
         m_lfo->reset();
         m_lfo2->reset();
@@ -1120,6 +1179,10 @@ std::size_t CoreEngine::getPitchBufferBytes() const {
 
 std::size_t CoreEngine::getDiffusionBufferBytes() const {
     return m_diffuser->getBufferBytes();
+}
+
+std::size_t CoreEngine::getLoopPitchBufferBytes() const {
+    return m_loopPitch[0]->getBufferBytes() + m_loopPitch[1]->getBufferBytes();
 }
 
 void CoreEngine::setDiffusionTable(DiffusionTable table) {

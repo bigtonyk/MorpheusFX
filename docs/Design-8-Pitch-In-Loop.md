@@ -34,12 +34,16 @@ The stability report named four gates. Two hold as written, and two do not survi
 
 ## Where the shifter sits
 
-On the feedback sum, inside the loop, before the write:
+On the frame the loop writes, after the gains and the smeared input:
 
 ```
-read -> damp -> self and cross gains -> shifter -> write
+read -> damp -> self and cross gains -> + wetIn -> shifter -> write
 ```
 
+- The sum, not the feedback alone. The build corrected this pass here: the slice's own check
+  asks the first repeat to land an octave up and one shifter length after the delay, which only
+  holds if the new input passes the shifter too. A shifter on the feedback alone would leave
+  the first repeat unshifted, and the diagram above first read that way.
 - One shifter per path, because the two writes differ: a shared shifter would mix the paths'
   feedback and break the cross-feed's shape.
 - The input shifter stays where it is. The two are separate stages with separate controls.
@@ -53,10 +57,10 @@ read -> damp -> self and cross gains -> shifter -> write
 - Always present, not a module. No set names it, so it does not join the module chooser, the
   module table or `moduleBytesFor`. The diffuser (6b) is the precedent.
 - Two shifters per engine, one per path, each with the shifter's 100 ms line.
-- Memory: 153,600 bytes a shifter at 192 kHz stereo, as the input shifter already measures, so
-  307,200 an engine and 614,400 for a pair, about 600 KB. The full module set holds 7,339,264 of
-the 8 MiB budget, so a graph still fits with about 725 KB to spare. `getLoopPitchBufferBytes()`
-  reports the stage's own bytes, as the diffuser's accessor does.
+- Memory: 153,632 bytes a shifter at 192 kHz stereo, which is what the input shifter already
+  measures, so 307,264 an engine and 614,528 for a pair, about 600 KB. The full module set holds
+  7,339,264 of the 8 MiB budget, so a graph still fits with about 725 KB to spare.
+  `getLoopPitchBufferBytes()` reports the stage's own bytes, as the diffuser's accessor does.
 
 ## The control
 
@@ -112,7 +116,7 @@ Measured by this slice, and failing before it:
 | --- | --- |
 | Engine | two `PitchShifter` stages, one per path, prepared off the audio thread, bypassed at 0 |
 | Path | the feedback sum, between the gains and the write |
-| Memory | `getLoopPitchBufferBytes()`, 307,200 bytes an engine at 192 kHz stereo; `moduleBytesFor` unchanged |
+| Memory | `getLoopPitchBufferBytes()`, 307,264 bytes an engine at 192 kHz stereo; `moduleBytesFor` unchanged |
 | Tests | `src/Tests/DelayTests/LoopPitchTest.cpp`, `HostCheck`'s octave repeat |
 
 Measured by this slice, and failing before it:
@@ -148,5 +152,15 @@ Measured by this slice, and failing before it:
 - What the list's items write. The shared helper wrote an item's index, which is right for the
   three lists whose range starts at 0; 8a's starts at -12, so the helper now offsets by the
   parameter's own lowest value.
-- The peak and low-frequency figures for the stability run, which the first render names.
+- The peak and low-frequency figures for the stability run, which the first render names:
+  +12 holds at 0.87 peak with 0.0869 rms below 20 Hz, and -12 at 0.81 and 0.0870.
+- How the gain gate is measured. A downward sweep never carries an impulse back at full
+  weight, so an impulse reads 0 at -12 and says nothing about the pair; a constant input reads
+  the pair's weights, which sum to 1, and reads 1.000 at both ends.
+- What the host check starts from. Its first version ran on the shared instance and wrote only
+  end A. The position held 0, but that instance was still playing the program the checks before
+  it had loaded, with that program's mix and module set, so the burst came back dry one input
+  shifter length late and no echo landed at A's delay. It now loads its own instance, gives the
+  two ends different delays so its window names the end it read, and reads the position it
+  wrote back.
 - Whether +12 is worth its aliasing. That is a listen, not a check.

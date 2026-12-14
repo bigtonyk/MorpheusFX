@@ -309,6 +309,45 @@ pitch is refused by name`, `parameters: 99 (expected 99)` and `ids 99 compared w
 ParameterIds.txt`. The render pin does not move: `RenderCheck` reads `reference=ok` with the
 shift at 0.
 
+8b is the shifter. Two `PitchShifter` stages, one per path, run on the frame the loop writes -
+the smeared input and both gains - so every repeat comes back by the ratio and the first one
+is already shifted and one shifter length late. The evidence came from
+`src/Tests/DelayTests/LoopPitchTest.cpp` before the engine changed:
+
+```
+[FAIL] loop pitch: first = 500, expected 1000 +/- 100
+[FAIL] loop pitch: second / first = 1, expected 2 +/- 0.1
+[FAIL] loop pitch: first = 250.089, expected 300 +/- 8
+[FAIL] loop pitch: second = 500.089, expected 600 +/- 14
+```
+
+After it:
+
+```
+[PASS] loop pitch: the repeats climb, 1000 Hz then 2000 Hz at +12
+[PASS] loop pitch: the repeat lands at 300 ms, the next at 600 ms (delay 250 ms + 50 ms a pass)
+[PASS] loop pitch: the shifter's constant gain is 1.000 at +12
+[PASS] loop pitch: the shifter's constant gain is 1.000 at -12
+[PASS] loop pitch: two shifters hold 307264 bytes at 192 kHz stereo
+[PASS] loop pitch: +12 holds, max |out| = 0.87, below 20 Hz rms 0.0869
+[PASS] loop pitch: -12 holds, max |out| = 0.81, below 20 Hz rms 0.0870
+```
+
+Three things changed on the way. The shifter takes the whole frame the loop writes, not the
+feedback alone: the slice's own check asks the first repeat to be shifted, and a shifter on the
+feedback would leave it clean. The gain gate measures a constant input, not an impulse: a
+downward sweep never carries an impulse back at full weight, so an impulse reads 0 and says
+nothing about the pair's weights, while a constant reads 1.000 at both ends. And the host's
+check runs on its own instance, with A at 250 ms and B at 700 ms, so its window names the end
+it read. Its first version ran on the shared instance and wrote only end A. The writes landed
+and the position held 0, but that instance was still playing the program the checks before it
+had loaded, with that program's mix and module set: the burst came back dry, one input-shifter
+length late, and no echo at A's 250 ms. The check was measuring the program, not the end, and
+setting both ends alike hid it. It now reads A's repeat at 0.5 kHz with B's window empty, and
+the position it wrote is read back: `loop pitch: A's repeat 1 kHz 4855.0562 at 0.5 kHz 0.1048,
+B's 0.0000, position 0.00` and `looppitch=ok`. The bypass is exact: `RenderCheck` still reads
+`reference: cf6591b260cd19ed bit-identical`, so a patch at 0 sounds as it did.
+
 ## Not in this plan
 
 | Item | Why it waits |
