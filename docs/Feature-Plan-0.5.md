@@ -269,13 +269,17 @@ finite, and process() makes no allocation. The chain is not counted in `moduleBy
 part of the delay path and cannot be turned off, so `getDiffusionBufferBytes()` reports it. The
 per-end tables read `the ends take different lengths (max diff 0.416701)`, `84324 bytes for one
 end at 192 kHz stereo, 91700 for the other` and `a graph prepared for B holds B's lengths`.
-The render pin still reads `reference=ok`, because a single engine keeps the A table.
+`ProgramCheck` builds a real pair through the processor - A's set full, B's the two delays -
+and reads `diffusion: A graph 21084 bytes, B graph 22924 bytes`. With the end
+mapping forced to A it reads `21084` twice and `[FAIL] each graph of a two-set pair takes its
+own end's diffusion lengths`, `RESULT progbox=FAILED`, exit 1. The render pin still reads
+`reference=ok`, because a single engine keeps the A table.
 
 ## Not in this plan
 
 | Item | Why it waits |
 | --- | --- |
-| 8 Pitch shift in the feedback loop | Needs a stability report first, because a shifter in a loop can run away. |
+| 8 Pitch shift in the feedback loop | The stability report is written: `docs/Stability-8-Pitch-In-Loop.md`. It finds the loop bounded - the 0.95 ceiling and the shifter's unity gain hold it at 20x, and the output clamp holds the rest - and names four gates: the delay range drops to 1950 ms, the shifter's gain stays at or below 1, the loop's ceiling includes it, and the reported latency counts it once. The plan decides. |
 | 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
 
 Linux, AAX, oversampling and mobile stay out for the reasons 0.3 gives.

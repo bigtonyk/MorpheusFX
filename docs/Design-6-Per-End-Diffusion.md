@@ -175,6 +175,9 @@ Measured by this slice, and failing before it:
   figure is pinned where the module table is not.
 - `DiffusionTest`: the two ends' tables differ, and a graph prepared for B holds B's bytes.
   Before the end reached the graph, both ends read the same figure.
+- `ProgramCheck`: a real two-set pair through the processor, A's set full and B's the two
+  delays. Before the adapter's mapping, both graphs read 21,084 bytes and the check fails;
+  after, A reads 21,084 and B 22,924.
 
 The slice's own readings: `diffusion: amount 0 reads 1.000 apart, amount 0.7 reads 0.467 apart`
 in `ParamCheck`, and `0.339` in the core test, whose burst is shorter. The core test also reads

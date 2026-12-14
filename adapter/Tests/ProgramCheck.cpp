@@ -3209,6 +3209,38 @@ int main()
               "the diffusion dial writes the parameter a host reads");
     }
 
+    // 6b's per-end tables: the pair exists only while the two ends name different sets, and
+    // each graph then takes its own end's lengths. The adapter decides the end from the set, so
+    // the check builds a real pair and reads both graphs' chains against a reference engine.
+    {
+        PluginProcessor pair;
+        MorphFX::GraphTopology setB;
+        setB.add(MorphFX::ModuleType::DelayA);
+        setB.add(MorphFX::ModuleType::DelayB);
+        pair.setModuleSet('a', MorphFX::GraphTopology::full());
+        pair.setModuleSet('b', setB);
+        pair.prepareToPlay(48000.0, 512);
+
+        MorphFX::CoreEngine reference;
+        reference.create(48000, 512, 2);
+        const std::size_t bytesForA = reference.getDiffusionBufferBytes();
+        reference.setDiffusionTable(MorphFX::DiffusionTable::B);
+        reference.create(48000, 512, 2);
+        const std::size_t bytesForB = reference.getDiffusionBufferBytes();
+
+        const MorphFX::PreparedGraph* const first = pair.getCrossfade().incomingGraph();
+        const std::size_t bytesA =
+            first != nullptr ? first->engine().getDiffusionBufferBytes() : 0;
+        // The position moves to B, and the pair builds and adopts B's graph.
+        renderEnd(pair, 1.0f, 512, 4);
+        const MorphFX::PreparedGraph* const second = pair.getCrossfade().incomingGraph();
+        const std::size_t bytesB =
+            second != nullptr ? second->engine().getDiffusionBufferBytes() : 0;
+        std::printf("diffusion: A graph %zu bytes, B graph %zu bytes\n", bytesA, bytesB);
+        check(bytesA == bytesForA && bytesB == bytesForB,
+              "each graph of a two-set pair takes its own end's diffusion lengths");
+    }
+
     // 4.6's switches: each end's mute is a toggle on its own panel's heading, and the master
     // puts both there at once. They are parameters, so a host's lane and this surface are one
     // value; the master is the two of them rather than a third, which is what the last check
