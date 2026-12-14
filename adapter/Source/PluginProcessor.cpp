@@ -466,9 +466,9 @@ std::array<Program, kProgramCount> buildPrograms()
     // did before they existed, and Stereo is the routing it played.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
 
     // One program per Vortex preset, filled from the same provisional sheet the register
     // bank plays: the pair's two ends are the preset's A and B versions, so a row is the
@@ -836,6 +836,16 @@ PluginProcessor::PluginProcessor()
         jassert(m_programParameters[0][i] != nullptr && m_programParameters[1][i] != nullptr);
     }
 
+    // A pick is a division of the tap (9.2), so a write of it resolves that end's two echoes
+    // wherever the write comes from: the window's list, a host's automation, a preset or a
+    // program load. One listener per end, added after the state exists so no default write is
+    // heard.
+    for (const char side : {'a', 'b'})
+    {
+        m_state.addParameterListener(
+            programParameterId(MorphFX::ParameterId::TapDivision, side), this);
+    }
+
     for (std::size_t i = 0; i < kModernParameterCount; ++i)
     {
         m_modernA[i] =
@@ -890,6 +900,11 @@ PluginProcessor::PluginProcessor()
 
 PluginProcessor::~PluginProcessor()
 {
+    for (const char side : {'a', 'b'})
+    {
+        m_state.removeParameterListener(
+            programParameterId(MorphFX::ParameterId::TapDivision, side), this);
+    }
     // A queued tempo resolve would otherwise run against a half-destroyed processor.
     cancelPendingUpdate();
 }
@@ -984,6 +999,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 4.4's routing: where one end's wet leaves its delay paths.
     case MorphFX::ParameterId::RoutingMode: return "Routing Mode";
     case MorphFX::ParameterId::EndTrim: return "End Trim";
+    // 9.2's pick: one division for both of an end's echoes, so the name names the time rather
+    // than a line.
+    case MorphFX::ParameterId::TapDivision: return "Tap Division";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -1052,6 +1070,13 @@ juce::String PluginProcessor::routingModeName(int mode)
     }
     // A value outside the three is Stereo, the direction the engine clamps in.
     return "Stereo";
+}
+
+juce::String PluginProcessor::tapDivisionName(int choice)
+{
+    // The table is the core's, so the list, the host's text and the pick cannot drift; a value
+    // outside it names Row, the direction the core clamps in.
+    return MorphFX::kTapDivisions[MorphFX::nearestTapDivision(static_cast<float>(choice))].name;
 }
 
 juce::String PluginProcessor::previewEndName(int value)
@@ -1127,6 +1152,12 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         // A mode is a word: "1.00" says nothing about where the repeats leave.
         return routingModeName(static_cast<int>(std::lround(value)));
     }
+    if (id == MorphFX::ParameterId::TapDivision)
+    {
+        // The picker's name, not the index: "1/8" is the division both of the end's echoes
+        // take, and a value between two choices names the choice the picker shows.
+        return tapDivisionName(static_cast<int>(std::lround(value)));
+    }
     if (id == MorphFX::ParameterId::LfoDivision)
     {
         // The box's name, not the index: "1/4" is the division a cycle spans, and a value
@@ -1190,6 +1221,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         for (int i = 0; i < static_cast<int>(MorphFX::kRoutingModeCount); ++i)
         {
             if (text.trim().equalsIgnoreCase(routingModeName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::TapDivision)
+    {
+        for (int i = 0; i < MorphFX::kTapDivisionCount; ++i)
+        {
+            if (text.trim().equalsIgnoreCase(MorphFX::kTapDivisions[i].name))
             {
                 return static_cast<float>(i);
             }
@@ -1692,22 +1733,6 @@ int PluginProcessor::getNumFactoryPrograms() const
     return static_cast<int>(programs().size());
 }
 
-float PluginProcessor::delayMsForDivision(int division, double bpm)
-{
-    if (division <= 0 || bpm <= 0.0)
-    {
-        return -1.0f;
-    }
-
-    // The tap is the host's quarter note; the manual's default is 65 bpm, which makes a
-    // division of 1 the 923 ms maximum it documents. The parameter's own range is the clamp,
-    // so a slow tap with a short division cannot become a delay the engine refuses.
-    const auto* const info = MorphFX::getParameterInfo(MorphFX::ParameterId::DelayTimeAMs);
-    const float tapMs = static_cast<float>(60000.0 / bpm);
-    return juce::jlimit(info->minValue, info->maxValue,
-                        tapMs / static_cast<float>(division));
-}
-
 PluginProcessor::MorphTiming PluginProcessor::morphTiming(int rateA, int rateB)
 {
     // D6: a rate is a ramp time, 10 s at 1 down to 0.01 s at 64 - three decades over the
@@ -1815,9 +1840,13 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
             continue;
         }
 
+        // An end's hand-picked division (9.2) is one number for both of its lines, in place of
+        // the row's two. Row - 0 - leaves the row's divisions as they are.
+        const int picked = pickedDivision(side);
+
         for (std::size_t line = 0; line < 2; ++line)
         {
-            const int division = divisions[2 * side + line];
+            const int division = picked > 0 ? picked : divisions[2 * side + line];
             if (division <= 0)
             {
                 continue;
@@ -1829,8 +1858,8 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
             // - which writes every line it divides. This is the free mode D7 leaves open, per
             // line rather than per row. No baseline - a state written before `resolvedBpm`
             // existed - resolves to -1, so the first tempo change writes every divided line.
-            const float target = delayMsForDivision(division, bpm);
-            const float resolved = delayMsForDivision(division, resolvedBpm);
+            const float target = MorphFX::delayMsForDivision(division, bpm);
+            const float resolved = MorphFX::delayMsForDivision(division, resolvedBpm);
             const auto& current = (side == 0 ? m_programA : m_programB)[slots[line]];
             const bool holdsResolved =
                 resolved <= 0.0f ||
@@ -1846,6 +1875,58 @@ void PluginProcessor::writeDelayDivisions(const std::array<int, 4>& divisions, d
             }
         }
     }
+}
+
+void PluginProcessor::parameterChanged(const juce::String& parameterId, float newValue)
+{
+    juce::ignoreUnused(newValue);
+    // Through the same hop the tap's tempo takes: a write of the pick may arrive on the audio
+    // thread from automation, and the resolve writes parameters. A write that is not a pick is
+    // not ours; the listener is only attached to the two copies.
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        if (parameterId == programParameterId(MorphFX::ParameterId::TapDivision,
+                                              side == 0 ? 'a' : 'b'))
+        {
+            m_pendingTapDivision[side].store(true, std::memory_order_relaxed);
+            triggerAsyncUpdate();
+        }
+    }
+}
+
+void PluginProcessor::resolveTapDivision(char side)
+{
+    const int which = sideIndex(side);
+    if (which < 0)
+    {
+        return;
+    }
+    const std::size_t index = static_cast<std::size_t>(which);
+    const float ms = MorphFX::delayMsForDivision(
+        pickedDivision(index), m_hostBpm.load(std::memory_order_relaxed));
+    if (ms <= 0.0f)
+    {
+        return;
+    }
+
+    // Both of the end's echoes take the one division: the row says the two lines relate by one
+    // number, and a per-line pick would be a second row's worth of controls.
+    for (const MorphFX::ParameterId id : {MorphFX::ParameterId::DelayTimeAMs,
+                                          MorphFX::ParameterId::DelayTimeBMs})
+    {
+        if (auto* const parameter = m_programParameters[index][programSlot(id)])
+        {
+            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, ms));
+        }
+    }
+}
+
+int PluginProcessor::pickedDivision(std::size_t side) const
+{
+    const std::atomic<float>* const pick =
+        (side == 0 ? m_programA : m_programB)[programSlot(MorphFX::ParameterId::TapDivision)];
+    return pick != nullptr ? MorphFX::tapDivisionDivisor(pick->load(std::memory_order_relaxed))
+                           : 0;
 }
 
 void PluginProcessor::setHostTempo(double bpm)
@@ -1977,9 +2058,11 @@ void PluginProcessor::resolveBlockTempo(double bpm)
 
         auto& configuration = side == 0 ? m_configA : m_configB;
         const auto& parameters = side == 0 ? m_programA : m_programB;
+        // The pick's one division replaces the row's two, so a tempo change keeps the choice.
+        const int picked = pickedDivision(side);
         for (std::size_t line = 0; line < 2; ++line)
         {
-            const int division = divisions[2 * side + line];
+            const int division = picked > 0 ? picked : divisions[2 * side + line];
             if (division <= 0)
             {
                 continue;
@@ -1987,7 +2070,7 @@ void PluginProcessor::resolveBlockTempo(double bpm)
 
             // A line a hand or a host moved since the last resolve is not the row's division,
             // and a tempo change leaves it alone.
-            const float resolved = delayMsForDivision(division, resolvedBpm);
+            const float resolved = MorphFX::delayMsForDivision(division, resolvedBpm);
             const float current =
                 parameters[firstLine + line]->load(std::memory_order_relaxed);
             if (resolved > 0.0f &&
@@ -1995,7 +2078,7 @@ void PluginProcessor::resolveBlockTempo(double bpm)
             {
                 continue;
             }
-            configuration.set(lines[line], delayMsForDivision(division, bpm));
+            configuration.set(lines[line], MorphFX::delayMsForDivision(division, bpm));
         }
     }
 
@@ -2088,6 +2171,17 @@ void PluginProcessor::handleAsyncUpdate()
         resolveEchoesAt(pendingBpm);
     }
 
+    // An end's hand-picked division, if a block saw one change (9.2): the pick writes that
+    // end's two delay lines at the tempo in force. The tempo above is resolved first, so a
+    // block that saw both lands on the pick's value at the new tempo.
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        if (m_pendingTapDivision[side].exchange(false, std::memory_order_relaxed))
+        {
+            resolveTapDivision(side == 0 ? 'a' : 'b');
+        }
+    }
+
     // The engine's latency figure, published from the thread the host expects it on: a block
     // late is the cost of not calling setLatencySamples() from processBlock(). It changes when
     // the shifter engages and when it lets go, and the block only queues this when it moves.
@@ -2164,7 +2258,7 @@ float PluginProcessor::presetControlValue(PresetControl control, int panelValue,
         {
             // The panel value is the division of a quarter-note tap, so the engine value
             // depends on the tempo in force, not on a fixed curve.
-            return delayMsForDivision(panelValue, bpm);
+            return MorphFX::delayMsForDivision(panelValue, bpm);
         }
         if (transfer.law == TransferLaw::Rate)
         {

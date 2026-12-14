@@ -19,7 +19,7 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | --- | --- | --- | --- | --- | --- |
 | 1 | Morph any two presets | Two `.mfxp` files become the A and B ends, from the window's **Two files** button | ProgramCheck: two files become the pair and the blend renders their middle | M | done 3.3 |
 | 2 | LFO rates as divisions | A tempo change moves the modulation, as it already moves the echoes | HostCheck: the same move at two tempos keeps its musical length | S | done 4.3 |
-| 3 | Hand-picked tap divisions | A player picks a division per end and the patch keeps it | ProgramCheck: a chosen division survives save and reload | S | open |
+| 3 | Hand-picked tap divisions | A player picks a division per end and the patch keeps it | ProgramCheck: a chosen division survives save and reload | S | done 9.2 |
 | 4 | Position as a matrix destination | An LFO or an envelope moves the morph itself | HostCheck: a source moves Position and the ends cross | M | done 6.3 |
 | 5 | Random source in the matrix | Expose the constrained randomiser S8 wrote as a per-cell source | DelayTest: a drawn source stays inside its range; HostCheck: the render moves | S | open |
 | 6 | Per-end diffusion | Small randomised all-pass taps before the line; a short delay sounds wide | HostCheck: the tails decorrelate; DelayTest: the render stays finite | M | open |

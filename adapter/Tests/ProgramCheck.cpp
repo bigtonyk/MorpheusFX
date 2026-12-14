@@ -239,9 +239,9 @@ struct GoldenEnd
     std::vector<double> values;
 };
 
-/// @brief Reads the committed rows. Each line is the program index, the side, then the
-///        seventeen values in kProgramParameters order; '#' lines are commentary, as in the
-///        golden parameter-id list.
+/// @brief Reads the committed rows. Each line is the program index, the side, then the values
+///        in kProgramParameters order; '#' lines are commentary, as in the golden
+///        parameter-id list.
 bool readGoldenPrograms(const juce::File& file, std::vector<GoldenEnd>& ends,
                         juce::String& error)
 {
@@ -607,8 +607,8 @@ int main()
                             240.0f),
               "a program without divisions keeps its milliseconds");
 
-        check(sameValue(PluginProcessor::delayMsForDivision(0, 120.0), -1.0f) &&
-                  sameValue(PluginProcessor::delayMsForDivision(1, 20.0), 2000.0f),
+        check(sameValue(MorphFX::delayMsForDivision(0, 120.0), -1.0f) &&
+                  sameValue(MorphFX::delayMsForDivision(1, 20.0), 2000.0f),
               "no division is -1, and the resolver clamps to the delay range");
 
         // The block path: the tempo is captured in processBlock and the parameters are written
@@ -2273,6 +2273,132 @@ int main()
     };
     keyboardChecks();
 
+    // Feature Plan 9.2: hand-picked tap divisions. A row's echoes are milliseconds, resolved
+    // from the row's divisions when it loads and again when the tempo moves, but no press let a
+    // player say "one eighth" and hear both of an end's lines land there. The choice is one
+    // parameter per end and a list on the panel, and a pick writes both lines at the tempo in
+    // force. The id is the one after the end trim - 59 - and is looked up as a string, because
+    // this measurement has to fail before the choice exists rather than refuse to build.
+    {
+        auto picked = std::make_unique<PluginProcessor>();
+        auto window = std::make_unique<PluginEditor>(*picked);
+        const auto findBox = [&window](const char* id) {
+            return dynamic_cast<juce::ComboBox*>(window->findChildWithID(id));
+        };
+        auto* const pickA = findBox("a59");
+        auto* const pickB = findBox("b59");
+        std::printf("tap division: A %s, B %s\n",
+                    pickA != nullptr ? pickA->getText().toRawUTF8() : "none",
+                    pickB != nullptr ? pickB->getText().toRawUTF8() : "none");
+        check(pickA != nullptr && pickB != nullptr && pickA->getNumItems() == 6 &&
+                  pickA->getItemText(0) == "Row",
+              "each Classic panel offers a tap division, Row first");
+
+        // The list takes a row of the panel's own, so it sits inside the window and off the
+        // bank's row and the keyboard's line under it. A row that overflowed the panels would
+        // be measured here rather than only looked at.
+        const auto sitsClear = [&window](const juce::Component& pick) {
+            bool clear = window->getLocalBounds().contains(pick.getBounds());
+            for (const char* const id : {"bankName", "bankList", "bankSave", "bankLoad",
+                                         "bankStatus", "keyHint"})
+            {
+                const juce::Component* const below = window->findChildWithID(id);
+                clear = clear && (below == nullptr || !pick.getBounds().intersects(
+                                                         below->getBounds()));
+            }
+            return clear;
+        };
+        check(pickA != nullptr && pickB != nullptr && sitsClear(*pickA) && sitsClear(*pickB),
+              "both tap division lists sit inside the window and above the bank's row");
+
+        juce::MessageManager& messages = *juce::MessageManager::getInstance();
+        const auto pumped = [&messages](auto landed) {
+            for (int attempt = 0; attempt < 100 && !landed(); ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+        };
+        if (pickA != nullptr && pickB != nullptr)
+        {
+            const auto aEchoes = [&picked] {
+                return parameterValue(*picked, MorphFX::ParameterId::DelayTimeAMs, 'a');
+            };
+            const auto aSecond = [&picked] {
+                return parameterValue(*picked, MorphFX::ParameterId::DelayTimeBMs, 'a');
+            };
+            const auto bEcho = [&picked] {
+                return parameterValue(*picked, MorphFX::ParameterId::DelayTimeAMs, 'b');
+            };
+            // One eighth of a quarter note, which 120 bpm makes 500 ms long and 60 bpm 1000.
+            const float eighthAt120 = MorphFX::delayMsForDivision(8, 120.0);
+            const float eighthAt60 = MorphFX::delayMsForDivision(8, 60.0);
+            const float halfAt60 = MorphFX::delayMsForDivision(2, 60.0);
+
+            // A pick is a division at the tempo in force, and both of A's lines take it. B is
+            // another end with a pick of its own, so it stays where its row left it.
+            const float bBefore = bEcho();
+            picked->setHostTempo(120.0);
+            pickA->setSelectedItemIndex(2, juce::sendNotificationSync);
+            pumped([&aSecond, eighthAt120] { return sameValue(aSecond(), eighthAt120); });
+            std::printf("tap division: 1/8 at 120 bpm, A echoes %.2f and %.2f ms, B %.2f ms\n",
+                        static_cast<double>(aEchoes()), static_cast<double>(aSecond()),
+                        static_cast<double>(bEcho()));
+            check(sameValue(aEchoes(), eighthAt120) && sameValue(aSecond(), eighthAt120) &&
+                      sameValue(bEcho(), bBefore),
+                  "a pick writes both of that end's echoes and leaves the other end");
+
+            // The choice is musical time, so a tempo change re-resolves it: the same eighth is
+            // twice as long at half the tempo.
+            picked->setHostTempo(60.0);
+            pumped([&aEchoes, eighthAt60] { return sameValue(aEchoes(), eighthAt60); });
+            std::printf("tap division: 1/8 at 60 bpm, A echoes %.2f and %.2f ms\n",
+                        static_cast<double>(aEchoes()), static_cast<double>(aSecond()));
+            check(sameValue(aEchoes(), eighthAt60) && sameValue(aSecond(), eighthAt60),
+                  "a tempo change re-resolves a picked division on both of its echoes");
+
+            // The choice travels with the preset: saved at 60 bpm with an eighth, it reopens
+            // with the eighth and its two lines, whatever the window holds now.
+            const juce::String saved = picked->presetAsJson();
+            pickA->setSelectedItemIndex(4, juce::sendNotificationSync);
+            pumped([&aEchoes, halfAt60] { return sameValue(aEchoes(), halfAt60); });
+            juce::String error;
+            const bool reopened = picked->applyPresetJson(saved, error);
+            pumped([&aEchoes, eighthAt60] { return sameValue(aEchoes(), eighthAt60); });
+            std::printf("tap division: reopened \"%s\", A echoes %.2f ms\n",
+                        pickA->getText().toRawUTF8(), static_cast<double>(aEchoes()));
+            check(reopened && pickA->getSelectedItemIndex() == 2 &&
+                      sameValue(aEchoes(), eighthAt60) && sameValue(aSecond(), eighthAt60),
+                  "a picked division and its echoes survive a save and a reload");
+
+            // Row leaves the row in charge: the pick writes nothing, and the next row's own two
+            // divisions are what both lines play.
+            pickA->setSelectedItemIndex(0, juce::sendNotificationSync);
+            pumped([&aEchoes, eighthAt60] { return sameValue(aEchoes(), eighthAt60); });
+            picked->setCurrentProgram(2);
+            const float rowA = aEchoes();
+            const float rowB = aSecond();
+            const float rowEight = MorphFX::delayMsForDivision(8, 60.0);
+            const float rowFour = MorphFX::delayMsForDivision(4, 60.0);
+            std::printf("tap division: Row leaves row 2's %.2f and %.2f ms\n",
+                        static_cast<double>(rowA), static_cast<double>(rowB));
+            check(pickA->getSelectedItemIndex() == 0 && sameValue(rowA, rowEight) &&
+                      sameValue(rowB, rowFour),
+                  "Row leaves the row's own two divisions in charge");
+
+            // A host reaches the pick as a parameter and writes the value itself, not the
+            // window's list: this is the write an automation lane makes. No block runs here and
+            // the tempo does not move, so a resolve that only follows the list leaves both
+            // echoes where the row put them.
+            setSide(*picked, MorphFX::ParameterId::TapDivision, 'a', 4.0f);  // 1/2
+            pumped([&aEchoes, halfAt60] { return sameValue(aEchoes(), halfAt60); });
+            std::printf("tap division: a host's pick 1/2 at 60 bpm, A echoes %.2f and %.2f"
+                        " ms\n",
+                        static_cast<double>(aEchoes()), static_cast<double>(aSecond()));
+            check(sameValue(aEchoes(), halfAt60) && sameValue(aSecond(), halfAt60),
+                  "a host's write of the pick writes both of that end's echoes");
+        }
+    }
+
     // 5.1's contrast floor. The keys, the names and the ring landed as K1 to K9
     // (docs/Keyboard-Access.md); what the audit left was the floor itself - the words a player
     // must read, not only reach. Every surface is drawn offscreen and each word on it is read
@@ -2324,10 +2450,9 @@ int main()
                                     {"modernPage", "Modern"},
                                     {"sequencerPage", "sequencer"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
-        // has to be looked at, and not only a word that falls below the floor. 467 is the count
-        // the run reads after 9.1b added the bank's name, which goes with the panels; 9.1's two
-        // presses took it from 464 to 466.
-        constexpr int kDrawnWords = 467;
+        // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
+        // took it from 464 to 466, 9.1b's bank name to 467, and 9.2's two lists to 473.
+        constexpr int kDrawnWords = 473;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;

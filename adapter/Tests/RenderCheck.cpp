@@ -107,6 +107,9 @@ constexpr std::array kSettings{
     Setting{MorphFX::ParameterId::EnvelopeAmount, 0.35f, 0.0f},
     Setting{MorphFX::ParameterId::RoutingMode, 0.0f, 0.0f},
     Setting{MorphFX::ParameterId::EndTrim, 0.0f, 0.0f},
+    // 9.2's pick stays at Row, which writes no delay: the reference plays the milliseconds it
+    // names rather than a division of the tempo.
+    Setting{MorphFX::ParameterId::TapDivision, 0.0f, 0.0f},
 };
 static_assert(std::size(kSettings) == PluginProcessor::kProgramParameterCount,
               "every program parameter is named, so an added one cannot be left at a default");

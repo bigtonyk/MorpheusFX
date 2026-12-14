@@ -865,6 +865,9 @@ private:
     /// The routing mode chooser (4.4), A then B: a choice of three, so a list like the
     /// destination rather than a dial.
     std::array<Choice, 2> m_routingModes;
+    /// The hand-picked tap division (9.2), A then B: one value for both of that end's echoes,
+    /// so a list rather than two dials, and the one a pick sets writes both lines.
+    std::array<Choice, 2> m_tapDivisions;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
 

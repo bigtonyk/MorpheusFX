@@ -16,12 +16,12 @@ static_assert(PluginProcessor::kModernIdVersion.back() <= kVersion,
 // id's version is a floor here too.
 static_assert(PluginProcessor::kProgramIdVersion.back() <= kVersion,
               "no program id arrives in a version this build does not write");
-static_assert(PresetSchema::kEndTrimVersion == PluginProcessor::kProgramIdVersion.back(),
-              "the end trim's gate and its place in the id list are one version");
+static_assert(PresetSchema::kEndTrimVersion <= PluginProcessor::kProgramIdVersion.back(),
+              "no program id arrives earlier than the trim's gate");
 static_assert(PresetSchema::kWetTiltVersion <= kVersion,
               "the wet tilt arrives no later than the document version this build writes");
-static_assert(PresetSchema::kRandomSourceVersion == kVersion,
-              "the drawn row's gate and the document version are one");
+static_assert(PresetSchema::kRandomSourceVersion <= kVersion,
+              "the drawn row arrives no later than the document version this build writes");
 
 namespace {
 

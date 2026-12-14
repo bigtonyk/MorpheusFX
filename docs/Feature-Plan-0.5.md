@@ -8,8 +8,8 @@ guide describes it the way the window and the host show it.
 
 ## Where the plugin is
 
-0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 93 host
-parameters, 32 register slots, 18 factory programs, a 17-version preset document and a `.mfxb`
+0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 95 host
+parameters, 32 register slots, 18 factory programs, an 18-version preset document and a `.mfxb`
 bank file, and it reads three MIDI messages: a taught CC, a program change and a note. The
 render pin is `cf6591b260cd19ed`. Five rows of the brainstorm are open, and this plan takes two
 of them; the third row here is the aid the brainstorm lists.
@@ -42,7 +42,7 @@ after the surfaces it would compete with and needs its own word budget.
 | 9.1 | The bank's two presses | RegisterCheck: a press writes the window's file, a second instance reads it, a press reads it back over the bank, and a missing file says why | S |
 | 9.1b | The bank's name and list | RegisterCheck: two names make two files, each reads back on its own, the list names both, and a pick reads one | S |
 | 9.1c | A save that says it replaced | RegisterCheck: a second save under a name in use says `Replaced`, and the file holds what the second press wrote | S |
-| 9.2 | Hand-picked tap divisions | ProgramCheck: a chosen division survives save and reload; HostCheck: the hosted repeat follows it | S |
+| 9.2 | Hand-picked tap divisions | ProgramCheck: a pick writes both echoes, a tempo change re-resolves them, the choice survives a save and a reload, Row leaves the row's divisions, and a host's write of the pick writes both echoes. HostCheck: a host's pick plays at the host's tempo | S |
 | 9.3 | A "what changed" line | ProgramCheck: the line names the two values that moved and the drawn word count does not grow | S |
 
 9.2 needs a rule the plan states before it starts, so the check has one claim to measure: an
@@ -113,6 +113,55 @@ failed on the line that asks for the word: `bank replaces: "Saved First.mfxb"` a
 `RESULT registers=FAILED`, exit 1. The run after it reads `RESULT registers=ok audio=ok
 bank=ok` and exit 0, and the window's drawn words stay at 467, because the line is empty
 until a press writes it.
+
+9.2 is done. Each panel has a **Tap Division** list under its routing mode: **Row** is the
+first choice and leaves the row's two divisions in charge, and 1/16, 1/8, 1/4, 1/2 or 1/1
+gives that end one division, so both of its echoes land on the same note value at the tempo in
+force. The choice is one program id - 59, the one after the end trim - so the adapter gives
+each end its own copy, as it does for every program id: a preset stores it from schema version
+18, a bank slot carries it, and a morph takes the nearer end like the routing mode. A pick
+writes the end's two lines at once, a tempo change re-resolves them, and **Row** writes
+nothing, so the row's own divisions play as they did. `ProgramCheck` pins the window's words
+at 473, six more than 9.1b's 467: two labels and two lists on the panels.
+
+`RegisterCheck` reads `RESULT registers=ok audio=ok bank=ok`, `PresetCheck` exits 0 with the
+document at version 18, and the goldens carry the new id at 0 (Row), so no row's sound moved.
+`ProgramCheck` reads `tap division: A Row, B Row`, then a pick of 1/8 at 120 bpm:
+`tap division: 1/8 at 120 bpm, A echoes 62.50 and 62.50 ms, B 375.00 ms`, so both of A's lines
+moved and the other end stayed. At 60 bpm the same eighth reads `tap division: 1/8 at 60 bpm, A
+echoes 125.00 and 125.00 ms`; a save and a reload of that patch read `tap division: reopened
+"1/8", A echoes 125.00 ms`; and **Row** with row 2 loaded reads `tap division: Row leaves row
+2's 125.00 and 250.00 ms`. The contrast run reads `contrast: 473 words on four surfaces,
+lowest 6.15:1` and `RESULT progbox=ok`, exit 0. Before the lists existed the same line failed:
+`tap division: A none, B none` and `RESULT progbox=FAILED`, exit 1.
+
+The hosted repeat the ranking row names is measured too. A host reaches the pick as a
+parameter rather than through the panel, so `HostCheck` writes A's id 59, silences B and loads
+program 2, whose A lines are an eighth and a quarter. At the playhead's 65 bpm a sixteenth is
+57.69 ms: `tap division: hosted pick 1/16 at 65 bpm repeat 57.00 ms (want 57.69), host at 120
+at 31.00 ms (want 31.25), the copy "1/16"`. Before the adapter honoured a hosted pick the same
+line read the row's division, `repeat 115.00 ms` and then `62.00 ms`, and the run failed with
+`pick=FAILED`, exit 1.
+
+The resolve follows the parameter itself, not the window's list. The adapter listens to each
+end's copy of the pick id, so a write from the list, a host, a preset or a program load resolves
+both of that end's echoes, and the message thread does the writing, because automation may
+arrive on the audio thread. A morph writes no parameter, so it needs no resolve of its own: each
+end's lines follow that end's choice, and the morph plays the pair it sits between.
+`ProgramCheck` pins the write the list does not make: `setSide` writes A's id 59 as a host does,
+and at 60 bpm the run reads `tap division: a host's pick 1/2 at 60 bpm, A echoes 500.00 and
+500.00 ms`. Before the listener the same line read the row's `125.00 and 250.00 ms`, and the run
+failed with `[FAIL] a host's write of the pick writes both of that end's echoes` and `RESULT
+progbox=FAILED`, exit 1. The hosted parameter count, which 9.2 left at the old 93, was caught
+by the same run:
+the pick is one id per end, so the count is 95, and `parameters: 95 (expected 93) MISMATCH` was
+the first failure. `ParameterIds.txt` gains the two ids as well: `ParamCheck` read `id count:
+golden 93, plugin 95` before they were added, and now reads `ids 95 compared with
+ParameterIds.txt`. The render check was re-run with the pick id in place, and its figure did not
+move: `reference: cf6591b260cd19ed bit-identical`, `reference=ok`, exit 0, because the patch it
+plays holds Row, which writes no delay. It plays one patch rather than a row each, so the
+sixteen rows' audio has no pin of its own: their golden carries 0 in the new column, and a 0
+writes no delay.
 
 ## Not in this plan
 

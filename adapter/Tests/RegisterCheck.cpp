@@ -636,11 +636,11 @@ int main()
                   PluginProcessor::kProgramParameterCount &&
               parameterSlot(MorphFX::ParameterId::MorphCurve) ==
                   PluginProcessor::kProgramParameterCount,
-          "neither timing control is one of the slot's seventeen program values");
+          "neither timing control is one of the slot's program values");
 
     {
         // The seed table gives every slot a rate; the first pair (1A, 1B) is 32 and 24. The
-        // rate is the slot's eighteenth value, after the seventeen program parameters.
+        // rate is the slot's own value, after the program parameters.
         const PluginProcessor::Register firstA = PluginProcessor::shippedRegister(0, 65.0);
         const PluginProcessor::Register firstB = PluginProcessor::shippedRegister(16, 65.0);
         check(sameValue(firstA[PluginProcessor::kRegisterRateIndex], 32.0f) &&

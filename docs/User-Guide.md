@@ -166,7 +166,7 @@ preset is the pair rather than what is being auditioned.
 
 ## Classic panel controls
 
-Each end has the same seventeen controls. Editing A or B is audible even when Position sits at
+Each end has the same controls. Editing A or B is audible even when Position sits at
 the other end, because the engine republishes both sides as you edit.
 
 | Control | Range | What it does |
@@ -326,13 +326,20 @@ host tempo you want to ignore for a moment: press it twice at the interval you w
 echoes follow what you tapped - a 250 ms tap makes the eighth-note line 31 ms - until the host's
 next tempo change, which takes over again.
 
+Each panel has a **Tap Division** list under its routing mode, and it gives that end one
+hand-picked division: **Row** leaves the row's own two divisions in charge, and 1/16, 1/8, 1/4,
+1/2 or 1/1 gives both of the end's echoes the one note value at the tempo in force. A pick
+writes both lines at once, a tempo change moves them together, and the choice is saved with a
+preset and with a bank slot. A host reaches the same choice as a parameter, and its write moves
+both lines as the list does.
+
 A host sees the same control as **Tap Tempo** in its parameter list, in bpm, and reads it as the
 tempo in force: what you tapped, until the host's next change writes its own back. The value is
 saved with the project, so a project saved after a tap reopens at that tempo, and a host may
 automate it like any other parameter, the newest write winning over the host's own tempo.
 
 Each panel also has its own **register** chooser and a **Store** button. The register bank is 32
-slots, each holding one effect - the seventeen values plus a rate for that end - and choosing
+slots, each holding one effect - its values plus a rate for that end - and choosing
 a slot loads that effect into the end at once. The list says what each slot holds: a slot still
 carrying the seed the build ships says `provisional`, one at Init says `empty`, a stored
 effect shows its two echo times in milliseconds, and a rate that had to be clamped into range

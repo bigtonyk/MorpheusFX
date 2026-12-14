@@ -165,7 +165,14 @@ enum class ParameterId : std::uint32_t {
     // duck's reason: a morph publishes its two ends, so a pair value it also published would
     // be overwritten by them.
     WetTilt = 58,
-    Count = 59
+    // 9.2: an end's hand-picked tap division. 0 is Row - the row's own two divisions decide,
+    // which is the sound every patch had before the id existed - and the rest are
+    // kTapDivisions' entries, so both of that end's echoes take one division of the tap at the
+    // tempo in force. A program value like the routing mode's: it belongs to the end, so the
+    // adapter gives each end its own copy, a morph takes the nearer end (a division has no
+    // meaning between two of them) and a preset stores it.
+    TapDivision = 59,
+    Count = 60
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
@@ -202,6 +209,31 @@ inline constexpr LfoDivision kLfoDivisions[] = {{"Rate", 0.0f},  {"1/16", 0.25f}
 /// @brief How many choices kLfoDivisions holds, Rate included.
 inline constexpr int kLfoDivisionCount =
     static_cast<int>(sizeof(kLfoDivisions) / sizeof(kLfoDivisions[0]));
+
+/// One choice an end's tap division offers (9.2): the note value, and how many of them a
+/// quarter note holds - 0 for Row, which leaves the row's own divisions in charge.
+struct TapDivision {
+    const char* name;
+    int perQuarter;
+};
+
+inline constexpr TapDivision kTapDivisions[] = {{"Row", 0},  {"1/16", 16}, {"1/8", 8},
+                                               {"1/4", 4},  {"1/2", 2},   {"1/1", 1}};
+
+/// @brief How many choices kTapDivisions holds, Row included.
+inline constexpr int kTapDivisionCount =
+    static_cast<int>(sizeof(kTapDivisions) / sizeof(kTapDivisions[0]));
+
+/// @brief The choice a parameter value names (9.2): the nearest whole choice, clamped into
+///        the table. 0 is Row.
+int nearestTapDivision(float value);
+
+/// @brief How many of a note value one quarter note holds (9.2): 0 for Row, 8 for "1/8".
+int tapDivisionDivisor(float value);
+
+/// @brief One division at a tempo (9.2): a quarter note over `division`, clamped to the delay
+///        parameter's range. -1 for a division of 0 or no tempo - there is nothing to resolve.
+float delayMsForDivision(int division, double bpm);
 
 /// @brief The choice a parameter value names (4.3): the nearest whole choice, clamped into
 ///        the table. 0 is Rate.

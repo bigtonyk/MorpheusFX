@@ -145,15 +145,18 @@ constexpr std::size_t kDestinationIndex =
 constexpr std::size_t kAmountIndex = programIndex(MorphFX::ParameterId::EnvelopeAmount);
 constexpr std::size_t kRoutingModeIndex = programIndex(MorphFX::ParameterId::RoutingMode);
 constexpr std::size_t kTrimIndex = programIndex(MorphFX::ParameterId::EndTrim);
-// The chooser gets the width of two cells in the grid's last row and the amount gets the
-// third, which only works while the envelope pair and the routing mode close the list - the
-// trim is the one id after them, and it takes the cell the two-cell mode leaves in its row.
+constexpr std::size_t kTapDivisionIndex =
+    programIndex(MorphFX::ParameterId::TapDivision);
+// The choosers get the width of two cells in the grid's later rows and the amount and the trim
+// take the third, which only works while the envelope pair, the routing mode, the trim and the
+// tap division close the list in that order.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == kRoutingModeIndex &&
                   kRoutingModeIndex + 1 == kTrimIndex &&
-                  kTrimIndex + 1 == PluginProcessor::kProgramParameterCount,
-              "the chooser layout assumes the envelope pair, the routing mode and the trim "
-              "close kProgramParameters");
+                  kTrimIndex + 1 == kTapDivisionIndex &&
+                  kTapDivisionIndex + 1 == PluginProcessor::kProgramParameterCount,
+              "the chooser layout assumes the envelope pair, the routing mode, the trim and "
+              "the tap division close kProgramParameters");
 
 constexpr std::size_t kMatrixSlotsPerSide =
     MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
@@ -331,6 +334,16 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
                 prepareNamedChoice(m_routingModes[side], parameterId, label,
                                    static_cast<int>(MorphFX::kRoutingModeCount),
                                    &PluginProcessor::routingModeName);
+                continue;
+            }
+            // The pick is one control per end, bound to that end's copy of the one id: the
+            // loop's index names the id, and the side letter names the copy. The list only
+            // writes the choice; the processor resolves both echoes from any write of it.
+            if (i == kTapDivisionIndex)
+            {
+                prepareNamedChoice(m_tapDivisions[side], parameterId, label,
+                                   static_cast<int>(MorphFX::kTapDivisionCount),
+                                   &PluginProcessor::tapDivisionName);
                 continue;
             }
             prepareControl(m_programs[side * kProgramCount + i], parameterId, label);
@@ -2588,14 +2601,14 @@ void PluginEditor::resized()
     m_panelB = area;
 
     // The panels' bed ends one row gap past their last row: the Modern page is the taller
-    // surface (6.2), so the working area has room below the seven rows, and a rounded box drawn
-    // down to it would read as a row that failed to draw. The gap keeps the last row's number
-    // off the bed's edge, where the bed sat flush against it. The rows are placed from the
-    // panel's top, so cutting the bed's height leaves them where they are; lastRow is the
-    // envelope pair's row, and the routing row after it makes the count two more than that.
+    // surface (6.2), so the working area has room below the rows, and a rounded box drawn down
+    // to it would read as a row that failed to draw. The gap keeps the last row's number off
+    // the bed's edge, where the bed sat flush against it. The rows are placed from the panel's
+    // top, so cutting the bed's height leaves them where they are; lastRow is the envelope
+    // pair's row, and the routing and tap-division rows after it make the count three more.
     const int lastRow = static_cast<int>(kDestinationIndex / kColumns);
     const int bedHeight = kPanelHeading + kRegisterRowHeight + kRowGap +
-                          (lastRow + 2) * kCellHeight + kRowGap;
+                          (lastRow + 3) * kCellHeight + kRowGap;
     m_panelA = m_panelA.withHeight(juce::jmin(m_panelA.getHeight(), bedHeight));
     m_panelB = m_panelB.withHeight(juce::jmin(m_panelB.getHeight(), bedHeight));
 
@@ -2642,9 +2655,21 @@ void PluginEditor::resized()
                                                 panel.getWidth(), kCellHeight);
         placeChoice(m_routingModes[side], routingRow.removeFromLeft(2 * cellWidth));
         // The end's trim (4.5) takes the cell that row leaves: a level is a fraction, so it is
-        // a dial rather than a list, and the page gains the control without a row - the seventh
-        // row is the last the panels' spare height pays for.
+        // a dial rather than a list.
         placeControl(m_programs[side * kProgramCount + kTrimIndex], routingRow);
+
+        // The hand-picked tap division (9.2) takes the row under the routing mode: both of this
+        // end's echoes take the one division, so it is a single two-cell list rather than a
+        // pair of dials. Its words sit at the top of that row rather than the middle: the
+        // panels' area ends a few pixels under it, and a centred box would take the bank's row.
+        auto divisionRow = juce::Rectangle<int>(panel.getX(),
+                                                panel.getY() + (lastRow + 2) * kCellHeight,
+                                                panel.getWidth(),
+                                                kLabelHeight + kChoiceHeight + 2);
+        m_tapDivisions[side].label.setBounds(divisionRow.removeFromTop(kLabelHeight));
+        auto divisionBox = divisionRow.removeFromLeft(2 * cellWidth);
+        m_tapDivisions[side].box.setBounds(divisionBox.withSizeKeepingCentre(
+            divisionBox.getWidth() - kChoiceInset, kChoiceHeight));
     }
 }
 
@@ -2805,11 +2830,13 @@ void PluginEditor::buildMatrixPage()
         m_classicControls.push_back(&m_destinations[side].box);
         m_classicControls.push_back(&m_routingModes[side].label);
         m_classicControls.push_back(&m_routingModes[side].box);
+        m_classicControls.push_back(&m_tapDivisions[side].label);
+        m_classicControls.push_back(&m_tapDivisions[side].box);
         for (std::size_t i = 0; i < kProgramCount; ++i)
         {
-            // Those two slots are the choosers, prepended above as m_destinations and
-            // m_routingModes.
-            if (i == kDestinationIndex || i == kRoutingModeIndex)
+            // Those slots are the choosers, prepended above as m_destinations, the routing
+            // mode and the tap division.
+            if (i == kDestinationIndex || i == kRoutingModeIndex || i == kTapDivisionIndex)
             {
                 continue;
             }

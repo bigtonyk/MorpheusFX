@@ -43,7 +43,8 @@
 /// seed still reaches a slot the project never touched.
 class PluginProcessor final : public juce::AudioProcessor,
                               private juce::AsyncUpdater,
-                              private juce::Timer
+                              private juce::Timer,
+                              private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     PluginProcessor();
@@ -58,7 +59,7 @@ public:
     /// processor stores the name and the window types it.
     static constexpr int kProgramNameLength = 48;
 
-    static constexpr std::size_t kProgramParameterCount = 19;
+    static constexpr std::size_t kProgramParameterCount = 20;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -79,16 +80,17 @@ public:
             MorphFX::ParameterId::EnvelopeDestination,
             MorphFX::ParameterId::EnvelopeAmount,
             MorphFX::ParameterId::RoutingMode,
-            MorphFX::ParameterId::EndTrim};
-    static_assert(kProgramParameters.back() == MorphFX::ParameterId::EndTrim,
+            MorphFX::ParameterId::EndTrim,
+            MorphFX::ParameterId::TapDivision};
+    static_assert(kProgramParameters.back() == MorphFX::ParameterId::TapDivision,
                   "the program list is appended to, never reordered");
     /// The preset version each program id arrived in, in kProgramParameters order: every id a
-    /// version-1 document carried is 1, the routing mode (4.4) joined in 14 and the end trim
-    /// (4.5) in 15. A document older than an id's version did not carry it, and that id's
-    /// default is the sound it described. The reader gate is PresetSchema's, beside the version
-    /// it translates.
+    /// version-1 document carried is 1, the routing mode (4.4) joined in 14, the end trim
+    /// (4.5) in 15 and the tap division (9.2) in 18. A document older than an id's version did
+    /// not carry it, and that id's default is the sound it described. The reader gate is
+    /// PresetSchema's, beside the version it translates.
     static constexpr std::array<int, kProgramParameterCount> kProgramIdVersion{
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15};
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18};
 
     /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
     ///        preset document or register slot. They are exposed to the host as the same A/B
@@ -180,6 +182,11 @@ public:
     ///        2 "Mono". A value outside the three is Stereo, which is what the engine clamps
     ///        to and the routing every patch before the id used.
     static juce::String routingModeName(int mode);
+
+    /// @brief Name of one `ParameterId::TapDivision` choice (9.2), in
+    ///        `MorphFX::kTapDivisions` order: 0 "Row", then the note values. A value outside
+    ///        the table names Row, which is the direction the core clamps in.
+    static juce::String tapDivisionName(int choice);
 
     /// @brief Name of one filter type, in `ParameterId::FilterType` order: 0 low-pass,
     ///        1 high-pass, 2 band-pass. A value outside the three names is low-pass, which is
@@ -418,11 +425,6 @@ public:
     ///        panel laws clamp it.
     static float resonanceCutoffHz(int panelValue);
 
-    /// @brief Resolve one echo division to milliseconds: a quarter-note tap at `bpm`, divided
-    ///        by `division`, clamped to the delay parameter's range. 0 means no division, and
-    ///        with no tempo there is nothing to resolve, so both return -1.
-    static float delayMsForDivision(int division, double bpm);
-
     /// @brief The morph timing a pair's two panel rates name (`Phase-3-Control-Mapping.md`
     ///        D6): the summed ramp time and the curve that crosses halfway at the fraction of
     ///        the travel the A rate spends leaving A. Rates are the panel's 1-64 and are
@@ -493,6 +495,13 @@ public:
     ///        waiting. `timeMs` is any monotonic figure in milliseconds; only differences are
     ///        read.
     void tapTempo(double timeMs);
+
+    /// @brief Write one end's two echoes from its hand-picked tap division (9.2) at the tempo
+    ///        in force: one division of the tap, in both lines, because the row says the two
+    ///        lines relate by one number. Row - the choice's 0 - writes nothing, because the
+    ///        row's own divisions are then in charge. Message thread only, for the tap's
+    ///        reason: it writes parameters.
+    void resolveTapDivision(char side);
 
     /// @brief This pair as a portable preset document (`docs/Preset-Schema.md`): both ends'
     ///        eighteen values in engine units and the three morph controls, under the
@@ -930,6 +939,10 @@ private:
     void writeDelayDivisions(const std::array<int, 4>& divisions, double bpm,
                              bool isTempoChange, double resolvedBpm);
 
+    /// @brief The divisor one end picked (9.2): 0 for Row, else the note value's number. One
+    ///        reader, so a load, a tempo change and a resolve cannot disagree about it.
+    int pickedDivision(std::size_t side) const;
+
     /// Write a pair's morph timing from its two panel rates: the duration and the curve the
     /// controller reads. One place for the write, so a program load and a register selection
     /// cannot derive the timing differently.
@@ -1261,6 +1274,14 @@ private:
     /// tap. Set from the parameter in the constructor - the table's default is the only copy -
     /// and written by the block alone.
     double m_appliedTapBpm{0.0};
+
+    /// An end whose hand-picked division was written (9.2), for the message thread to resolve:
+    /// the pick writes that end's two delay lines, and parameters are not the audio thread's.
+    std::array<std::atomic<bool>, 2> m_pendingTapDivision{};
+
+    /// A write of one end's pick, from the window's list, a host, a preset or a program load.
+    /// The listener only marks the end: the resolve follows on the message thread.
+    void parameterChanged(const juce::String& parameterId, float newValue) override;
 
     /// The tempo to resolve at, handed from the block to the message thread: a playhead change
     /// or a tap, whichever wrote last. 0 means nothing is pending.

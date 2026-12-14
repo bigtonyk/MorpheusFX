@@ -360,15 +360,15 @@ int main(int argc, char** argv)
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
     // depth (4.2), the two mute switches (4.6), the LFO's division (4.3) and the wet tilt
-    // (7.1) - 24. Then 19 program parameters twice (the routing mode is 4.4's and the trim
-    // 4.5's) and the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type,
+    // (7.1) - 24. Then 20 program parameters twice (the routing mode is 4.4's, the trim
+    // 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type,
     // S5b's four reverb ids and S6's two pitch ids), plus the wrapper's Bypass and Program.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 93;
+    constexpr int kExpectedParameterCount = 95;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -3726,6 +3726,107 @@ int main(int argc, char** argv)
         }
     }
 
+    // An end's hand-picked division through the binary a host loads (9.2). ProgramCheck drives
+    // the panel's list; a host reaches the same choice as a parameter, so this writes A's pick
+    // the way a host does and measures the repeat. Program 2's A lines are an eighth and a
+    // quarter at the playhead's tempo, so at 65 bpm a sixteenth is 57.69 ms - a time neither
+    // line holds, and earlier than both. A pick the instance ignores reads the row's 115.38 ms
+    // instead. B is silent, so only A's repeats are in the render.
+    bool tapDivisionWorks = false;
+    {
+        TempoPlayHead playHead;
+        playHead.bpm = 65.0;
+        juce::String pickError;
+        std::unique_ptr<juce::AudioPluginInstance> picked =
+            instantiate(formats, bundle, pickError);
+        if (picked != nullptr)
+        {
+            MorphFXChecks::enableMainBuses(*picked);
+            picked->prepareToPlay(kSampleRate, kBlockSize);
+            picked->setPlayHead(&playHead);
+            picked->setCurrentProgram(2);
+            prepareWetPatch(*picked);
+            setSideParameter(*picked, 'b', MorphFX::ParameterId::Mix, 0.0f);
+
+            auto* const pick = findParameter(
+                *picked,
+                PluginProcessor::programParameterId(MorphFX::ParameterId::TapDivision, 'a'),
+                "A: Tap Division");
+            auto* const lineA = findParameter(*picked, "a0", "A: Delay A");
+            if (pick != nullptr && lineA != nullptr)
+            {
+                // 1/16 is the choice after Row, which is 0.
+                constexpr float kSixteenth = 1.0f;
+                const auto pickMs = [](double bpm) {
+                    return static_cast<float>(60000.0 / bpm / 16.0);
+                };
+                // A pick resolves on the message thread, so the lines are waited for: a pick
+                // that never resolved reads as a wrong repeat rather than as a silent render.
+                const auto waitForLine = [&](juce::AudioProcessorParameter& line,
+                                            MorphFX::ParameterId id, float ms) {
+                    const float wanted = MorphFX::normaliseParameter(id, ms);
+                    for (int attempt = 0; attempt < 100; ++attempt)
+                    {
+                        if (std::abs(line.getValue() - wanted) < 1.0e-6f)
+                        {
+                            break;
+                        }
+                        pumpMessages();
+                    }
+                };
+
+                juce::AudioBuffer<float> settle(2, kBlockSize * 4);
+                settle.clear();
+                processAll(*picked, settle);
+                pumpMessages();
+
+                // The host's write, and both of the end's lines have to follow it.
+                const float pickValue =
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::TapDivision, kSixteenth);
+                pick->setValueNotifyingHost(pickValue);
+                settle.clear();
+                processAll(*picked, settle);
+                waitForLine(*lineA, MorphFX::ParameterId::DelayTimeAMs, pickMs(65.0));
+                const double pickedMs =
+                    echoArrivalMs(renderImpulse(*picked), kSyncLeadIn, 0.0, kSyncTailMs);
+
+                // The host's value column names the choice, so a project stores and shows the
+                // word the panel offers.
+                const juce::String pickText = pick->getText(pickValue, 32);
+
+                // The choice is musical time, so the host's next tempo halves it in place: the
+                // block that reads the new tempo resolves the pick, and the message thread
+                // follows one block later.
+                playHead.bpm = 120.0;
+                settle.clear();
+                processAll(*picked, settle);
+                const double doubledMs =
+                    echoArrivalMs(renderImpulse(*picked), kSyncLeadIn, 0.0, kSyncTailMs);
+                waitForLine(*lineA, MorphFX::ParameterId::DelayTimeAMs, pickMs(120.0));
+
+                tapDivisionWorks = pickText == "1/16" &&
+                                   std::abs(pickedMs - pickMs(65.0)) <= 2.0 &&
+                                   std::abs(doubledMs - pickMs(120.0)) <= 2.0;
+                std::printf("tap division: hosted pick 1/16 at 65 bpm repeat %.2f ms (want"
+                            " %.2f), host at 120 at %.2f ms (want %.2f), the copy \"%s\"%s\n",
+                            pickedMs, pickMs(65.0), doubledMs, pickMs(120.0),
+                            pickText.toRawUTF8(), tapDivisionWorks ? "" : " MISMATCH");
+
+                picked->setPlayHead(nullptr);
+                picked->releaseResources();
+            }
+            else
+            {
+                std::printf("tap division: A: Tap Division or a delay line not found\n");
+            }
+        }
+        else
+        {
+            std::printf("tap division: an instance failed to load: %s\n",
+                        pickError.toRawUTF8());
+        }
+    }
+
     // The morph sequencer through the binary a host loads (3.3). The pattern is eight Positions
     // of the host's Morph Position, held one beat each at the tempo in force: the check states
     // 120 bpm, arms it and reads Position in the middle of four steps, then halves the tempo
@@ -5359,7 +5460,7 @@ int main(int argc, char** argv)
                 " ends=%s rates=%s mono=%s rows=%s layer=%s state=%s progindex=%s"
                 " cutoff=%s typed=%s"
                 " desttext=%s"
-                " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s"
+                " curvefamily=%s preview=%s regstate=%s latency=%s tempo=%s tap=%s pick=%s"
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
@@ -5384,6 +5485,7 @@ int main(int argc, char** argv)
                 curveFamilyWorks ? "ok" : "FAILED", previewWorks ? "ok" : "FAILED",
                 registerStatePaths ? "ok" : "FAILED", latencyPath ? "ok" : "FAILED",
                 tempoSyncWorks ? "ok" : "FAILED", tapTempoWorks ? "ok" : "FAILED",
+                tapDivisionWorks ? "ok" : "FAILED",
                 sequencerWorks ? "ok" : "FAILED", freezeWorks ? "ok" : "FAILED",
                 freezeChainWorks ? "ok" : "FAILED", scrambleWorks ? "ok" : "FAILED",
                 routingWorks ? "ok" : "FAILED", programNamesSurvive ? "ok" : "FAILED",
@@ -5408,7 +5510,8 @@ int main(int argc, char** argv)
             programIndexSurvives &&
             cutoffIsLogarithmic && typedTextParses && destinationTextWorks &&
             curveFamilyWorks && previewWorks && registerStatePaths && latencyPath &&
-            tempoSyncWorks && tapTempoWorks && sequencerWorks && freezeWorks &&
+            tempoSyncWorks && tapTempoWorks && tapDivisionWorks && sequencerWorks &&
+            freezeWorks &&
             freezeChainWorks && scrambleWorks && routingWorks && programNamesSurvive &&
             trimWorks && muteWorks && outputTrimWorks && wetTiltWorks && programChangeWorks &&
             hostProgramWorks &&

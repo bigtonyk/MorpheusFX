@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 16.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 18.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -12,7 +12,8 @@ set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); vers
 one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3);
 version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
 (Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
-wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2). Older
+wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2); version
+18 the per-end tap division (Feature Plan 9.2). Older
 files still load - see "Versioning" - and are written no longer.
 
 ---
@@ -20,7 +21,7 @@ files still load - see "Versioning" - and are written no longer.
 ## What a preset is
 
 A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
-eighteen Classic values and thirteen Modern values (feedback damping, the tap structure, the
+Classic values and thirteen Modern values (feedback damping, the tap structure, the
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
 position, curve, curve family, and the duration in milliseconds and in beats; from
 version 12 the sequencer's pattern: its switch, a step's length in beats and eight
@@ -159,7 +160,7 @@ side's blocks and no `morph`.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `13` for documents this build writes; `1` to `12` are read and
+- **`version`** (integer) - `18` for documents this build writes; `1` to `17` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
@@ -223,7 +224,10 @@ side's blocks and no `morph`.
   sits in the end's block beside its delay times, and an older document was written by a
   build with one routing, so Stereo - the mode that engine played - is what it translates to.
   From version 15 it also includes `a51`/`b51`, each end's output trim in decibels (4.5); an
-  older document carried none, and 0 dB is the level its build returned at.
+  older document carried none, and 0 dB is the level its build returned at. From version 18 it
+  includes `a59`/`b59`, each end's hand-picked tap division (9.2): 0 is `Row` and 1 to 5 are
+  1/16, 1/8, 1/4, 1/2 and 1/1. An older document carried none, and Row - the row's own
+  divisions - is the millisecond the end holds, which is what its build played.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
   written; an empty array is a patch that routes nothing.
 - **`source`, `destination`, `depth`** (integer, integer, number) - One cell: the source's row

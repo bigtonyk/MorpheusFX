@@ -218,7 +218,7 @@ target_include_directories(MorphFXPresetCheck PRIVATE Source)
 target_compile_definitions(MorphFXRegisterCheck PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    # Every slot's seventeen values as they ship, committed: the fill assertion compares the
+    # Every slot's program values as they ship, committed: the fill assertion compares the
     # slots with the function that builds them, so only a golden list can see the data move.
     MORPHFX_BANK_VALUES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/Tests/BankValues.txt"
     # The editor block pumps the message loop to let the chooser's asynchronous change run.

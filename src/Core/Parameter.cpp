@@ -222,6 +222,12 @@ constexpr std::array<ParameterInfo,
     // and the trim: the tilt is the pair's, and a morph must not publish an end's copy over it.
     {ParameterId::WetTilt, "wetTilt", "", -1.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // 9.2: an end's tap division. A choice, so a morph takes the nearer end rather than
+    // averaging two divisions into one nobody picked; the range is the table's and 0 - Row -
+    // is the default, so a patch that never picks one resolves exactly as it did.
+    {ParameterId::TapDivision, "tapDivision", "", 0.0f,
+     static_cast<float>(kTapDivisionCount - 1), 0.0f, 20.0f, InterpolationPolicy::Stepped,
+     NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -280,7 +286,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::WetTilt,
+static_assert(kParameterTable.back().id == ParameterId::TapDivision,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -374,6 +380,29 @@ int nearestLfoDivision(float value) {
 
 float lfoDivisionBeats(float value) {
     return kLfoDivisions[nearestLfoDivision(value)].beats;
+}
+
+int nearestTapDivision(float value) {
+    if (!std::isfinite(value)) {
+        return 0;
+    }
+    const int choice = static_cast<int>(std::lround(value));
+    return std::clamp(choice, 0, kTapDivisionCount - 1);
+}
+
+int tapDivisionDivisor(float value) {
+    return kTapDivisions[nearestTapDivision(value)].perQuarter;
+}
+
+float delayMsForDivision(int division, double bpm) {
+    if (division <= 0 || bpm <= 0.0) {
+        return -1.0f;
+    }
+    // The tap is the tempo's quarter note, and the delay parameter's own range is the clamp, so
+    // a slow tap with a short division cannot become a delay the engine refuses.
+    const ParameterInfo* const info = getParameterInfo(ParameterId::DelayTimeAMs);
+    const float tapMs = static_cast<float>(60000.0 / bpm);
+    return std::clamp(tapMs / static_cast<float>(division), info->minValue, info->maxValue);
 }
 
 int nearestSequencerDivision(float beats) {
