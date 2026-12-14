@@ -8,10 +8,11 @@ guide describes it the way the window and the host show it.
 
 ## Where the plugin is
 
-0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 95 host
-parameters, 32 register slots, 18 factory programs, an 18-version preset document and a `.mfxb`
+0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 97 host
+parameters, 32 register slots, 18 factory programs, a 19-version preset document and a `.mfxb`
 bank file, and it reads three MIDI messages: a taught CC, a program change and a note. The
-render pin is `cf6591b260cd19ed`. Five rows of the brainstorm are open, and this plan takes two
+render pin is `cf6591b260cd19ed`. Six rows of the brainstorm are open - item 6 by its second
+slice - and this plan takes two
 of them; the third row here is the aid the brainstorm lists.
 
 ## Principles
@@ -216,11 +217,43 @@ preset load ""`. Before the lines went, the block read `what changed: after a re
 `RESULT progbox=FAILED`, exit 1. The run after it reads `RESULT progbox=ok` and `RESULT
 registers=ok audio=ok bank=ok`, both exit 0, and the contrast run still counts 473 words.
 
+6a is item 6's control, and it lands before the sound it will describe: the design pass
+(`docs/Design-6-Per-End-Diffusion.md`) decided the taps, and the dial that sets their depth is a
+program value the row, the bank and the preset all carry. The first measurement is the panel it
+needs. `ProgramCheck` read `diffusion: dial absent, routing box 194 px in a 198 px cell,
+"Ping-pong" needs 66.8 px` and `[FAIL] the routing list keeps its longest name in one cell,
+beside the trim and the diffusion dial`, `RESULT progbox=FAILED`, exit 1. A cell is 99 px, which
+leaves a 95 px box, and the longest name needs 66.8 px, so the mode list narrows to one cell and
+the dial takes the third, with the trim between them. The run after it reads `diffusion: dial
+both ends, routing box 95 px in a 99 px cell, "Ping-pong" needs 66.8 px, host reads 0.62`,
+because the dial writes the parameter a host reads, and the row takes no height from the
+panels.
+
+The value is a program parameter appended at 60, so a bank slot holds it and a preset stores it
+from schema version 19: a version-18 document reads 0 at both ends, which is the bypass its
+build played, and a version-19 document without the value is refused by name. `PresetCheck`
+reads `each end's diffusion round trips through the document`, `a version-18 document reads each
+end's diffusion as off` and `a version-19 document without a diffusion depth is refused by
+name`. Two pinned lists moved with the new column, and that is the whole diff: `Programs.txt`
+and `BankValues.txt` gained a 0 at the end of every end's values, and the runs read `program
+values: 32 ends, 32 of 32 covered with Programs.txt, 0 mismatched` and `RESULT registers=ok
+audio=ok bank=ok`. The host's list grows to 97 ids, pinned in `ParameterIds.txt` as `94939  A:
+Diffusion` and `95900  B: Diffusion`, and `ParamCheck` reads `ids        97 compared with
+ParameterIds.txt`. The render pin does not move: `RenderCheck` reads `reference=ok` with the
+dial at 0, which is what the bypass is for. The drawn word count is 477 - the 473 plus two
+labels and their two values - and the keyboard's daylight stays at 750, with the panels' last
+row where it was. The core's stress patch counts the parameters the controller does not own
+and drives each to its hard end, so the new value makes that pin read 34, and `DelayTest` reads
+`parameters: 61 stable ids with complete metadata`. Both of the core's pins were one behind
+before this slice - 9.2 added the tap division and left them at 59 and 32 while the table held
+60 and the patch already drove 33 - so `DelayTest` was failing at the commit 6a started from,
+and 6a moves the two to 61 and 34.
+
 ## Not in this plan
 
 | Item | Why it waits |
 | --- | --- |
-| 6 Per-end diffusion | A design pass before it is a slice: four taps per end change every repeat a patch has. |
+| 6 Per-end diffusion | 6a is done: `Diffusion` (60) is a program value per end, each panel's dial sits in its routing row beside the trim, and the preset is version 19. 6b, the diffuser itself, waits - `docs/Design-6-Per-End-Diffusion.md` decides it: four all-pass taps per end and per channel, on the way in and outside the loop, with a true bypass at 0, so no golden moves. |
 | 8 Pitch shift in the feedback loop | Needs a stability report first, because a shifter in a loop can run away. |
 | 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
 

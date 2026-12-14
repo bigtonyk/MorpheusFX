@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 18.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 19.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -12,9 +12,9 @@ set per end (Phase 4 S12a); version 10 the morph's beat length (Phase 2.3); vers
 one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Plan 3.3);
 version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
 (Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
-wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2); version
-18 the per-end tap division (Feature Plan 9.2). Older
-files still load - see "Versioning" - and are written no longer.
+wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2);
+version 18 the per-end tap division (Feature Plan 9.2) and version 19 each end's diffusion
+(slice 6a). Older files still load - see "Versioning" - and are written no longer.
 
 ---
 
@@ -28,7 +28,8 @@ version 12 the sequencer's pattern: its switch, a step's length in beats and eig
 Positions; from version 13 the pair's duck depth: how far the wet is lowered while
 the input plays; and from version 16 the pair's wet tilt: the tone the wet return leaves at.
 An end is that
-end's eighteen and thirteen values, its routing and its module set, with no axis, because
+end's twenty-one Classic and thirteen Modern values, its routing and its module set, with no
+axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
 
 - it is not the host's project state, which also carries the register bank, the program index
@@ -160,7 +161,7 @@ side's blocks and no `morph`.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `18` for documents this build writes; `1` to `17` are read and
+- **`version`** (integer) - `19` for documents this build writes; `1` to `18` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
@@ -457,7 +458,7 @@ rather than audio:
 - the emitted shape: schema name, version, mode, both full ends, both Modern ids and the
   morph's five values;
 - the numbers in the document are the values the parameters hold after their own resolution;
-- a full round trip of all 34 Classic values, both ends' thirteen Modern values and the morph's
+- a full round trip of all 42 Classic values, both ends' thirteen Modern values and the morph's
   five values, the beat length among them;
 - the beat length: a pair with one writing it beside the milliseconds, both durations
   round-tripping, a version-9 document loading as the millisecond glide, a current document

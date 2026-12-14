@@ -453,7 +453,7 @@ one-end import leaves the pair's depth alone.
 4.3 surfaces the randomizer S8 wrote and nothing called: `PluginProcessor::scramble(seed)`
 draws a patch and writes it through the host parameters, so the draw is visible,
 automatable and saved like a patch a hand dialled in. The draw is the thirty-one per-end
-ids - the eighteen Classic values and the thirteen Modern ones - and the one module set S8
+ids - the twenty-one Classic values and the thirteen Modern ones - and the one module set S8
 defines, with the matrix cleared, and the pair's own controls - the
 position, the curve, the durations, the duck, the pattern, freeze, the preview and the
 tempo - keep their values, because a scramble is a new patch rather than a new

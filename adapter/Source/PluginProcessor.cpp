@@ -461,14 +461,18 @@ std::array<Program, kProgramCount> buildPrograms()
     // Values in the parameter's own unit, in kProgramParameters order: delay A, delay
     // B, feedback A, feedback B, cross feedback, LFO rate, LFO depth, cutoff,
     // resonance, mix, mod FX, echo FX, envelope, LFO 2 rate, LFO 2 depth, envelope
-    // destination, envelope amount, routing mode - for A, then the same eighteen for B. The
-    // eight added since the first two programs are neutral: the program has to sound as it
-    // did before they existed, and Stereo is the routing it played.
+    // destination, envelope amount, routing mode, end trim, tap division, diffusion - for A,
+    // then the same twenty-one for B. Every value added since the first two programs is
+    // neutral: the program has to sound as it did before the control existed, and Stereo, no
+    // trim, Row and no diffusion are what it played. The row is written flat, so a value left
+    // out would shift B's block by one: the comment above is the count the list must keep.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
-                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
+                    1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    0.0f}};
 
     // One program per Vortex preset, filled from the same provisional sheet the register
     // bank plays: the pair's two ends are the preset's A and B versions, so a row is the
@@ -1002,6 +1006,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 9.2's pick: one division for both of an end's echoes, so the name names the time rather
     // than a line.
     case MorphFX::ParameterId::TapDivision: return "Tap Division";
+    // 6a's depth: it names the smear the taps give, not the taps themselves, so a host's column
+    // reads the amount a player dialled.
+    case MorphFX::ParameterId::Diffusion: return "Diffusion";
     case MorphFX::ParameterId::Count: break;
     }
     return {};

@@ -147,16 +147,18 @@ constexpr std::size_t kRoutingModeIndex = programIndex(MorphFX::ParameterId::Rou
 constexpr std::size_t kTrimIndex = programIndex(MorphFX::ParameterId::EndTrim);
 constexpr std::size_t kTapDivisionIndex =
     programIndex(MorphFX::ParameterId::TapDivision);
-// The choosers get the width of two cells in the grid's later rows and the amount and the trim
-// take the third, which only works while the envelope pair, the routing mode, the trim and the
-// tap division close the list in that order.
+constexpr std::size_t kDiffusionIndex = programIndex(MorphFX::ParameterId::Diffusion);
+// The choosers get the width of two cells in the grid's later rows and the amount, the trim and
+// the diffusion take one each, which only works while the envelope pair, the routing mode, the
+// trim, the tap division and the diffusion close the list in that order.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == kRoutingModeIndex &&
                   kRoutingModeIndex + 1 == kTrimIndex &&
                   kTrimIndex + 1 == kTapDivisionIndex &&
-                  kTapDivisionIndex + 1 == PluginProcessor::kProgramParameterCount,
-              "the chooser layout assumes the envelope pair, the routing mode, the trim and "
-              "the tap division close kProgramParameters");
+                  kTapDivisionIndex + 1 == kDiffusionIndex &&
+                  kDiffusionIndex + 1 == PluginProcessor::kProgramParameterCount,
+              "the chooser layout assumes the envelope pair, the routing mode, the trim, the "
+              "tap division and the diffusion close kProgramParameters");
 
 constexpr std::size_t kMatrixSlotsPerSide =
     MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
@@ -2730,16 +2732,21 @@ void PluginEditor::resized()
         placeControl(m_programs[side * kProgramCount + kAmountIndex], envelopeRow);
 
         // The routing mode (4.4) takes the row under the envelope pair: a mode is a choice, so
-        // it is a list like the destination rather than a dial, and two cells hold
-        // "Ping-pong". The panels' spare height pays for the row - seven rows, their heading
-        // and the register row come to 496 px of the 578 the page has at the window's size.
+        // it is a list like the destination rather than a dial. One cell holds "Ping-pong" -
+        // 66.8 px of the 91 a cell's box leaves - and the row's other two cells belong to the
+        // trim and, from 6a, the end's diffusion. One row holds all three, so the panels take
+        // no height for the dial.
         auto routingRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + (lastRow + 1) * kCellHeight,
                                                 panel.getWidth(), kCellHeight);
-        placeChoice(m_routingModes[side], routingRow.removeFromLeft(2 * cellWidth));
-        // The end's trim (4.5) takes the cell that row leaves: a level is a fraction, so it is
-        // a dial rather than a list.
-        placeControl(m_programs[side * kProgramCount + kTrimIndex], routingRow);
+        placeChoice(m_routingModes[side], routingRow.removeFromLeft(cellWidth));
+        // The end's trim (4.5) takes the next cell: a level is a fraction, so it is a dial
+        // rather than a list.
+        placeControl(m_programs[side * kProgramCount + kTrimIndex],
+                     routingRow.removeFromLeft(cellWidth));
+        // 6a's depth is the last cell: a smear before the end's line, so it sits beside the
+        // trim as the other control of the end's echo rather than on the Modern page.
+        placeControl(m_programs[side * kProgramCount + kDiffusionIndex], routingRow);
 
         // The hand-picked tap division (9.2) takes the row under the routing mode: both of this
         // end's echoes take the one division, so it is a single two-cell list rather than a

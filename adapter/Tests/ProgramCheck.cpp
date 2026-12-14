@@ -2568,7 +2568,7 @@ int main()
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
         // took it from 464 to 466, 9.1b's bank name to 467, and 9.2's two lists to 473.
-        constexpr int kDrawnWords = 473;
+        constexpr int kDrawnWords = 477;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3150,6 +3150,64 @@ int main()
                   content.contains(trimB->getBounds()) &&
                   !modeA->getBounds().intersects(trimA->getBounds()),
               "each end's trim is a dial laid out beside the routing mode");
+    }
+
+    // 6a's diffusion: the dial takes the third place of each end's routing row, so the row is
+    // three one-cell controls - the mode list, the trim and the diffusion. A list in one cell
+    // holds "Ping-pong" at 66.8 px inside the 91 its box leaves, and each end's dial has to be
+    // laid out on the panel rather than existing at 0 x 0, then write the parameter a host
+    // reads.
+    {
+        PluginProcessor spread;
+        PluginEditor spreadEditor(spread);
+        const auto find = [&spreadEditor](const juce::String& id) {
+            return spreadEditor.findChildWithID(id);
+        };
+        const juce::String modeId =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::RoutingMode, 'a');
+        const juce::String dialIdA =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::Diffusion, 'a');
+        const juce::String dialIdB =
+            PluginProcessor::programParameterId(MorphFX::ParameterId::Diffusion, 'b');
+        auto* const label = dynamic_cast<juce::Label*>(find(modeId + "Label"));
+        auto* const mode = dynamic_cast<juce::ComboBox*>(find(modeId));
+        auto* const trim = dynamic_cast<juce::Slider*>(find(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::EndTrim, 'a')));
+        auto* const dialA = dynamic_cast<juce::Slider*>(find(dialIdA));
+        auto* const dialB = dynamic_cast<juce::Slider*>(find(dialIdB));
+        const int cell = label != nullptr ? label->getWidth() : 0;
+        float longest = 0.0f;
+        if (mode != nullptr)
+        {
+            const juce::Font font = mode->getLookAndFeel().getComboBoxFont(*mode);
+            for (int i = 0; i < mode->getNumItems(); ++i)
+            {
+                longest = juce::jmax(longest, juce::GlyphArrangement::getStringWidth(
+                                                  font, mode->getItemText(i)));
+            }
+        }
+        if (dialA != nullptr)
+        {
+            dialA->setValue(0.62, juce::sendNotificationSync);
+        }
+        auto* const reached = spread.getValueTreeState().getRawParameterValue(dialIdA);
+        const float hostValue = reached != nullptr ? reached->load() : -1.0f;
+        std::printf("diffusion: dial %s, routing box %d px in a %d px cell, "
+                    "\"Ping-pong\" needs %.1f px, host reads %.2f\n",
+                    dialA != nullptr && dialB != nullptr ? "both ends" : "missing",
+                    mode != nullptr ? mode->getWidth() : 0, cell,
+                    static_cast<double>(longest), static_cast<double>(hostValue));
+        check(dialA != nullptr && dialB != nullptr && mode != nullptr && trim != nullptr &&
+                  cell > 0 && mode->getWidth() <= cell &&
+                  longest <= static_cast<float>(mode->getWidth()) &&
+                  !mode->getBounds().intersects(trim->getBounds()) &&
+                  !trim->getBounds().intersects(dialA->getBounds()) &&
+                  spreadEditor.getLocalBounds().contains(dialA->getBounds()) &&
+                  spreadEditor.getLocalBounds().contains(dialB->getBounds()),
+              "the routing list keeps its longest name in one cell, beside the trim and the "
+              "diffusion dial");
+        check(sameValue(hostValue, 0.62f),
+              "the diffusion dial writes the parameter a host reads");
     }
 
     // 4.6's switches: each end's mute is a toggle on its own panel's heading, and the master

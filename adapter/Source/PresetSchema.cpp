@@ -22,6 +22,8 @@ static_assert(PresetSchema::kWetTiltVersion <= kVersion,
               "the wet tilt arrives no later than the document version this build writes");
 static_assert(PresetSchema::kRandomSourceVersion <= kVersion,
               "the drawn row arrives no later than the document version this build writes");
+static_assert(PresetSchema::kDiffusionVersion <= PluginProcessor::kProgramIdVersion.back(),
+              "the diffusion arrives no later than the newest program id's gate");
 
 namespace {
 

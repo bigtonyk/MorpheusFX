@@ -9,11 +9,11 @@ button exists, a bank file is written and read through those two calls.
 
 ## What a bank is
 
-A bank is the **user register bank**: thirty-two slots, each one effect - the twenty
+A bank is the **user register bank**: thirty-two slots, each one effect - the twenty-one
 program values in `kProgramParameters` order plus the panel MORPH rate that effect was
 played at - with the two ends paired freely from it. It is:
 
-- **not a preset.** A preset (schema version 18, `docs/Preset-Schema.md`) is one A/B pair's
+- **not a preset.** A preset (schema version 19, `docs/Preset-Schema.md`) is one A/B pair's
 sound; a bank is a library of single effects and names no end, no position and no morph
 axis. - **not project state.** The state's `REGISTERS` element carries only the slots its
 user stored, so a project follows the build's seeds wherever it has not been edited. A bank

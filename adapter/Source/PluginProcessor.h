@@ -59,7 +59,7 @@ public:
     /// processor stores the name and the window types it.
     static constexpr int kProgramNameLength = 48;
 
-    static constexpr std::size_t kProgramParameterCount = 20;
+    static constexpr std::size_t kProgramParameterCount = 21;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -81,16 +81,17 @@ public:
             MorphFX::ParameterId::EnvelopeAmount,
             MorphFX::ParameterId::RoutingMode,
             MorphFX::ParameterId::EndTrim,
-            MorphFX::ParameterId::TapDivision};
-    static_assert(kProgramParameters.back() == MorphFX::ParameterId::TapDivision,
+            MorphFX::ParameterId::TapDivision,
+            MorphFX::ParameterId::Diffusion};
+    static_assert(kProgramParameters.back() == MorphFX::ParameterId::Diffusion,
                   "the program list is appended to, never reordered");
     /// The preset version each program id arrived in, in kProgramParameters order: every id a
     /// version-1 document carried is 1, the routing mode (4.4) joined in 14, the end trim
-    /// (4.5) in 15 and the tap division (9.2) in 18. A document older than an id's version did
-    /// not carry it, and that id's default is the sound it described. The reader gate is
-    /// PresetSchema's, beside the version it translates.
+    /// (4.5) in 15, the tap division (9.2) in 18 and the diffusion (6a) in 19. A document older
+    /// than an id's version did not carry it, and that id's default is the sound it described.
+    /// The reader gate is PresetSchema's, beside the version it translates.
     static constexpr std::array<int, kProgramParameterCount> kProgramIdVersion{
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18};
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18, 19};
 
     /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
     ///        preset document or register slot. They are exposed to the host as the same A/B
@@ -504,7 +505,8 @@ public:
     void resolveTapDivision(char side);
 
     /// @brief This pair as a portable preset document (`docs/Preset-Schema.md`): both ends'
-    ///        eighteen values in engine units and the three morph controls, under the
+    ///        twenty-one Classic and thirteen Modern values in engine units and the three morph
+    ///        controls, under the
     ///        document's version. No host state, no program or register name and nothing from
     ///        the user bank: the document is the sound, and the same one is read by a bridge
     ///        that never links JUCE.
@@ -572,7 +574,7 @@ public:
     /// the row is a name for the sound, not part of it.
     void endUserRow() { setUserRowName({}); }
 
-    /// @brief One end as a document of its own (schema version 11): its eighteen Classic
+    /// @brief One end as a document of its own (schema version 11): its twenty-one Classic
     ///        values, its thirteen Modern values, its routing and its module set, under
     ///        `"end": "a"` or `"b"` and with no morph block, because the axis and the two
     ///        durations belong to the pair. `end` records where it was written from; importing
@@ -762,7 +764,7 @@ public:
     ///        answers false.
     bool registerRateIsClamped(std::size_t slot) const;
 
-    /// @brief Pair one end freely: write that register's eighteen values into the side's
+    /// @brief Pair one end freely: write that register's twenty-one values into the side's
     ///        parameters and record the slot. The parameters stay what the host, the editor
     ///        and the DSP read, so the bank adds storage and no second copy of the patch.
     ///        When the other end is also a slot and both carry a rate, the pair's morph timing
@@ -795,7 +797,7 @@ public:
     /// @return false for a slot outside the bank, or for a move onto itself (nothing changes)
     bool moveRegister(int from, int to);
 
-    /// @brief Copy one end's whole setting onto the other: its eighteen Classic values, its
+    /// @brief Copy one end's whole setting onto the other: its twenty-one Classic values, its
     ///        thirteen Modern values, its routing grid and its module set. The morph controls
     ///        are the pair's rather than a side's, so Position and the timing stay where they
     ///        are. The destination is the source's effect now, not the register or imported

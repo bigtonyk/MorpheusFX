@@ -228,6 +228,11 @@ constexpr std::array<ParameterInfo,
     {ParameterId::TapDivision, "tapDivision", "", 0.0f,
      static_cast<float>(kTapDivisionCount - 1), 0.0f, 20.0f, InterpolationPolicy::Stepped,
      NormalisationCurve::Linear},
+    // 6a: an end's diffusion. A fraction like the tap's level: 0 is the bypass and 1 the deepest
+    // smear the taps give. Linear, and 20 ms of ramp as the table's rule, so a host's jump moves
+    // the coefficient rather than stepping it.
+    {ParameterId::Diffusion, "diffusion", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -286,7 +291,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::TapDivision,
+static_assert(kParameterTable.back().id == ParameterId::Diffusion,
               "the table must cover every ParameterId");
 
 } // namespace

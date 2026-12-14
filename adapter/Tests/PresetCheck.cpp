@@ -158,7 +158,7 @@ int main()
               exportedB.getDynamicObject()->getProperties().size() ==
                   static_cast<int>(PluginProcessor::kProgramParameterCount +
                                    PluginProcessor::kModernParameterCount),
-          "both ends carry all eighteen Classic values and every Modern id");
+          "both ends carry every Classic and Modern value");
     const juce::var exportedMorph = exported.getProperty("morph", {});
     check(exportedMorph.isObject() && !exportedMorph.getProperty("position", {}).isVoid() &&
               !exportedMorph.getProperty("curve", {}).isVoid() &&
@@ -613,6 +613,60 @@ int main()
 
         writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'a', 0.0f);
         writeProgram(processor, MorphFX::ParameterId::RoutingMode, 'b', 0.0f);
+    }
+
+    // An end's diffusion (schema version 19) travels inside that end's block like the rest of
+    // the program values. A document older than it carried none, and 0 - the bypass - is the
+    // depth such a build played; from 19 the value is required like every other.
+    {
+        juce::String spreadReason;
+        writeProgram(processor, MorphFX::ParameterId::Diffusion, 'a', 0.62f);
+        writeProgram(processor, MorphFX::ParameterId::Diffusion, 'b', 0.25f);
+        const juce::String spreadText = processor.presetAsJson();
+        check(processor.applyPresetJson(spreadText, spreadReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::Diffusion, 'a'),
+                            0.62f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::Diffusion, 'b'),
+                            0.25f),
+              "each end's diffusion round trips through the document");
+
+        juce::var older = documentFrom(spreadText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kDiffusionVersion - 1);
+        const auto dropDepth = [](const juce::var& end) {
+            auto* const block = end.getDynamicObject();
+            for (const char side : {'a', 'b'})
+            {
+                block->removeProperty(juce::Identifier(
+                    PluginProcessor::programParameterId(MorphFX::ParameterId::Diffusion, side)));
+            }
+        };
+        dropDepth(sideOf(older, 'a'));
+        dropDepth(sideOf(older, 'b'));
+        writeProgram(processor, MorphFX::ParameterId::Diffusion, 'a', 0.75f);
+        writeProgram(processor, MorphFX::ParameterId::Diffusion, 'b', 0.75f);
+        check(processor.applyPresetJson(textOf(older), spreadReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::Diffusion, 'a'),
+                            0.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::Diffusion, 'b'),
+                            0.0f),
+              "a version-18 document reads each end's diffusion as off");
+
+        const juce::String depthKeyA = PluginProcessor::programParameterId(
+            MorphFX::ParameterId::Diffusion, 'a');
+        juce::var missing = documentFrom(spreadText);
+        missing.getDynamicObject()
+            ->getProperty("parameters")
+            .getDynamicObject()
+            ->getProperty("a")
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier(depthKeyA));
+        check(!processor.applyPresetJson(textOf(missing), spreadReason) &&
+                  spreadReason.contains(depthKeyA),
+              "a version-19 document without a diffusion depth is refused by name");
+
+        writeProgram(processor, MorphFX::ParameterId::Diffusion, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::Diffusion, 'b', 0.0f);
     }
 
     // The end trim (schema version 15) is an end's, so it travels inside that end's block. A
