@@ -1406,10 +1406,13 @@ int main()
         // The keyboard's one line (K9) is the window's first state, so it is read before any
         // key: the first key that works takes it away.
         auto* const keyHint = dynamic_cast<juce::Label*>(editor.findChildWithID("keyHint"));
-        // The learn line sits on that strip too (4.1), so it is not a control the line has
-        // to clear: the two share the foot of the window by design.
+        // The learn line sits on that strip too (4.1), and so does the recall's (9.3), so
+        // neither is a control the line has to clear: they share the foot of the window by
+        // design.
         auto* const learnLine =
             dynamic_cast<juce::Label*>(editor.findChildWithID("learnStatus"));
+        auto* const recallLine =
+            dynamic_cast<juce::Label*>(editor.findChildWithID("programChanged"));
         std::printf("key hint: %s | tooltip: %s\n",
                     keyHint != nullptr ? keyHint->getText().toRawUTF8() : "<none>",
                     keyHint != nullptr ? keyHint->getTooltip().toRawUTF8() : "<none>");
@@ -1434,7 +1437,8 @@ int main()
         visit = [&](juce::Component& node) {
             for (juce::Component* const child : node.getChildren())
             {
-                if (child == nullptr || child == keyHint || child == learnLine)
+                if (child == nullptr || child == keyHint || child == learnLine ||
+                    child == recallLine)
                 {
                     continue;
                 }
@@ -2396,6 +2400,118 @@ int main()
                         static_cast<double>(aEchoes()), static_cast<double>(aSecond()));
             check(sameValue(aEchoes(), halfAt60) && sameValue(aSecond(), halfAt60),
                   "a host's write of the pick writes both of that end's echoes");
+        }
+    }
+
+    // Feature Plan 9.3: the "what changed" line. A recall moved every control in silence, so a
+    // player could not say what the row now plays. The line names the echo time and the mix of
+    // the row that now plays. It takes the right end of the keyboard's strip, which every
+    // surface leaves at the foot, so a load on a page still says its words and no row and no
+    // page gives up a pixel. The budget, set before the work: seven words, and the window's
+    // open count stays 473 because the slot is empty until a load writes it.
+    {
+        auto changed = std::make_unique<PluginProcessor>();
+        auto window = std::make_unique<PluginEditor>(*changed);
+        juce::MessageManager& messages = *juce::MessageManager::getInstance();
+        const auto pumped = [&messages](auto landed) {
+            for (int attempt = 0; attempt < 100 && !landed(); ++attempt)
+            {
+                messages.runDispatchLoopUntil(10);
+            }
+        };
+        auto* const line =
+            dynamic_cast<juce::Label*>(window->findChildWithID("programChanged"));
+        auto* const learnLine =
+            dynamic_cast<juce::Label*>(window->findChildWithID("learnStatus"));
+        const auto shown = [&line] {
+            return line != nullptr && line->isVisible() ? line->getText() : juce::String();
+        };
+        // The window opens with the slot empty: that is the count the contrast run pins.
+        std::printf("what changed: at open \"%s\"\n", shown().toRawUTF8());
+        check(shown().isEmpty(), "the line is empty until a load writes it");
+
+        // The line sits at the right end of the keyboard's strip, where the learn line is: the
+        // foot row the line started on goes with the panels, so a load on a page said nothing.
+        // The slot is the learn line's, so the line takes no height of its own and no row of
+        // the window moves.
+        check(line != nullptr && learnLine != nullptr &&
+                  line->getBounds() == learnLine->getBounds(),
+              "the line takes the keyboard strip's slot and no height from a page");
+
+        // Row 2 is the recall: its echo time and its mix are what the line has to name.
+        changed->setCurrentProgram(2);
+        pumped([&shown] { return shown().isNotEmpty(); });
+        const juce::String text = shown();
+        std::printf("what changed: \"%s\"\n", text.toRawUTF8());
+        check(text == "Echo 115.4 ms, Mix 0.62",
+              "a program load names the echo time and the mix of the row that now plays");
+
+        // The budget: at most seven words, in the strip the keyboard's line shares.
+        juce::StringArray words = juce::StringArray::fromTokens(text, " ,", "\"");
+        words.removeEmptyStrings();
+        std::printf("what changed: %d words\n", words.size());
+        check(words.size() <= 7, "the line stays inside its seven-word budget");
+
+        // A sound can arrive by another route (9.3): a register's pick or a preset's load moves
+        // the pair, so a line that names the row's values would name values that may no longer
+        // play. The line goes with the sound it described.
+        if (auto* const registerA =
+                dynamic_cast<juce::ComboBox*>(window->findChildWithID("registerA")))
+        {
+            registerA->setSelectedItemIndex(0, juce::sendNotificationSync);
+            std::printf("what changed: after a register pick \"%s\"\n", shown().toRawUTF8());
+            check(shown().isEmpty(), "a register's pick clears the line it described");
+        }
+
+        // The document holds row 0's sound, so the line's row 2 words no longer say what
+        // plays when the preset lands.
+        changed->setCurrentProgram(0);
+        pumped([&shown] { return shown().isNotEmpty(); });
+        const juce::File folder =
+            juce::File::getSpecialLocation(juce::File::tempDirectory)
+                .getChildFile("MorphFXProgramCheckChanged");
+        folder.createDirectory();
+        const juce::File preset = folder.getChildFile("Changed.mfxp");
+        preset.replaceWithText(changed->presetAsJson());
+        changed->setCurrentProgram(2);
+        pumped([&shown, &text] { return shown() == text; });
+        // The strip's name loads the document under it from the keys alone, as the keyboard
+        // check does (5.3): the same path the preset name's press takes.
+        window->setPresetFolder(folder);
+        window->focusControlWithId("presetName");
+        window->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+        pumped([&shown] { return shown().isEmpty(); });
+        std::printf("what changed: after a preset load \"%s\"\n", shown().toRawUTF8());
+        check(shown().isEmpty(), "a preset's load clears the line it described");
+        folder.deleteRecursively();
+
+        // A load on a page says the same words (9.3): the line is on the strip every surface
+        // leaves at the foot, so the two pages that replace the panels still show it. The host
+        // loads row 2 again, because a load of the row already playing is no change at all.
+        struct Page
+        {
+            const char* button;
+            const char* name;
+        };
+        const Page pages[] = {{"modernPage", "Modern"},
+                              {"matrixPage", "routing"},
+                              {"sequencerPage", "sequencer"}};
+        for (const auto& page : pages)
+        {
+            if (auto* const button =
+                    dynamic_cast<juce::Button*>(window->findChildWithID(page.button)))
+            {
+                button->setToggleState(true, juce::sendNotification);
+            }
+            changed->setCurrentProgram(0);
+            pumped([&shown, &text] { return shown().isNotEmpty() && shown() != text; });
+            changed->setCurrentProgram(2);
+            pumped([&shown, &text] { return shown() == text; });
+            std::printf("what changed: on the %s page \"%s\", visible %d\n", page.name,
+                        shown().toRawUTF8(),
+                        line != nullptr && line->isVisible() ? 1 : 0);
+            check(shown() == text,
+                  "a load on a page still names the echo time and the mix");
         }
     }
 

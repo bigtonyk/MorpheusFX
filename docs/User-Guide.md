@@ -352,7 +352,12 @@ name is the file: press the name to type another one, and a new name starts a ne
 **Save bank** writes all 32 slots to `MorpheusFX Banks/<name>.mfxb` in your documents folder,
 and **Load bank** reads that file back; the line beside them names the file a press wrote, or
 says why a read was refused. A save under a name the folder already holds replaces that bank,
-and the line says `Replaced <name>.mfxb` rather than `Saved`. The list next to the name holds
+and the line says `Replaced <name>.mfxb` rather than `Saved`. A program load writes a line of
+its own at the window's foot, on the strip beside the keys' line, so it shows on every page:
+it names what the row that now plays is, A's echo time and A's mix, as `Echo 115.4 ms, Mix
+0.62`. That strip's right end holds one message, so the line waits while the window waits for
+a CC. The line goes when another control loads a sound: a register's pick or a preset's load
+clears it. The list next to the name holds
 the banks the folder already has, so a library made last week is a pick rather than a name to
 remember; a pick names the bank and does not read it, so a press on **Load bank** is still the
 read. The first bank is called `MorpheusFX Bank`, and a name with no letters left keeps that

@@ -58,6 +58,17 @@ window, and a line that appears after a load is words on the window. The slice l
 a measurement that says where its words sit and what they take, and the line never takes height
 from a page.
 
+The budget, set before the work. The window is 620 wide and full on every row, so the line gets
+no width of its own. The foot row goes with the panels while a page is up, so the line cannot
+live there: it takes the right end of the keyboard's strip, which every surface leaves at the
+working area's foot, in the slot the learn line already owns. That strip is placed over the
+pages' blank bottom, so the line costs no page a pixel of height. One slot holds one message:
+while a control waits for a CC the learn line keeps it, because a waiting window must not read
+as a press that missed, and the recall's line comes back when the wait's message has gone. The
+line names the echo time and the mix of the row that now plays, in the units the panels use:
+`Echo 115.4 ms, Mix 0.62` is five words, so the budget is seven. The window's open count stays
+473, because the slot is empty until a load writes it.
+
 ## Phase 9 progress
 
 9.1 is done. `PluginProcessor::bankFolder()` names `MorpheusFX Banks` in the user's documents,
@@ -162,6 +173,48 @@ move: `reference: cf6591b260cd19ed bit-identical`, `reference=ok`, exit 0, becau
 plays holds Row, which writes no delay. It plays one patch rather than a row each, so the
 sixteen rows' audio has no pin of its own: their golden carries 0 in the new column, and a 0
 writes no delay.
+
+9.3 is done. A program load writes a line that names A's echo time and A's mix in the units the
+panels use, so a recall is not a guess. The line takes a slot the window already has, so it
+gains no width and no height, and it is hidden until a load writes it. The budget was seven
+words and the line is five.
+`ProgramCheck` reads `what changed: "Echo 115.4 ms, Mix 0.62"` after a host's load of row 2,
+and `what changed: at open ""`, so the slot stays empty until a load writes it and
+the contrast run still counts 473 words on four surfaces. Before the line existed the same block
+read `what changed: ""` and `[FAIL] a program load names the echo time and the mix of the row
+that now plays`, `RESULT progbox=FAILED`, exit 1. The run after it reads `RESULT progbox=ok`,
+exit 0. The timer is what hears a host's change: it compares the processor's row with the row
+the tick began on, because a list rebuild inside the tick has already moved the box.
+
+The line's first home was wrong. It took the foot row's status slot beside the bank's presses,
+and that row goes with the panels while a page is up, so a host's load on the Modern or the
+routing page said nothing. The line now takes the right end of the keyboard's strip, the slot
+the learn line owns: the strip is on every surface and sits over the pages' blank bottom, so
+the line gains no height and takes none from a page. The slot holds one message, and a wait for
+a CC outranks a load, because the wait is a state a right press left behind. `ProgramCheck`
+presses each page's button, loads row 2 from the host, and reads `what changed: on the Modern
+page "Echo 115.4 ms, Mix 0.62", visible 1`, the same on the routing page and the same on the
+sequencer page. Before the move
+the block read `what changed: on the Modern page "", visible 0` and failed with `[FAIL] a load
+on a page still names the echo time and the mix`, and its placement pin read `[FAIL] the line
+takes the keyboard strip's slot and no height from a page`; `RESULT progbox=FAILED`, exit 1.
+The keyboard's daylight pin now leaves the strip's third line out of its walk, as it already
+left the learn line out, and still reads `key line: top 750, lowest control moduleFigurePair at
+748, daylight 2`. The run after it reads `RESULT progbox=ok` and `RESULT registers=ok audio=ok
+bank=ok`, both exit 0, and the contrast run still counts 473 words, because the line is hidden
+until a load writes it.
+
+A sound can arrive by another route, and the line then named values that no longer played: a
+register's pick and a preset's load left the row's words standing. The line now goes with the
+sound it described. A register's pick clears it, from the list or from a host; so do a preset's
+load, a bank's read, an undo, a compare, a snapshot's recall, a copy, a swap and a capture. The
+timer clears it for a host's register too, but not in the tick that wrote the line, because a
+program load clears the pairing as well. `ProgramCheck` picks register A, then loads a preset
+over row 2, and reads `what changed: after a register pick ""` and `what changed: after a
+preset load ""`. Before the lines went, the block read `what changed: after a register pick
+"Echo 115.4 ms, Mix 0.62"` and `[FAIL] a register's pick clears the line it described`,
+`RESULT progbox=FAILED`, exit 1. The run after it reads `RESULT progbox=ok` and `RESULT
+registers=ok audio=ok bank=ok`, both exit 0, and the contrast run still counts 473 words.
 
 ## Not in this plan
 

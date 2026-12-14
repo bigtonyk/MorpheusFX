@@ -72,7 +72,7 @@ preset browser uses a folder rather than a dialog.
 | 23 | The tail, drawn | The window shows how long the repeats last, not only how loud | ProgramCheck: the drawn length follows the delay and the feedback | S | done 5.3 |
 | 24 | Master output trim | The pair as a whole can be levelled | HostCheck: the pair's level moves and both ends keep their balance | S | done 6.2 |
 | 25 | A contrast floor and a focus ring | The second half of accessibility, after the keys | ProgramCheck: each control meets the floor and draws a ring | S | done 5.1 |
-| 26 | A "what changed" line | Two lines after a program load: the new tap times, the new mix | ProgramCheck: the line names the two values that moved | S | open |
+| 26 | A "what changed" line | Two lines after a program load: the new tap times, the new mix | ProgramCheck: the line names the two values that moved | S | done 9.3 |
 
 Item 26 is an aid, not a feature: it must never take height from a page that a check measures.
 
@@ -91,8 +91,8 @@ this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves t
 Item 7, the wet return's tone tilt, is done as 7.1: `HostCheck` reads `wet tilt: 1 kHz -2.81
 dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranked item 14 as 8.1, item
 5 as 8.2 and item 15 as 8.3, and all three are done. `docs/Feature-Plan-0.5.md` ranks the next
-three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3. The list above stays
-the field it draws from.
+three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3, also done. The list
+above stays the field it draws from.
 
 The rules for the others stay as they were:
 

@@ -583,6 +583,18 @@ private:
     ///        selected: the list is what a player picks from, and the name is the button's.
     void refreshBankList();
 
+    /// Fill the recall's line with the echo time and the mix of the row that now plays (9.3).
+    void refreshChangedLine();
+
+    /// Show the recall's line only while it has words and the learn line has none (9.3): the
+    /// keyboard strip's right end is one slot, and a wait for a CC outranks a load.
+    void refreshFootLine();
+
+    /// Clear the recall's line when a sound arrives by another route (9.3): a register's pick,
+    /// a preset's load, a bank's read, an undo, a compare, a snapshot or a copy leaves the
+    /// row's values stale.
+    void clearChangedLine();
+
     /// Put the name's box away without taking its words, as Escape and a lost focus do.
     void cancelBankName();
 
@@ -885,6 +897,12 @@ private:
     juce::TextButton m_bankSave{"Save bank"};
     juce::TextButton m_bankLoad{"Load bank"};
     juce::Label m_bankStatus;
+
+    /// The recall's line (9.3): the echo time and the mix of the row that now plays. It takes
+    /// the right end of the keyboard's strip, the slot the learn line owns, because that strip
+    /// is on every surface: the foot row goes with the panels, so a load on a page would
+    /// otherwise say nothing. The slot holds one message, and a wait for a CC outranks a load.
+    juce::Label m_programChanged;
     /// The file the presses use: the standing bank in the player's own folder unless a check
     /// points the row at one it wrote, for the preset folder's reason.
     juce::File m_bankFile{PluginProcessor::bankFileNamed(PluginProcessor::bankFolder())};

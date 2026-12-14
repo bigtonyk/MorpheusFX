@@ -522,6 +522,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         {
             m_shownProgram = index;
             m_processor.setCurrentProgram(index);
+            refreshChangedLine();
         }
         nameList(m_programChoice);
     };
@@ -702,11 +703,21 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_bankStatus.setColour(juce::Label::textColourId, kSecondaryText);
     m_bankStatus.setComponentID("bankStatus");
     addAndMakeVisible(m_bankStatus);
-
     buildModernPage();
     buildMatrixPage();
     buildSequencerPage();
     buildPageSelector();
+
+    // The recall's line (9.3): the echo time and the mix of the row that now plays. It takes
+    // the right end of the keyboard's strip, which every surface leaves at the foot, so a load
+    // on a page still says its words. Built after the pages, so it draws over a page's blank
+    // bottom, and hidden until a load writes it.
+    m_programChanged.setFont(juce::FontOptions(10.0f));
+    m_programChanged.setJustificationType(juce::Justification::centredLeft);
+    m_programChanged.setMinimumHorizontalScale(0.7f);
+    m_programChanged.setColour(juce::Label::textColourId, kSecondaryText);
+    m_programChanged.setComponentID("programChanged");
+    addChildComponent(m_programChanged);
 
     // The keyboard's one line (K9): the keys a player needs first, in the strip every surface
     // leaves at the working area's foot. Added last, so it draws over a page's blank bottom
@@ -850,7 +861,10 @@ void PluginEditor::applyPresetText(const juce::String& text, char into,
     {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                "Preset import failed", error);
+        return;
     }
+    // The pair is the document's now (9.3), so the row's line no longer says what plays.
+    clearChangedLine();
 }
 
 void PluginEditor::importPresetFile(const juce::File& file)
@@ -1017,6 +1031,43 @@ void PluginEditor::setPresetFolder(const juce::File& folder)
     refreshPresetBrowser();
 }
 
+void PluginEditor::refreshChangedLine()
+{
+    // What the row that now plays sounds like, in the two figures a recall was still guessed
+    // from (9.3): A's echo time and A's mix, in the units the panels use. The line takes the
+    // keyboard strip's slot rather than a row of its own, so a load on a page has somewhere
+    // to say it and the window keeps its height.
+    const auto read = [this](MorphFX::ParameterId id, char side) {
+        const auto* value = m_processor.getValueTreeState().getRawParameterValue(
+            PluginProcessor::programParameterId(id, side));
+        return value != nullptr ? static_cast<double>(value->load()) : 0.0;
+    };
+    m_programChanged.setText(
+        juce::String::formatted("Echo %.1f ms, Mix %.2f",
+                                read(MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                                read(MorphFX::ParameterId::Mix, 'a')),
+        juce::dontSendNotification);
+    refreshFootLine();
+}
+
+void PluginEditor::refreshFootLine()
+{
+    // The strip's right end holds one message (9.3): a control waiting for a CC is the more
+    // urgent, because a waiting window must not read as a press that missed, so the recall's
+    // line steps aside until the wait and its three-second message have gone.
+    m_programChanged.setVisible(m_programChanged.getText().isNotEmpty() &&
+                                m_learnStatus->getText().isEmpty());
+}
+
+void PluginEditor::clearChangedLine()
+{
+    // A sound that arrives by another route (9.3) leaves the line naming values that may no
+    // longer play: a register, a preset, a bank's read, an undo or a compare puts another pair
+    // where the row's was, so the line goes with the row's sound.
+    m_programChanged.setText({}, juce::dontSendNotification);
+    refreshFootLine();
+}
+
 void PluginEditor::setBankFile(const juce::File& file)
 {
     m_bankFile = file;
@@ -1110,6 +1161,9 @@ bool PluginEditor::loadBank()
     refreshRegisterItems(0);
     refreshRegisterItems(1);
     refreshPanelHeadings();
+    // A read puts the file's slots and pairings where the session's were (9.3), so the row's
+    // line may no longer say what plays.
+    clearChangedLine();
     m_bankStatus.setText("Loaded " + m_bankFile.getFileName(), juce::dontSendNotification);
     return true;
 }
@@ -1439,6 +1493,9 @@ void PluginEditor::refreshProgramSurfaces()
     refreshPanelHeadings();
     // A swap, an undo and a capture write Curve and its family, and the lane draws both.
     refreshMorphLane();
+    // A copy, a swap, an undo, a compare, a snapshot's recall, a capture and a two-file load
+    // all put another sound in place (9.3), so the line that named the row's values goes.
+    clearChangedLine();
 }
 
 juce::String PluginEditor::extraProgramRow() const
@@ -1598,6 +1655,9 @@ void PluginEditor::refreshLearnStatus()
         m_learnStatus->setText(text, juce::dontSendNotification);
         // A screen reader hears the state too (K7): the line is a title on the label.
         m_learnStatus->setTitle(text);
+        // The two lines share the strip's right end (9.3), so the recall's waits while this
+        // one has something to say. Only a change here moves it, so this is its one call.
+        refreshFootLine();
     }
 }
 
@@ -1660,6 +1720,9 @@ void PluginEditor::cancelProgramRename()
 
 void PluginEditor::timerCallback()
 {
+    // Where the box was when the tick began (9.3): a list rebuild below moves m_shownProgram to
+    // the processor's row, so the recall's line reads this copy rather than that field.
+    const int programAtTick = m_shownProgram;
     // A restored state can come from a build with a different list, so the item count is
     // checked before the selection is compared against it. A two-file pair carries one row
     // more (3.3), so a flag that moved rebuilds the list rather than only selecting a row.
@@ -1685,6 +1748,13 @@ void PluginEditor::timerCallback()
         nameList(m_programChoice);
     }
 
+    // A host's program change arrives here (9.3), so the window says what the new row plays.
+    // The tick's starting row is the comparison, because a rebuild above has moved the box.
+    if (program != programAtTick)
+    {
+        refreshChangedLine();
+    }
+
     refreshEditButtons();
 
     // Each end's register box follows the processor the same way, for the same reason: a
@@ -1702,6 +1772,12 @@ void PluginEditor::timerCallback()
             // The poll is the only path a host's change to a register takes, so the words are
             // said here as well as where a hand picks one (K7).
             nameList(choice.box);
+            // Another sound arrived (9.3), so the line goes - but not in the tick that a
+            // program load wrote it, because a load clears the pairing as well.
+            if (program == programAtTick)
+            {
+                clearChangedLine();
+            }
         }
     }
 
@@ -2056,6 +2132,9 @@ void PluginEditor::prepareRegisterChoice(std::size_t side)
         // asynchronous change is still on its way.
         picked.shown = slot;
         m_processor.selectRegister(side == 0 ? 'a' : 'b', slot);
+        // The end now plays the register rather than the row (9.3), so the line that named
+        // the row's values may no longer say what plays.
+        clearChangedLine();
         picked.store.setEnabled(true);
         nameList(picked.box);
     };
@@ -2568,6 +2647,10 @@ void PluginEditor::resized()
     if (m_learnStatus != nullptr)
     {
         m_learnStatus->setBounds(hintStrip.removeFromRight(kLearnStatusWidth));
+        // One slot, two lines (9.3): the recall's line draws where the learn line does, on
+        // the strip every surface leaves, so a load on a page says its words and no page
+        // loses height.
+        m_programChanged.setBounds(m_learnStatus->getBounds());
     }
     m_keyHint.setBounds(hintStrip);
 
@@ -2818,6 +2901,8 @@ void PluginEditor::buildMatrixPage()
     // by list. The envelope chooser's pair is included: it is a panel control too.
     // The name's box is not in the list: a page would make it visible at the window's corner,
     // where it has no bounds, and the program rename's box is left out for the same reason.
+    // The recall's line is not in the list: it sits on the keyboard's strip, whose right end
+    // every surface shows, so a load on a page still says its words (9.3).
     m_classicControls = {&m_panelHeadings[0], &m_panelHeadings[1], &m_muteA, &m_muteB,
                          &m_bankName,      &m_bankList,       &m_bankSave,
                          &m_bankLoad,      &m_bankStatus};
