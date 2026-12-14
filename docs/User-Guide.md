@@ -341,14 +341,15 @@ live once a slot is chosen; the slots you never stored keep the preset they ship
 
 The whole bank is also a file of its own (`.mfxb`, described in `docs/Bank-Schema.md`), so a
 library can be written once and read into another instance. Each bank has a **name**, and the
-name is the file: press the name to type another one, and a name that is new makes a new file
-rather than writing over the last one. **Save bank** writes all 32 slots to
-`MorpheusFX Banks/<name>.mfxb` in your documents folder, and **Load bank** reads that file
-back; the line beside them names the file a press wrote, or says why a read was refused. The
-list next to the name holds the banks the folder already has, so a library made last week is
-a pick rather than a name to remember; a pick names the bank and does not read it, so a press
-on **Load bank** is still the read. The first bank is called `MorpheusFX Bank`, and a name
-with no letters left keeps that one. The name, the list and both presses sit under the panels
+name is the file: press the name to type another one, and a new name starts a new file.
+**Save bank** writes all 32 slots to `MorpheusFX Banks/<name>.mfxb` in your documents folder,
+and **Load bank** reads that file back; the line beside them names the file a press wrote, or
+says why a read was refused. A save under a name the folder already holds replaces that bank,
+and the line says `Replaced <name>.mfxb` rather than `Saved`. The list next to the name holds
+the banks the folder already has, so a library made last week is a pick rather than a name to
+remember; a pick names the bank and does not read it, so a press on **Load bank** is still the
+read. The first bank is called `MorpheusFX Bank`, and a name with no letters left keeps that
+one. The name, the list and both presses sit under the panels
 and go with them while a page is up. A slot you never stored travels as a seed rather than as
 a copy: the instance reading the file keeps its own, which is what lets a later build's
 readings reach slots nobody stored into. A bank is not a preset: a preset is one pair's

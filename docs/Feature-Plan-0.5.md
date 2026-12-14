@@ -26,6 +26,7 @@ says why in its own paragraph: the sound is already there, and what it lacks is 
 | --- | --- | --- | --- |
 | 9.1 | Bank presses (item 21) | The `.mfxb` document shipped in 5.1 and no press opened it, so a library could not travel from the window. | S |
 | 9.1b | A named bank (item 21) | 9.1 wrote one standing file, so a player kept one library at a time; a name and a list let a second bank sit beside it. | S |
+| 9.1c | A save that says it replaced (item 21) | A save under a name the folder held replaced that bank in silence, so a name typed in error read as a new library. | S |
 | 9.2 | Hand-picked tap divisions (item 3) | A player picks a division per end, so a patch can be tuned to a tempo without editing a row. | S |
 | 9.3 | A "what changed" line (item 26) | A program load names the two values that moved, so a recall is not a guess. | S |
 
@@ -40,6 +41,7 @@ after the surfaces it would compete with and needs its own word budget.
 | --- | --- | --- | --- |
 | 9.1 | The bank's two presses | RegisterCheck: a press writes the window's file, a second instance reads it, a press reads it back over the bank, and a missing file says why | S |
 | 9.1b | The bank's name and list | RegisterCheck: two names make two files, each reads back on its own, the list names both, and a pick reads one | S |
+| 9.1c | A save that says it replaced | RegisterCheck: a second save under a name in use says `Replaced`, and the file holds what the second press wrote | S |
 | 9.2 | Hand-picked tap divisions | ProgramCheck: a chosen division survives save and reload; HostCheck: the hosted repeat follows it | S |
 | 9.3 | A "what changed" line | ProgramCheck: the line names the two values that moved and the drawn word count does not grow | S |
 
@@ -99,6 +101,18 @@ the list holds First, Second`. A pick of `First` from the list and a press on **
 287 ms back. Before the window held the row, the same line failed: `RESULT registers=FAILED`,
 exit 1. The run after it reads `RESULT registers=ok audio=ok bank=ok` and `RESULT progbox=ok`,
 both exit 0, from one block that drives one window through both slices.
+
+9.1c closes the gap the two slices left. A save under a name the folder already holds used to
+replace that bank in silence: the row said `Saved`, which a player reads as a new library. The
+press now looks whether the file is there before it writes, and the line says `Replaced
+<name>.mfxb` when it was and `Saved <name>.mfxb` when it was not. `RegisterCheck` presses
+**Save bank** twice under `First`, at 287 ms and then at 168 ms. The run reads
+`bank replaces: "Replaced First.mfxb"`, and a second instance reads 168 ms from the file, so
+the press replaces the bank and not only the word. The first run, before the press looked,
+failed on the line that asks for the word: `bank replaces: "Saved First.mfxb"` and
+`RESULT registers=FAILED`, exit 1. The run after it reads `RESULT registers=ok audio=ok
+bank=ok` and exit 0, and the window's drawn words stay at 467, because the line is empty
+until a press writes it.
 
 ## Not in this plan
 

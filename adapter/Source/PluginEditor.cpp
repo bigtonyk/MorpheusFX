@@ -1062,6 +1062,9 @@ void PluginEditor::refreshBankList()
 
 bool PluginEditor::saveBank()
 {
+    // A save under a name the folder holds replaces that bank, so the press looks first and the
+    // line says which of the two it did: a typed name in use must not read as a new library.
+    const bool replaced = m_bankFile.existsAsFile();
     const juce::Result made = m_bankFile.getParentDirectory().createDirectory();
     if (made.failed())
     {
@@ -1074,7 +1077,8 @@ bool PluginEditor::saveBank()
         m_bankStatus.setText(error, juce::dontSendNotification);
         return false;
     }
-    m_bankStatus.setText("Saved " + m_bankFile.getFileName(), juce::dontSendNotification);
+    m_bankStatus.setText((replaced ? "Replaced " : "Saved ") + m_bankFile.getFileName(),
+                         juce::dontSendNotification);
     // The folder now holds a file it may not have had, so the list offers the name it wrote.
     refreshBankList();
     return true;

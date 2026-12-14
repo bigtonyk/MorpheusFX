@@ -58,7 +58,7 @@ different gestures on one button.
 | 18 | Programs a player can own | A row gets a name the player chooses | ProgramCheck: a renamed row survives save and reopen | M | done 3.1 |
 | 19 | Tag, search and favourite | The browser finds a file the arrows would not show first | PresetCheck: a tag filters and a search finds | M | done 3.2 |
 | 20 | Draw near this patch | `scramble(seed)` exists; a near draw uses the blend machinery | ProgramCheck: a near draw stays inside a stated distance | S | open |
-| 21 | Bank buttons | A press writes the `.mfxb` bank and a press reads it back | RegisterCheck: a saved bank reads back from the window's path | S | done 9.1, 9.1b |
+| 21 | Bank buttons | A press writes the `.mfxb` bank and a press reads it back | RegisterCheck: a saved bank reads back from the window's path | S | done 9.1, 9.1b, 9.1c |
 
 Item 20 has one open question: what distance means. The plan should state it in the player's
 terms before the slice starts. Item 21 needs a path a console check can drive, which is why the

@@ -1520,6 +1520,22 @@ int main()
                                    287.0f) < 1.0e-4f,
                       "a pick from the list reads that bank back");
             }
+
+            // The pick named the bank `First`, and the folder holds that file. A save under the
+            // same name replaces that bank, and the row has to say so rather than claim a new
+            // one: a player who types a name in use must see what the press did.
+            setSide(ui, MorphFX::ParameterId::DelayTimeAMs, 'a', 168.0f);
+            check(ui.storeRegister('a', 11), "the slot a replacing save will carry stores");
+            save->triggerClick();
+            messages.runDispatchLoopUntil(100);
+            std::printf("bank replaces: \"%s\"\n", status->getText().toRawUTF8());
+            check(status->getText() == "Replaced First.mfxb",
+                  "a save over a bank the folder holds says it replaced it");
+            const bool replaced =
+                reader.loadBankToFile(firstBank, error) && reader.selectRegister('a', 11) &&
+                std::abs(parameterValue(reader, MorphFX::ParameterId::DelayTimeAMs, 'a') -
+                         168.0f) < 1.0e-4f;
+            check(replaced, "the replaced bank holds what the second press wrote");
         }
         folder.deleteRecursively();
     }
