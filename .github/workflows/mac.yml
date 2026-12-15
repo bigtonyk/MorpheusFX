@@ -352,11 +352,12 @@ jobs:
             --pattern "MorphFX-$version-source.tar.gz" \
             --dir "$assets_dir"
           cp build/dist/*-macos.zip build/dist/*-macos.pkg "$assets_dir/"
-          signed=()
           if [ -n "${MACOS_CERTIFICATE:-}" ]; then
-            signed=(--signed)
+            python3 tools/make_release.py --tag "$RELEASE_TAG" \
+              --from-assets "$assets_dir" --out build/dist --signed
+          else
+            python3 tools/make_release.py --tag "$RELEASE_TAG" \
+              --from-assets "$assets_dir" --out build/dist
           fi
-          python3 tools/make_release.py --tag "$RELEASE_TAG" \
-            --from-assets "$assets_dir" --out build/dist "${signed[@]}"
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --notes-file build/dist/RELEASE-NOTES.md
