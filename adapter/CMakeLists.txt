@@ -63,7 +63,9 @@ target_sources(MorphFX PRIVATE
     Source/PluginEditor.h
     Source/PresetSchema.cpp
     Source/PresetSchema.h
-    Source/StandaloneApp.cpp)
+    Source/StandaloneApp.cpp
+    Source/StandaloneSetup.cpp
+    Source/StandaloneSetup.h)
 
 target_compile_definitions(MorphFX PUBLIC
     JUCE_WEB_BROWSER=0
@@ -352,11 +354,15 @@ target_sources(MorphFXStandaloneCheck PRIVATE
     Tests/StandaloneCheck.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/PresetSchema.cpp)
+    Source/PresetSchema.cpp
+    Source/StandaloneSetup.cpp)
 
 target_include_directories(MorphFXStandaloneCheck PRIVATE Source)
 
 target_compile_definitions(MorphFXStandaloneCheck PRIVATE
+    # The MIDI wiring check pumps the message loop: Morph Position settles through an
+    # AsyncUpdater after the sequencer writes it.
+    JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 

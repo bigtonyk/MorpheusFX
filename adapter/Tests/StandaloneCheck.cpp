@@ -11,6 +11,11 @@
 // input is the file the reference was rendered from, and the result is measured against the
 // VST3 reference with the tolerance `docs/Phase-5-Render-Comparison.md` states.
 //
+// The same check drives the standalone's saved audio setup and MIDI wiring through
+// StandaloneSetup: an enabled input is saved, kept through the WASAPI fallback and restored
+// on the next launch, and the player's MIDI callback carries clock, Start, Stop and Continue
+// into the processor's sequencer.
+//
 // Every exit prints one RESULT line, including the ones that never reach a measurement: the
 // schema version is printed beside the path so a binary built against an older document is
 // visible in the log, and a state this build cannot read ends as `RESULT state=FAILED` with the
@@ -24,10 +29,12 @@
 #include "CheckSupport.h"
 #include "PluginProcessor.h"
 #include "PresetSchema.h"
+#include "StandaloneSetup.h"
 
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace {
 
@@ -143,6 +150,296 @@ bool shapeOf(const MorphFXChecks::WavData& data, const char* what, juce::int64 f
     return true;
 }
 
+/// Records the callbacks the standalone registers, so the check reads the same wiring the
+/// application makes through StandaloneSetup::attachCallbacks() without opening a device.
+struct CallbackManager final
+{
+    juce::AudioIODeviceCallback* audio = nullptr;
+    juce::MidiInputCallback* midi = nullptr;
+    juce::String midiIdentifier = "unset";
+
+    void addAudioCallback(juce::AudioIODeviceCallback* callback) { audio = callback; }
+    void addMidiInputDeviceCallback(const juce::String& identifier,
+                                    juce::MidiInputCallback* callback)
+    {
+        midiIdentifier = identifier;
+        midi = callback;
+    }
+    void removeMidiInputDeviceCallback(const juce::String& identifier,
+                                       juce::MidiInputCallback* callback)
+    {
+        if (midi == callback && midiIdentifier == identifier)
+        {
+            midi = nullptr;
+            midiIdentifier = "unset";
+        }
+    }
+    void removeAudioCallback(juce::AudioIODeviceCallback* callback)
+    {
+        if (audio == callback)
+        {
+            audio = nullptr;
+        }
+    }
+};
+
+/// The saved audio setup and the next launch that reads it: an enabled MIDI input is written
+/// as a MIDIINPUT child, the WASAPI fallback keeps it, the restore enables it again by
+/// identifier or name, and a save with no audio device keeps the audio fields.
+bool checkSavedSetup()
+{
+    StandaloneSetup::OpenDevice open;
+    open.valid = true;
+    open.deviceType = "Windows Audio";
+    open.outputDeviceName = "Speakers";
+    open.inputDeviceName = "Microphone";
+    open.sampleRate = 48000.0;
+    open.bufferSize = 480;
+    open.inputChannels.setRange(0, 2, true);
+    open.outputChannels.setRange(0, 2, true);
+
+    juce::Array<juce::MidiDeviceInfo> available;
+    available.add({"Clock Box", "clock-in"});
+    available.add({"Keys", "keys-in"});
+    available.add({"Pad", "pad-in"});
+    const auto enabled = StandaloneSetup::enabledMidiInputs(
+        available, [](const juce::String& identifier)
+        { return identifier == "clock-in" || identifier == "pad-in"; });
+
+    const auto xml = StandaloneSetup::audioSetupXml(nullptr, open, enabled);
+    const auto hasMidi = [](const juce::XmlElement* element, const juce::String& identifier)
+    {
+        for (const auto* child : element->getChildWithTagNameIterator("MIDIINPUT"))
+        {
+            if (child->getStringAttribute("identifier") == identifier)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    int midiChildren = 0;
+    for (const auto* child : xml->getChildWithTagNameIterator("MIDIINPUT"))
+    {
+        (void) child;
+        ++midiChildren;
+    }
+    const bool saved = xml != nullptr && xml->hasTagName("DEVICESETUP") &&
+                       xml->getStringAttribute("deviceType") == "Windows Audio" &&
+                       xml->getStringAttribute("audioOutputDeviceName") == "Speakers" &&
+                       xml->getStringAttribute("audioInputDeviceName") == "Microphone" &&
+                       std::abs(xml->getDoubleAttribute("audioDeviceRate") - 48000.0) < 0.5 &&
+                       xml->getIntAttribute("audioDeviceBufferSize") == 480 &&
+                       xml->getStringAttribute("audioDeviceInChans") == "11" &&
+                       xml->getStringAttribute("audioDeviceOutChans") == "11" &&
+                       midiChildren == 2 && hasMidi(xml.get(), "clock-in") &&
+                       hasMidi(xml.get(), "pad-in") && !hasMidi(xml.get(), "keys-in");
+    std::printf("standalone setup: device=%s midi=%d clock=%s pad=%s keys=%s%s\n",
+                xml->getStringAttribute("deviceType").toRawUTF8(), midiChildren,
+                hasMidi(xml.get(), "clock-in") ? "saved" : "missing",
+                hasMidi(xml.get(), "pad-in") ? "saved" : "missing",
+                hasMidi(xml.get(), "keys-in") ? "saved" : "off",
+                saved ? "" : " MISMATCH");
+
+    // A saved setup from DirectSound with no named input takes the WASAPI fallback. The
+    // fallback must keep the selected MIDI inputs, and the next launch restores them by
+    // identifier first and by name when the identifier changed.
+    xml->setAttribute("deviceType", "DirectSound");
+    xml->removeAttribute("audioInputDeviceName");
+    auto* const gone = xml->createNewChildElement("MIDIINPUT");
+    gone->setAttribute("name", "Gone");
+    gone->setAttribute("identifier", "gone-in");
+    juce::PropertySet settings;
+    settings.setValue("audioSetup", xml.get());
+    const auto reloaded = settings.getXmlValue("audioSetup");
+    const auto preferred = StandaloneSetup::preferredSetupXml(
+        reloaded.get(), "Windows Audio", {"Stereo Mix", "Microphone (USB)"},
+        {"Speakers", "HDMI"});
+
+    juce::Array<juce::MidiDeviceInfo> nextAvailable;
+    nextAvailable.add({"Clock Box", "clock-in"});
+    nextAvailable.add({"Pad", "pad-new-id"});
+    std::vector<juce::String> restoredIds;
+    const int restoredCount = StandaloneSetup::restoreMidiInputs(
+        preferred.get(), nextAvailable,
+        [&](const juce::String& identifier) { restoredIds.push_back(identifier); });
+
+    int preferredMidi = 0;
+    for (const auto* child : preferred->getChildWithTagNameIterator("MIDIINPUT"))
+    {
+        (void) child;
+        ++preferredMidi;
+    }
+    const bool nextLaunch =
+        preferred != nullptr && preferred->hasTagName("DEVICESETUP") &&
+        preferred->getStringAttribute("deviceType") == "Windows Audio" &&
+        preferred->getStringAttribute("audioInputDeviceName") == "Microphone (USB)" &&
+        preferred->getStringAttribute("audioOutputDeviceName") == "Speakers" &&
+        preferred->getStringAttribute("audioDeviceInChans") == "11" &&
+        preferred->getStringAttribute("audioDeviceOutChans") == "11" && preferredMidi == 3 &&
+        restoredCount == 2 && restoredIds.size() == 2 &&
+        restoredIds[0] == "clock-in" && restoredIds[1] == "pad-new-id";
+    std::printf("standalone restore: type=%s input=%s midi=%d restored=%d ids=%s/%s%s\n",
+                preferred->getStringAttribute("deviceType").toRawUTF8(),
+                preferred->getStringAttribute("audioInputDeviceName").toRawUTF8(),
+                preferredMidi, restoredCount,
+                restoredIds.empty() ? "" : restoredIds[0].toRawUTF8(),
+                restoredIds.size() < 2 ? "" : restoredIds[1].toRawUTF8(),
+                nextLaunch ? "" : " MISMATCH");
+
+    // A run with no audio device keeps the reloaded audio fields and replaces only the MIDI
+    // selection, so closing without a device does not lose the input choice either.
+    StandaloneSetup::OpenDevice none;
+    auto onlyPad = juce::Array<juce::MidiDeviceInfo>();
+    onlyPad.add({"Pad", "pad-in"});
+    const auto kept = StandaloneSetup::audioSetupXml(reloaded.get(), none, onlyPad);
+    int keptMidi = 0;
+    for (const auto* child : kept->getChildWithTagNameIterator("MIDIINPUT"))
+    {
+        (void) child;
+        ++keptMidi;
+    }
+    const bool noDevice = kept->getStringAttribute("deviceType") == "DirectSound" &&
+                          kept->getStringAttribute("audioOutputDeviceName") == "Speakers" &&
+                          kept->getIntAttribute("audioDeviceBufferSize") == 480 &&
+                          keptMidi == 1 && hasMidi(kept.get(), "pad-in") &&
+                          !hasMidi(kept.get(), "clock-in");
+    std::printf("standalone no-device save: type=%s midi=%d pad=%s%s\n",
+                kept->getStringAttribute("deviceType").toRawUTF8(), keptMidi,
+                hasMidi(kept.get(), "pad-in") ? "saved" : "missing",
+                noDevice ? "" : " MISMATCH");
+
+    const bool ok = saved && nextLaunch && noDevice;
+    std::printf("setup: saved=%s next_launch=%s no_device=%s%s\n", saved ? "ok" : "FAILED",
+                nextLaunch ? "ok" : "FAILED", noDevice ? "ok" : "FAILED",
+                ok ? "" : " MISMATCH");
+    return ok;
+}
+
+/// The player is both callbacks, and the MIDI callback is the "" registration: every enabled
+/// input delivers to the same player. Clock, Start, Stop and Continue sent through that
+/// callback drive the processor's sequencer, so the wiring the standalone uses carries the
+/// transport as well as audio.
+bool checkMidiWiring()
+{
+    CallbackManager manager;
+    juce::AudioProcessorPlayer player;
+    StandaloneSetup::attachCallbacks(manager, player);
+    const bool wildcard = manager.midiIdentifier.isEmpty();
+    const bool attached =
+        manager.audio == &player && manager.midi == &player && wildcard;
+
+    PluginProcessor processor;
+    MorphFXChecks::enableMainBuses(processor);
+    constexpr float kPattern[MorphFX::kSequencerStepCount] = {
+        0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f};
+    const auto setValue = [&](MorphFX::ParameterId id, float value)
+    {
+        if (auto* parameter = MorphFXChecks::findParameter(
+                processor, PluginProcessor::parameterId(id),
+                PluginProcessor::parameterName(id)))
+        {
+            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(id, value));
+        }
+    };
+    for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
+    {
+        setValue(static_cast<MorphFX::ParameterId>(
+                     static_cast<std::uint32_t>(MorphFX::ParameterId::SequencerStep1) +
+                     static_cast<std::uint32_t>(i)),
+                 kPattern[i]);
+    }
+    setValue(MorphFX::ParameterId::SequencerLengthBeats, 1.0f);
+    setValue(MorphFX::ParameterId::SequencerOn, 1.0f);
+    auto* const morphPosition = MorphFXChecks::findParameter(
+        processor, PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
+        PluginProcessor::parameterName(MorphFX::ParameterId::MorphPosition));
+
+    LoopbackDevice device;
+    player.audioDeviceAboutToStart(&device);
+    player.setProcessor(&processor);
+
+    const auto renderBlock = [&]()
+    {
+        std::array<float*, kChannels> inputs{};
+        std::array<float*, kChannels> outputs{};
+        std::array<std::array<float, kBlockSize>, kChannels> inBuffer{};
+        std::array<std::array<float, kBlockSize>, kChannels> outBuffer{};
+        for (int channel = 0; channel < kChannels; ++channel)
+        {
+            const auto index = static_cast<std::size_t>(channel);
+            inputs[index] = inBuffer[index].data();
+            outputs[index] = outBuffer[index].data();
+        }
+        player.audioDeviceIOCallbackWithContext(inputs.data(), kChannels, outputs.data(),
+                                               kChannels, kBlockSize, {});
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+    };
+    const auto send = [&](const juce::MidiMessage& message)
+    {
+        juce::MidiMessage stamped(message);
+        stamped.setTimeStamp(juce::Time::getMillisecondCounterHiRes() * 0.001);
+        manager.midi->handleIncomingMidiMessage(nullptr, stamped);
+    };
+    const auto sendClocks = [&](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            send(juce::MidiMessage::midiClock());
+        }
+    };
+    const auto positionNow = [&]()
+    {
+        return morphPosition != nullptr
+                   ? MorphFX::denormaliseParameter(MorphFX::ParameterId::MorphPosition,
+                                                   morphPosition->getValue())
+                   : -1.0f;
+    };
+
+    bool wiring = false;
+    float start = -1.0f;
+    float oneBeat = -1.0f;
+    float stopped = -1.0f;
+    float continued = -1.0f;
+    if (attached && morphPosition != nullptr)
+    {
+        renderBlock();
+        send(juce::MidiMessage::midiStart());
+        renderBlock();
+        start = positionNow();
+        sendClocks(12);
+        renderBlock();
+        const float halfBeat = positionNow();
+        sendClocks(12);
+        renderBlock();
+        oneBeat = positionNow();
+        send(juce::MidiMessage::midiStop());
+        renderBlock();
+        sendClocks(12);
+        renderBlock();
+        stopped = positionNow();
+        send(juce::MidiMessage::midiContinue());
+        renderBlock();
+        sendClocks(24);
+        renderBlock();
+        continued = positionNow();
+        wiring = std::abs(halfBeat - kPattern[0]) < 0.01f &&
+                 std::abs(oneBeat - kPattern[1]) < 0.01f &&
+                 std::abs(stopped - kPattern[1]) < 0.01f &&
+                 std::abs(continued - kPattern[2]) < 0.01f;
+    }
+
+    StandaloneSetup::detachCallbacks(manager, player);
+    const bool detached = manager.audio == nullptr && manager.midi == nullptr;
+    player.setProcessor(nullptr);
+    std::printf("standalone MIDI wiring: callbacks=%s wildcard=%s clock/start/stop/continue "
+                "%.3f/%.3f/%.3f/%.3f%s\n",
+                attached ? "audio+midi" : "missing", wildcard ? "yes" : "unset", start, oneBeat,
+                stopped,
+                continued, attached && detached && wiring ? "" : " MISMATCH");
+    return attached && detached && wiring;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -232,6 +529,9 @@ int main(int argc, char** argv)
         return refuse("state", 1);
     }
 
+    const bool setupOk = checkSavedSetup();
+    const bool wiringOk = checkMidiWiring();
+
     juce::AudioBuffer<float> output;
     renderThroughPlayer(processor, input.audio, output);
     const int latency = processor.getLatencySamples();
@@ -253,10 +553,11 @@ int main(int argc, char** argv)
                 referenceFile.getFileName().toRawUTF8(), difference.peak, dbfs(difference.peak),
                 difference.rms, dbfs(difference.rms),
                 within ? " within tolerance" : " OUTSIDE TOLERANCE");
-    std::printf("RESULT state=%s processed=%s latency=%s compare=%s\n",
+    std::printf("RESULT state=%s processed=%s latency=%s compare=%s setup=%s wiring=%s\n",
                 stateApplied ? "ok" : "FAILED", processed ? "ok" : "FAILED",
-                latency == 0 ? "ok" : "FAILED", within ? "ok" : "FAILED");
+                latency == 0 ? "ok" : "FAILED", within ? "ok" : "FAILED",
+                setupOk ? "ok" : "FAILED", wiringOk ? "ok" : "FAILED");
 
-    const bool ok = stateApplied && processed && latency == 0 && within;
+    const bool ok = stateApplied && processed && latency == 0 && within && setupOk && wiringOk;
     return ok ? 0 : 1;
 }

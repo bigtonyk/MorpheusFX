@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "PluginEditor.h"
+#include "StandaloneSetup.h"
 
 extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -128,8 +129,7 @@ public:
 
     ~StandaloneWindow() override
     {
-        m_deviceManager.removeMidiInputDeviceCallback ({}, &m_player);
-        m_deviceManager.removeAudioCallback (&m_player);
+        StandaloneSetup::detachCallbacks (m_deviceManager, m_player);
 
         saveState();
         saveAudioSetup();
@@ -214,8 +214,7 @@ private:
     {
         // The player is both callbacks: audio blocks, and every MIDI input enabled in the
         // settings, so clock, start, continue and stop reach the plugin (M2).
-        m_deviceManager.addAudioCallback (&m_player);
-        m_deviceManager.addMidiInputDeviceCallback ({}, &m_player);
+        StandaloneSetup::attachCallbacks (m_deviceManager, m_player);
 
         auto savedSetup = m_settings.getXmlValue ("audioSetup");
         auto setup = preferredSetup (savedSetup.get());
@@ -226,6 +225,13 @@ private:
                                     true,
                                     {},
                                     nullptr);
+
+        // The saved MIDI inputs are restored explicitly too, so the same selection survives
+        // an initialise that falls back to another audio device.
+        StandaloneSetup::restoreMidiInputs (
+            setup.get(), juce::MidiInput::getAvailableDevices(),
+            [this] (const juce::String& identifier)
+            { m_deviceManager.setMidiInputDeviceEnabled (identifier, true); });
 
         // What the effect hears is the opened device, not the names that were saved, so the
         // opening is written down before the player is attached.
@@ -250,54 +256,14 @@ private:
         auto* wasapi = findWasapiType();
         if (wasapi == nullptr)
         {
-            return saved != nullptr ? std::make_unique<juce::XmlElement> (*saved) : nullptr;
-        }
-
-        const auto savedType =
-            saved != nullptr ? saved->getStringAttribute ("deviceType") : juce::String();
-        const auto savedInput =
-            saved != nullptr ? saved->getStringAttribute ("audioInputDeviceName")
-                             : juce::String();
-
-        if (savedType == wasapi->getTypeName() && savedInput.isNotEmpty())
-        {
-            return std::make_unique<juce::XmlElement> (*saved);
+            return StandaloneSetup::preferredSetupXml (saved, {}, {}, {});
         }
 
         wasapi->scanForDevices();
-        const auto inputs = wasapi->getDeviceNames (true);
-        const auto outputs = wasapi->getDeviceNames (false);
-
-        auto xml = std::make_unique<juce::XmlElement> ("DEVICESETUP");
-        xml->setAttribute ("deviceType", wasapi->getTypeName());
-
-        const auto mic = microphoneName (inputs);
-        if (mic.isNotEmpty())
-        {
-            xml->setAttribute ("audioInputDeviceName", mic);
-        }
-
-        // The output the user last chose, when WASAPI offers it; otherwise its default output.
-        const auto savedOutput =
-            saved != nullptr ? saved->getStringAttribute ("audioOutputDeviceName")
-                             : juce::String();
-        if (outputs.contains (savedOutput))
-        {
-            xml->setAttribute ("audioOutputDeviceName", savedOutput);
-        }
-
-        xml->setAttribute ("audioDeviceInChans", "11");
-        xml->setAttribute ("audioDeviceOutChans", "11");
-
-        // A rebuilt audio setup keeps the saved MIDI inputs, so the fallback clears no choice.
-        if (saved != nullptr)
-        {
-            for (const auto* child : saved->getChildWithTagNameIterator ("MIDIINPUT"))
-            {
-                xml->addChildElement (new juce::XmlElement (*child));
-            }
-        }
-        return xml;
+        return StandaloneSetup::preferredSetupXml (saved,
+                                                   wasapi->getTypeName(),
+                                                   wasapi->getDeviceNames (true),
+                                                   wasapi->getDeviceNames (false));
     }
 
     /// "Windows Audio" is WASAPI's shared mode. The exclusive mode is a type of its own and
@@ -313,39 +279,6 @@ private:
         }
 
         return nullptr;
-    }
-
-    /// The capture endpoint that is a microphone rather than a loopback of the output: a name
-    /// that mentions the microphone wins, then the first endpoint that is not a loopback.
-    static juce::String microphoneName (const juce::StringArray& names)
-    {
-        const auto isLoopback = [] (const juce::String& name)
-        {
-            return name.containsIgnoreCase ("stereo mix")
-                   || name.containsIgnoreCase ("what u hear")
-                   || name.containsIgnoreCase ("loopback")
-                   || name.containsIgnoreCase ("cable");
-        };
-
-        for (int i = 0; i < names.size(); ++i)
-        {
-            const auto name = names[i];
-            if (!isLoopback (name)
-                && (name.containsIgnoreCase ("microphone") || name.containsIgnoreCase ("mic")))
-            {
-                return name;
-            }
-        }
-
-        for (int i = 0; i < names.size(); ++i)
-        {
-            if (!isLoopback (names[i]))
-            {
-                return names[i];
-            }
-        }
-
-        return {};
     }
 
     /// Writes what was opened next to the application, so a silent input has an answer: the
@@ -449,43 +382,26 @@ private:
     /// device. With no device open the last audio fields stay and only the MIDI inputs change.
     void saveAudioSetup()
     {
-        auto* const device = m_deviceManager.getCurrentAudioDevice();
-        const auto saved = m_settings.getXmlValue ("audioSetup");
-
-        std::unique_ptr<juce::XmlElement> xml;
-        if (device != nullptr)
+        StandaloneSetup::OpenDevice open;
+        if (auto* const device = m_deviceManager.getCurrentAudioDevice())
         {
             const auto setup = m_deviceManager.getAudioDeviceSetup();
-            xml = std::make_unique<juce::XmlElement> ("DEVICESETUP");
-            xml->setAttribute ("deviceType", m_deviceManager.getCurrentAudioDeviceType());
-            xml->setAttribute ("audioOutputDeviceName", setup.outputDeviceName);
-            xml->setAttribute ("audioInputDeviceName", setup.inputDeviceName);
-            xml->setAttribute ("audioDeviceRate", device->getCurrentSampleRate());
-            xml->setAttribute ("audioDeviceBufferSize", device->getCurrentBufferSizeSamples());
-            xml->setAttribute ("audioDeviceInChans", setup.inputChannels.toString (2));
-            xml->setAttribute ("audioDeviceOutChans", setup.outputChannels.toString (2));
-        }
-        else if (saved != nullptr)
-        {
-            xml = std::make_unique<juce::XmlElement> (*saved);
-            xml->deleteAllChildElementsWithTagName ("MIDIINPUT");
-        }
-        else
-        {
-            xml = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+            open.valid = true;
+            open.deviceType = m_deviceManager.getCurrentAudioDeviceType();
+            open.outputDeviceName = setup.outputDeviceName;
+            open.inputDeviceName = setup.inputDeviceName;
+            open.sampleRate = device->getCurrentSampleRate();
+            open.bufferSize = device->getCurrentBufferSizeSamples();
+            open.inputChannels = setup.inputChannels;
+            open.outputChannels = setup.outputChannels;
         }
 
-        for (const auto& input : juce::MidiInput::getAvailableDevices())
-        {
-            if (!m_deviceManager.isMidiInputDeviceEnabled (input.identifier))
-            {
-                continue;
-            }
-            auto* const child = xml->createNewChildElement ("MIDIINPUT");
-            child->setAttribute ("name", input.name);
-            child->setAttribute ("identifier", input.identifier);
-        }
-
+        const auto saved = m_settings.getXmlValue ("audioSetup");
+        const auto enabled = StandaloneSetup::enabledMidiInputs(
+            juce::MidiInput::getAvailableDevices(),
+            [this] (const juce::String& identifier)
+            { return m_deviceManager.isMidiInputDeviceEnabled (identifier); });
+        const auto xml = StandaloneSetup::audioSetupXml (saved.get(), open, enabled);
         m_settings.setValue ("audioSetup", xml.get());
     }
 

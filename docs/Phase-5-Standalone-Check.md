@@ -33,6 +33,14 @@ The standalone path's render is measured against the reference with the toleranc
 matching means. The render's own level and its difference from the input are checked as well:
 a silent path would otherwise match nothing and still read as a passing comparison.
 
+The same check drives `StandaloneSetup` and the player's MIDI callback. It saves a selected
+MIDI input as a `MIDIINPUT` child of `audioSetup`, reads it back through a `PropertySet`,
+rebuilds the WASAPI fallback without losing it, and restores it by identifier or name on the
+next launch; a save with no audio device keeps the audio fields. It also sends clock, Start,
+Stop and Continue through the player's MIDI callback and reads the sequencer at 0.000, 0.125,
+0.125 and 0.250. The result line adds `setup=ok wiring=ok`; removing the saved `MIDIINPUT`
+children and the wildcard MIDI registration fails both tokens and exits 1.
+
 ```
 build/adapter/MorphFXStandaloneCheck_artefacts/Debug/MorphFXStandaloneCheck.exe \
     build/render-check
@@ -55,9 +63,10 @@ input file reports a peak difference of 0.500000, `OUTSIDE TOLERANCE`, and exits
 
 - **The window.** `StandaloneApp.cpp` draws it and a console check does not run it. The editor
   is covered by `MorphFXProgramCheck`; the window's layout and its options menu are not.
-- **A device.** Device selection, the audio settings dialog, sample-rate negotiation and the
-  settings file's `audioSetup` round trip need a driver and a person. A loopback device answers
-  the player's questions; a real driver may answer them differently.
+- **A device.** Device selection, the audio settings dialog, sample-rate negotiation and a real
+  MIDI input opening need a driver and a person. A loopback device answers the player's
+  questions and the saved `audioSetup` element is checked as XML; a real driver may answer
+  differently.
 - **The ASIO path.** Phase 5 task 12, and it is blocked with the HaloLoop half of the phase:
   that application is deferred until it is complete.
 - **A device's timing.** The check calls the callback as fast as it can, so it measures samples,

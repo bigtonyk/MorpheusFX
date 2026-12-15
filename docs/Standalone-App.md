@@ -44,8 +44,11 @@ Then, in order:
 
 `openAudioDevice()` does three things in an order that matters:
 
-- `addAudioCallback(&m_player)` before `initialise()`, because the callback has to be registered
-  before a device can call it.
+- `addAudioCallback(&m_player)` and `addMidiInputDeviceCallback({}, &m_player)` before
+  `initialise()`, because the callbacks have to be registered before a device can call them.
+  The empty identifier registers the player for every MIDI input, and the device manager calls
+  it only for the inputs switched on in the settings. This is how clock, Start, Continue and
+  Stop reach the processor (M2).
 - `initialise()` with the processor's main-bus channel counts as both minimum and maximum, the
   saved `audioSetup` XML as its preferred setup (a null pointer on a first run),
   `selectDefaultDeviceOnFailure` true, and no separate saved state or device object.
@@ -66,8 +69,10 @@ close. Its constructor arguments allow 0..`getMainBusNumInputChannels()` inputs 
 0..`getMainBusNumOutputChannels()` outputs, with MIDI inputs shown, MIDI output chooser and
 "MIDI output" section hidden, stereo-pair list shown and advanced options shown. Anything chosen
 there goes through the one `AudioDeviceManager` the player is attached to, so it takes effect on
-the next block and needs no restart. Tempo Source on the Sequencer page selects the clock for
-the tempo in force.
+the next block and needs no restart. A MIDI input switched on in the dialog sends its messages
+to the player, including the plugin's learned CCs, program change, notes, MIDI clock and the
+Start, Continue and Stop transport messages. Tempo Source on the Sequencer page selects the
+clock for the tempo in force.
 
 ## What is written, and what it is read back from
 
@@ -92,6 +97,24 @@ processor at its defaults. Because the value is base64, nothing inside it - incl
 | `audioDeviceBufferSize` | `getCurrentAudioDevice()->getCurrentBufferSizeSamples()` |
 | `audioDeviceInChans` | `setup.inputChannels.toString(2)` |
 | `audioDeviceOutChans` | `setup.outputChannels.toString(2)` |
+
+The element also carries one `MIDIINPUT` child for each available MIDI input that is enabled:
+
+| Attribute | Source |
+|-----------|--------|
+| `name` | `MidiDeviceInfo::name` |
+| `identifier` | `MidiDeviceInfo::identifier` |
+
+The children come from `MidiInput::getAvailableDevices()` and
+`AudioDeviceManager::isMidiInputDeviceEnabled()`. An input that is switched off, or not present
+at the time of the save, gets no child. The children are written even when no audio device is
+open: the previous `audioSetup` element is copied, its `MIDIINPUT` children are removed, and
+the enabled inputs are written again, so a run with no device keeps the MIDI choice. When
+`preferredSetup()` rebuilds a setup - on Windows when the saved setup does not name a WASAPI
+input - it copies the saved `MIDIINPUT` children into the new element, so the fallback clears
+no MIDI choice. `AudioDeviceManager::initialise()` reads these children back and switches the
+same inputs on at the next launch. The destructor removes the MIDI input callback before it
+removes the audio callback and calls `saveAudioSetup()`.
 
 The hand-built element is the point of the slice. `AudioDeviceManager::createStateXml()` returns
 nothing until a setup has been chosen explicitly, and `initialise()` never sets one - it opens
@@ -122,6 +145,17 @@ On the running application, not in a test:
 - A settings file written before the saved-pair bank was removed still loads: the app came up
   on Init, the popup listed the eighteen factory rows and no saved row, and the next save
   dropped the old `USERPROGRAMS` element. Only the extra rows are lost; the parameters load.
+
+`MorphFXStandaloneCheck` drives the shared `StandaloneSetup` code and the player callback
+path, without opening a device: an enabled MIDI input is saved as a `MIDIINPUT` child with its
+name and identifier, the WASAPI fallback keeps it, the restore switches it on again at the
+next launch by identifier or name, and a save with no audio device keeps the audio fields. The
+same check sends clock, Start, Stop and Continue through the player's MIDI callback and reads
+the sequencer move from 0.000 to 0.125, hold at 0.125 on Stop and reach 0.250 on Continue.
+It prints `RESULT ... setup=ok wiring=ok`. With the `MIDIINPUT` children removed and the
+wildcard callback left out, the check prints `setup=FAILED wiring=FAILED` and exits 1. A real
+MIDI input device is still not opened by the check; the open itself and its driver remain a
+person's run.
 
 Not checked: the file has no automated test - `HostCheck` drives the VST3 and never constructs
 this application - and the device-open delay was observed, not timed per driver. The five-second

@@ -36,7 +36,8 @@ Control-click > Open, or System Settings > Privacy & Security > Open Anyway.
   patch between
   launches; Ctrl+comma, or a right-click anywhere in the window, opens the device settings:
   the device type, then the input, the output, the sample rate and the buffer size, which are
-  saved for the next launch as they are set.
+  saved for the next launch as they are set. The MIDI inputs switched on in the same dialog
+  are saved too, so a controller or a clock source is ready on the next launch.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
 taskbar showing. A host that asks for a bigger surface gets it at 125 or 150 percent: the window
