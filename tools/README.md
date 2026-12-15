@@ -18,9 +18,10 @@ twice changes nothing.
 
 ## `make_release.py`
 
-Builds everything a release publishes from one tag: the source archive, the Windows zip, the
-source offer and the notes with both checksums. `.github/workflows/release.yml` runs it after
-the Release build, so the published files cannot name different commits.
+Builds everything a release publishes from one tag: the source archive, the Windows zip,
+the source offer and the notes with the checksums. `.github/workflows/release.yml` runs it
+after the Release build, so the published files cannot name different commits. The notes
+name the Windows zip and installer, the macOS zip and package, and the source archive.
 
 ```
 python tools/make_release.py --tag v0.1.0 \
@@ -31,3 +32,18 @@ It reads the commit from the tag and stops if the checkout is anything else, so 
 it packages have to be the tag's. The archive is `git archive` of the tag, the offer names
 that commit and the archive's digest, and the zip's metadata is fixed from the tag's date:
 the same tag and binaries give the same bytes, and the notes' hashes are the assets' own.
+
+To write the notes after every platform has uploaded its files, without building anything:
+
+```
+python tools/make_release.py --tag v0.3.0 --from-assets build/release-assets --out build/dist
+```
+
+`build/release-assets` must hold the Windows zip and installer, the macOS zip and package,
+and the source archive. Add `--signed` when the macOS download is signed and notarised. The
+Mac workflow runs this after it attaches the macOS files, then edits the release notes.
+
+To make the source offer in a fresh zip name an already released source archive, pass
+`--source-archive PATH`. The Mac workflow downloads the release's `MorphFX-<v>-source.tar.gz`
+and uses this for the zip and package, so their `Source-Offer.txt` names the same bytes as
+the release.

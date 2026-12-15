@@ -119,18 +119,27 @@ in `adapter/CMakeLists.txt`:
 1. Raise the version on `master`: `project(MorphFXAdapter VERSION 0.2.2 ...)`. A new download
    needs a new version, because v0.2.1 is published.
 2. `git tag v0.2.2 && git push origin v0.2.2`. Two jobs start: `release` on Windows writes the
-   release and its notes, `mac` builds and attaches the zip.
+   release and its notes, `mac` builds and attaches the zip and package.
 3. In the `mac` run: `Prove the build is the tag's commit` prints `building <sha>, the commit
    of v0.2.2`; then the build, the four checks, the signature, the notary verdict and the
    staple.
 4. `Publish` waits for the Windows job to make the release, then attaches
-   `MorphFX-0.2.2-macos.zip` to it.
+   `MorphFX-0.2.2-macos.zip` and `MorphFX-0.2.2-macos.pkg`. It then rewrites the notes from
+   the files on the release, so every asset and its hash is named.
+
+### An intentionally unsigned release
+
+Set the repository variable `MACOS_ALLOW_UNSIGNED` to `true` before the tag push. The tag
+build then skips the refusal, builds without signing, packages the zip and the package, and
+attaches them to the release. The sign and notarise steps stay skipped, and the download asks
+the player to approve it on first launch. Delete the variable, or set it to `false`, to
+restore the refusal for accidental unsigned tags.
 
 ### What a failure means
 
 | Where it fails | What it means |
 | --- | --- |
-| `Refuse a release without a signature` | `MACOS_CERTIFICATE` is empty: the secret is missing, or the tag is in a fork with no secrets |
+| `Refuse a release without a signature` | `MACOS_CERTIFICATE` is empty and `MACOS_ALLOW_UNSIGNED` is not `true`: the secret is missing, or the tag is in a fork with no secrets |
 | Sign: `unable to build chain` or `no identity found` | the `.p12`, its password or the identity string is wrong; the identity must carry the team in brackets |
 | Notarise: `status: Invalid` | Apple refused it; the log lists the issues, usually a wrong team id or unsigned nested code |
 | `Publish` fails after 40 minutes | the Windows job failed, so there is no release to attach to |
@@ -145,8 +154,9 @@ in `adapter/CMakeLists.txt`:
 5. Open the app from Finder. No warning is the proof a player needs.
 
 Without the secrets, a pull request or a dispatch still builds, checks and packages: the sign
-and notarise steps report as skipped and the zip stays an artefact. That is how the workflow is
-exercised today.
+and notarise steps report as skipped and the zip stays an artefact. A tag push does the same
+when `MACOS_ALLOW_UNSIGNED` is `true`, and then attaches the unsigned zip and package to the
+release. That is how the workflow is exercised today.
 
 ## What is unverified
 

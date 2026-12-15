@@ -2,12 +2,16 @@ name: mac
 
 # A Mac build of the same tree. The Windows jobs own the tag: this one builds a universal
 # bundle, runs the checks that compare data rather than audio, and packages the download a Mac
-# user installs. On a tag push it attaches that zip to the tag's release, which release.yml
-# creates; it never creates a release itself, so the notes stay the ones that job wrote.
+# user installs. On a tag push it attaches the zip and package to the tag's release, which
+# release.yml creates; it never creates a release itself. After the upload it rewrites the
+# notes from every release asset, so both platforms and their hashes are named.
 #
 # A dispatch of a branch packages too, under a local tag named after the project version with
 # -macbuild, and keeps the zip as a workflow artefact. A download under v0.2.0 has to be the
 # commit that tag names, so a branch build is not published.
+#
+# A tag push without the signing secrets is refused unless the repository variable
+# MACOS_ALLOW_UNSIGNED is 'true'. That switch is for an intentionally unsigned release.
 
 on:
   # A pull request is how this branch first runs: dispatch needs the workflow on the default
@@ -38,8 +42,9 @@ jobs:
     env:
       # Signing and notarising are a release's, not a branch build's. A tag push without the
       # certificate stops rather than shipping a download a player has to override Gatekeeper
-      # for; a pull request or a dispatch without them builds and packages unsigned, which is
-      # how the workflow is exercised before the certificate exists. See docs/Mac-Signing.md.
+      # for, unless MACOS_ALLOW_UNSIGNED is 'true' for an intentionally unsigned release; a
+      # pull request or a dispatch without them builds and packages unsigned, which is how the
+      # workflow is exercised before the certificate exists. See docs/Mac-Signing.md.
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
       MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
       MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
@@ -117,18 +122,66 @@ jobs:
         run: "build/adapter/MorphFXRegisterCheck_artefacts/Release/MorphFXRegisterCheck"
 
       # A release a player has to override Gatekeeper for is not the release this plan wants,
-      # so a tag push without the certificate fails here, before the long build is wasted.
+      # so a tag push without the certificate fails here unless the release is intentionally
+      # unsigned and MACOS_ALLOW_UNSIGNED is set to true.
       - name: Refuse a release without a signature
-        if: github.event_name == 'push' && env.MACOS_CERTIFICATE == ''
+        if: github.event_name == 'push' && env.MACOS_CERTIFICATE == '' && vars.MACOS_ALLOW_UNSIGNED != 'true'
         shell: bash
         run: |
-          echo "::error::a tag build must be signed: set MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY, APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID"
+          echo "::error::a tag build must be signed: set MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY, APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or set repository variable MACOS_ALLOW_UNSIGNED to true for an intentionally unsigned release"
           exit 1
 
       - name: Sign the bundles
         if: env.MACOS_CERTIFICATE != ''
         shell: bash
         run: tools/sign_macos.sh build/adapter/MorphFX_artefacts/Release
+
+      # A rebuild of an older tag uses the packaging tool from the branch the dispatch names,
+      # because the tag's own tool may predate the fix that names the released source archive.
+      # The binaries and checks still come from the tag.
+      - name: Use the dispatch branch's packaging tool
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" != refs/heads/* ]]; then
+            echo "dispatch is not on a branch; keeping the tag's packaging tool"
+            exit 0
+          fi
+          branch="${GITHUB_REF#refs/heads/}"
+          git fetch --no-tags origin "$branch"
+          git show "FETCH_HEAD:tools/make_release.py" > tools/make_release.py
+          echo "packaging tool from $branch"
+
+      # The offer in the zip and the package has to name the source archive that is on the
+      # release, not a new git archive with different compressed bytes. On a tag build the
+      # Windows job creates that release; wait for its source archive and download it.
+      - name: Use the released source archive
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          name="MorphFX-${version}-source.tar.gz"
+          dir=build/released
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          names=""
+          for _ in $(seq 1 120); do
+            names=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' 2>/dev/null || true)
+            if printf '%s\n' "$names" | grep -Fqx "$name"; then
+              gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+                --pattern "$name" --dir "$dir"
+              echo "SOURCE_ARCHIVE=$dir/$name" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::the release is missing $name"
+          exit 1
 
       - name: Package
         shell: bash
@@ -145,9 +198,15 @@ jobs:
             git tag -f "$tag"
           fi
           echo "PACKAGE_TAG=$tag" >> "$GITHUB_ENV"
-          python3 tools/make_release.py --tag "$tag" --platform macos \
-            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist \
-            ${{ env.MACOS_CERTIFICATE != '' && '--signed' || '' }}
+          args=(--tag "$tag" --platform macos
+            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist)
+          if [ -n "${SOURCE_ARCHIVE:-}" ]; then
+            args+=(--source-archive "$SOURCE_ARCHIVE")
+          fi
+          if [ -n "${MACOS_CERTIFICATE:-}" ]; then
+            args+=(--signed)
+          fi
+          python3 tools/make_release.py "${args[@]}"
 
       - name: Notarise and staple
         if: env.MACOS_CERTIFICATE != ''
@@ -163,8 +222,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/make_release.py --tag "$PACKAGE_TAG" --platform macos \
-            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist --signed
+          args=(--tag "$PACKAGE_TAG" --platform macos
+            --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist --signed)
+          if [ -n "${SOURCE_ARCHIVE:-}" ]; then
+            args+=(--source-archive "$SOURCE_ARCHIVE")
+          fi
+          python3 tools/make_release.py "${args[@]}"
 
       # The installer, beside the zip: one package that puts the plug-in where a host
       # searches and the application where the Finder looks. It is built from the bundles as
@@ -241,3 +304,59 @@ jobs:
           done
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             build/dist/*-macos.zip build/dist/*-macos.pkg --clobber
+
+      # The notes are written after both platforms' files are on the release, from those
+      # files' bytes rather than from a second build. The Windows job's assets are downloaded
+      # again so their hashes match the release, and the source archive is the one uploaded
+      # there, not a new copy made on this runner.
+      - name: Name every asset in the release notes
+        if: github.event_name == 'push' || inputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          assets_dir=build/release-assets
+          rm -rf "$assets_dir"
+          mkdir -p "$assets_dir"
+          wanted=(
+            "MorphFX-$version-windows-x64.zip"
+            "MorphFX-$version-windows-x64-setup.exe"
+            "MorphFX-$version-source.tar.gz"
+          )
+          names=""
+          for _ in $(seq 1 60); do
+            names=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' || true)
+            missing=0
+            for name in "${wanted[@]}"; do
+              if ! printf '%s\n' "$names" | grep -Fqx "$name"; then
+                missing=1
+              fi
+            done
+            if [ "$missing" -eq 0 ]; then
+              break
+            fi
+            sleep 10
+          done
+          for name in "${wanted[@]}"; do
+            if ! printf '%s\n' "$names" | grep -Fqx "$name"; then
+              echo "::error::the release is missing $name"
+              exit 1
+            fi
+          done
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "MorphFX-$version-windows-x64.zip" \
+            --pattern "MorphFX-$version-windows-x64-setup.exe" \
+            --pattern "MorphFX-$version-source.tar.gz" \
+            --dir "$assets_dir"
+          cp build/dist/*-macos.zip build/dist/*-macos.pkg "$assets_dir/"
+          signed=()
+          if [ -n "${MACOS_CERTIFICATE:-}" ]; then
+            signed=(--signed)
+          fi
+          python3 tools/make_release.py --tag "$RELEASE_TAG" \
+            --from-assets "$assets_dir" --out build/dist "${signed[@]}"
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --notes-file build/dist/RELEASE-NOTES.md

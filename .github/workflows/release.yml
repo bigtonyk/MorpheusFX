@@ -244,6 +244,5 @@ jobs:
               --notes-file build/dist/RELEASE-NOTES.md \
               build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe
           fi
-          # The notes name the hashes of the assets just uploaded.
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --notes-file build/dist/RELEASE-NOTES.md
+          # The Mac job rewrites the notes from both platforms' assets after it attaches the
+          # macOS zip and package, so this job does not edit them after the upload.
