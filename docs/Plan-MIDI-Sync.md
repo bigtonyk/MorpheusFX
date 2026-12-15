@@ -12,7 +12,7 @@ DAW. The plugin read three MIDI messages before this plan: a taught CC, a progra
 note. It did not read the clock. So a player with a clock and no playhead got a free-running
 delay, and a player with a clock and a playhead got the host's tempo, which is right.
 
-The feature is: the plugin takes its tempo from the clock when the host gives none, and its
+The feature is: the plugin takes its tempo from a source the player chooses (M3), and its
 transport from the clock's start, continue and stop. It adds no sound. A patch with no clock
 arriving renders as it does today.
 
@@ -30,7 +30,9 @@ playhead's does, and the clock's position enters where the playhead's does.
 ## Rules, stated before the work
 
 1. The host's playhead wins. A clock is used when the host reports no tempo. A tap is a manual
-   override that holds until the next host tempo or the next clock.
+   override that holds until the next host tempo or the next clock. M3 replaces the automatic
+   tempo choice with Tempo Source: Host ignores the clock's tempo, Clock ignores the host's
+   tempo, and Tap ignores both for tempo. Transport stays rule 5's.
 2. The block measures the clock in samples, not in wall-clock time. The sample rate is exact and
    the OS clock is not: the tempo is `60 * sampleRate / (samplesPerClock * 24)`.
 3. The tempo is the mean of the last 24 intervals, one beat. A new value resolves only when it
@@ -72,9 +74,24 @@ for the same wrapper reason M1 does.
 
 M1 came first, because it is the whole claim and it needs no new parameter. M2 was the
 transport: the engine's transport was the host's alone, so the plugin needed a ppq of its own
-that the block advances and the engine reads. M3 is the switch that lets a player choose a clock
-while the host also sends a tempo. It costs a parameter, a schema step from 19 to 20 and a home
-on a window that is full on every row, so it lands only if M1 and M2 show a player needs it.
+that the block advances and the engine reads. M3 came last: it lets a player choose the host,
+the clock or the tap, even while the host sends a tempo.
+
+M3 landed on 2026-12-15. The switch is `Tempo Source`, parameter 62, a stepped session control
+with Host, Clock and Tap and a default of Host. Host ignores the clock's tempo; Clock ignores
+the host's tempo; Tap ignores both tempos. A tap parameter write still holds an override until
+the chosen source moves again. The switch is saved with the project state, not with a preset,
+so the schema stays at 20 (Loop Pitch); its home is the list at the right end of the Sequencer
+page's control row. `HostCheck` reads `midi source: host 125.0 ms, host with clock 125.0 ms,
+clock with host 166.6 ms, clock after host move 166.6 ms, clock move 83.4 ms, tap 125.0 ms, tap
+held 125.0 ms, host again 250.0 ms` and `source=ok`. M1 now selects Clock; M2 and the standalone
+wiring check keep the default Host because clock transport still follows rule 5 for every
+tempo source. `clock=ok clockjitter=ok clocktransport=ok` stay green. `ParamCheck` reads
+`tempo source: Host / Clock / Tap / between Tap` and `source=ok`, and the id golden now holds
+100 host parameters. `ProgramCheck` measures the list at the row's right end: label 102 px at
+494, box 98x26 at 496,57, inside the page and clear of Play Gesture and the hint. It writes
+and follows parameter 62, the sequencer tab walk holds 17 controls and contrast holds 486
+words.
 
 ## Costs and risks
 

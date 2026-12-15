@@ -93,7 +93,7 @@ The dials, lists and switches share one set of gestures.
   to leave it as it was. A unit, where the control has one, is in the name above the dial, so
   the box holds the number alone.
 - **Lists.** Curve Type, Filter Type, Routing Mode, the envelope's destination, Step Division,
-  and the program and register boxes all open on a click and take one choice.
+  Tempo Source, and the program and register boxes all open on a click and take one choice.
 - **Switches.** A press latches it and the lit state is the state, so a host automating the
   same parameter moves the button. **Freeze** and **Mute** also hold: the switch is on for as
   long as the button is down, a press held for a quarter second lets go when you lift your
@@ -138,9 +138,9 @@ how the move is bent are one glance while the hands are busy. It is a display: a
 does nothing, and the controls above it are where a move is made.
 
 **Beats** changes what Duration means. At 0 a glide takes the Duration in milliseconds; at any
-other value it takes that many quarter notes of the tempo in force - the host's, or the one
-Tap set - so four beats are four seconds at 60 bpm and two at 120, and the same move sits in
-the bar wherever the tempo goes.
+other value it takes that many quarter notes of the tempo in force - the host's, a MIDI
+clock's when **Tempo Source** is **Clock**, or the one **Tap** set - so four beats are four
+seconds at 60 bpm and two at 120, and the same move sits in the bar wherever the tempo goes.
 
 The **A to B** and **B to A** buttons at the title row's right end copy one end's whole setting
 onto the other: its Classic values, its Modern values, its routing and its module set. A second
@@ -207,6 +207,37 @@ the program list shows: 0 is the first row. A number past the last row does noth
 new row arrives over the morph Duration, the same glide a row picked in the window takes.
 The plugin tells the host which row it plays, so the host's own program display names the
 same row.
+
+## MIDI clock and transport
+
+A MIDI clock sends 24 messages per quarter note. The **Tempo Source** list on the Sequencer
+page chooses where the tempo in force comes from: **Host**, **Clock** or **Tap**. **Host** is
+the default and follows the host's playhead; it ignores the clock's tempo. **Clock** follows
+the clock's tempo and ignores the host's tempo. **Tap** follows the **Tap Tempo** value and
+ignores both tempos. A steady clock moves the beat-based durations, every division, the LFO's
+division and the sequencer with the beat. A tap holds until the next update from the chosen
+source. No clock for one second holds the last tempo, so a stopped clock does not fall to
+zero.
+
+The clock also carries transport. **Start** sets the plugin's own position to 0 and plays.
+**Continue** plays from the position where **Stop** paused it. **Stop** pauses the transport
+and holds the sequencer on its step. Each clock moves the position by 1/24 beat while the
+transport plays. The clock's transport drives the plugin, and the host's playhead with a
+position still wins when it has one. This path does not depend on **Tempo Source**: choosing
+**Host** or **Tap** ignores the clock's tempo, not its transport.
+
+Only the standalone carries clock and Start, Continue and Stop to the plugin. Switch on the
+MIDI input that carries the clock in the standalone's settings (Ctrl+comma, or a right-click),
+and, for its tempo, choose **Clock** in **Tempo Source** on the Sequencer page. The VST3
+plug-in does not
+receive MIDI clock or these transport messages, because VST3 has no
+event for system real-time messages. In a VST3 host the plugin uses the host's tempo and
+transport, and many hosts do not send clock to a plug-in.
+
+The standalone passes MIDI from every input switched on in its settings to the plugin: a
+learned CC, a program change, a note, the clock and its Start, Continue and Stop messages. The
+settings file keeps each switched-on input by name and identifier, and switches it on again
+at the next launch.
 
 ## LFO Division
 
@@ -325,8 +356,8 @@ you load the row again, which writes every line it divides.
 
 **Tap** in the title row sets that quarter note by hand, for a patch with no host tempo or a
 host tempo you want to ignore for a moment: press it twice at the interval you want and the
-echoes follow what you tapped - a 250 ms tap makes the eighth-note line 31 ms - until the host's
-next tempo change, which takes over again.
+echoes follow what you tapped - a 250 ms tap makes the eighth-note line 31 ms - until the
+chosen **Tempo Source** moves again, which takes over.
 
 Each panel has a **Tap Division** list under its routing mode, and it gives that end one
 hand-picked division: **Row** leaves the row's own two divisions in charge, and 1/16, 1/8, 1/4,
@@ -397,12 +428,15 @@ into the slot removes the note.
 ## Sequencer page
 
 The **Seq** page plays Position from an eight-step pattern. Each step lasts one **Step
-Division** - a note value from a sixteenth to two bars - at the tempo in force (the host's, or
-the tap's when a host supplies none), and the pattern loops. What starts the pattern is the
+Division** - a note value from a sixteenth to two bars - at the tempo in force (the **Tempo
+Source** picks the host, clock or tap), and the pattern loops. What starts the pattern is the
 host's musical position: with a
 playhead that reports one, playback from the top of the timeline sounds Step 1, and a locate
 sounds the step that position holds, so the pattern stays with the project. Without a
 playhead, turning **Sequencer On** starts at Step 1 and the pattern runs from that moment.
+When a MIDI clock with Start, Continue and Stop carries the transport and the host has no
+position, the clock's position drives the pattern instead: Start goes to Step 1, Stop holds
+the current step, and Continue resumes it.
 The eight step rotaries are Positions
 from 0 (A) to 1 (B), and the default pattern is a ramp from one end to the other, so arming it
 is audible without editing it first. While the sequencer runs it owns Position: the Position
@@ -410,10 +444,10 @@ control and a host's automation are replaced in the same block, and the pattern'
 what sounds. Turning it off leaves Position on the step it reached.
 
 The page keeps **Step Division** at its left end with **Sequencer On** beside it, then
-**Record Gesture** and **Play Gesture**, a **Snapshots** row of four buttons (A to D) under
-them, and the eight **Step** dials across the row below,
-labelled Step 1 to Step 8 and each set from 0 (end
-A) to 1 (end B). The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
+**Record Gesture** and **Play Gesture**, with the **Tempo Source** list at the row's right
+end, a **Snapshots** row of four buttons (A to D) under them, and the eight **Step** dials
+across the row below, labelled Step 1 to Step 8 and each set from 0 (end A) to 1 (end B).
+The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight
 steps are saved with the project and in a preset, which is what makes a programmed pattern
@@ -792,12 +826,13 @@ plugin loaded for one channel reads 1.00x of one channel of the stereo load, so 
 is not quieter and keeps the whole patch.
 
 - **Parameters.** The dials and the switches are parameters with the names the window
-  shows, and so are the five lists that pick a value: Curve Type, Filter Type, Routing Mode,
-  the envelope's destination and Step Division. A per-end control is prefixed with its end,
-  so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`, `A: Pitch Level` and so
-  on. The pair's controls are unprefixed: Morph Position, Morph Curve, Morph Curve Type,
-  Morph Duration, Morph Beats, Preview, Tap Tempo, Sequencer On, Step Division, Steps 1 to 8,
-  Freeze A and B, Mute A and B, Ducking, Wet Tilt and Output Trim. The matrix cells and the
+  shows, and so are the six lists that pick a value: Curve Type, Filter Type, Routing Mode,
+  the envelope's destination, Step Division and Tempo Source. A per-end control is prefixed
+  with its end, so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`,
+  `A: Pitch Level` and so on. The pair's controls are unprefixed: Morph Position, Morph Curve,
+  Morph Curve Type, Morph Duration, Morph Beats, Preview, Tap Tempo, Tempo Source, Sequencer
+  On, Step Division, Steps 1 to 8, Freeze A and B, Mute A and B, Ducking, Wet Tilt and Output
+  Trim. The matrix cells and the
   module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
@@ -816,18 +851,21 @@ is not quieter and keeps the whole patch.
   Delete: the row goes and the pair plays on, because the row is a name for the sound and not
   part of it. A program change, a scramble or another load ends it too.
 - **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
-  Routing Mode, Filter Type, the envelope's destination, Step Division - takes the nearer
-  choice rather than passing through what lies between, and a value a host writes is not an
-  edit Undo can put back.
+  Routing Mode, Filter Type, the envelope's destination, Step Division, Tempo Source - takes
+  the nearer choice rather than passing through what lies between, and a value a host writes
+  is not an edit Undo can put back.
 - **Sample rate.** A patch keeps its level at another rate: on a steady tone, every factory
   end is within 1 dB of its 48 kHz reading at 44.1 and 96 kHz, with its own modulation and
   the moving read that comes with it.
-- **Tempo.** The host's tempo drives the beat-based durations and every division. The **Tap
-  Tempo** parameter reads the tempo in force, so a project saved after a tap reopens at it,
-  and the host's next tempo change takes over again.
+- **Tempo.** The **Tempo Source** list chooses the host, a MIDI clock or the tap for the
+  tempo in force. The VST3 format does not carry MIDI clock or Start, Continue and Stop. The
+  **Tap Tempo** parameter reads the tempo in force, so a project saved after a tap reopens at
+  it, and the chosen source's next update takes over again. Tempo Source is saved with the
+  project and a preset does not carry it.
 - **Saving.** The host's project stores the whole pair, the Modern controls, the matrix, the
-  sequencer, the module sets and what the performance switches were set to, so a reopened
-  session is as it was. Loading a project clears the Undo history and the A/B slot.
+  sequencer, the module sets, the tempo source and what the performance switches were set to,
+  so a reopened session is as it was. Loading a project clears the Undo history and the A/B
+  slot.
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch
   inside the window is the softer version that keeps the delay lines running.
 

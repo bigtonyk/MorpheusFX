@@ -238,6 +238,11 @@ constexpr std::array<ParameterInfo,
     // shifts renders as it did.
     {ParameterId::LoopPitch, "loopPitch", "st", -12.0f, 12.0f, 0.0f, 20.0f,
      InterpolationPolicy::Stepped, NormalisationCurve::Linear},
+    // M3 of the MIDI sync plan: the tempo source, a stepped session choice like LFO Division.
+    // 0 Host is the default, so an untouched session keeps the host's tempo; the switch has
+    // no sound of its own and no preset field.
+    {ParameterId::TempoSource, "tempoSource", "", 0.0f, 2.0f, 0.0f, 0.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -296,7 +301,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::LoopPitch,
+static_assert(kParameterTable.back().id == ParameterId::TempoSource,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -435,6 +440,25 @@ RoutingMode routingModeFromValue(float value) {
     const int index = static_cast<int>(std::lround(value));
     const int last = static_cast<int>(RoutingMode::Count) - 1;
     return static_cast<RoutingMode>(std::clamp(index, 0, last));
+}
+
+TempoSource tempoSourceFromValue(float value) {
+    if (!std::isfinite(value)) {
+        return TempoSource::Host;
+    }
+    const int index = static_cast<int>(std::lround(value));
+    const int last = static_cast<int>(TempoSource::Count) - 1;
+    return static_cast<TempoSource>(std::clamp(index, 0, last));
+}
+
+const char* tempoSourceName(TempoSource source) {
+    switch (source) {
+    case TempoSource::Host: return "Host";
+    case TempoSource::Clock: return "Clock";
+    case TempoSource::Tap: return "Tap";
+    case TempoSource::Count: break;
+    }
+    return "Host";
 }
 
 float endTrimGain(float decibels) {

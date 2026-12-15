@@ -2568,8 +2568,9 @@ int main()
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
         // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
-        // to 477, and 8a's two labels and their two values to 483.
-        constexpr int kDrawnWords = 483;
+        // to 477, 8a's two labels and their two values to 483, and M3's tempo source label
+        // and list to 486.
+        constexpr int kDrawnWords = 486;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3680,6 +3681,76 @@ int main()
                   value(MorphFX::ParameterId::GesturePlay) < 0.5f,
               "the window's Record shows a host that armed the capture");
         setGlobal(recording, MorphFX::ParameterId::GestureRecord, 0.0f);
+    }
+
+    // M3's tempo source: the list closes the sequencer's control row at the page's right
+    // margin, clear of Play Gesture and the hint, and its session attachment reads and writes
+    // parameter 62.
+    {
+        PluginProcessor sourced;
+        PluginEditor sourceEditor(sourced);
+        auto* const page = sourceEditor.findChildWithID("sequencerPageArea");
+        const juce::String id =
+            PluginProcessor::parameterId(MorphFX::ParameterId::TempoSource);
+        auto* const label =
+            page != nullptr
+                ? dynamic_cast<juce::Label*>(page->findChildWithID(id + "Label"))
+                : nullptr;
+        auto* const box =
+            page != nullptr
+                ? dynamic_cast<juce::ComboBox*>(page->findChildWithID(id))
+                : nullptr;
+        auto* const play =
+            page != nullptr
+                ? page->findChildWithID(PluginProcessor::parameterId(
+                      MorphFX::ParameterId::GesturePlay))
+                : nullptr;
+        auto* const hint = page != nullptr ? page->findChildWithID("sequencerHint") : nullptr;
+        const juce::Rectangle<int> inner =
+            page != nullptr ? page->getLocalBounds().reduced(8) : juce::Rectangle<int>();
+        bool placed = label != nullptr && box != nullptr && play != nullptr && hint != nullptr;
+        if (placed)
+        {
+            const float labelWidth = juce::GlyphArrangement::getStringWidth(
+                label->getFont(), label->getText());
+            placed = inner.contains(label->getBounds()) && inner.contains(box->getBounds()) &&
+                     label->getRight() == inner.getRight() &&
+                     box->getX() > play->getRight() &&
+                     labelWidth <= static_cast<float>(label->getWidth()) &&
+                     !label->getBounds().intersects(box->getBounds()) &&
+                     !box->getBounds().intersects(play->getBounds()) &&
+                     !box->getBounds().intersects(hint->getBounds()) &&
+                     box->getItemText(0) == "Host" && box->getItemText(1) == "Clock" &&
+                     box->getItemText(2) == "Tap";
+        }
+        auto* const raw = sourced.getValueTreeState().getRawParameterValue(id);
+        const int shown = box != nullptr ? box->getSelectedItemIndex() : -1;
+        const juce::String shownText = box != nullptr ? box->getText() : juce::String();
+        float written = -1.0f;
+        if (box != nullptr)
+        {
+            box->setSelectedItemIndex(1, juce::sendNotificationSync);
+        }
+        if (raw != nullptr)
+        {
+            written = raw->load();
+        }
+        setGlobal(sourced, MorphFX::ParameterId::TempoSource, 2.0f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        const bool followed = box != nullptr && box->getSelectedItemIndex() == 2;
+        std::printf("tempo source: label %d px at %d, box %dx%d at %d,%d, shows \"%s\" "
+                    "at host 0, writes %.0f, follows host write %d%s\n",
+                    label != nullptr ? label->getWidth() : 0,
+                    label != nullptr ? label->getX() : -1,
+                    box != nullptr ? box->getWidth() : 0,
+                    box != nullptr ? box->getHeight() : 0,
+                    box != nullptr ? box->getX() : -1,
+                    box != nullptr ? box->getY() : -1, shownText.toRawUTF8(),
+                    static_cast<double>(written), followed ? 1 : 0, placed ? "" : " MISMATCH");
+        check(placed, "Tempo Source sits at the right of the sequencer row");
+        check(shown == 0 && shownText == "Host" && written == 1.0f,
+              "the Tempo Source list shows Host and writes parameter 62");
+        check(followed, "the Tempo Source list follows a host write");
     }
 
     // 4.3's scramble draws a patch: both ends' values and the one module set they share. A

@@ -1285,6 +1285,11 @@ private:
     /// the same hop the playhead's tempo takes.
     std::atomic<float>* m_tapTempoValue{nullptr};
 
+    /// The tempo source (M3), read every block: 0 Host, 1 Clock, 2 Tap.
+    std::atomic<float>* m_tempoSourceValue{nullptr};
+    /// The source the block last applied, so a switch resolves the new source's tempo.
+    MorphFX::TempoSource m_appliedTempoSource{MorphFX::TempoSource::Host};
+
     /// The tap value the block last saw, so a resolve that writes it back is not read as a new
     /// tap. Set from the parameter in the constructor - the table's default is the only copy -
     /// and written by the block alone.

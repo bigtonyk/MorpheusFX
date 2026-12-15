@@ -824,6 +824,12 @@ PluginProcessor::PluginProcessor()
         MorphFX::getParameterInfo(MorphFX::ParameterId::TapTempoBpm)->defaultValue;
     jassert(std::abs(tapDefault - static_cast<float>(kManualBpm)) < 1.0e-3f);
 
+    m_tempoSourceValue =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::TempoSource));
+    jassert(m_tempoSourceValue != nullptr);
+    m_appliedTempoSource = MorphFX::tempoSourceFromValue(
+        m_tempoSourceValue->load(std::memory_order_relaxed));
+
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
         m_programParameters[0][i] =
@@ -942,6 +948,7 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::MorphDurationBeats: return "Morph Beats";
     case MorphFX::ParameterId::Preview: return "Preview";
     case MorphFX::ParameterId::TapTempoBpm: return "Tap Tempo";
+    case MorphFX::ParameterId::TempoSource: return "Tempo Source";
     case MorphFX::ParameterId::Mix: return "Mix";
     case MorphFX::ParameterId::ModFxLevel: return "Mod FX";
     case MorphFX::ParameterId::EchoFxLevel: return "Echo FX";
@@ -1149,6 +1156,12 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
     {
         return previewEndName(static_cast<int>(std::lround(value)));
     }
+    if (id == MorphFX::ParameterId::TempoSource)
+    {
+        // The switch is a name, not a number: a host's column and a typed value say which
+        // source the session follows.
+        return MorphFX::tempoSourceName(MorphFX::tempoSourceFromValue(value));
+    }
     if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
         id == MorphFX::ParameterId::FreezeB || id == MorphFX::ParameterId::MuteA ||
         id == MorphFX::ParameterId::MuteB)
@@ -1221,6 +1234,17 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
         for (int i = 0; i <= 2; ++i)
         {
             if (text.trim().equalsIgnoreCase(previewEndName(i)))
+            {
+                return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::TempoSource)
+    {
+        for (int i = 0; i < static_cast<int>(MorphFX::TempoSource::Count); ++i)
+        {
+            if (text.trim().equalsIgnoreCase(
+                    MorphFX::tempoSourceName(static_cast<MorphFX::TempoSource>(i))))
             {
                 return static_cast<float>(i);
             }
@@ -1343,6 +1367,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId tapTempo = MorphFX::ParameterId::TapTempoBpm;
     add(parameterId(tapTempo), parameterName(tapTempo), tapTempo,
         MorphFX::getParameterInfo(tapTempo)->defaultValue);
+
+    // The tempo source (M3) sits beside the tap tempo it can choose: a session control, so a
+    // host can reach it and the project saves it, while a preset does not carry it.
+    const MorphFX::ParameterId tempoSource = MorphFX::ParameterId::TempoSource;
+    add(parameterId(tempoSource), parameterName(tempoSource), tempoSource,
+        MorphFX::getParameterInfo(tempoSource)->defaultValue);
 
     // The morph sequencer's ten controls (3.3) sit beside the morph controls they drive, so a
     // host reaches the pattern the same way it reaches Position. They are pair controls, added
@@ -2185,12 +2215,16 @@ void PluginProcessor::handleAsyncUpdate()
         }
     }
 
-    // The clock (M1), when a new interval has arrived and the playhead has given no tempo:
+    // The clock (M1), when a new interval has arrived and the source switch says Clock:
     // the mean of the last beat's intervals is one clock's worth of frames, and 24 clocks are
     // a quarter note. A move of more than half a percent resolves, so a steady clock does not
     // rewrite the divisions on every message.
     const bool clockPending = m_clockPending.exchange(false, std::memory_order_relaxed);
-    if (clockPending && !m_hasHostTempo.load(std::memory_order_relaxed))
+    const bool clockSelected =
+        m_tempoSourceValue != nullptr &&
+        MorphFX::tempoSourceFromValue(
+            m_tempoSourceValue->load(std::memory_order_relaxed)) == MorphFX::TempoSource::Clock;
+    if (clockPending && clockSelected)
     {
         const double intervalFrames = m_clockIntervalFrames.load(std::memory_order_relaxed);
         if (intervalFrames > 0.0)
@@ -3487,6 +3521,14 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     }
     m_clockFrame += buffer.getNumSamples();
 
+    // The source switch (M3) is read every block: the host branch and the message thread's
+    // clock branch both check it, and a change resolves the new source's tempo below.
+    const MorphFX::TempoSource tempoSource =
+        m_tempoSourceValue != nullptr
+            ? MorphFX::tempoSourceFromValue(
+                  m_tempoSourceValue->load(std::memory_order_relaxed))
+            : MorphFX::TempoSource::Host;
+
     // The playhead is only valid in a block, so the tempo and the musical position are
     // recorded here: the parameters the tempo resolves are written on the message thread
     // (setValueNotifyingHost() is not for the audio thread), and the sequencer follows the
@@ -3507,20 +3549,26 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             m_hasHostTempo.store(hostTempo, std::memory_order_relaxed);
             if (hostTempo)
             {
-                // A playhead that names a tempo is the tempo: a clock is only used while it
-                // has not (M1).
-                // The engine's tempo is this block's, not the last resolved one: a host's
-                // playhead is where the tempo is known, and the render that follows this read
-                // has to be at it. The async update below still resolves the echoes, so the
-                // parameter path keeps to the message thread.
-                m_blockBpm.store(*bpm, std::memory_order_relaxed);
-                if (m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
+                if (tempoSource == MorphFX::TempoSource::Host)
                 {
-                    // A host's tempo and a tap are one decision - the tempo in force - so
-                    // they share a pending value, and the one that moved last wins.
-                    m_pendingBpm.store(*bpm, std::memory_order_relaxed);
-                    m_blockResolveBpm = *bpm;
-                    triggerAsyncUpdate();
+                    // The engine's tempo is this block's, not the last resolved one: the
+                    // render that follows this read has to be at the host's tempo. The async
+                    // update still resolves the echoes, so parameters stay on their thread.
+                    m_blockBpm.store(*bpm, std::memory_order_relaxed);
+                    if (m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
+                    {
+                        // A host's tempo and a tap are one decision - the tempo in force -
+                        // so they share a pending value, and the one that moved last wins.
+                        m_pendingBpm.store(*bpm, std::memory_order_relaxed);
+                        m_blockResolveBpm = *bpm;
+                        triggerAsyncUpdate();
+                    }
+                }
+                else
+                {
+                    // Keep the host's tempo for a later switch back; another source owns
+                    // the tempo in force now.
+                    m_hostBpm.store(*bpm, std::memory_order_relaxed);
                 }
             }
         }
@@ -3542,15 +3590,51 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     // preview's reason, 1.4). Reading it here rather than listening for it keeps every write
     // that resolves on the message thread; the comparison is against the value this block
     // last saw, so a resolve that writes the parameter back is not read as a new tap.
-    if (m_tapTempoValue != nullptr)
+    const double tapBpm =
+        m_tapTempoValue != nullptr
+            ? static_cast<double>(m_tapTempoValue->load(std::memory_order_relaxed))
+            : 0.0;
+    if (tapBpm > 0.0 && tapBpm != m_appliedTapBpm)
     {
-        const double tapBpm =
-            static_cast<double>(m_tapTempoValue->load(std::memory_order_relaxed));
-        if (tapBpm > 0.0 && tapBpm != m_appliedTapBpm)
+        m_appliedTapBpm = tapBpm;
+        m_pendingBpm.store(tapBpm, std::memory_order_relaxed);
+        m_blockResolveBpm = tapBpm;
+        triggerAsyncUpdate();
+    }
+
+    // A source switch (M3) resolves the new source's tempo at once: the host's remembered
+    // tempo, the last clock mean, or the tap value. The message thread still writes the
+    // divisions, so the switch uses the same hop as a playhead change or a tap.
+    if (m_tempoSourceValue != nullptr && tempoSource != m_appliedTempoSource)
+    {
+        m_appliedTempoSource = tempoSource;
+        double target = 0.0;
+        switch (tempoSource)
         {
-            m_appliedTapBpm = tapBpm;
-            m_pendingBpm.store(tapBpm, std::memory_order_relaxed);
-            m_blockResolveBpm = tapBpm;
+        case MorphFX::TempoSource::Host:
+            target = m_hasHostTempo.load(std::memory_order_relaxed)
+                         ? m_hostBpm.load(std::memory_order_relaxed)
+                         : tapBpm;
+            break;
+        case MorphFX::TempoSource::Clock:
+            if (m_clockSampleRate > 0.0)
+            {
+                const double intervalFrames =
+                    m_clockIntervalFrames.load(std::memory_order_relaxed);
+                if (intervalFrames > 0.0)
+                {
+                    target = 60.0 * m_clockSampleRate / (intervalFrames * 24.0);
+                }
+            }
+            break;
+        case MorphFX::TempoSource::Tap: target = tapBpm; break;
+        case MorphFX::TempoSource::Count: break;
+        }
+        if (target > 0.0)
+        {
+            m_pendingBpm.store(target, std::memory_order_relaxed);
+            m_blockResolveBpm = target;
+            m_blockBpm.store(target, std::memory_order_relaxed);
             triggerAsyncUpdate();
         }
     }

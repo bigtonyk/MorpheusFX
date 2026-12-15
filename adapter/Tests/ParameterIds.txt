@@ -15,6 +15,7 @@
 1635  Morph Beats
 1633  Preview
 1634  Tap Tempo
+1724  Tempo Source
 1636  Sequencer On
 1637  Step Division
 1638  Step 1

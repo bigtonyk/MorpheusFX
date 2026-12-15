@@ -488,6 +488,9 @@ private:
         juce::ToggleButton on;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
         DivisionChoice length;
+        /// The tempo source (M3): a session choice bound to the parameter, beside the
+        /// sequencer controls whose tempo it picks.
+        Choice source;
         std::array<Control, PluginProcessor::kSequencerStepCount> steps;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.

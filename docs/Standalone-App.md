@@ -66,7 +66,8 @@ close. Its constructor arguments allow 0..`getMainBusNumInputChannels()` inputs 
 0..`getMainBusNumOutputChannels()` outputs, with MIDI inputs shown, MIDI output chooser and
 "MIDI output" section hidden, stereo-pair list shown and advanced options shown. Anything chosen
 there goes through the one `AudioDeviceManager` the player is attached to, so it takes effect on
-the next block and needs no restart.
+the next block and needs no restart. Tempo Source on the Sequencer page selects the clock for
+the tempo in force.
 
 ## What is written, and what it is read back from
 

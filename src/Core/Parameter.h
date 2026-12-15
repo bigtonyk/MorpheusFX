@@ -181,7 +181,12 @@ enum class ParameterId : std::uint32_t {
     // semitones, one value per end like the diffusion depth, and 0 is the bypass, so a patch
     // that never shifts renders as it did.
     LoopPitch = 61,
-    Count = 62
+    // M3 of the MIDI sync plan: where the tempo in force comes from. 0 Host, 1 Clock, 2 Tap.
+    // A session choice like LFO Division: a morph must not write it and a preset does not
+    // carry it. Host ignores the clock's tempo, Clock ignores the host's tempo and Tap
+    // ignores both; a tap still overrides Host or Clock until the next source update.
+    TempoSource = 62,
+    Count = 63
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
@@ -283,6 +288,27 @@ inline constexpr std::uint32_t kRoutingModeCount =
 /// @brief The routing mode a parameter value names (Phase 4.4): the nearest whole choice,
 ///        because a value between two modes names no routing at all.
 RoutingMode routingModeFromValue(float value);
+
+/// @brief Where the tempo in force comes from (M3).
+enum class TempoSource : std::uint8_t {
+    /// The host's playhead; the clock's tempo is ignored.
+    Host = 0,
+    /// The MIDI clock's tempo; the host's tempo is ignored.
+    Clock = 1,
+    /// The tap tempo parameter; the host and clock tempos are ignored.
+    Tap = 2,
+    Count = 3
+};
+
+/// @brief How many sources `TempoSource` names.
+inline constexpr std::uint32_t kTempoSourceCount =
+    static_cast<std::uint32_t>(TempoSource::Count);
+
+/// @brief The source a parameter value names: the nearest whole choice.
+TempoSource tempoSourceFromValue(float value);
+
+/// @brief The name one source shows in the host and the window: Host, Clock or Tap.
+const char* tempoSourceName(TempoSource source);
 
 /// @brief The linear gain an end's trim names (Phase 4.5).
 ///

@@ -3133,6 +3133,49 @@ void PluginEditor::buildSequencerPage()
         sequence.play, MorphFX::ParameterId::GesturePlay,
         "Play the recorded gesture over the span the capture took");
 
+    // The tempo source (M3) sits beside the sequencer controls whose tempo it chooses: a
+    // session list bound through a ParameterAttachment, so the host's lane and this page are
+    // one value and choosing a source does not push a pair edit onto the undo stack.
+    const juce::String sourceId =
+        PluginProcessor::parameterId(MorphFX::ParameterId::TempoSource);
+    sequence.source.label.setText("Tempo Source", juce::dontSendNotification);
+    sequence.source.label.setJustificationType(juce::Justification::centred);
+    sequence.source.label.setFont(labelFont());
+    sequence.source.label.setMinimumHorizontalScale(0.75f);
+    sequence.source.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    sequence.source.label.setComponentID(sourceId + "Label");
+    sequence.page.addAndMakeVisible(sequence.source.label);
+    sequence.source.box.setComponentID(sourceId);
+    sequence.source.box.setTitle("Tempo Source");
+    sequence.source.box.setTooltip("The tempo in force comes from the host, MIDI clock or Tap");
+    for (int i = 0; i < static_cast<int>(MorphFX::kTempoSourceCount); ++i)
+    {
+        sequence.source.box.addItem(
+            MorphFX::tempoSourceName(static_cast<MorphFX::TempoSource>(i)), i + 1);
+    }
+    if (auto* const parameter =
+            m_processor.getValueTreeState().getParameter(sourceId))
+    {
+        sequence.source.attachment = std::make_unique<juce::ParameterAttachment>(
+            *parameter, [&box = sequence.source.box](float value) {
+                box.setSelectedItemIndex(static_cast<int>(std::lround(value)),
+                                         juce::dontSendNotification);
+                nameList(box);
+            });
+        sequence.source.attachment->sendInitialUpdate();
+    }
+    sequence.source.box.onChange = [this, &box = sequence.source.box] {
+        const int index = box.getSelectedItemIndex();
+        if (index >= 0 && m_sequencerPage != nullptr &&
+            m_sequencerPage->source.attachment != nullptr)
+        {
+            m_sequencerPage->source.attachment->setValueAsCompleteGesture(
+                static_cast<float>(index));
+        }
+        nameList(box);
+    };
+    sequence.page.addAndMakeVisible(sequence.source.box);
+
     // The four stored pairs (3.4) take a row under the hint: four ideas kept beside the
     // performance switches. A press stores the pair in an empty slot and recalls it after
     // that; a right press stores over the slot, the same second gesture a right press uses to
@@ -3217,8 +3260,8 @@ void PluginEditor::buildSequencerPage()
         sequence.page.addAndMakeVisible(sequence.steps[i].slider);
     }
 
-    sequence.hint.setText("One step per division, looping; the tempo is the host's or the "
-                          "tap's, and the pattern follows the host's position.",
+    sequence.hint.setText("One step per division, looping; Tempo Source picks the host, clock "
+                          "or tap, and the pattern follows the host's position.",
                           juce::dontSendNotification);
     sequence.hint.setFont(juce::FontOptions(10.0f));
     sequence.hint.setJustificationType(juce::Justification::centredLeft);
@@ -3248,7 +3291,10 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
     sequence.record.setBounds(
         controls.removeFromLeft(118).withSizeKeepingCentre(118, 24));
     controls.removeFromLeft(kRowGap);
-    sequence.play.setBounds(controls.removeFromLeft(104).withSizeKeepingCentre(104, 24));
+    sequence.play.setBounds(
+        controls.removeFromLeft(104).withSizeKeepingCentre(104, 24));
+    controls.removeFromLeft(kRowGap);
+    placeChoice(sequence.source, controls.removeFromLeft(102));
 
     // The hint takes a line of its own under the switches: the row above now carries four
     // controls, and the words are read whole rather than squeezed into what is left.

@@ -8,6 +8,7 @@
 // render's envelope and not only in its level.
 
 #include "CheckSupport.h"
+#include "Parameter.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -469,6 +470,61 @@ int main(int argc, char** argv)
                 routingNames ? "" : " MISMATCH");
     passes("the routing mode names the choice each value is", routingNames);
 
+    // M3: the tempo source switch names Host, Clock or Tap; a value between two choices names
+    // the nearer one, and the project state keeps the choice across a save.
+    bool tempoSourceStepped = false;
+    bool tempoSourceSaved = false;
+    juce::String tempoSourceTexts("(no parameter)");
+    {
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String sourceError;
+        auto sourcePlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, sourceError);
+        if (sourcePlugin != nullptr)
+        {
+            if (auto* const source = parameter(*sourcePlugin, "Tempo Source"))
+            {
+                const auto sourceText = [source](float choice) {
+                    return source->getText(
+                        MorphFX::normaliseParameter(MorphFX::ParameterId::TempoSource, choice),
+                        32);
+                };
+                const juce::String host = sourceText(0.0f);
+                const juce::String clock = sourceText(1.0f);
+                const juce::String tap = sourceText(2.0f);
+                const juce::String between = sourceText(1.6f);
+                tempoSourceTexts = host + " / " + clock + " / " + tap + " / between " + between;
+                tempoSourceStepped = source->getText(source->getDefaultValue(), 32) == "Host" &&
+                                     host == "Host" && clock == "Clock" && tap == "Tap" &&
+                                     between == "Tap";
+                source->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::TempoSource, 2.0f));
+                juce::MemoryBlock saved;
+                sourcePlugin->getStateInformation(saved);
+                auto reopened =
+                    MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, sourceError);
+                if (reopened != nullptr)
+                {
+                    reopened->setStateInformation(saved.getData(),
+                                                  static_cast<int>(saved.getSize()));
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                    if (auto* const reopenedSource = parameter(*reopened, "Tempo Source"))
+                    {
+                        const juce::String after =
+                            reopenedSource->getText(reopenedSource->getValue(), 32);
+                        tempoSourceSaved = after == "Tap";
+                    }
+                }
+            }
+        }
+    }
+    std::printf("tempo source: %s%s\n", tempoSourceTexts.toRawUTF8(),
+                (tempoSourceStepped && tempoSourceSaved) ? "" : " MISMATCH");
+    passes("the tempo source names Host, Clock and Tap and rounds between them",
+           tempoSourceStepped);
+    passes("the tempo source survives save and reopen", tempoSourceSaved);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -563,11 +619,12 @@ int main(int argc, char** argv)
     passes("the host parameter ids match the golden list", ids);
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
-                "dry=%s routing=%s ids=%s\n",
+                "dry=%s routing=%s source=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
                 dryHeld ? "ok" : "failed", routingNames ? "ok" : "failed",
+                (tempoSourceStepped && tempoSourceSaved) ? "ok" : "failed",
                 ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

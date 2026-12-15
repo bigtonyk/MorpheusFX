@@ -396,16 +396,17 @@ int main(int argc, char** argv)
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
-    // depth (4.2), the two mute switches (4.6), the LFO's division (4.3) and the wet tilt
-    // (7.1) - 24. Then 20 program parameters twice (the routing mode is 4.4's, the trim
-    // 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4 S1's damping, S2's tap, S5a's filter type,
-    // S5b's four reverb ids and S6's two pitch ids), plus the wrapper's Bypass and Program.
+    // depth (4.2), the two mute switches (4.6), the LFO's division (4.3), the wet tilt (7.1)
+    // and the tempo source (M3) - 25. Then 20 program parameters twice (the routing mode is
+    // 4.4's, the trim 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4
+    // S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch
+    // ids), plus the wrapper's Bypass and Program.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 99;
+    constexpr int kExpectedParameterCount = 100;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -5583,6 +5584,9 @@ int main(int argc, char** argv)
         PluginProcessor clocked;
         MorphFXChecks::enableMainBuses(clocked);
         clocked.prepareToPlay(kSampleRate, kBlockSize);
+        // M3: Host ignores the clock's tempo, so the clock check selects Clock.
+        setGlobalParameter(clocked, "62", "Tempo Source", MorphFX::ParameterId::TempoSource,
+                           1.0f);
         setSideParameter(clocked, 'a', MorphFX::ParameterId::TapDivision, 3.0f);
         pumpMessages();
         const double startMs = echoTimeA(clocked);
@@ -5765,6 +5769,77 @@ int main(int argc, char** argv)
         clockedTransport.releaseResources();
     }
 
+    // MIDI sync, slice M3: the tempo source picks the host, the clock or the tap. Host ignores
+    // the clock's tempo; Clock ignores the host's tempo; Tap ignores both. A tap write still
+    // overrides Host or Clock until the next update, and switching back to Host restores the
+    // host's tempo. The clock's transport stays rule 5's and does not depend on this switch.
+    bool midiSourceSwitch = false;
+    {
+        PluginProcessor switched;
+        MorphFXChecks::enableMainBuses(switched);
+        switched.prepareToPlay(kSampleRate, kBlockSize);
+        setSideParameter(switched, 'a', MorphFX::ParameterId::TapDivision, 3.0f);
+        TempoPlayHead hostHead;
+        hostHead.bpm = 120.0;
+        switched.setPlayHead(&hostHead);
+        const auto renderBlock = [&]() {
+            juce::AudioBuffer<float> block(2, kBlockSize);
+            block.clear();
+            processAll(switched, block);
+            pumpMessages();
+        };
+        const auto setSource = [&switched](float source) {
+            setGlobalParameter(switched, "62", "Tempo Source",
+                               MorphFX::ParameterId::TempoSource, source);
+        };
+
+        renderBlock();
+        const double hostMs = echoTimeA(switched);
+        sendClock(switched, 240.0, 2.0);
+        pumpMessages();
+        const double hostWithClockMs = echoTimeA(switched);
+
+        setSource(1.0f);
+        sendClock(switched, 90.0, 2.0);
+        pumpMessages();
+        const double clockMs = echoTimeA(switched);
+        hostHead.bpm = 150.0;
+        renderBlock();
+        const double clockWithHostMoveMs = echoTimeA(switched);
+        sendClock(switched, 180.0, 2.0);
+        pumpMessages();
+        const double clockMovedMs = echoTimeA(switched);
+
+        setSource(2.0f);
+        setGlobalParameter(switched, "35", "Tap Tempo", MorphFX::ParameterId::TapTempoBpm,
+                           120.0f);
+        renderBlock();
+        const double tapMs = echoTimeA(switched);
+        hostHead.bpm = 60.0;
+        sendClock(switched, 240.0, 2.0);
+        pumpMessages();
+        renderBlock();
+        const double tapHeldMs = echoTimeA(switched);
+
+        setSource(0.0f);
+        renderBlock();
+        const double hostAgainMs = echoTimeA(switched);
+
+        midiSourceSwitch =
+            std::abs(hostMs - 125.0) < 2.0 && std::abs(hostWithClockMs - 125.0) < 2.0 &&
+            std::abs(clockMs - 166.67) < 2.0 &&
+            std::abs(clockWithHostMoveMs - 166.67) < 2.0 &&
+            std::abs(clockMovedMs - 83.33) < 2.0 && std::abs(tapMs - 125.0) < 2.0 &&
+            std::abs(tapHeldMs - 125.0) < 2.0 && std::abs(hostAgainMs - 250.0) < 2.0;
+        std::printf("midi source: host %.1f ms, host with clock %.1f ms, clock with host "
+                    "%.1f ms, clock after host move %.1f ms, clock move %.1f ms, tap %.1f "
+                    "ms, tap held %.1f ms, host again %.1f ms%s\n",
+                    hostMs, hostWithClockMs, clockMs, clockWithHostMoveMs, clockMovedMs, tapMs,
+                    tapHeldMs, hostAgainMs, midiSourceSwitch ? "" : " MISMATCH");
+        switched.setPlayHead(nullptr);
+        switched.releaseResources();
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -5777,7 +5852,7 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s\n",
+                " clocktransport=%s source=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5816,7 +5891,8 @@ int main(int argc, char** argv)
                 loopPitchOctave ? "ok" : "FAILED",
                 midiClockTempo ? "ok" : "FAILED",
                 midiClockJitter ? "ok" : "FAILED",
-                midiClockTransport ? "ok" : "FAILED");
+                midiClockTransport ? "ok" : "FAILED",
+                midiSourceSwitch ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -5835,7 +5911,7 @@ int main(int argc, char** argv)
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
-            midiClockTempo && midiClockJitter && midiClockTransport)
+            midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch)
                ? 0
                : 1;
 }
