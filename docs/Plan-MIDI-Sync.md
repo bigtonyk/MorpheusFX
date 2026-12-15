@@ -49,7 +49,7 @@ playhead's does, and the clock's position enters where the playhead's does.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | M1 | The clock reader and the tempo | HostCheck: 24 clocks at 120 bpm make a picked quarter-note echo 125 ms, 240 bpm 62.5 ms, and silence holds the last tempo; RenderCheck stays bit-identical | S |
-| M2 | Transport and the plugin's own ppq | HostCheck: a start plus clocks advances the sequencer one step per beat, stop freezes it, continue resumes from the stop | M |
+| M2 | Transport and the plugin's own ppq | HostCheck: a start plus clocks advances the sequencer one step per beat, a silent gap holds it, a new start resets it, stop freezes it, continue resumes from the stop, and a host playhead with a ppq wins until it is gone | M |
 | M3 | A source switch: host, clock or tap | ParamCheck: the switch is stepped and survives a save; HostCheck: a clock is ignored while the switch says host | S |
 
 M1 landed on 2026-12-14. The block counts the frames between clocks, keeps the mean of the last
@@ -62,12 +62,19 @@ moves, 125.0..125.0 ms` and `clockjitter=ok`; with the 0.5% gate removed the sam
 system real-time messages, so a clock sent to the hosted plugin never arrives. That is the risk
 the next slice must weigh.
 
-M1 first, because it is the whole claim and it needs no new parameter. M2 is the transport, and
-it is the larger half: the engine's transport is the host's today, so the plugin needs a ppq of
-its own that the block advances and the engine reads. M3 is the switch that lets a player choose
-a clock while the host also sends a tempo. It costs a parameter, a schema step from 19 to 20 and
-a home on a window that is full on every row, so it lands only if M1 and M2 show a player needs
-it.
+M2 landed on 2026-12-15. The block reads start, continue and stop, keeps the plugin's own ppq
+as a count of clocks from the last start (1/24 beat each, so the count is exact), and
+`applyTransport()` gives it to the engine when the host's playhead has no position. A stopped
+transport now holds the sequencer at its position, where the free sample clock used to run on.
+`HostCheck` reads `half 0.000, 1 beat 0.125, restart 0.000, stopped+clocks 0.250, continue
+0.375, host 0.625, clock again 0.375` and `clocktransport=ok`. It drives the processor itself
+for the same wrapper reason M1 does.
+
+M1 came first, because it is the whole claim and it needs no new parameter. M2 was the
+transport: the engine's transport was the host's alone, so the plugin needed a ppq of its own
+that the block advances and the engine reads. M3 is the switch that lets a player choose a clock
+while the host also sends a tempo. It costs a parameter, a schema step from 19 to 20 and a home
+on a window that is full on every row, so it lands only if M1 and M2 show a player needs it.
 
 ## Costs and risks
 

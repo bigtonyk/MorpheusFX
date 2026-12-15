@@ -1439,6 +1439,9 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     m_clockIntervalFrames.store(0.0, std::memory_order_relaxed);
     m_clockPending.store(false, std::memory_order_relaxed);
     m_hasHostTempo.store(false, std::memory_order_relaxed);
+    m_clockTicks = 0;
+    m_clockPlaying = false;
+    m_hasClockTransport = false;
     m_clockSampleRate = sampleRate;
     // The configurations go in before create() so the engine prepares the patch rather than
     // whatever the targets happened to hold: a project that opens with pitch engaged starts at
@@ -3147,6 +3150,11 @@ void PluginProcessor::applyTransport(MorphFX::CoreEngine& engine) noexcept
     {
         engine.setTransport(m_hostPpq, m_hostPlaying);
     }
+    else if (m_hasClockTransport)
+    {
+        // The plugin's own ppq enters where the host's does, only with no host position.
+        engine.setTransport(static_cast<double>(m_clockTicks) / 24.0, m_clockPlaying);
+    }
     else
     {
         engine.clearTransport();
@@ -3405,6 +3413,24 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                     }
                 }
                 m_lastClockFrame = at;
+                // M2: while the clock's transport plays, each clock is 1/24 of a quarter note.
+                if (m_clockPlaying)
+                {
+                    ++m_clockTicks;
+                }
+                continue;
+            }
+            if (message.isMidiStart() || message.isMidiContinue() || message.isMidiStop())
+            {
+                // M2: the clock's transport. Start resets the plugin's own ppq to 0; Start
+                // and Continue play, Stop freezes it. The block applies the state through
+                // applyTransport() after this loop.
+                if (message.isMidiStart())
+                {
+                    m_clockTicks = 0;
+                }
+                m_clockPlaying = !message.isMidiStop();
+                m_hasClockTransport = true;
                 continue;
             }
             if (message.isProgramChange())

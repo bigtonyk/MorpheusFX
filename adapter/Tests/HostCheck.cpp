@@ -5578,6 +5578,7 @@ int main(int argc, char** argv)
     // this block measures.
     bool midiClockTempo = false;
     bool midiClockJitter = false;
+    bool midiClockTransport = false;
     {
         PluginProcessor clocked;
         MorphFXChecks::enableMainBuses(clocked);
@@ -5663,6 +5664,107 @@ int main(int argc, char** argv)
         clocked.releaseResources();
     }
 
+    // MIDI sync, slice M2: start, continue and stop give the plugin its own ppq. The sequencer
+    // steps once per beat: start plus 12 clocks keeps Step 1, and a silent half second leaves
+    // it there because only clocks move the ppq. 12 more clocks make Step 2, a second start
+    // resets to Step 1, and 48 clocks reach Step 3; stop freezes while clocks keep arriving,
+    // continue resumes, and a host playhead with a ppq takes over until it is gone.
+    {
+        PluginProcessor clockedTransport;
+        MorphFXChecks::enableMainBuses(clockedTransport);
+        clockedTransport.prepareToPlay(kSampleRate, kBlockSize);
+        constexpr float kPattern[MorphFX::kSequencerStepCount] = {
+            0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f};
+        for (std::size_t i = 0; i < MorphFX::kSequencerStepCount; ++i)
+        {
+            const auto id = static_cast<MorphFX::ParameterId>(
+                static_cast<std::uint32_t>(MorphFX::ParameterId::SequencerStep1) +
+                static_cast<std::uint32_t>(i));
+            setGlobalParameter(clockedTransport, juce::String(static_cast<int>(id)),
+                               "Step " + juce::String(static_cast<int>(i) + 1), id,
+                               kPattern[i]);
+        }
+        setGlobalParameter(clockedTransport, "38", "Step Division",
+                           MorphFX::ParameterId::SequencerLengthBeats, 1.0f);
+        setGlobalParameter(clockedTransport, "37", "Sequencer On",
+                           MorphFX::ParameterId::SequencerOn, 1.0f);
+
+        auto* const morphPosition = findParameter(clockedTransport, "9", "Morph Position");
+        if (morphPosition != nullptr)
+        {
+            juce::AudioBuffer<float> block(2, kBlockSize);
+            const auto positionNow = [morphPosition]() {
+                return MorphFX::denormaliseParameter(MorphFX::ParameterId::MorphPosition,
+                                                     morphPosition->getValue());
+            };
+            const auto renderOnce = [&]() {
+                block.clear();
+                processAll(clockedTransport, block);
+                pumpMessages();
+            };
+            const auto sendRealtime = [&](const juce::MidiMessage& message) {
+                block.clear();
+                juce::MidiBuffer midi;
+                midi.addEvent(message, 0);
+                clockedTransport.processBlock(block, midi);
+                pumpMessages();
+            };
+            const auto sendClockSpan = [&](double seconds) {
+                sendClock(clockedTransport, 120.0, seconds);
+                pumpMessages();
+            };
+            const auto isStep = [&](float value, std::size_t step) {
+                return std::abs(value - kPattern[step]) < 0.01f;
+            };
+
+            renderOnce();
+            sendRealtime(juce::MidiMessage::midiStart());
+            sendClockSpan(0.25);
+            juce::AudioBuffer<float> silence(2, static_cast<int>(kSampleRate * 0.5));
+            silence.clear();
+            processAll(clockedTransport, silence);
+            pumpMessages();
+            const float halfBeat = positionNow();
+            sendClockSpan(0.25);
+            const float oneBeat = positionNow();
+            sendRealtime(juce::MidiMessage::midiStart());
+            const float restarted = positionNow();
+            sendClockSpan(1.0);
+            sendRealtime(juce::MidiMessage::midiStop());
+            sendClockSpan(0.5);
+            const float stoppedWithClocks = positionNow();
+            sendRealtime(juce::MidiMessage::midiContinue());
+            sendClockSpan(0.5);
+            const float continued = positionNow();
+
+            TempoPlayHead hostHead;
+            hostHead.bpm = 120.0;
+            hostHead.ppq = 5.0;
+            clockedTransport.setPlayHead(&hostHead);
+            renderOnce();
+            const float hostPosition = positionNow();
+            clockedTransport.setPlayHead(nullptr);
+            renderOnce();
+            const float clockAgain = positionNow();
+
+            midiClockTransport = isStep(halfBeat, 0) && isStep(oneBeat, 1) &&
+                                 isStep(restarted, 0) &&
+                                 isStep(stoppedWithClocks, 2) &&
+                                 isStep(continued, 3) && isStep(hostPosition, 5) &&
+                                 isStep(clockAgain, 3);
+            std::printf("midi transport: half %.3f, 1 beat %.3f, restart %.3f, "
+                        "stopped+clocks %.3f, continue %.3f, host %.3f, clock again "
+                        "%.3f%s\n",
+                        halfBeat, oneBeat, restarted, stoppedWithClocks, continued,
+                        hostPosition, clockAgain, midiClockTransport ? "" : " MISMATCH");
+        }
+        else
+        {
+            std::printf("midi transport: Morph Position not found\n");
+        }
+        clockedTransport.releaseResources();
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -5674,7 +5776,8 @@ int main(int argc, char** argv)
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
-                " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s\n",
+                " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
+                " clocktransport=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5712,7 +5815,8 @@ int main(int argc, char** argv)
                 (keyBusWorks && keyDucksWet) ? "ok" : "FAILED",
                 loopPitchOctave ? "ok" : "FAILED",
                 midiClockTempo ? "ok" : "FAILED",
-                midiClockJitter ? "ok" : "FAILED");
+                midiClockJitter ? "ok" : "FAILED",
+                midiClockTransport ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -5731,7 +5835,7 @@ int main(int argc, char** argv)
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
-            midiClockTempo && midiClockJitter)
+            midiClockTempo && midiClockJitter && midiClockTransport)
                ? 0
                : 1;
 }

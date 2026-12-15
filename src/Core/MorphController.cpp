@@ -243,11 +243,11 @@ void MorphController::advanceSequencer(CoreEngine& engine, int frames) {
     const double stepSamples =
         bpm > 0.0 ? std::max(1.0, beats * 60.0 / bpm * sampleRate) : sampleRate;
 
-    if (engine.hasTransport() && engine.isTransportPlaying()) {
-        // The host's timeline is the clock: playback that starts at the top sounds Step 1,
-        // and a locate sounds the step its position holds, so the pattern is never out of
-        // phase with the project. The phase within that step is kept, so a host that stops
-        // reporting a position resumes the fallback clock where the timeline had got to.
+    if (engine.hasTransport()) {
+        // The transport's timeline is the clock: playback that starts at the top sounds Step 1,
+        // a locate sounds the step its position holds, and a stopped transport holds that
+        // position. The phase within that step is kept, so a source that stops reporting a
+        // position resumes the fallback clock where the timeline had got to.
         const double steps = engine.getTransportPpq() / beats;
         const double whole = std::floor(steps);
         const int count = static_cast<int>(kSequencerStepCount);

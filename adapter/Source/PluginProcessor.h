@@ -1333,6 +1333,12 @@ private:
     double m_clockSampleRate{0.0};
     /// Set when the block's playhead names a positive tempo; read on the message thread.
     std::atomic<bool> m_hasHostTempo{false};
+    /// The plugin's own transport (M2): a count of clocks from the last Start, so the ppq is
+    /// exact at 1/24 beat per clock. Stop freezes the count; Continue resumes it. The engine
+    /// takes it only while the host's playhead has no position.
+    std::int64_t m_clockTicks{0};
+    bool m_clockPlaying{false};
+    bool m_hasClockTransport{false};
 
     /// The tempo the block that is about to render plays at, which is the host's from the
     /// block's own playhead rather than the resolved figure the message thread reaches a block
