@@ -163,4 +163,16 @@ Measured by this slice, and failing before it:
   shifter length late and no echo landed at A's delay. It now loads its own instance, gives the
   two ends different delays so its window names the end it read, and reads the position it
   wrote back.
+- How a turn of the list joins the loop. A bypassed shifter read nothing, so its line was
+  empty when it engaged and the wet dropped out for its 50 ms; the frame also jumped between
+  the shifted and unshifted signal. The line is now fed every frame, and the frame crossfades
+  over 10 ms, with the level held until the fade reaches 0 so the fade has a signal to read.
+  Measured: the quietest 5 ms window across a turn is 0.601 against a level of 0.588 (it was
+  0.000), and the sharpest step a turn adds, 0.3048, stays inside four times the shifted loop's
+  own steady step, 0.158. The shifted loop rings near Nyquist on its own, because the sweep's
+  delay reaches 0 for part of each pass; that is the shifter's character, not the turn's.
+- What the stage costs to run. Measured on the Release tree, stereo, at 44.1 and 96 kHz: about
+  530 ns per frame with the shift engaged, at both rates and in both directions, which is 1.5
+  times the engine's cost with the stage bypassed. The table is in the stability report. A
+  bypassed shifter still takes one write per frame, so a turn finds a warm line.
 - Whether +12 is worth its aliasing. That is a listen, not a check.

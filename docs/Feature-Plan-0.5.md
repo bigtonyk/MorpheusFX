@@ -333,10 +333,14 @@ After it:
 [PASS] loop pitch: -12 holds, max |out| = 0.81, below 20 Hz rms 0.0870
 ```
 
-Three things changed on the way. The shifter takes the whole frame the loop writes, not the
-feedback alone: the slice's own check asks the first repeat to be shifted, and a shifter on the
-feedback would leave it clean. The gain gate measures a constant input, not an impulse: a
-downward sweep never carries an impulse back at full weight, so an impulse reads 0 and says
+Four things changed on the way. A turn of the list dropped the wet for the shifter's 50 ms,
+because a bypassed shifter's line was empty when it engaged: the line is fed every frame now,
+and the frame crossfades over 10 ms, so the quietest 5 ms window across a turn reads 0.601
+against a level of 0.588, and a turn adds no step beyond four times the shifted loop's own. The
+shifter takes the whole frame the loop writes, not the feedback alone: the slice's own check
+asks the first repeat to be shifted, and a shifter on the feedback would leave it clean. The
+gain gate measures a constant input, not an impulse: a downward sweep never carries an impulse
+back at full weight, so an impulse reads 0 and says
 nothing about the pair's weights, while a constant reads 1.000 at both ends. And the host's
 check runs on its own instance, with A at 250 ms and B at 700 ms, so its window names the end
 it read. Its first version ran on the shared instance and wrote only end A. The writes landed

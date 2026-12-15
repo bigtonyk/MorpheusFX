@@ -67,6 +67,10 @@ float PitchShifter::gainForPhase(float phase) {
     return 0.5f * (1.0f - std::cos(2.0f * kPi * phase));
 }
 
+void PitchShifter::pushFrame(const float* frame) {
+    m_line.pushFrame(frame);
+}
+
 void PitchShifter::processFrame(const float* input, float* shifted, float* delayedDry) {
     if (m_level <= 0.0f) {
         // A true bypass: no reads and no writes, so nothing is added and nothing is buffered.

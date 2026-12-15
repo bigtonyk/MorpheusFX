@@ -142,6 +142,7 @@ void test_loop_pitch_adds_the_shifter_latency();
 void test_loop_pitch_gain_stays_inside_unity();
 void test_loop_pitch_memory_is_measured();
 void test_loop_pitch_stays_bounded();
+void test_loop_pitch_turn_keeps_the_wet();
 
 // Defined in MatrixTest.cpp.
 void test_matrix_default_routes_nothing();
@@ -664,6 +665,7 @@ int main() {
     test_loop_pitch_gain_stays_inside_unity();
     test_loop_pitch_memory_is_measured();
     test_loop_pitch_stays_bounded();
+    test_loop_pitch_turn_keeps_the_wet();
 
     test_matrix_default_routes_nothing();
     test_matrix_pair_and_cell_are_one_row();

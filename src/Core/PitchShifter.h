@@ -62,6 +62,13 @@ public:
     /// happens: a module that was bypassed cannot replay audio from before the drop.
     void setLevel(float level);
 
+    /// @brief Write one frame to the line without reading it.
+    ///
+    /// A bypassed module reads nothing, so its line would be empty at the moment it engages
+    /// and its first 50 ms would be silence. A caller that keeps the line warm with this call
+    /// has recent audio to read on the first engaged frame.
+    void pushFrame(const float* frame);
+
     /// @brief One frame: read both heads, blend them, read the delayed dry, then write.
     /// @param input The frame's input, one sample per channel (read only)
     /// @param shifted Receives the shifted signal, already scaled by the level

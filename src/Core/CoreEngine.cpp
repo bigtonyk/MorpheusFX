@@ -227,6 +227,8 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     for (auto& shifter : m_loopPitch) {
         shifter->initialize(m_sampleRate, m_numChannels);
     }
+    m_loopPitchBlendStep =
+        1.0f / (kLoopPitchBlendMs * 0.001f * static_cast<float>(m_sampleRate));
 
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
@@ -523,6 +525,9 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     // What each loop writes before 8b's shifter runs over it: the smeared input and both gains.
     float loopFrameA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
     float loopFrameB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+    float shiftedA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+    float shiftedB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+    float shiftedDry[DelayLine::kMaxChannels] = {0.0f, 0.0f};
 
     const std::size_t slotDelayA = slot(ParameterId::DelayTimeAMs);
     const std::size_t slotDelayB = slot(ParameterId::DelayTimeBMs);
@@ -637,16 +642,18 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
         m_diffuser->setCoefficient(Diffuser::kMaxCoefficient * diffusion);
 
         // The loop pitch (8b), resolved once per control block like the rest. A step of the
-        // range engages both shifters at unity level; at 0 they are not called at all, so the
-        // loop runs the arithmetic it ran before the id existed.
+        // range engages both shifters at unity level; at 0 they are not read, so the frame is
+        // the unshifted sum and a bypassed patch sounds as it did. Their lines are still fed,
+        // which is what lets a turn read recent audio. A shifter that is still fading out keeps
+        // its level until the fade reaches 0, or the fade would have nothing to read.
         const float loopPitch = m_smoothers[slotLoopPitch].advance(frames);
         const bool loopPitchActive = std::abs(loopPitch) >= 0.5f;
-        for (auto& shifter : m_loopPitch) {
+        for (std::size_t path = 0; path < 2; ++path) {
             if (loopPitchActive) {
-                shifter->setSemitones(loopPitch);
-                shifter->setLevel(1.0f);
-            } else {
-                shifter->setLevel(0.0f);
+                m_loopPitch[path]->setSemitones(loopPitch);
+                m_loopPitch[path]->setLevel(1.0f);
+            } else if (m_loopPitchBlend[path] <= 0.0f) {
+                m_loopPitch[path]->setLevel(0.0f);
             }
         }
 
@@ -877,23 +884,35 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
             // shifter's 50 ms. The input enters through them too, which is why the first
             // repeat lands one shifter length after the delay. Each writes its own frame: the
             // shifter pushes its input after it reads, so it cannot write over it.
-            if (loopPitchActive) {
-                float shiftedA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
-                float shiftedB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
-                float shiftedDry[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+            //
+            // A turn of the list crossfades the frame over kLoopPitchBlendMs rather than
+            // jumping, and a bypassed shifter's line is still fed: without that the turn would
+            // have an empty line to read, and the wet would drop out for its 50 ms.
+            const float blendTarget = loopPitchActive ? 1.0f : 0.0f;
+            for (std::size_t path = 0; path < 2; ++path) {
+                float& blend = m_loopPitchBlend[path];
+                blend = (blend < blendTarget)
+                            ? std::min(blendTarget, blend + m_loopPitchBlendStep)
+                            : std::max(blendTarget, blend - m_loopPitchBlendStep);
+            }
+            if (m_loopPitchBlend[0] > 0.0f) {
                 m_loopPitch[0]->processFrame(loopFrameA, shiftedA, shiftedDry);
+            } else {
+                m_loopPitch[0]->pushFrame(loopFrameA);
+            }
+            if (m_loopPitchBlend[1] > 0.0f) {
                 m_loopPitch[1]->processFrame(loopFrameB, shiftedB, shiftedDry);
-                for (int ch = 0; ch < m_numChannels; ++ch) {
-                    loopFrameA[ch] = shiftedA[ch];
-                    loopFrameB[ch] = shiftedB[ch];
-                }
+            } else {
+                m_loopPitch[1]->pushFrame(loopFrameB);
             }
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 if (!freezeA) {
-                    frameA[ch] = loopFrameA[ch];
+                    frameA[ch] = loopFrameA[ch] +
+                                 m_loopPitchBlend[0] * (shiftedA[ch] - loopFrameA[ch]);
                 }
                 if (!freezeB) {
-                    frameB[ch] = loopFrameB[ch];
+                    frameB[ch] = loopFrameB[ch] +
+                                 m_loopPitchBlend[1] * (shiftedB[ch] - loopFrameB[ch]);
                 }
             }
 
@@ -1102,6 +1121,8 @@ void CoreEngine::reset() {
     for (auto& shifter : m_loopPitch) {
         shifter->reset();
     }
+    m_loopPitchBlend[0] = 0.0f;
+    m_loopPitchBlend[1] = 0.0f;
     if (hasModule(ModuleType::Lfo)) {
         m_lfo->reset();
         m_lfo2->reset();

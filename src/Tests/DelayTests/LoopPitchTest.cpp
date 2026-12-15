@@ -255,3 +255,98 @@ void test_loop_pitch_stays_bounded() {
         CHECK(peak <= 4.0f);
     }
 }
+
+void test_loop_pitch_turn_keeps_the_wet() {
+    // A turn of the list must not drop the wet. The shifter's line is warm while the shift is
+    // off, and the frame crossfades over 10 ms, so neither the turn on nor the turn off leaves
+    // a hole in the loop or a step in the output.
+    MorphFX::CoreEngine engine;
+    engine.create(kRate, kBlockSize, 1);
+    engine.setDelayTimeA(250.0f);
+    engine.setDelayTimeB(250.0f);
+    engine.setFeedbackA(0.6f);
+    engine.setFeedbackB(0.6f);
+    engine.setCrossFeedback(0.0f);
+    engine.setFilterCutoff(20000.0f);
+    engine.setMorphPosition(0.0f);
+    engine.setParameter(MorphFX::ParameterId::Mix, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::TapLevel, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::LoopPitch, 0.0f);
+
+    const int frames = kRate * 3;
+    std::vector<float> input(static_cast<std::size_t>(frames), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        input[static_cast<std::size_t>(i)] =
+            static_cast<float>(0.3 * std::sin(2.0 * kPi * 500.0 * i / kRate));
+    }
+    std::vector<float> output(static_cast<std::size_t>(frames), 0.0f);
+
+    const int turnOn = kRate;
+    const int turnOff = kRate * 2;
+    int offset = 0;
+    bool turnedOn = false;
+    bool turnedOff = false;
+    while (offset < frames) {
+        if (!turnedOn && offset >= turnOn) {
+            engine.setParameter(MorphFX::ParameterId::LoopPitch, 12.0f);
+            turnedOn = true;
+        }
+        if (!turnedOff && offset >= turnOff) {
+            engine.setParameter(MorphFX::ParameterId::LoopPitch, 0.0f);
+            turnedOff = true;
+        }
+        const int chunk = std::min(kBlockSize, frames - offset);
+        engine.process(input.data() + offset, output.data() + offset, chunk);
+        offset += chunk;
+    }
+
+    const int window = kRate / 200;
+    auto quietest = [&](int from, int to) {
+        double lowest = 1.0e9;
+        for (int start = from; start + window <= to; start += window) {
+            double peak = 0.0;
+            for (int i = start; i < start + window; ++i) {
+                peak = std::max(peak, std::abs(static_cast<double>(output[i])));
+            }
+            lowest = std::min(lowest, peak);
+        }
+        return lowest;
+    };
+    auto level = [&](int from, int to) {
+        double peak = 0.0;
+        for (int i = from; i < to; ++i) {
+            peak = std::max(peak, std::abs(static_cast<double>(output[i])));
+        }
+        return peak;
+    };
+    auto biggestStep = [&](int from, int to) {
+        double step = 0.0;
+        for (int i = std::max(1, from); i < to; ++i) {
+            step = std::max(step, std::abs(static_cast<double>(output[i]) -
+                                           static_cast<double>(output[i - 1])));
+        }
+        return step;
+    };
+
+    const double before = level(turnOn - kRate / 10, turnOn);
+    const double onDrop = quietest(turnOn, turnOn + kRate * 3 / 4);
+    const double offDrop = quietest(turnOff, turnOff + kRate * 3 / 4);
+    const double ownStep = biggestStep(turnOn - kRate / 10, turnOn);
+    const double shiftedStep = biggestStep(turnOn + kRate * 3 / 10, turnOn + kRate * 3 / 5);
+
+    const double onStep = biggestStep(turnOn + kRate / 5, turnOn + kRate * 2 / 5);
+    const double offStep = biggestStep(turnOff + kRate / 5, turnOff + kRate * 2 / 5);
+    // The shifted loop's own steady step is the yardstick: the shifted signal moves faster than
+    // the unshifted one, and a turn must not add a jump beyond what that signal does anyway.
+    const double stepLimit = 4.0 * std::max(ownStep, shiftedStep);
+
+    std::printf("[INFO] loop pitch turn: level %.3f, quietest %.3f on, %.3f off, step %.4f "
+                "own, %.4f shifted, %.4f on, %.4f off\n", before, onDrop, offDrop, ownStep,
+                shiftedStep, onStep, offStep);
+    CHECK(before > 0.1);
+    CHECK(onDrop > 0.5 * before);
+    CHECK(offDrop > 0.5 * before);
+    CHECK(onStep < stepLimit);
+    CHECK(offStep < stepLimit);
+    std::cout << "[PASS] loop pitch: a turn of the list keeps the wet and adds no step\n";
+}

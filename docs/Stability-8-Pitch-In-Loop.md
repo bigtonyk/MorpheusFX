@@ -80,10 +80,40 @@ So the loop cannot grow without bound. The risks are audible, not runaway:
   inside the line: the first repeat lands at `T + 50 ms` and the second at `2T + 100 ms`.
 - `DelayTest`: the shifter's magnitude gain, measured as the peak of its impulse response over
   the window, is at or below 1.0 at ±12 semitones.
+- `DelayTest`: a turn of the list keeps the wet. The quietest 5 ms window across the turn is
+  above half the level before it, and the sharpest step a turn adds stays inside four times the
+  shifted loop's own steady step. The first build failed both: the wet fell to 0.000 for the
+  shifter's 50 ms, because a bypassed shifter's line was empty when it engaged. The line is fed
+  every frame now and the frame crossfades over 10 ms, and the same render reads 0.601 against
+  0.588, with the turn's step at 0.3048 against the shifted loop's own 0.158.
 - `HostCheck`: a repeat lands an octave up at +12, which is the item's own claim.
 - `RenderCheck`: the golden does not move, because 0 is the bypass and a bypassed stage reads
   and writes nothing. (This bullet first said the goldens move; the design pass re-derived it,
   and 8b measured it: `reference: cf6591b260cd19ed bit-identical`.)
+
+## What the stage costs to run
+
+Measured with `MorphFXBenchmark` on the Release tree, stereo, 512-frame blocks, the same
+configuration for every case, 15 interleaved passes and the median. The only difference between
+a row's three columns is the loop-pitch parameter.
+
+| Run | Rate | 0 (bypass) | +12 | -12 | +12 - 0 | -12 - 0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 44.1 kHz | 349.58 | 887.99 | 892.09 ns/frame | +528.89 | +533.85 |
+| 1 | 96 kHz | 368.80 | 889.96 | 896.89 ns/frame | +530.55 | +532.23 |
+| 2 | 44.1 kHz | 307.98 | 768.62 | 787.15 ns/frame | +461.90 | +475.25 |
+| 2 | 96 kHz | 308.95 | 782.60 | 788.66 ns/frame | +473.89 | +477.81 |
+
+Two runs a few minutes apart differ by about 12% in every absolute figure, as the benchmark's
+notes say this host does; the ratio is what holds. The stage costs 1.5 times the whole engine's
+cost with the stage bypassed, so a patch with the shift on spends 2.4 to 2.5 times what it spent
+with it off, at both rates and in both directions: about 4% of real time at 44.1 kHz against
+1.5%, and 5% at 96 kHz against 3.5%.
+The "0" column is not the pre-8b engine: since a turn must find a warm line, a bypassed shifter
+still takes one write per channel per frame, so part of that column is the stage's floor.
+
+The stage's price is paid only when a player turns the list away from 0, and 0 stays byte for
+byte the old render. That is the trade the item makes, and this table is what it costs.
 
 ## Verdict
 

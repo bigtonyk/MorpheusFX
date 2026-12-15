@@ -518,6 +518,70 @@ int main(int argc, char** argv) {
                 kDampingReps, idleMedian, onMedian, tapDifference,
                 100.0 * tapDifference / idleMedian, tapSlower, kDampingReps);
 
+    // The loop's two shifters (8b) against the bypass: three engines that differ only in the
+    // loop-pitch parameter, timed alternately in one loop so drift lands on all three.
+    constexpr int kLoopPitchReps = 15;
+    std::printf("\nloop pitch stage (8b), stereo, %d interleaved passes per case, median\n",
+                kLoopPitchReps);
+    std::printf("%-12s %9s %9s %9s %12s %12s %8s\n", "rate", "0", "+12", "-12", "+12 - 0",
+                "-12 - 0", "x 0");
+    for (const int rate : {44100, 96000}) {
+        MorphFX::CoreEngine off;
+        off.create(rate, kBlockSize, 2);
+        configureEngine(off);
+        off.setParameter(MorphFX::ParameterId::LoopPitch, 0.0f);
+
+        MorphFX::CoreEngine up;
+        up.create(rate, kBlockSize, 2);
+        configureEngine(up);
+        up.setParameter(MorphFX::ParameterId::LoopPitch, 12.0f);
+
+        MorphFX::CoreEngine down;
+        down.create(rate, kBlockSize, 2);
+        configureEngine(down);
+        down.setParameter(MorphFX::ParameterId::LoopPitch, -12.0f);
+
+        std::vector<float> loopInput = makeInput(2);
+        std::vector<float> offOut(loopInput.size(), 0.0f);
+        std::vector<float> upOut(loopInput.size(), 0.0f);
+        std::vector<float> downOut(loopInput.size(), 0.0f);
+
+        std::vector<double> offSamples;
+        std::vector<double> upSamples;
+        std::vector<double> downSamples;
+        std::vector<double> upDiffs;
+        std::vector<double> downDiffs;
+        for (int rep = 0; rep < kLoopPitchReps; ++rep) {
+            const double offNs = timedPass(
+                [&] { off.process(loopInput.data(), offOut.data(), kBlockSize); });
+            const double upNs =
+                timedPass([&] { up.process(loopInput.data(), upOut.data(), kBlockSize); });
+            const double downNs =
+                timedPass([&] { down.process(loopInput.data(), downOut.data(), kBlockSize); });
+            offSamples.push_back(offNs);
+            upSamples.push_back(upNs);
+            downSamples.push_back(downNs);
+            upDiffs.push_back(upNs - offNs);
+            downDiffs.push_back(downNs - offNs);
+        }
+        std::sort(offSamples.begin(), offSamples.end());
+        std::sort(upSamples.begin(), upSamples.end());
+        std::sort(downSamples.begin(), downSamples.end());
+        std::sort(upDiffs.begin(), upDiffs.end());
+        std::sort(downDiffs.begin(), downDiffs.end());
+        g_sink += checksum(offOut) + checksum(upOut) + checksum(downOut);
+
+        const double offMedian = offSamples[offSamples.size() / 2];
+        const double upMedian = upSamples[upSamples.size() / 2];
+        const double downMedian = downSamples[downSamples.size() / 2];
+        const double upDiff = upDiffs[upDiffs.size() / 2];
+        const double downDiff = downDiffs[downDiffs.size() / 2];
+        std::printf("%-12d %9.2f %9.2f %9.2f %+11.2f %+12.2f %7.2fx\n", rate, offMedian,
+                    upMedian, downMedian, upDiff, downDiff, offMedian / upMedian);
+        std::printf("%-12s %9s %9s %9s %+10.1f%% %+11.1f%%\n", "  as percent", "", "", "",
+                    100.0 * upDiff / offMedian, 100.0 * downDiff / offMedian);
+    }
+
     std::printf("per-sample advance + trig during a move: %.2f ns/frame\n", moveCost);
     std::printf("documented kDualGraphCostRatio = %.2f, measured %.3f\n",
                 MorphFX::kDualGraphCostRatio,
