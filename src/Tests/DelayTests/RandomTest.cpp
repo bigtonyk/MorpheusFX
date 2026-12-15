@@ -20,12 +20,12 @@ namespace {
 
 /// The ids the morph controller owns - the three D7 names, the curve family S9, the preview
 /// 1.4 appended and the beat length 2.3 - the tap tempo 2.2, the LFO's division 4.3, the
-/// sequencer's ten 3.3, the two freeze switches 4.1, the ducking depth 4.2, the two mute
-/// switches 4.6, the gesture recorder's two switches 4.4, the pair's output trim 6.2 and the
-/// wet return's tone tilt 7.1, which are global controls rather than patch values: none of them
-/// is something a patch draws. The
-/// generator skips them through the table's policy; this list exists so the checks can name
-/// the requirement and confirm the two agree.
+/// tempo source (M3), the sequencer's ten 3.3, the two freeze switches 4.1, the ducking depth
+/// 4.2, the two mute switches 4.6, the gesture recorder's two switches 4.4, the pair's output
+/// trim 6.2 and the wet return's tone tilt 7.1, which are global controls rather than patch
+/// values: none of them is something a patch draws. The generator skips them through the
+/// table's policy; this list exists so the checks can name the requirement and confirm the
+/// two agree.
 constexpr ParameterId kControllerOwned[] = {
     ParameterId::MorphPosition,
     ParameterId::MorphCurve,
@@ -35,6 +35,7 @@ constexpr ParameterId kControllerOwned[] = {
     ParameterId::Preview,
     ParameterId::TapTempoBpm,
     ParameterId::LfoDivision,
+    ParameterId::TempoSource,
     ParameterId::SequencerOn,
     ParameterId::SequencerLengthBeats,
     ParameterId::SequencerStep1,

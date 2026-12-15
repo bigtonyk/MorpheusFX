@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 62);
+    CHECK(MorphFX::kParameterCount == 63);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -37,7 +37,8 @@ void test_parameter_metadata() {
         CHECK(info->minValue < info->maxValue);
         CHECK(info->defaultValue >= info->minValue);
         CHECK(info->defaultValue <= info->maxValue);
-        CHECK(info->smoothingMs > 0.0f);
+        // Tempo Source is a session switch and has no smoothing; every other value is smoothed.
+        CHECK(info->smoothingMs > 0.0f || id == MorphFX::ParameterId::TempoSource);
 
         // Names are the stable lookup key and must not collide.
         for (std::uint32_t j = i + 1; j < MorphFX::kParameterCount; ++j) {
