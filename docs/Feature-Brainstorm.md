@@ -9,6 +9,9 @@ wider list it draws from.
 Re-read 2026-12-12, when 0.3 closed: every row it borrowed is done, so the status column names
 the slice that did it. What is left is here, and the "chosen next" section names the first one.
 
+Re-read 2026-12-15, after 0.3.0: rows 29-38 are new ideas from a fresh review and none is built;
+their status is `new`.
+
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
 only place it is written down. An effort of S is roughly a day, M a week, L more.
@@ -27,6 +30,10 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | done 8a and 8b |
 | 9 | Freeze with a crossfade | The hold fades in and out, so the latch does not click | HostCheck: the transition has no step; the held level matches | S | dropped, measured |
 | 10 | A sidechain key for the duck | The duck follows a second bus, as a host's key does | HostCheck: a key signal lowers the wet and never reaches the output | M | done 6.1 |
+| 29 | Loop colour: drive and worn-tape wobble | Soft saturation and slow pitch drift in the feedback loop; a clean echo morphs to a worn tape | DelayTest: the loop stays finite at full drive; HostCheck: drive and wobble move the wet repeats | M | new |
+| 30 | Reverse echo per end | One end plays its repeats backward; a morph blends forward and reverse tails | HostCheck: a repeat plays backward and the blend moves between them; DelayTest: the render stays finite | L | new |
+| 31 | Swing on synced echoes | Alternate repeats move off the grid at a set swing amount | HostCheck: odd repeats move while the tempo stays as the host set it | S | new |
+| 32 | Echo rhythm pattern | A short on/off step pattern gates the repeats, like a gate on the delay tail | HostCheck: the pattern gates the tail at the steps it names; ProgramCheck: the pattern survives save and reopen | M | new |
 
 Notes on the larger items. Item 8 needs a new engine stage, and it is the largest sound change
 on this list. Its stability report is `docs/Stability-8-Pitch-In-Loop.md` and its design pass is
@@ -50,6 +57,9 @@ switch moves the render less than the decay it stops, and the line is pinned the
 | 15 | Momentary freeze and mute | A press holds while held, as a footswitch does | ProgramCheck: press, hold and release each do what the switch says | S | done 8.3 |
 | 16 | Snapshots A, B, C and D | Four stored pairs, not one | ProgramCheck: each of the four returns the sound it stored | S | done 3.4 |
 | 17 | An undo list you can see | The sixteen steps exist; the window names them | ProgramCheck: the history names each step and restores any of them | S | done 5.4 |
+| 33 | Tape-stop gesture | A momentary press slows the loop to a stop and a release lets it spin back up | HostCheck: the press lowers the repeat pitch and level, and release restores them | M | new |
+| 34 | Morph drift autopilot | A slow automatic move around Position so a held patch breathes; depth and speed set it | HostCheck: Position moves around the centre at the set speed and stops at zero depth | S | new |
+| 35 | Live performance page | One page for playing: large Position, Freeze, Mute, snapshots and four assignable knobs | ProgramCheck: each control fits the page, reaches its target and keeps the contrast floor | M | new |
 
 Item 14 depends on the glide path 3.2 of the 0.2.0 work left in place. Item 15 changes what a
 latch does, so it has to keep the latch too: a press that holds and a press that stays are two
@@ -77,6 +87,7 @@ console check can drive, which is why the preset browser uses a folder rather th
 | 24 | Master output trim | The pair as a whole can be levelled | HostCheck: the pair's level moves and both ends keep their balance | S | done 6.2 |
 | 25 | A contrast floor and a focus ring | The second half of accessibility, after the keys | ProgramCheck: each control meets the floor and draws a ring | S | done 5.1 |
 | 26 | A "what changed" line | Two lines after a program load: the new tap times, the new mix | ProgramCheck: the line names the two values that moved | S | done 9.3 |
+| 36 | Tone curve display | Draw the combined filter and tilt response so the two ends' tone shape is visible | ProgramCheck: the curve follows the filter and tilt values and draws no words | M | new |
 
 Item 26 is an aid, not a feature: it must never take height from a page that a check measures.
 
@@ -86,6 +97,8 @@ Item 26 is an aid, not a feature: it must never take height from a page that a c
 | --- | --- | --- | --- | --- | --- |
 | 27 | An AU on macOS | Many Mac hosts open AU before VST3 | a load through the AU wrapper restores the same state | M | done 1.2 |
 | 28 | An installer | A fresh machine installs and a host finds the plugin | a fresh install finds the plugin with no hand copy | M | done 1.4 |
+| 37 | Standalone WAV recorder | Record the standalone's live output to a WAV file | MorphFXStandaloneCheck: a recorded file matches the live output sample for sample | M | new |
+| 38 | CLAP plugin build | A third plugin format for newer hosts, beside VST3 and AU | HostCheck: the CLAP build loads in a CLAP host and restores the same state and render | M | new |
 
 Signing is the one slice of 0.3 still open, and it waits on the Apple certificate rather than on
 this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves them.
@@ -97,5 +110,5 @@ dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranked item 1
 5 as 8.2 and item 15 as 8.3, and all three are done. `docs/Feature-Plan-0.5.md` ranks the next
 three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3, also done. Item 8 was
 done as 8a and 8b, item 6 as 6a and 6b, and the last open row, item 20, as 10.1 from
-`docs/Design-20-Draw-Near.md`. No row in this file is open now; signing still waits on the
-Apple certificate, as 0.3 records.
+`docs/Design-20-Draw-Near.md`. Rows 1-28 have no open work now. Rows 29-38 are new and
+unbuilt, and signing still waits on the Apple certificate, as 0.3 records.
