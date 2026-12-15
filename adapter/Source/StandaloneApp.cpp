@@ -128,6 +128,7 @@ public:
 
     ~StandaloneWindow() override
     {
+        m_deviceManager.removeMidiInputDeviceCallback ({}, &m_player);
         m_deviceManager.removeAudioCallback (&m_player);
 
         saveState();
@@ -211,7 +212,10 @@ public:
 private:
     void openAudioDevice()
     {
+        // The player is both callbacks: audio blocks, and every MIDI input enabled in the
+        // settings, so clock, start, continue and stop reach the plugin (M2).
         m_deviceManager.addAudioCallback (&m_player);
+        m_deviceManager.addMidiInputDeviceCallback ({}, &m_player);
 
         auto savedSetup = m_settings.getXmlValue ("audioSetup");
         auto setup = preferredSetup (savedSetup.get());
@@ -284,6 +288,15 @@ private:
 
         xml->setAttribute ("audioDeviceInChans", "11");
         xml->setAttribute ("audioDeviceOutChans", "11");
+
+        // A rebuilt audio setup keeps the saved MIDI inputs, so the fallback clears no choice.
+        if (saved != nullptr)
+        {
+            for (const auto* child : saved->getChildWithTagNameIterator ("MIDIINPUT"))
+            {
+                xml->addChildElement (new juce::XmlElement (*child));
+            }
+        }
         return xml;
     }
 
@@ -430,29 +443,50 @@ private:
         }
     }
 
-    /// The device that is actually open, written in the shape AudioDeviceManager reads back.
-    /// Its own createStateXml() returns nothing until a setup has been chosen explicitly, so a
-    /// first run - which opens whatever the default device is - would never be remembered.
+    /// The audio setup that is actually open, plus the MIDI inputs that are enabled, written
+    /// in the shape AudioDeviceManager reads back. Its own createStateXml() returns nothing
+    /// until a setup has been chosen explicitly, so a first run would never remember the
+    /// device. With no device open the last audio fields stay and only the MIDI inputs change.
     void saveAudioSetup()
     {
-        auto* device = m_deviceManager.getCurrentAudioDevice();
-        if (device == nullptr)
+        auto* const device = m_deviceManager.getCurrentAudioDevice();
+        const auto saved = m_settings.getXmlValue ("audioSetup");
+
+        std::unique_ptr<juce::XmlElement> xml;
+        if (device != nullptr)
         {
-            return; // Nothing open: leave whatever was saved last time alone.
+            const auto setup = m_deviceManager.getAudioDeviceSetup();
+            xml = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+            xml->setAttribute ("deviceType", m_deviceManager.getCurrentAudioDeviceType());
+            xml->setAttribute ("audioOutputDeviceName", setup.outputDeviceName);
+            xml->setAttribute ("audioInputDeviceName", setup.inputDeviceName);
+            xml->setAttribute ("audioDeviceRate", device->getCurrentSampleRate());
+            xml->setAttribute ("audioDeviceBufferSize", device->getCurrentBufferSizeSamples());
+            xml->setAttribute ("audioDeviceInChans", setup.inputChannels.toString (2));
+            xml->setAttribute ("audioDeviceOutChans", setup.outputChannels.toString (2));
+        }
+        else if (saved != nullptr)
+        {
+            xml = std::make_unique<juce::XmlElement> (*saved);
+            xml->deleteAllChildElementsWithTagName ("MIDIINPUT");
+        }
+        else
+        {
+            xml = std::make_unique<juce::XmlElement> ("DEVICESETUP");
         }
 
-        const auto setup = m_deviceManager.getAudioDeviceSetup();
+        for (const auto& input : juce::MidiInput::getAvailableDevices())
+        {
+            if (!m_deviceManager.isMidiInputDeviceEnabled (input.identifier))
+            {
+                continue;
+            }
+            auto* const child = xml->createNewChildElement ("MIDIINPUT");
+            child->setAttribute ("name", input.name);
+            child->setAttribute ("identifier", input.identifier);
+        }
 
-        juce::XmlElement xml ("DEVICESETUP");
-        xml.setAttribute ("deviceType", m_deviceManager.getCurrentAudioDeviceType());
-        xml.setAttribute ("audioOutputDeviceName", setup.outputDeviceName);
-        xml.setAttribute ("audioInputDeviceName", setup.inputDeviceName);
-        xml.setAttribute ("audioDeviceRate", device->getCurrentSampleRate());
-        xml.setAttribute ("audioDeviceBufferSize", device->getCurrentBufferSizeSamples());
-        xml.setAttribute ("audioDeviceInChans", setup.inputChannels.toString (2));
-        xml.setAttribute ("audioDeviceOutChans", setup.outputChannels.toString (2));
-
-        m_settings.setValue ("audioSetup", &xml);
+        m_settings.setValue ("audioSetup", xml.get());
     }
 
     juce::PropertySet& m_settings;
