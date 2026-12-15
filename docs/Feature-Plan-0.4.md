@@ -6,13 +6,16 @@ takes the next three, ranked below. Nothing here ships by being written: a slice
 measurement in `adapter/Tests/` fails without it, and when the guide describes it the way the
 window and the host show it.
 
+This plan is closed. The counts, limits and status in "Where the plugin is" are the state when
+it was written.
+
 ## Where the plugin is
 
 0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 93 host
 parameters, 32 register slots, 18 factory programs, a 17-version preset document and a `.mfxb`
 bank file, and it reads two MIDI messages: a CC a control was taught, and a program change. The
-render pin is `cf6591b260cd19ed`. Nine rows of the brainstorm are open, and this plan takes
-three of them.
+render pin is `cf6591b260cd19ed`. Nine rows of the brainstorm were open when this plan was
+written, and this plan took three of them.
 
 ## Principles
 

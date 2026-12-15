@@ -8,12 +8,12 @@ guide describes it the way the window and the host show it.
 
 ## Where the plugin is
 
-0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 97 host
-parameters, 32 register slots, 18 factory programs, a 19-version preset document and a `.mfxb`
-bank file, and it reads three MIDI messages: a taught CC, a program change and a note. The
-render pin is `cf6591b260cd19ed`. Six rows of the brainstorm are open, and this plan takes
-three of them; the fourth row here is the aid the brainstorm lists. Item 8 joins the ranking on
-the strength of its stability report.
+0.3 is closed except 1.3, which waits on the Apple certificate. The plugin holds 100 host
+parameters, 32 register slots, 18 factory programs, a 20-version preset document and a `.mfxb`
+bank file, and it reads a taught CC, a program change, a note, a MIDI clock and its start,
+continue and stop. The render pin is `cf6591b260cd19ed`. No row of the brainstorm is open now.
+This plan's slices are done, and item 8 joined the ranking on the strength of its stability
+report.
 
 ## Principles
 

@@ -10,6 +10,9 @@ per-end preview shipped without the row being told, item 11's B end needed a sec
 and item 10 was closed by decision rather than by a build. All four are recorded below, so
 the ranking points only at what is still open.
 
+Re-read 2026-12-15: item 9 is done as K1-K9 of `docs/Keyboard-Access.md`, and item 10's gate is
+closed while a DAW project render and the editor inside a host stay open.
+
 ## Ranking
 
 | # | Item | Value | Effort | Status |
@@ -22,8 +25,8 @@ the ranking points only at what is still open.
 | 6 | Fit a 1366x768 laptop | medium | small | done (6.2) |
 | 7 | Preset browsing | medium | medium | done |
 | 8 | Undo and A/B compare | medium | medium | done |
-| 9 | Accessibility and keyboard control | medium | audit first | not started |
-| 10 | A DAW render in the release gate | medium | licence/beta | closed: pluginval validate and acceptance |
+| 9 | Accessibility and keyboard control | medium | audit first | done (K1-K9) |
+| 10 | A DAW render in the release gate | medium | licence/beta | gate closed; DAW project render and editor-in-host open |
 | 12 | Cover 44.1 and 96 kHz | high | medium | done |
 | 13 | The LFO division never reaches the engine | high | small | done |
 
@@ -195,9 +198,17 @@ history belongs to the instance rather than to the project or a preset.
 
 ## 9. Accessibility and keyboard control
 
-The editor draws its own labels and rotaries; there is no evidence of a focus order,
-screen-reader names or a contrast guarantee. Audit before 1.0 rather than after, since a custom
-look-and-feel makes retrofitting expensive.
+Done as K1-K9 of `docs/Keyboard-Access.md`: every control takes keyboard focus, Tab and
+Shift-Tab walk the surface in reading order, a 2 px ring shows the focused control, the arrows,
+Shift+arrow, Page Up, Page Down, Home and End move a value, Alt+1 to Alt+4 show the four pages,
+Return and space press a focused button, a digit opens a rotary's value box, and every control
+answers a screen reader with a title and a description. The keys avoid the ones a host owns, and
+the guide has a Keyboard section.
+
+Pull request #6 merged the plan as `ef59e4d`. The Windows job passed in 11m 28s; the macOS job
+passed in 13m 59s with 294 facts, 0 failures and `RESULT progbox=ok`. What these runs do not
+prove: no hand has pressed Option with a digit on a Mac, no screen reader has read the window,
+and the signing path still has no run with the secrets.
 
 ## 10. A DAW render in the release gate
 

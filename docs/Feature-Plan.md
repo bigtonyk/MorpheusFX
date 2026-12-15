@@ -5,14 +5,15 @@ Written 2026-12-04, after the checks moved to every push. It plans the work in
 enough that each slice lands with a check that fails without it. Nothing here ships by being
 written: a slice is done when a measurement in `adapter/Tests/` proves it.
 
+Updated 2026-12-15: the counts and the gate in "Where the plugin is" are the current tree.
+
 ## Where the plugin is
 
-Two complete ends per patch, 68 host parameters, 32 register slots, 18 programs, a per-end
-matrix of three modulation sources over eight destinations, eight modules per end that can be
-left out of the engine, presets versioned at 9, and both a VST3 and a standalone. Five console
-checks run on every push: register, program, preset, host and parameter. The core's own
-`DelayTest` is not in that gate yet; that is a fix in `docs/Plug-in-Followups.md`'s spirit and
-is not owned by this plan.
+Two complete ends per patch, 100 host parameters, 32 register slots, 18 programs, a per-end
+matrix of four modulation sources over nine destinations, eight modules per end that can be
+left out of the engine, presets versioned at 20, and both a VST3 and a standalone. The gate runs
+the core's `DelayTest` and benchmark, the version, register, program, preset, host, parameter,
+render and standalone checks, and pluginval.
 
 The order below is by what a player notices first, then by what the tree can measure cheaply.
 
@@ -132,12 +133,12 @@ than a dialog, and it comes after the window work rather than instead of it.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 7.1 | Sweep render from the standalone | RenderCheck: a sweep matches its own reference | M |
-| 7.2 | A DAW render in the release gate (follow-ups #10); pluginval is in, the audio render is not | checks.yml: a committed REAPER project renders and matches its reference, or pluginval acceptance once 2.0.0 ships | M |
+| 7.2 | A DAW render in the release gate (follow-ups #10); pluginval validate and acceptance are in, a DAW project render and the editor inside a host stay open | checks.yml: pluginval acceptance renders the committed state and input against a reference; a DAW project render and the editor inside a host are not in the gate | M |
 | 7.3 | Installer layout and dependencies | manual, design work | M |
 
-7.2 is M rather than L because the host contract is now a downloaded binary: what is left is a
-committed project, the step that renders it and the comparison against a reference, and the
-licence or the 2.0.0 beta is a decision rather than work.
+7.2 is M rather than L because the host contract is a downloaded binary: pluginval acceptance
+now renders the committed state and input against a reference, and what stays open is a DAW
+project render and the editor inside a host.
 
 ## Sequencing
 
