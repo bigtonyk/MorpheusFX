@@ -249,8 +249,8 @@ public:
     ///
     /// A standalone window has no title bar to hold its own controls (6.2), and the window is
     /// exactly the editor, so they have to go where the layout already left room. This is
-    /// that room: 44 px wide between the effect switch and the tap, which is enough for a
-    /// close at a thumb's size and costs the row no height.
+    /// that room: 20 px between the effect switch and the LFO division list, the close's full
+    /// width, which costs the row no height.
     juce::Rectangle<int> getTitleRowGap() const { return m_titleRowGap; }
 
     /// Put each panel's heading in step with the bank: an end playing a provisional factory

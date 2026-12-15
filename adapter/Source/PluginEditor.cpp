@@ -55,7 +55,13 @@ constexpr int kBankButtonWidth = 74;
 /// same width, so a name is a press and a name rather than a figure.
 constexpr int kBankNameWidth = 118;
 constexpr int kBankListWidth = 118;
-constexpr int kCopyButtonWidth = 58;
+/// The title row's buttons except Capture: their words need no more than 54 px at the 20 px
+/// height, and the width they give back leaves the standalone's close its own gap.
+constexpr int kTitleButtonWidth = 54;
+/// "Capture" is the title row's longest word and keeps its standing 58 px.
+constexpr int kCaptureButtonWidth = 58;
+/// The LFO division list beside Tap: "2 bars" and the arrow fit in 80 px.
+constexpr int kLfoDivisionWidth = 80;
 /// The two-file pair's button (3.3): wider than the edit pair because "Two files" is two words
 /// and the button draws no icon. The preset row had the width: the name keeps 350 px beside it.
 constexpr int kTwoFilesWidth = 70;
@@ -82,7 +88,10 @@ constexpr const char* kTwoFilesRow = "Two files";
 constexpr float kMinScale = 1.0f;
 constexpr float kMaxScale = 1.5f;
 
-constexpr int kMeterWidth = 196;
+/// The meter keeps 72 px for the CLIP lamp, its gaps and the readout, and 82 px for the channel
+/// and tail bars. It is 40 px narrower than the old 196 px so the title row holds the LFO
+/// division list and the standalone close too.
+constexpr int kMeterWidth = 156;
 /// The morph lane's strip (6.1): 20 px in the frame between the morph row and the pages, so at
 /// the window's height the drawing is one of the rows the frame spends.
 constexpr int kMorphLaneHeight = 20;
@@ -2517,40 +2526,43 @@ juce::Rectangle<int> PluginEditor::drawnBounds() const
 void PluginEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
-    auto titleRow = area.removeFromTop(24); // the master, the tap, the copies and the meter
+    auto titleRow = area.removeFromTop(24); // the master, LFO division, tap, copies and meter
     // The pair's master sits at the title row's left end, where a window's on/off belongs and
     // where nothing else is drawn. It is the one switch here rather than on a panel because a
     // page takes the panels' place, and the effect's state belongs to the pair rather than to
     // whichever surface is showing. The row has no width for the two per-end switches as well:
-    // the copies, the tap and the meter already fill it, and the meter is a level a player
-    // reads at a glance.
-    m_effect.setBounds(titleRow.removeFromLeft(kCopyButtonWidth)
-                           .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    // the LFO division, the tap, the copies, Capture and the meter already fill it, and the
+    // meter is a level a player reads at a glance.
+    m_effect.setBounds(titleRow.removeFromLeft(kTitleButtonWidth)
+                           .withSizeKeepingCentre(kTitleButtonWidth, kButtonHeight));
     m_meter.setBounds(titleRow.removeFromRight(kMeterWidth)
                           .withSizeKeepingCentre(kMeterWidth, kMeterHeight));
     // The two copies sit beside the meter: the controls that build a second end belong on the
     // row a player looks at before reaching for a panel.
-    m_swapEnds.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                             .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    m_swapEnds.setBounds(titleRow.removeFromRight(kTitleButtonWidth)
+                             .withSizeKeepingCentre(kTitleButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
-    m_copyBToA.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                             .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    m_copyBToA.setBounds(titleRow.removeFromRight(kTitleButtonWidth)
+                             .withSizeKeepingCentre(kTitleButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
-    m_copyAToB.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                             .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    m_copyAToB.setBounds(titleRow.removeFromRight(kTitleButtonWidth)
+                             .withSizeKeepingCentre(kTitleButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
-    m_captureBlend.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                                 .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    m_captureBlend.setBounds(titleRow.removeFromRight(kCaptureButtonWidth)
+                                 .withSizeKeepingCentre(kCaptureButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
-    m_tap.setBounds(titleRow.removeFromRight(kCopyButtonWidth)
-                        .withSizeKeepingCentre(kCopyButtonWidth, kButtonHeight));
+    m_tap.setBounds(titleRow.removeFromRight(kTitleButtonWidth)
+                        .withSizeKeepingCentre(kTitleButtonWidth, kButtonHeight));
     titleRow.removeFromRight(kRegisterGap);
-    m_lfoDivision.setBounds(titleRow.removeFromRight(kProgramChoiceWidth)
-                                .withSizeKeepingCentre(kProgramChoiceWidth, kButtonHeight));
+    // The LFO division list sits beside Tap at its own width; the old 180 px program width
+    // grew from the row's leftover, across Effect and Tap and around the standalone close.
+    m_lfoDivision.setBounds(titleRow.removeFromRight(kLfoDivisionWidth)
+                                .withSizeKeepingCentre(kLfoDivisionWidth, kButtonHeight));
 
     // What the row did not use, kept for a standalone window's own controls: it has no title
     // bar to hold a close, and the window is exactly this size, so the layout's leftover is
-    // the only place one fits without taking height (6.2).
+    // the only place one fits without taking height (6.2). The row leaves 20 px between Effect
+    // and the LFO division list, the full width of the close.
     m_titleRowGap = titleRow;
 
     auto programRow = area.removeFromTop(kProgramRowHeight);

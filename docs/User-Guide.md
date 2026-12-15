@@ -60,7 +60,8 @@ which answers an input that is not the microphone.
 From the top down:
 
 1. **Title row** - the **Effect** switch at the left, and at the right the output meter with
-   its CLIP lamp, then Swap, B to A, A to B, Capture and Tap.
+   its CLIP lamp, then Swap, B to A, A to B, Capture and Tap, with the LFO Division list
+   beside Tap.
 2. **Program row** - the program box, Import and Export, and the four page buttons
    (Classic, Matrix, Modern, Seq).
 3. **Preset strip** - the preset browser's two arrows and the name between them, with Undo

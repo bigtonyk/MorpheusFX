@@ -33,7 +33,7 @@ constexpr int kAudioSettings = 1;
 constexpr int kDragStrip = 8;
 /// The name is as tall as that strip plus the 2 px the title row's buttons leave above them.
 constexpr int kNameHeight = 10;
-/// A thumb-sized square in the title row's leftover width, which is 44 px.
+/// The close is a 20 px square, the full width of the title row's leftover gap.
 constexpr int kCloseSize = 20;
 
 /// The frame-less window's close (6.2): a cross, in the title row's free gap where a title
