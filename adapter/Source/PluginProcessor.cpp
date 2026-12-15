@@ -3170,6 +3170,55 @@ void PluginProcessor::scramble(std::uint32_t seed)
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
+void PluginProcessor::nearDraw(std::uint32_t seed)
+{
+    const MorphFX::RandomizedPatch drawn = MorphFX::Randomizer(seed).nextPatch();
+    const EndSnapshot beforeA = snapshotEnd('a');
+    const EndSnapshot beforeB = snapshotEnd('b');
+
+    // A near draw is the current pair blended a quarter of the way toward a fresh draw
+    // (item 20), through the same interpolation a morph publishes: a value moves at most a
+    // quarter of its travel, a stepped control keeps its choice because the blend takes the
+    // nearer end below one half, and a routing cell moves a quarter toward the draw's empty
+    // grid. Each end keeps its own module set, so the draw stays near in structure too and a
+    // pair whose ends build different sets is not refused as a capture is.
+    const auto blendEnd = [&drawn](const EndSnapshot& before, bool sideA) {
+        const MorphFX::MorphConfiguration& target = sideA ? drawn.a : drawn.b;
+        EndSnapshot out;
+        for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = kProgramParameters[i];
+            out.classic[i] = MorphFX::interpolateParameter(
+                id, before.classic[i], target.get(id), kNearDrawDistance);
+        }
+        for (std::size_t i = 0; i < kModernParameterCount; ++i)
+        {
+            const MorphFX::ParameterId id = kModernParameters[i];
+            out.modern[i] = MorphFX::interpolateParameter(
+                id, before.modern[i], target.get(id), kNearDrawDistance);
+        }
+        out.matrix = MorphFX::interpolateMatrices(before.matrix, target.matrix,
+                                                  kNearDrawDistance);
+        out.modules = before.modules;
+        return out;
+    };
+
+    // A near draw is an edit: the pair before the draw is what undo puts back.
+    pushUndo("Near draw");
+    applyEnd('a', blendEnd(beforeA, true));
+    applyEnd('b', blendEnd(beforeB, false));
+
+    // Like a scramble, the parameters are the patch now, from no slot and no row (applyEnd
+    // clears each end's register pairing), and both ends are imported so a later tempo
+    // change leaves the moved delays where they landed.
+    m_importedEnd[0].store(true, std::memory_order_relaxed);
+    m_importedEnd[1].store(true, std::memory_order_relaxed);
+    m_pairFromFiles = false;
+    setUserRowName({});
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+}
+
 void PluginProcessor::pushMatrixIntoConfigurations()
 {
     m_configA.matrix = m_matrixA;

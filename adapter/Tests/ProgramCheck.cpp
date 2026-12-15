@@ -7,6 +7,7 @@
 // also covered there, through the wrapper a host actually talks to.
 
 #include "CoreEngine.h"
+#include "Randomizer.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "PresetSchema.h"
@@ -2568,9 +2569,9 @@ int main()
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
         // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
-        // to 477, 8a's two labels and their two values to 483, and M3's tempo source label
-        // and list to 486.
-        constexpr int kDrawnWords = 486;
+        // to 477, 8a's two labels and their two values to 483, M3's tempo source label and
+        // list to 486, and item 20's Near button to 487.
+        constexpr int kDrawnWords = 487;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3796,6 +3797,236 @@ int main()
                       parameterValue(scrambled, MorphFX::ParameterId::FeedbackToneB, 'b'),
                       toneB),
               "a scramble draws new values");
+    }
+
+    // Item 20: a near draw is the patch that is playing blended a quarter of the way toward a
+    // fresh draw, so a variation stays inside a stated distance: each continuous value moves
+    // at most a quarter of its travel (the law interpolateParameter states), a stepped choice
+    // keeps its value, a routing cell moves a quarter toward zero, and each end keeps its own
+    // module set. The check drives the window's button, so the claim includes the path a
+    // player reaches, and starts from a pair whose ends build different sets so the draw has
+    // to keep both rather than refuse the pair as a capture would.
+    {
+        const MorphFX::GraphTopology twoModules = [] {
+            MorphFX::GraphTopology set;
+            set.add(MorphFX::ModuleType::DelayA);
+            set.add(MorphFX::ModuleType::DelayB);
+            return set;
+        }();
+        const auto makeBase = [&twoModules](PluginProcessor& processor) {
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 500.0f);
+            setSide(processor, MorphFX::ParameterId::DelayTimeBMs, 'a', 750.0f);
+            setSide(processor, MorphFX::ParameterId::FeedbackA, 'a', 0.4f);
+            setSide(processor, MorphFX::ParameterId::Mix, 'a', 0.5f);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'a', 1000.0f);
+            setSide(processor, MorphFX::ParameterId::FilterType, 'a', 1.0f);
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'b', 900.0f);
+            setSide(processor, MorphFX::ParameterId::DelayTimeBMs, 'b', 300.0f);
+            setSide(processor, MorphFX::ParameterId::FeedbackB, 'b', 0.7f);
+            setSide(processor, MorphFX::ParameterId::Mix, 'b', 0.25f);
+            setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'b', 8000.0f);
+            setSide(processor, MorphFX::ParameterId::FilterType, 'b', 2.0f);
+            processor.setMatrixCell('a', 0, 1, 40);
+            processor.setMatrixCell('b', 1, 2, -20);
+            processor.setModuleSet('a', MorphFX::GraphTopology::full());
+            processor.setModuleSet('b', twoModules);
+            setGlobal(processor, MorphFX::ParameterId::MorphPosition, 0.3f);
+            setGlobal(processor, MorphFX::ParameterId::Ducking, 0.4f);
+            setGlobal(processor, MorphFX::ParameterId::MorphDurationMs, 1500.0f);
+        };
+        const auto about = [](float left, float right) {
+            return std::abs(left - right) <= 1.0e-4f * std::max(1.0f, std::abs(right));
+        };
+
+        auto near = std::make_unique<PluginProcessor>();
+        makeBase(*near);
+        const auto nearEditor = std::make_unique<PluginEditor>(*near);
+        auto* const button =
+            dynamic_cast<juce::TextButton*>(findOnModernPage(*nearEditor, "nearDraw"));
+        auto* const scrambleButton =
+            dynamic_cast<juce::TextButton*>(findOnModernPage(*nearEditor, "scramble"));
+        auto* const heading =
+            dynamic_cast<juce::Label*>(findOnModernPage(*nearEditor, "modernHeading"));
+        auto* const modernPage = nearEditor->findChildWithID("modernPageArea");
+        const juce::Rectangle<int> content =
+            modernPage != nullptr ? modernPage->getLocalBounds().reduced(8)
+                                  : juce::Rectangle<int>();
+        float headingScale = 0.0f;
+        if (heading != nullptr)
+        {
+            const float headingWidth = juce::GlyphArrangement::getStringWidth(
+                heading->getFont(), heading->getText());
+            headingScale = headingWidth > 0.0f
+                               ? static_cast<float>(heading->getWidth()) / headingWidth
+                               : 0.0f;
+        }
+        const bool placed = button != nullptr && scrambleButton != nullptr &&
+                            heading != nullptr && content.contains(button->getBounds()) &&
+                            content.contains(scrambleButton->getBounds()) &&
+                            !button->getBounds().intersects(scrambleButton->getBounds()) &&
+                            heading->getRight() <= scrambleButton->getX() &&
+                            headingScale >= heading->getMinimumHorizontalScale();
+        std::printf("near draw: button %s %dx%d at %d,%d, scramble at %d, heading %.2f of "
+                    "its font%s\n",
+                    button != nullptr ? button->getButtonText().toRawUTF8() : "<none>",
+                    button != nullptr ? button->getWidth() : 0,
+                    button != nullptr ? button->getHeight() : 0,
+                    button != nullptr ? button->getX() : -1,
+                    button != nullptr ? button->getY() : -1,
+                    scrambleButton != nullptr ? scrambleButton->getX() : -1,
+                    static_cast<double>(headingScale), placed ? "" : " MISMATCH");
+        check(placed, "the Near button sits beside Scramble in the Modern heading row");
+
+        char sides[2] = {'a', 'b'};
+        std::array<std::array<float, PluginProcessor::kProgramParameterCount>, 2> baseClassic{};
+        std::array<std::array<float, PluginProcessor::kModernParameterCount>, 2> baseModern{};
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                baseClassic[side][i] = parameterValue(
+                    *near, PluginProcessor::kProgramParameters[i], sides[side]);
+            }
+            for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+            {
+                baseModern[side][i] = parameterValue(
+                    *near, PluginProcessor::kModernParameters[i], sides[side]);
+            }
+        }
+        const float positionBefore = globalValue(*near, MorphFX::ParameterId::MorphPosition);
+        const float duckBefore = globalValue(*near, MorphFX::ParameterId::Ducking);
+        const float durationBefore = globalValue(*near, MorphFX::ParameterId::MorphDurationMs);
+
+        if (button != nullptr)
+        {
+            button->onClick();
+        }
+
+        // The stated distance is the check's own quarter, not whichever constant the build
+        // holds, so moving the constant fails here instead of moving the bar with it.
+        constexpr float kNearDistance = 0.25f;
+        check(PluginProcessor::kNearDrawDistance == kNearDistance,
+              "a near draw's distance is the stated quarter");
+
+        // The first press takes the processor's first seed, 1, so the draw the button made is
+        // the one the generator names for that seed.
+        const MorphFX::RandomizedPatch drawn = MorphFX::Randomizer(1u).nextPatch();
+        bool expected = true;
+        bool inside = true;
+        bool steppedKept = true;
+        bool moved = false;
+        float furthest = 0.0f;
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            const MorphFX::MorphConfiguration& target = side == 0 ? drawn.a : drawn.b;
+            const auto checkValue = [&](const MorphFX::ParameterId id, float before,
+                                        float now, float& widest) {
+                const float want =
+                    MorphFX::interpolateParameter(id, before, target.get(id), kNearDistance);
+                expected = expected && about(now, want);
+                const float travel = std::abs(MorphFX::normaliseParameter(id, now) -
+                                              MorphFX::normaliseParameter(id, before));
+                widest = std::max(widest, travel);
+                inside = inside && travel <= kNearDistance + 1.0e-3f;
+                const MorphFX::ParameterInfo* const info = MorphFX::getParameterInfo(id);
+                if (info != nullptr &&
+                    info->interpolation == MorphFX::InterpolationPolicy::Stepped)
+                {
+                    steppedKept = steppedKept && about(now, before);
+                }
+                moved = moved || !about(now, before);
+            };
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                const MorphFX::ParameterId id = PluginProcessor::kProgramParameters[i];
+                checkValue(id, baseClassic[side][i],
+                           parameterValue(*near, id, sides[side]), furthest);
+            }
+            for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+            {
+                const MorphFX::ParameterId id = PluginProcessor::kModernParameters[i];
+                checkValue(id, baseModern[side][i], parameterValue(*near, id, sides[side]),
+                           furthest);
+            }
+        }
+        const bool cellsMoved = near->getMatrixCell('a', 0, 1) == 30 &&
+                                near->getMatrixCell('b', 1, 2) == -15;
+        const bool setsKept =
+            near->getMorphController().getTopologyA() == MorphFX::GraphTopology::full() &&
+            near->getMorphController().getTopologyB() == twoModules;
+        const bool pairKept =
+            about(globalValue(*near, MorphFX::ParameterId::MorphPosition), positionBefore) &&
+            about(globalValue(*near, MorphFX::ParameterId::Ducking), duckBefore) &&
+            about(globalValue(*near, MorphFX::ParameterId::MorphDurationMs), durationBefore);
+        std::printf("near draw: travel %.3f of range at most, moved %d, stepped kept %d, "
+                    "cells %d/%d, sets kept %d, pair kept %d%s\n",
+                    static_cast<double>(furthest), moved ? 1 : 0, steppedKept ? 1 : 0,
+                    near->getMatrixCell('a', 0, 1), near->getMatrixCell('b', 1, 2),
+                    setsKept ? 1 : 0, pairKept ? 1 : 0,
+                    expected && inside && steppedKept && moved && cellsMoved && setsKept &&
+                            pairKept
+                        ? ""
+                        : " MISMATCH");
+        check(expected,
+              "a near draw is the current pair blended a quarter of the way toward the draw");
+        check(inside && steppedKept,
+              "a near draw stays inside a quarter of each control's travel and keeps stepped "
+              "choices");
+        check(moved, "a near draw moves at least one value");
+        check(cellsMoved, "a near draw moves each routing cell a quarter toward zero");
+        check(setsKept, "a near draw keeps each end's module set");
+        check(pairKept, "a near draw leaves the pair's own controls alone");
+
+        // The draw is an edit: undo puts back every value, the routing and both sets.
+        const bool undone = near->undo();
+        bool undoPutBack = undone;
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            for (std::size_t i = 0; i < PluginProcessor::kProgramParameterCount; ++i)
+            {
+                undoPutBack = undoPutBack &&
+                              about(parameterValue(*near,
+                                                   PluginProcessor::kProgramParameters[i],
+                                                   sides[side]),
+                                    baseClassic[side][i]);
+            }
+            for (std::size_t i = 0; i < PluginProcessor::kModernParameterCount; ++i)
+            {
+                undoPutBack = undoPutBack &&
+                              about(parameterValue(*near,
+                                                   PluginProcessor::kModernParameters[i],
+                                                   sides[side]),
+                                    baseModern[side][i]);
+            }
+        }
+        undoPutBack = undoPutBack && near->getMatrixCell('a', 0, 1) == 40 &&
+                      near->getMatrixCell('b', 1, 2) == -20 &&
+                      near->getMorphController().getTopologyA() ==
+                          MorphFX::GraphTopology::full() &&
+                      near->getMorphController().getTopologyB() == twoModules &&
+                      about(globalValue(*near, MorphFX::ParameterId::MorphPosition),
+                            positionBefore);
+        check(undoPutBack, "undo puts back the pair a near draw moved");
+
+        // Deterministic from the seed on the same starting pair, and the next seed differs.
+        near->nearDraw(7u);
+        const float seed7Delay =
+            parameterValue(*near, MorphFX::ParameterId::DelayTimeAMs, 'a');
+        const float seed7Tone =
+            parameterValue(*near, MorphFX::ParameterId::FeedbackToneB, 'b');
+        near->undo();
+        near->nearDraw(7u);
+        const bool repeats =
+            about(parameterValue(*near, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                  seed7Delay) &&
+            about(parameterValue(*near, MorphFX::ParameterId::FeedbackToneB, 'b'), seed7Tone);
+        near->undo();
+        near->nearDraw(8u);
+        const bool differs =
+            !about(parameterValue(*near, MorphFX::ParameterId::DelayTimeAMs, 'a'),
+                   seed7Delay);
+        check(repeats && differs,
+              "the same seed draws the same near variation and the next seed differs");
     }
 
     // Phase 4 S13: the set chooser on the Modern page. Eight toggles per end bound to the

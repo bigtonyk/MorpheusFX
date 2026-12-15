@@ -746,10 +746,26 @@ public:
     ///        one patch on every platform (S8).
     void scramble(std::uint32_t seed);
 
+    /// @brief The distance a near draw travels (item 20): one quarter of the way from the
+    ///        patch that is playing toward a fresh draw, in the travel the parameter table
+    ///        defines - the law interpolateParameter() states. A stepped control keeps its
+    ///        choice below one half, and a routing cell moves a quarter toward the draw's
+    ///        empty grid, rounded to whole percent.
+    static constexpr float kNearDrawDistance = 0.25f;
+
+    /// @brief Draw a variation near the patch that is playing (item 20): a fresh draw from
+    ///        `seed` blended kNearDrawDistance into the current pair, through the same
+    ///        interpolation a morph publishes. Each end keeps its own module set, so a draw
+    ///        stays near in structure and a pair whose ends build different sets is not
+    ///        refused as a capture is. The pair's own controls keep their values, and the
+    ///        draw is an edit the undo stack puts back. Deterministic: the same seed on the
+    ///        same pair makes the same variation on every platform.
+    void nearDraw(std::uint32_t seed);
+
     /// @brief The seed the next press draws from: the processor's random source (4.3), a
-    ///        counter, so a session's scrambles form a sequence rather than repeating one
-    ///        patch and a report of a bad draw can name the seed it came from. Message
-    ///        thread only.
+    ///        counter, so a session's scrambles and near draws form a sequence rather than
+    ///        repeating one patch and a report of a bad draw can name the seed it came from.
+    ///        Message thread only.
     std::uint32_t nextScrambleSeed() { return ++m_scrambleCounter; }
 
     /// @brief Text for one slot, built from its values when it is asked for: "120/160 ms"

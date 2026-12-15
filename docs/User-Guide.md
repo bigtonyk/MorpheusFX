@@ -631,6 +631,16 @@ same seed on every computer. Each press takes the next seed from the processor, 
 session's presses form a sequence and the first patch of every session is the same one; a
 project saves the patch a press produced, not the seed.
 
+**Near**, beside **Scramble**, draws a variation near the patch that is playing rather than a
+new patch: a fresh draw blended one quarter of the way into the pair. Each continuous value
+moves at most a quarter of its travel toward the draw - a quarter of the range on a linear
+control, and the same quarter in logarithmic travel on a frequency control. A stepped choice
+keeps its value, each routing cell moves a quarter of its weight toward zero, rounded to a
+whole percent, and each end keeps its module set. The pair's own controls keep their values,
+as they do for a scramble. A near draw is an edit, so **Undo** puts the pair back, and each
+press takes the next seed from the processor, so the same seed on the same pair draws the
+same variation.
+
 ## Presets
 
 **Export** writes the current A/B pair to a `.mfxp` file; **Import** reads one back. Export asks
@@ -675,8 +685,8 @@ file and after the 18 rows. That row is the pair the file holds, so it plays wit
 the file again, and a project saved with it open comes back with the row and its sound. One
 rule covers the rest: a whole pair, saved or imported, names the row after its file, and
 anything that takes the pair from somewhere else ends it. That means a factory program, a
-two-file pair, a scramble and the import of one end all remove the row, because the pair is
-then not the file's.
+two-file pair, a scramble, a near draw and the import of one end all remove the row, because
+the pair is then not the file's.
 
 The row is this window's. A host's program menu keeps the 18 rows, because a VST3 host reads
 that list once, when it loads the plugin, and no call tells it of a row added later. Choose
@@ -688,8 +698,8 @@ saved at B contributes its B end rather than its A end, and a one-end file lands
 The pair's Position, Curve, both durations and the sequencer stay as they are, so a load moves
 no blend and stops no pattern. While such a pair is loaded the program list shows **Two files**
 instead of a row, because no program names it; picking a program row, loading any preset,
-undoing the load, a compare swap that brings another pair back, or a scramble puts a row's name
-back. The row is the window's own, so the host's program list does not change.
+undoing the load, a compare swap that brings another pair back, a scramble or a near draw puts
+a row's name back. The row is the window's own, so the host's program list does not change.
 
 Saving the host project stores everything too, so a reopened session comes back as it was.
 
@@ -698,9 +708,9 @@ Saving the host project stores everything too, so a reopened session comes back 
 **Undo** puts the pair back as it was before the last edit: both ends' values, their routing
 and their module sets, and Position, Curve and Curve Type with them. One turn of a rotary, one
 drag on a routing cell, one choice in a list and one switch in the module chooser are each one
-edit, and a copy, a swap, a capture, an import, a scramble and an A/B swap are each one edit,
-so a press after any of them puts the pair back; a second press steps further back, sixteen
-edits deep. A right press on **Undo** lists the steps it can reach, newest first, each named
+edit, and a copy, a swap, a capture, an import, a scramble, a near draw and an A/B swap are
+each one edit, so a press after any of them puts the pair back; a second press steps further
+back, sixteen edits deep. A right press on **Undo** lists the steps it can reach, newest first, each named
 by the control or the press that made it: press a line to put that pair back. The line and
 the ones after it go from the list, because those edits were made to a pair the restored one
 replaces. A value a host

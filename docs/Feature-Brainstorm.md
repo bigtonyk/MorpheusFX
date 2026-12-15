@@ -21,10 +21,10 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 2 | LFO rates as divisions | A tempo change moves the modulation, as it already moves the echoes | HostCheck: the same move at two tempos keeps its musical length | S | done 4.3 |
 | 3 | Hand-picked tap divisions | A player picks a division per end and the patch keeps it | ProgramCheck: a chosen division survives save and reload | S | done 9.2 |
 | 4 | Position as a matrix destination | An LFO or an envelope moves the morph itself | HostCheck: a source moves Position and the ends cross | M | done 6.3 |
-| 5 | Random source in the matrix | Expose the constrained randomiser S8 wrote as a per-cell source | DelayTest: a drawn source stays inside its range; HostCheck: the render moves | S | open |
+| 5 | Random source in the matrix | Expose the constrained randomiser S8 wrote as a per-cell source | DelayTest: a drawn source stays inside its range; HostCheck: the render moves | S | done 8.2 |
 | 6 | Per-end diffusion | Small randomised all-pass taps before the line; a short delay sounds wide | HostCheck: the tails decorrelate; DelayTest: the render stays finite | M | 6a and 6b done |
 | 7 | Tone tilt on the wet return | One control from dark to bright, after the loop | HostCheck: the tilt moves the wet at 1 kHz and 8 kHz and leaves the dry | S | done 7.1 |
-| 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | design pass written |
+| 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | done 8a and 8b |
 | 9 | Freeze with a crossfade | The hold fades in and out, so the latch does not click | HostCheck: the transition has no step; the held level matches | S | dropped, measured |
 | 10 | A sidechain key for the duck | The duck follows a second bus, as a host's key does | HostCheck: a key signal lowers the wet and never reaches the output | M | done 6.1 |
 
@@ -46,8 +46,8 @@ switch moves the render less than the decay it stops, and the line is pinned the
 | 11 | MIDI CC learn | A controller moves any parameter it was taught | HostCheck: a CC moves the parameter through the host's MIDI input | L | done 4.1 |
 | 12 | Program change selects a row | A live set changes sounds from the keyboard | HostCheck: a program change arrives at the row it names | S | done 4.2 |
 | 13 | Record a morph gesture | A hand sweep of Position plays back at its recorded tempo | HostCheck: a recorded sweep sounds when it was recorded | M | done 4.4 |
-| 14 | Morph from a note | A key press starts the glide, so the move lands on the beat | HostCheck: a note starts the move and the echo follows the Duration | M | open |
-| 15 | Momentary freeze and mute | A press holds while held, as a footswitch does | ProgramCheck: press, hold and release each do what the switch says | S | open |
+| 14 | Morph from a note | A key press starts the glide, so the move lands on the beat | HostCheck: a note starts the move and the echo follows the Duration | M | done 8.1 |
+| 15 | Momentary freeze and mute | A press holds while held, as a footswitch does | ProgramCheck: press, hold and release each do what the switch says | S | done 8.3 |
 | 16 | Snapshots A, B, C and D | Four stored pairs, not one | ProgramCheck: each of the four returns the sound it stored | S | done 3.4 |
 | 17 | An undo list you can see | The sixteen steps exist; the window names them | ProgramCheck: the history names each step and restores any of them | S | done 5.4 |
 
@@ -61,12 +61,12 @@ different gestures on one button.
 | --- | --- | --- | --- | --- | --- |
 | 18 | Programs a player can own | A row gets a name the player chooses | ProgramCheck: a renamed row survives save and reopen | M | done 3.1 |
 | 19 | Tag, search and favourite | The browser finds a file the arrows would not show first | PresetCheck: a tag filters and a search finds | M | done 3.2 |
-| 20 | Draw near this patch | `scramble(seed)` exists; a near draw uses the blend machinery | ProgramCheck: a near draw stays inside a stated distance | S | open |
+| 20 | Draw near this patch | `scramble(seed)` exists; a near draw uses the blend machinery | ProgramCheck: a near draw stays inside a stated distance | S | done 10.1 |
 | 21 | Bank buttons | A press writes the `.mfxb` bank and a press reads it back | RegisterCheck: a saved bank reads back from the window's path | S | done 9.1, 9.1b, 9.1c |
 
-Item 20 has one open question: what distance means. The plan should state it in the player's
-terms before the slice starts. Item 21 needs a path a console check can drive, which is why the
-preset browser uses a folder rather than a dialog.
+Item 20's question - what distance means for a player and for a check - is answered by
+`docs/Design-20-Draw-Near.md`: a quarter of the way toward a fresh draw. Item 21 needs a path a
+console check can drive, which is why the preset browser uses a folder rather than a dialog.
 
 ## Surface
 
@@ -95,11 +95,7 @@ this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves t
 Item 7, the wet return's tone tilt, is done as 7.1: `HostCheck` reads `wet tilt: 1 kHz -2.81
 dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranked item 14 as 8.1, item
 5 as 8.2 and item 15 as 8.3, and all three are done. `docs/Feature-Plan-0.5.md` ranks the next
-three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3, also done. The list
-above stays the field it draws from.
-
-The rules for the others stay as they were:
-
-- Item 8 needs a stability report before it is a slice. A pitch shifter in a loop can run away.
-- Item 20 needs a definition of "near" that a player can hear and a check can measure.
-- Item 26 must be measured against the pages it sits on, because the word count is pinned.
+three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3, also done. Item 8 was
+done as 8a and 8b, item 6 as 6a and 6b, and the last open row, item 20, as 10.1 from
+`docs/Design-20-Draw-Near.md`. No row in this file is open now; signing still waits on the
+Apple certificate, as 0.3 records.

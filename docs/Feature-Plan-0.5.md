@@ -352,12 +352,46 @@ the position it wrote is read back: `loop pitch: A's repeat 1 kHz 4855.0562 at 0
 B's 0.0000, position 0.00` and `looppitch=ok`. The bypass is exact: `RenderCheck` still reads
 `reference: cf6591b260cd19ed bit-identical`, so a patch at 0 sounds as it did.
 
+## Item 20: a draw near this patch
+
+Item 20 is the last open row of `docs/Feature-Brainstorm.md`. It waited because "near" was
+undefined for a player and for a check. `docs/Design-20-Draw-Near.md` states the distance
+before the work: a near draw blends the patch that is playing one quarter of the way toward
+a fresh draw, through the interpolation a morph already publishes.
+
+10.1 is the slice. `PluginProcessor::nearDraw(seed)` snapshots both ends, blends each toward
+the drawn end at `kNearDrawDistance` (0.25) with `interpolateParameter()` and
+`interpolateMatrices()`, and writes the result through `applyEnd()`, so routing and module
+sets travel with the values and the host is told. A continuous value moves at most a quarter
+of its travel; a stepped choice keeps its value below one half; a routing cell moves a
+quarter toward zero (40 -> 30, -20 -> -15); each end keeps its own module set, so a pair whose
+ends build different sets is not refused as a capture is; the pair's own controls keep their
+values. It is an edit on the undo stack under "Near draw", clears the register pairing and
+the user row, and marks both ends imported like a scramble. The seed comes from the same
+counter a scramble uses, so a session's draws walk one sequence.
+
+The window puts **Near** beside **Scramble** on the Modern page's heading row, at the right
+end with Scramble to its left so the reading order matches the tab order. `ProgramCheck`
+measures the press on a pair set by hand, with different values, routing cells of 40 and -20
+and two different module sets. It reads `near draw: button Near 56x20 at 540,8, scramble at
+460, heading 1.09 of its font` and `near draw: travel 0.243 of range at most, moved 1,
+stepped kept 1, cells 30/-15, sets kept 1, pair kept 1`, and requires every value to be the
+quarter blend the generator names for seed 1, the travel to stay inside 0.25, stepped
+choices to stay, both cells to move, both sets and the pair's controls to stay, undo to put
+the pair back, and seed 7 to repeat while seed 8 differs. Before the change there is no Near
+button and no `nearDraw`, so the block fails at its first line; with the distance set to 1
+the same block reads `travel 1.000 of range at most, moved 1, stepped kept 0, cells 0/0,
+sets kept 1, pair kept 1 MISMATCH` and fails `a near draw's distance is the stated quarter`,
+`a near draw is the current pair blended a quarter of the way toward the draw`, `a near draw
+stays inside a quarter of each control's travel and keeps stepped choices`, `a near draw
+moves each routing cell a quarter toward zero` and `RESULT progbox=FAILED`, exit 1. With the
+distance at 0.25 the run reads `RESULT progbox=ok`, exit 0. The drawn word count moves from 486 to 487 for the Near button,
+the Modern page's tab walk reads 47 of 47 controls, and no parameter id, preset field or
+core render path changed.
+
 ## Not in this plan
 
-| Item | Why it waits |
-| --- | --- |
-| 20 Draw near this patch | "Near" is undefined for a player and for a check, so it needs a stated distance. |
-
+Every row of `docs/Feature-Brainstorm.md` that was open when this plan was written is done.
 Linux, AAX, oversampling and mobile stay out for the reasons 0.3 gives.
 
 ## How a slice lands

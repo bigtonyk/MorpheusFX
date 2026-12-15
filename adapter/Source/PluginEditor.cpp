@@ -2058,6 +2058,15 @@ void PluginEditor::buildModernPage()
     m_scramble.onClick = [this] { m_processor.scramble(m_processor.nextScrambleSeed()); };
     m_modernPage.addAndMakeVisible(m_scramble);
 
+    // Item 20's near draw: the same generator blended a quarter of the way into the patch
+    // that is playing, so the variation stays near the sound the player likes.
+    m_nearDraw.setComponentID("nearDraw");
+    m_nearDraw.setTooltip(
+        "Draw a variation near this patch: each value moves a quarter of the way toward a new "
+        "draw");
+    m_nearDraw.onClick = [this] { m_processor.nearDraw(m_processor.nextScrambleSeed()); };
+    m_modernPage.addAndMakeVisible(m_nearDraw);
+
     // prepareControl and prepareNamedChoice add their pieces to the editor, so each is moved
     // onto the page here: the page must own them for one visibility call to swap the surface,
     // and a control left behind would stay up while the panels were hidden.
@@ -3025,10 +3034,15 @@ void PluginEditor::placeModernPage(juce::Rectangle<int> area)
     // because a row of twelve is too narrow. The last row holds both ends' filter-type
     // choosers and the pair-wide duck: sharing the row the choosers used to take one each is
     // what keeps the module chooser inside the page.
-    // The heading's row also holds the Scramble press: the button is 20 px inside the 24 px
-    // the heading and its gap took, so the row and the page keep their heights.
+    // The heading's row also holds the Scramble and Near presses: both buttons are 20 px
+    // inside the 24 px the heading and its gap took, so the row and the page keep their heights.
     constexpr int kScrambleWidth = 76;
+    constexpr int kNearWidth = 56;
     auto headerRow = page.removeFromTop(kButtonHeight);
+    // Near is at the right end, Scramble beside it, so the reading order is the tab order.
+    m_nearDraw.setBounds(headerRow.removeFromRight(kNearWidth)
+                             .withSizeKeepingCentre(kNearWidth, kButtonHeight));
+    headerRow.removeFromRight(kRegisterGap);
     m_scramble.setBounds(headerRow.removeFromRight(kScrambleWidth)
                              .withSizeKeepingCentre(kScrambleWidth, kButtonHeight));
     headerRow.removeFromRight(kRegisterGap);
