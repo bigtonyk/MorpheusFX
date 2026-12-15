@@ -56,8 +56,11 @@ M1 landed on 2026-12-14. The block counts the frames between clocks, keeps the m
 24 - one beat - and the message thread turns it into a tempo when the playhead has given none,
 resolving only on a move of more than half a percent. `HostCheck` reads `start 230.8 ms, 120 bpm
 125.0 ms, 240 bpm 62.5 ms, after silence 62.5 ms` and `clock=ok`, and the render pin did not
-move. The check drives the processor itself: the VST3 wrapper drops system real-time messages,
-so a clock sent to the hosted plugin never arrives. That is the risk the next slice must weigh.
+move. It also sends 25 jittery clocks, gaps six frames either side of 1000, and reads `0 echo
+moves, 125.0..125.0 ms` and `clockjitter=ok`; with the 0.5% gate removed the same clocks make
+24 moves and the check fails. The check drives the processor itself: the VST3 wrapper drops
+system real-time messages, so a clock sent to the hosted plugin never arrives. That is the risk
+the next slice must weigh.
 
 M1 first, because it is the whole claim and it needs no new parameter. M2 is the transport, and
 it is the larger half: the engine's transport is the host's today, so the plugin needs a ppq of

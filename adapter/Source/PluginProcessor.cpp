@@ -1437,6 +1437,8 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     m_clockIntervalCount = 0;
     m_clockIntervalIndex = 0;
     m_clockIntervalFrames.store(0.0, std::memory_order_relaxed);
+    m_clockPending.store(false, std::memory_order_relaxed);
+    m_hasHostTempo.store(false, std::memory_order_relaxed);
     m_clockSampleRate = sampleRate;
     // The configurations go in before create() so the engine prepares the patch rather than
     // whatever the targets happened to hold: a project that opens with pitch engaged starts at
@@ -2180,11 +2182,12 @@ void PluginProcessor::handleAsyncUpdate()
         }
     }
 
-    // The clock (M1), when the playhead has given no tempo: the mean of the last beat's
-    // intervals is one clock's worth of frames, and 24 clocks are a quarter note. A move of
-    // more than half a percent resolves, so a steady clock does not rewrite the divisions on
-    // every message.
-    if (!m_hasHostTempo)
+    // The clock (M1), when a new interval has arrived and the playhead has given no tempo:
+    // the mean of the last beat's intervals is one clock's worth of frames, and 24 clocks are
+    // a quarter note. A move of more than half a percent resolves, so a steady clock does not
+    // rewrite the divisions on every message.
+    const bool clockPending = m_clockPending.exchange(false, std::memory_order_relaxed);
+    if (clockPending && !m_hasHostTempo.load(std::memory_order_relaxed))
     {
         const double intervalFrames = m_clockIntervalFrames.load(std::memory_order_relaxed);
         if (intervalFrames > 0.0)
@@ -3378,8 +3381,8 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                 if (m_lastClockFrame >= 0)
                 {
                     const std::int64_t interval = at - m_lastClockFrame;
-                    // A gap of more than a second, or no gap at all, is not a tempo: the count
-                    // starts again rather than reading it.
+                    // A gap of more than a second, or no gap at all, is not a tempo: skip it
+                    // and keep the last mean.
                     if (interval > 0 && m_clockSampleRate > 0.0 &&
                         interval <= static_cast<std::int64_t>(m_clockSampleRate))
                     {
@@ -3397,10 +3400,11 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                             static_cast<double>(sum) /
                                 static_cast<double>(m_clockIntervalCount),
                             std::memory_order_relaxed);
+                        m_clockPending.store(true, std::memory_order_relaxed);
+                        heard = true;
                     }
                 }
                 m_lastClockFrame = at;
-                heard = true;
                 continue;
             }
             if (message.isProgramChange())
@@ -3472,24 +3476,19 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                 m_hostPpq = *ppq;
             }
             m_hostPlaying = position->getIsPlaying();
-            if (const auto bpm = position->getBpm())
+            const auto bpm = position->getBpm();
+            const bool hostTempo = bpm.hasValue() && *bpm > 0.0;
+            m_hasHostTempo.store(hostTempo, std::memory_order_relaxed);
+            if (hostTempo)
             {
                 // A playhead that names a tempo is the tempo: a clock is only used while it
                 // has not (M1).
-                if (*bpm > 0.0)
-                {
-                    m_hasHostTempo = true;
-                }
                 // The engine's tempo is this block's, not the last resolved one: a host's
                 // playhead is where the tempo is known, and the render that follows this read
                 // has to be at it. The async update below still resolves the echoes, so the
                 // parameter path keeps to the message thread.
-                if (*bpm > 0.0)
-                {
-                    m_blockBpm.store(*bpm, std::memory_order_relaxed);
-                }
-                if (*bpm > 0.0 &&
-                    m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
+                m_blockBpm.store(*bpm, std::memory_order_relaxed);
+                if (m_hostBpm.exchange(*bpm, std::memory_order_relaxed) != *bpm)
                 {
                     // A host's tempo and a tap are one decision - the tempo in force - so
                     // they share a pending value, and the one that moved last wins.
@@ -3503,14 +3502,14 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         {
             m_hasHostPpq = false;
             m_hostPlaying = false;
-            m_hasHostTempo = false;
+            m_hasHostTempo.store(false, std::memory_order_relaxed);
         }
     }
     else
     {
         m_hasHostPpq = false;
         m_hostPlaying = false;
-        m_hasHostTempo = false;
+        m_hasHostTempo.store(false, std::memory_order_relaxed);
     }
 
     // A tap arrives as a parameter, because that is how a host reaches anything (the

@@ -5570,31 +5570,85 @@ int main(int argc, char** argv)
 
     // MIDI sync, slice M1: a host that sends no playhead leaves the tempo to the player, so a
     // MIDI clock is the tempo. A quarter-note echo is a quarter of a quarter note, so 120 bpm
-    // makes it 125 ms and 240 bpm 62.5. Silence after the last clock keeps what it left.
+    // makes it 125 ms and 240 bpm 62.5. A second of silence keeps what the last clock left.
     //
     // The clock goes to the processor itself, not through the VST3 instance: the wrapper turns
     // MIDI into VST3 events, and VST3 has no event for a system real-time message, so a clock
     // sent to the hosted plugin never arrives. The reader is the processor's, which is what
     // this block measures.
     bool midiClockTempo = false;
+    bool midiClockJitter = false;
     {
         PluginProcessor clocked;
         MorphFXChecks::enableMainBuses(clocked);
-        clocked.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
         clocked.prepareToPlay(kSampleRate, kBlockSize);
-        for (const char side : {'a', 'b'})
-        {
-            setSideParameter(clocked, side, MorphFX::ParameterId::TapDivision, 3.0f);
-        }
+        setSideParameter(clocked, 'a', MorphFX::ParameterId::TapDivision, 3.0f);
         pumpMessages();
         const double startMs = echoTimeA(clocked);
         sendClock(clocked, 120.0, 2.0);
         pumpMessages();
         const double at120 = echoTimeA(clocked);
+
+        // Jitter (M1 rule 3): gaps alternate 6 frames either side of 1000. Each gap alone is
+        // 0.6% off 120 bpm, but the 24-interval mean stays within 0.03%, so the 0.5% gate
+        // keeps the echoes still: no clock message may rewrite them.
+        constexpr int kJitterClocks = 25;
+        const double gateBandMs = 125.0 * 0.005;
+        int jitterMoves = 0;
+        double jitterMinMs = 1.0e9;
+        double jitterMaxMs = 0.0;
+        auto* const delayAParameter = findParameter(
+            clocked,
+            PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a'),
+            juce::String("A: ") +
+                PluginProcessor::parameterName(MorphFX::ParameterId::DelayTimeAMs));
+        if (delayAParameter != nullptr)
+        {
+            float lastValue = delayAParameter->getValue();
+            juce::AudioBuffer<float> jitterBuffer(2, kBlockSize);
+            int nextClock = 0;
+            int sent = 0;
+            for (int offset = 0; sent < kJitterClocks; offset += kBlockSize)
+            {
+                jitterBuffer.clear();
+                juce::MidiBuffer jitterMidi;
+                bool hasClock = false;
+                while (nextClock < offset + kBlockSize && sent < kJitterClocks)
+                {
+                    jitterMidi.addEvent(juce::MidiMessage::midiClock(),
+                                        nextClock - offset);
+                    hasClock = true;
+                    ++sent;
+                    nextClock += (sent % 2 == 1) ? 1000 + 6 : 1000 - 6;
+                }
+                juce::AudioBuffer<float> block(jitterBuffer.getArrayOfWritePointers(), 2, 0,
+                                               kBlockSize);
+                clocked.processBlock(block, jitterMidi);
+                if (hasClock)
+                {
+                    pumpMessages();
+                    const float value = delayAParameter->getValue();
+                    if (std::abs(value - lastValue) > 1.0e-7f)
+                    {
+                        ++jitterMoves;
+                        lastValue = value;
+                    }
+                    const double ms =
+                        std::atof(delayAParameter->getCurrentValueAsText().toRawUTF8());
+                    jitterMinMs = std::min(jitterMinMs, ms);
+                    jitterMaxMs = std::max(jitterMaxMs, ms);
+                }
+            }
+        }
+        midiClockJitter = jitterMoves == 0 && jitterMinMs >= 125.0 - gateBandMs &&
+                          jitterMaxMs <= 125.0 + gateBandMs;
+        std::printf("midi clock jitter: %d clocks, %d echo moves, %.1f..%.1f ms%s\n",
+                    kJitterClocks, jitterMoves, jitterMinMs, jitterMaxMs,
+                    midiClockJitter ? "" : " MISMATCH");
         sendClock(clocked, 240.0, 2.0);
         pumpMessages();
         const double at240 = echoTimeA(clocked);
-        juce::AudioBuffer<float> quiet(2, kBlockSize * 16);
+        juce::AudioBuffer<float> quiet(2, static_cast<int>(kSampleRate));
         quiet.clear();
         processAll(clocked, quiet);
         pumpMessages();
@@ -5620,7 +5674,7 @@ int main(int argc, char** argv)
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
-                " position=%s random=%s key=%s looppitch=%s clock=%s\n",
+                " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5657,7 +5711,8 @@ int main(int argc, char** argv)
                 randomSourceWorks ? "ok" : "FAILED",
                 (keyBusWorks && keyDucksWet) ? "ok" : "FAILED",
                 loopPitchOctave ? "ok" : "FAILED",
-                midiClockTempo ? "ok" : "FAILED");
+                midiClockTempo ? "ok" : "FAILED",
+                midiClockJitter ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -5676,7 +5731,7 @@ int main(int argc, char** argv)
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
-            midiClockTempo)
+            midiClockTempo && midiClockJitter)
                ? 0
                : 1;
 }
