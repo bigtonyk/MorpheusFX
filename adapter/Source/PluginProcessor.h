@@ -1317,6 +1317,20 @@ private:
     /// same tempo does not queue work every time.
     std::atomic<double> m_resolvedBpm{65.0};
 
+    /// MIDI clock (M1): the frames between two clocks, measured by the block, and the mean of
+    /// the last 24 intervals - one beat - which the message thread turns into a tempo. A clock
+    /// is only used while the playhead has given no tempo, which `m_hasHostTempo` records.
+    std::int64_t m_lastClockFrame{-1};
+    std::int64_t m_clockFrame{0};
+    std::array<std::int64_t, 24> m_clockIntervals{};
+    std::size_t m_clockIntervalCount{0};
+    std::size_t m_clockIntervalIndex{0};
+    std::atomic<double> m_clockIntervalFrames{0.0};
+    /// The rate prepareToPlay was given. The clock's frames are only a tempo at a rate, and
+    /// getSampleRate() is the host's to set: a caller that prepares without it reads 0.
+    double m_clockSampleRate{0.0};
+    bool m_hasHostTempo{false};
+
     /// The tempo the block that is about to render plays at, which is the host's from the
     /// block's own playhead rather than the resolved figure the message thread reaches a block
     /// later. A host's first block then renders the LFO's division and the sequencer's steps

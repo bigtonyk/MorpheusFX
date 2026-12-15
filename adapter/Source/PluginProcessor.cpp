@@ -1431,6 +1431,13 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
                              static_cast<std::size_t>(m_numChannels),
                          0.0f);
     m_interleavedKey.assign(m_interleaved.size(), 0.0f);
+    // The clock (M1) starts from nothing: the first message only starts the count.
+    m_lastClockFrame = -1;
+    m_clockFrame = 0;
+    m_clockIntervalCount = 0;
+    m_clockIntervalIndex = 0;
+    m_clockIntervalFrames.store(0.0, std::memory_order_relaxed);
+    m_clockSampleRate = sampleRate;
     // The configurations go in before create() so the engine prepares the patch rather than
     // whatever the targets happened to hold: a project that opens with pitch engaged starts at
     // its own level instead of ramping up from 0, and the figure published below is the patch's
@@ -2170,6 +2177,24 @@ void PluginProcessor::handleAsyncUpdate()
         {
             parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
                 MorphFX::ParameterId::MorphPosition, settledPosition));
+        }
+    }
+
+    // The clock (M1), when the playhead has given no tempo: the mean of the last beat's
+    // intervals is one clock's worth of frames, and 24 clocks are a quarter note. A move of
+    // more than half a percent resolves, so a steady clock does not rewrite the divisions on
+    // every message.
+    if (!m_hasHostTempo)
+    {
+        const double intervalFrames = m_clockIntervalFrames.load(std::memory_order_relaxed);
+        if (intervalFrames > 0.0)
+        {
+            const double bpm = 60.0 * m_clockSampleRate / (intervalFrames * 24.0);
+            const double inForce = m_resolvedBpm.load(std::memory_order_relaxed);
+            if (bpm > 0.0 && (inForce <= 0.0 || std::abs(bpm - inForce) / inForce > 0.005))
+            {
+                m_pendingBpm.store(bpm, std::memory_order_relaxed);
+            }
         }
     }
 
@@ -3343,6 +3368,41 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         for (const auto metadata : midiMessages)
         {
             const auto message = metadata.getMessage();
+            if (message.isMidiClock())
+            {
+                // M1: the frames between two clocks are the tempo. The count is taken here,
+                // because a block is where time is exact; the tempo it makes is the message
+                // thread's, like the playhead's.
+                const std::int64_t at =
+                    m_clockFrame + static_cast<std::int64_t>(metadata.samplePosition);
+                if (m_lastClockFrame >= 0)
+                {
+                    const std::int64_t interval = at - m_lastClockFrame;
+                    // A gap of more than a second, or no gap at all, is not a tempo: the count
+                    // starts again rather than reading it.
+                    if (interval > 0 && m_clockSampleRate > 0.0 &&
+                        interval <= static_cast<std::int64_t>(m_clockSampleRate))
+                    {
+                        m_clockIntervals[m_clockIntervalIndex] = interval;
+                        m_clockIntervalIndex =
+                            (m_clockIntervalIndex + 1) % m_clockIntervals.size();
+                        m_clockIntervalCount =
+                            std::min(m_clockIntervalCount + 1, m_clockIntervals.size());
+                        std::int64_t sum = 0;
+                        for (std::size_t i = 0; i < m_clockIntervalCount; ++i)
+                        {
+                            sum += m_clockIntervals[i];
+                        }
+                        m_clockIntervalFrames.store(
+                            static_cast<double>(sum) /
+                                static_cast<double>(m_clockIntervalCount),
+                            std::memory_order_relaxed);
+                    }
+                }
+                m_lastClockFrame = at;
+                heard = true;
+                continue;
+            }
             if (message.isProgramChange())
             {
                 // A row the pair does not have is not a row, so a change that names one is
@@ -3395,6 +3455,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             triggerAsyncUpdate();
         }
     }
+    m_clockFrame += buffer.getNumSamples();
 
     // The playhead is only valid in a block, so the tempo and the musical position are
     // recorded here: the parameters the tempo resolves are written on the message thread
@@ -3413,6 +3474,12 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             m_hostPlaying = position->getIsPlaying();
             if (const auto bpm = position->getBpm())
             {
+                // A playhead that names a tempo is the tempo: a clock is only used while it
+                // has not (M1).
+                if (*bpm > 0.0)
+                {
+                    m_hasHostTempo = true;
+                }
                 // The engine's tempo is this block's, not the last resolved one: a host's
                 // playhead is where the tempo is known, and the render that follows this read
                 // has to be at it. The async update below still resolves the echoes, so the
@@ -3436,12 +3503,14 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         {
             m_hasHostPpq = false;
             m_hostPlaying = false;
+            m_hasHostTempo = false;
         }
     }
     else
     {
         m_hasHostPpq = false;
         m_hostPlaying = false;
+        m_hasHostTempo = false;
     }
 
     // A tap arrives as a parameter, because that is how a host reaches anything (the

@@ -8,9 +8,9 @@ done when a measurement in `adapter/Tests/` fails without it.
 ## What sync means here
 
 A MIDI clock is 24 messages per quarter note, sent by a drum machine, a hardware sequencer or a
-DAW. The plugin already reads three MIDI messages: a taught CC, a program change and a note. It
-does not read the clock. So a player with a clock and no playhead gets a free-running delay, and
-a player with a clock and a playhead gets the host's tempo, which is right.
+DAW. The plugin read three MIDI messages before this plan: a taught CC, a program change and a
+note. It did not read the clock. So a player with a clock and no playhead got a free-running
+delay, and a player with a clock and a playhead got the host's tempo, which is right.
 
 The feature is: the plugin takes its tempo from the clock when the host gives none, and its
 transport from the clock's start, continue and stop. It adds no sound. A patch with no clock
@@ -48,9 +48,16 @@ playhead's does, and the clock's position enters where the playhead's does.
 
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
-| M1 | The clock reader and the tempo | HostCheck: 24 clocks at 120 bpm make the echo the row's division at 120; a second instance with no clock keeps the host's tempo; RenderCheck stays bit-identical | S |
+| M1 | The clock reader and the tempo | HostCheck: 24 clocks at 120 bpm make a picked quarter-note echo 125 ms, 240 bpm 62.5 ms, and silence holds the last tempo; RenderCheck stays bit-identical | S |
 | M2 | Transport and the plugin's own ppq | HostCheck: a start plus clocks advances the sequencer one step per beat, stop freezes it, continue resumes from the stop | M |
 | M3 | A source switch: host, clock or tap | ParamCheck: the switch is stepped and survives a save; HostCheck: a clock is ignored while the switch says host | S |
+
+M1 landed on 2026-12-14. The block counts the frames between clocks, keeps the mean of the last
+24 - one beat - and the message thread turns it into a tempo when the playhead has given none,
+resolving only on a move of more than half a percent. `HostCheck` reads `start 230.8 ms, 120 bpm
+125.0 ms, 240 bpm 62.5 ms, after silence 62.5 ms` and `clock=ok`, and the render pin did not
+move. The check drives the processor itself: the VST3 wrapper drops system real-time messages,
+so a clock sent to the hosted plugin never arrives. That is the risk the next slice must weigh.
 
 M1 first, because it is the whole claim and it needs no new parameter. M2 is the transport, and
 it is the larger half: the engine's transport is the host's today, so the plugin needs a ppq of
@@ -63,6 +70,10 @@ it.
 
 - `HostCheck`'s `processAll()` passes an empty `MidiBuffer`. M1 needs a variant that carries
   MIDI, which is a small change to the harness and the first thing M1 does.
+- The VST3 wrapper drops system real-time messages. It turns MIDI into VST3 events, and VST3
+  has no event for a clock, so a clock sent to the hosted plugin never arrives. M1's check
+  drives the processor itself for that reason, and the guide must say which formats carry a
+  clock. This is the risk that decides whether M1 is worth a player's time.
 - Many hosts do not route clock to a plugin. The fallback is today's behaviour, and the guide
   must say so plainly, or a player will read silence as a fault.
 - A clock that jitters, or a device that sends 48 clocks per beat, would move the tempo on every

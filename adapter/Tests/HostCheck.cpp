@@ -218,6 +218,43 @@ void processAll(juce::AudioProcessor& plugin, juce::AudioBuffer<float>& buffer)
     }
 }
 
+/// End A's first echo time, in milliseconds, as a host reads it back.
+double echoTimeA(juce::AudioProcessor& host)
+{
+    auto* const parameter = findParameter(
+        host, PluginProcessor::programParameterId(MorphFX::ParameterId::DelayTimeAMs, 'a'),
+        juce::String("A: ") +
+            PluginProcessor::parameterName(MorphFX::ParameterId::DelayTimeAMs));
+    if (parameter == nullptr)
+    {
+        return -1.0;
+    }
+    return std::atof(parameter->getCurrentValueAsText().toRawUTF8());
+}
+
+/// Send `seconds` of MIDI clock at `bpm` into the plugin, 24 clocks to the quarter note, in
+/// host-sized blocks: the frames between two clocks are what the plugin measures.
+void sendClock(juce::AudioProcessor& host, double bpm, double seconds)
+{
+    const int frames = static_cast<int>(kSampleRate * seconds);
+    const double framesPerClock = kSampleRate * 60.0 / (bpm * 24.0);
+    juce::AudioBuffer<float> buffer(2, kBlockSize);
+    int nextClock = 0;
+    for (int offset = 0; offset < frames; offset += kBlockSize)
+    {
+        const int count = juce::jmin(kBlockSize, frames - offset);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        while (nextClock < offset + count)
+        {
+            midi.addEvent(juce::MidiMessage::midiClock(), nextClock - offset);
+            nextClock += static_cast<int>(std::lround(framesPerClock));
+        }
+        juce::AudioBuffer<float> block(buffer.getArrayOfWritePointers(), 2, 0, count);
+        host.processBlock(block, midi);
+    }
+}
+
 /// Writes one side's program parameter the way a host does, by its parameter id.
 void setSideParameter(juce::AudioProcessor& host, char side, MorphFX::ParameterId id,
                       float value)
@@ -5531,6 +5568,47 @@ int main(int argc, char** argv)
         std::printf("loop pitch: the second instance did not load\n");
     }
 
+    // MIDI sync, slice M1: a host that sends no playhead leaves the tempo to the player, so a
+    // MIDI clock is the tempo. A quarter-note echo is a quarter of a quarter note, so 120 bpm
+    // makes it 125 ms and 240 bpm 62.5. Silence after the last clock keeps what it left.
+    //
+    // The clock goes to the processor itself, not through the VST3 instance: the wrapper turns
+    // MIDI into VST3 events, and VST3 has no event for a system real-time message, so a clock
+    // sent to the hosted plugin never arrives. The reader is the processor's, which is what
+    // this block measures.
+    bool midiClockTempo = false;
+    {
+        PluginProcessor clocked;
+        MorphFXChecks::enableMainBuses(clocked);
+        clocked.setRateAndBufferSizeDetails(kSampleRate, kBlockSize);
+        clocked.prepareToPlay(kSampleRate, kBlockSize);
+        for (const char side : {'a', 'b'})
+        {
+            setSideParameter(clocked, side, MorphFX::ParameterId::TapDivision, 3.0f);
+        }
+        pumpMessages();
+        const double startMs = echoTimeA(clocked);
+        sendClock(clocked, 120.0, 2.0);
+        pumpMessages();
+        const double at120 = echoTimeA(clocked);
+        sendClock(clocked, 240.0, 2.0);
+        pumpMessages();
+        const double at240 = echoTimeA(clocked);
+        juce::AudioBuffer<float> quiet(2, kBlockSize * 16);
+        quiet.clear();
+        processAll(clocked, quiet);
+        pumpMessages();
+        const double afterSilence = echoTimeA(clocked);
+
+        midiClockTempo = std::abs(at120 - 125.0) < 2.0 && std::abs(at240 - 62.5) < 2.0 &&
+                         std::abs(afterSilence - 62.5) < 2.0;
+        std::printf("midi clock: start %.1f ms, 120 bpm %.1f ms, 240 bpm %.1f ms, after "
+                    "silence %.1f ms%s\n",
+                    startMs, at120, at240, afterSilence,
+                    midiClockTempo ? "" : " MISMATCH");
+        clocked.releaseResources();
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -5542,7 +5620,7 @@ int main(int argc, char** argv)
                 " sequencer=%s freeze=%s freezechain=%s scramble=%s routing=%s names=%s"
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
-                " position=%s random=%s key=%s looppitch=%s\n",
+                " position=%s random=%s key=%s looppitch=%s clock=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5578,7 +5656,8 @@ int main(int argc, char** argv)
                 positionCellWorks ? "ok" : "FAILED",
                 randomSourceWorks ? "ok" : "FAILED",
                 (keyBusWorks && keyDucksWet) ? "ok" : "FAILED",
-                loopPitchOctave ? "ok" : "FAILED");
+                loopPitchOctave ? "ok" : "FAILED",
+                midiClockTempo ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -5596,7 +5675,8 @@ int main(int argc, char** argv)
             hostProgramWorks &&
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
-            noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave)
+            noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
+            midiClockTempo)
                ? 0
                : 1;
 }
