@@ -1117,12 +1117,14 @@ private:
     /// it as one would recentre a running drift or abort a move. A hand or host write of an
     /// old drifted value alone does not match a step and still moves the centre. Steps older
     /// than the window are forgotten. A written value of -1 marks an unused slot, because a
-    /// real value is 0 to 1.
+    /// real value is 0 to 1. Each slot has a sequence count: odd while the message thread
+    /// writes it, so the audio thread can reject a torn read.
     static constexpr int kPositionEchoCount = 16;
     static constexpr long long kPositionEchoWindowFrames = 16384;
     std::array<std::atomic<float>, kPositionEchoCount> m_positionEchoFrom{};
     std::array<std::atomic<float>, kPositionEchoCount> m_positionEchoes{};
     std::array<std::atomic<long long>, kPositionEchoCount> m_positionEchoFrames{};
+    std::array<std::atomic<std::uint32_t>, kPositionEchoCount> m_positionEchoSequence{};
     /// Message thread only, like rememberPositionEcho().
     int m_positionEchoNext{0};
     std::atomic<long long> m_positionFrame{0};

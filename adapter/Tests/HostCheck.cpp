@@ -6373,6 +6373,30 @@ int main(int argc, char** argv)
                 std::printf("drift wrap: old %.3f, rest %.3f%s\n", wrapValue, wrapRest,
                             wrapAccepted ? "" : " MISMATCH");
 
+                // A host write after the audio block queues a settled Position but before
+                // message pumping must stay. The pending step (0.5 -> 0.513) then fails its
+                // compare against 0.7, so no stale writeback overwrites the host value.
+                setSpeed(1.0f);
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                renderRawBlocks(1);
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.7f);
+                pumpMessages();
+                const float queuedHostAfterPump = positionNow();
+                renderBlocks(2);
+                const float queuedHostRest = positionNow();
+                const bool queuedHostKept =
+                    std::abs(queuedHostAfterPump - 0.7f) < 0.002f &&
+                    std::abs(queuedHostRest - 0.7f) < 0.002f;
+                std::printf("drift queued host: after pump %.3f, rest %.3f%s\n",
+                            queuedHostAfterPump, queuedHostRest,
+                            queuedHostKept ? "" : " MISMATCH");
+
                 const bool centred = std::abs(centre - 0.5f) < 0.001f &&
                                      std::abs(high + low - 1.0f) < 0.02f;
                 const bool amplitude = std::abs(high - 0.7f) < 0.02f &&
@@ -6384,7 +6408,8 @@ int main(int argc, char** argv)
                 const bool zeroStops = stopped && std::abs(stoppedAt - centre) < 0.001f;
                 driftWorks = centred && amplitude && speedFast && speedSlow && zeroStops &&
                              pauseResumes && lateWriteIgnored && oldWriteMoves &&
-                             depthZeroOldWrite && expireAccepted && wrapAccepted;
+                             depthZeroOldWrite && expireAccepted && wrapAccepted &&
+                             queuedHostKept;
                 std::printf("drift: centre %.3f, depth high %.3f at %.2f s, low %.3f at %.2f "
                             "s, zero %.3f, 0.5 Hz peak %.3f at %.2f s, sequencer %.3f, "
                             "resumed %.3f%s\n",

@@ -2291,10 +2291,15 @@ void PluginProcessor::rememberPositionEcho(float replaced, float written)
     const int slot = m_positionEchoNext;
     m_positionEchoNext = (slot + 1 == kPositionEchoCount) ? 0 : slot + 1;
     const std::size_t index = static_cast<std::size_t>(slot);
+    const std::uint32_t sequence =
+        m_positionEchoSequence[index].load(std::memory_order_relaxed);
+    m_positionEchoSequence[index].store(sequence + 1u, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     m_positionEchoFrames[index].store(m_positionFrame.load(std::memory_order_relaxed),
                                       std::memory_order_relaxed);
     m_positionEchoFrom[index].store(replaced, std::memory_order_relaxed);
-    m_positionEchoes[index].store(written, std::memory_order_release);
+    m_positionEchoes[index].store(written, std::memory_order_relaxed);
+    m_positionEchoSequence[index].store(sequence + 2u, std::memory_order_release);
 }
 
 bool PluginProcessor::isPositionEcho(float replaced, float written) const
@@ -2303,12 +2308,31 @@ bool PluginProcessor::isPositionEcho(float replaced, float written) const
     for (int slot = 0; slot < kPositionEchoCount; ++slot)
     {
         const std::size_t index = static_cast<std::size_t>(slot);
-        if (m_positionEchoes[index].load(std::memory_order_acquire) == written &&
-            m_positionEchoFrom[index].load(std::memory_order_relaxed) == replaced &&
-            now - m_positionEchoFrames[index].load(std::memory_order_relaxed) <=
-                kPositionEchoWindowFrames)
+        // Do not spin without limit if the message thread pauses during a slot write.
+        constexpr int kMaxEchoReadAttempts = 4;
+        for (int attempt = 0; attempt < kMaxEchoReadAttempts; ++attempt)
         {
-            return true;
+            const std::uint32_t sequence =
+                m_positionEchoSequence[index].load(std::memory_order_acquire);
+            if ((sequence & 1u) != 0u)
+            {
+                continue;
+            }
+            const float slotWritten = m_positionEchoes[index].load(std::memory_order_relaxed);
+            const float slotFrom = m_positionEchoFrom[index].load(std::memory_order_relaxed);
+            const long long slotFrame =
+                m_positionEchoFrames[index].load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (m_positionEchoSequence[index].load(std::memory_order_relaxed) != sequence)
+            {
+                continue;
+            }
+            if (slotWritten == written && slotFrom == replaced &&
+                now - slotFrame <= kPositionEchoWindowFrames)
+            {
+                return true;
+            }
+            break;
         }
     }
     return false;
