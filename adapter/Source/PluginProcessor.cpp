@@ -2295,6 +2295,12 @@ void PluginProcessor::rememberPositionEcho(float replaced, float written)
         m_positionEchoSequence[index].load(std::memory_order_relaxed);
     m_positionEchoSequence[index].store(sequence + 1u, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+    if (m_positionEchoTestPause != nullptr)
+    {
+        m_positionEchoTestPause(slot);
+    }
+#endif
     m_positionEchoFrames[index].store(m_positionFrame.load(std::memory_order_relaxed),
                                       std::memory_order_relaxed);
     m_positionEchoFrom[index].store(replaced, std::memory_order_relaxed);

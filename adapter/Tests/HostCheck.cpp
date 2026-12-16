@@ -16,13 +16,40 @@
 #include "Randomizer.h"
 
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+/// Test-only access to the private echo-ring path, compiled into HostCheck only.
+struct PositionEchoTestAccess
+{
+    static constexpr int echoSlotCount = PluginProcessor::kPositionEchoCount;
+
+    static void setPause(PluginProcessor& processor, std::function<void(int)> pause)
+    {
+        processor.m_positionEchoTestPause = std::move(pause);
+    }
+
+    static void remember(PluginProcessor& processor, float replaced, float written)
+    {
+        processor.rememberPositionEcho(replaced, written);
+    }
+
+    static bool isEcho(const PluginProcessor& processor, float replaced, float written)
+    {
+        return processor.isPositionEcho(replaced, written);
+    }
+};
+#endif
 
 namespace {
 
@@ -6528,6 +6555,75 @@ int main(int argc, char** argv)
         gestureWorks = gestureWorks && gestureEchoIgnored;
     }
 
+    // Force a message-thread slot overwrite to pause after the slot turns odd, then scan
+    // from another thread. The old slot values still match the scan, so only the odd
+    // sequence can reject them. The scan must return in bounded time, and the new echo
+    // must be visible after the overwrite finishes.
+    bool echoRingScanWorks = false;
+    {
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+        PluginProcessor direct;
+        PositionEchoTestAccess::remember(direct, 0.4f, 0.5f);
+        for (int slot = 1; slot < PositionEchoTestAccess::echoSlotCount; ++slot)
+        {
+            PositionEchoTestAccess::remember(direct, 0.1f, 0.2f);
+        }
+
+        std::mutex mutex;
+        std::condition_variable changed;
+        bool writerPaused = false;
+        bool releaseWriter = false;
+        bool scanFinished = false;
+        bool scanResult = true;
+        PositionEchoTestAccess::setPause(direct, [&](int slot) {
+            if (slot != 0)
+            {
+                return;
+            }
+            std::unique_lock<std::mutex> lock(mutex);
+            writerPaused = true;
+            changed.notify_all();
+            changed.wait(lock, [&] { return releaseWriter; });
+        });
+
+        std::thread writer([&] { PositionEchoTestAccess::remember(direct, 0.6f, 0.8f); });
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            changed.wait(lock, [&] { return writerPaused; });
+        }
+
+        std::thread scanner([&] {
+            const bool result = PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
+            std::lock_guard<std::mutex> lock(mutex);
+            scanResult = result;
+            scanFinished = true;
+            changed.notify_all();
+        });
+
+        bool scanReturned = false;
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            scanReturned = changed.wait_for(lock, std::chrono::milliseconds(500),
+                                            [&] { return scanFinished; });
+            releaseWriter = true;
+        }
+        changed.notify_all();
+        writer.join();
+        scanner.join();
+
+        const bool rejectedChangingSlot = scanReturned && !scanResult;
+        const bool newEchoFound = PositionEchoTestAccess::isEcho(direct, 0.6f, 0.8f);
+        const bool oldEchoGone = !PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
+        echoRingScanWorks = rejectedChangingSlot && newEchoFound && oldEchoGone;
+        std::printf("echo ring scan: in time %s, rejected changing %s, new %s, old gone %s%s\n",
+                    scanReturned ? "yes" : "no", rejectedChangingSlot ? "yes" : "no",
+                    newEchoFound ? "yes" : "no", oldEchoGone ? "yes" : "no",
+                    echoRingScanWorks ? "" : " MISMATCH");
+#else
+        std::printf("echo ring scan: hook not compiled\n");
+#endif
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -6540,7 +6636,7 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s source=%s loopcolour=%s drift=%s\n",
+                " clocktransport=%s source=%s loopcolour=%s drift=%s echo=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -6582,7 +6678,8 @@ int main(int argc, char** argv)
                 midiClockTransport ? "ok" : "FAILED",
                 midiSourceSwitch ? "ok" : "FAILED",
                 loopColourStage ? "ok" : "FAILED",
-                (driftEntries && driftWorks) ? "ok" : "FAILED");
+                (driftEntries && driftWorks) ? "ok" : "FAILED",
+                echoRingScanWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -6602,7 +6699,7 @@ int main(int argc, char** argv)
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
-            loopColourStage && driftEntries && driftWorks)
+            loopColourStage && driftEntries && driftWorks && echoRingScanWorks)
                ? 0
                : 1;
 }

@@ -110,6 +110,8 @@ target_compile_definitions(MorphFXHostCheck PRIVATE
     # The sixteen numbers the ends block measures, committed: the audibility bar alone cannot
     # see the layer weaken, so the table is compared on every run.
     MORPHFX_NAME_LAYER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/Tests/NameLayer.txt"
+    # The echo-ring scan check pauses a slot write so the audio-thread scan runs mid-overwrite.
+    MORPHFX_ECHO_SCAN_TEST=1
     JUCE_PLUGINHOST_VST3=1
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0

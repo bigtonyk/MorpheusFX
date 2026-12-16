@@ -8,6 +8,10 @@
 #include <optional>
 #include <vector>
 
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+#include <functional>
+#endif
+
 #include "CoreEngine.h"
 #include "GraphCrossfade.h"
 #include "MorphController.h"
@@ -1130,6 +1134,12 @@ private:
     std::atomic<long long> m_positionFrame{0};
     void rememberPositionEcho(float replaced, float written);
     bool isPositionEcho(float replaced, float written) const;
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+    /// HostCheck only: pauses a slot write after it marks the slot odd, before it changes
+    /// the slot values, so the scan can be checked while the slot is changing.
+    friend struct PositionEchoTestAccess;
+    std::function<void(int)> m_positionEchoTestPause;
+#endif
     std::atomic<float>* m_curveValue{nullptr};
     std::atomic<float>* m_curveTypeValue{nullptr};
     std::atomic<float>* m_durationValue{nullptr};
