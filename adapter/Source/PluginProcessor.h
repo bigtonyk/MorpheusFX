@@ -1107,24 +1107,25 @@ private:
     /// The position the last block read from the parameter: a different one came from a hand,
     /// a host or automation, where the controller's own publishing never writes it mid-move.
     float m_positionParameterSeen{0.0f};
-    /// Where a move came to rest, waiting for the message thread to write it into the
-    /// parameter; -1 when nothing is waiting.
-    std::atomic<float> m_pendingPosition{-1.0f};
-    /// The parameter value that write would replace. The message thread writes only while the
-    /// parameter still reads it: a host that wrote in between has the newer value.
-    std::atomic<float> m_pendingPositionFrom{0.0f};
+    /// One pending Position write: the replaced value in the upper 32 bits and the settled
+    /// value in the lower 32 bits. Both are non-negative 0..1 floats, so all ones (a sign bit
+    /// of 1) marks no pending write. Storing the pair as one atomic keeps them together.
+    static constexpr std::uint64_t kNoPendingPosition = ~std::uint64_t{0};
+    std::atomic<std::uint64_t> m_pendingPosition{kNoPendingPosition};
     /// The last few Position write-back steps: the value replaced and the value written, with
     /// the frame count when it was written. A host parameter change that repeats a whole
     /// recent step is the plugin's own echo arriving late, not a hand or host write; treating
     /// it as one would recentre a running drift or abort a move. A hand or host write of an
     /// old drifted value alone does not match a step and still moves the centre. Steps older
-    /// than the window are forgotten. -1 marks an unused slot, because a real value is 0 to 1.
+    /// than the window are forgotten. A written value of -1 marks an unused slot, because a
+    /// real value is 0 to 1.
     static constexpr int kPositionEchoCount = 16;
     static constexpr long long kPositionEchoWindowFrames = 16384;
     std::array<std::atomic<float>, kPositionEchoCount> m_positionEchoFrom{};
     std::array<std::atomic<float>, kPositionEchoCount> m_positionEchoes{};
     std::array<std::atomic<long long>, kPositionEchoCount> m_positionEchoFrames{};
-    std::atomic<int> m_positionEchoNext{0};
+    /// Message thread only, like rememberPositionEcho().
+    int m_positionEchoNext{0};
     std::atomic<long long> m_positionFrame{0};
     void rememberPositionEcho(float replaced, float written);
     bool isPositionEcho(float replaced, float written) const;

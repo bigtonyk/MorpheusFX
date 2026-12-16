@@ -6267,10 +6267,11 @@ int main(int argc, char** argv)
                 const float oldRest = positionNow();
                 const bool oldWriteMoves = std::abs(oldRest - oldValue) < 0.002f;
 
-                // A late write-back repeats the whole step the plugin wrote: the parameter
-                // still holds the old value and the write brings the drifted value back.
-                // Hold the parameter at 0.5 while the drift moves on, then repeat the first
-                // step (0.5 -> first drifted value): it must be ignored and the rest stay 0.5.
+                // A late write-back repeats the whole step the plugin wrote. Record the
+                // first step (0.5 -> first drifted value), return Position to 0.5, then let
+                // the drift run without pumping messages so the parameter stays at 0.5.
+                // Writing the old drifted value now repeats that step: it must be ignored
+                // and the rest must stay 0.5.
                 setDepth(0.0f);
                 setGlobalParameter(*drifting, "9", "Morph Position",
                                    MorphFX::ParameterId::MorphPosition, 0.5f);
@@ -6323,6 +6324,60 @@ int main(int argc, char** argv)
                             depthZeroOldValue, depthZeroBefore, depthZeroRest,
                             depthZeroOldWrite ? "" : " MISMATCH");
 
+                // The echo steps are forgotten after 16384 frames. Record the first step
+                // (0.5 -> first drifted value), return Position to 0.5, then render 33
+                // blocks without pumping messages so the parameter stays at 0.5. That is
+                // 16896 frames, past the window. Repeating the old step must now move
+                // Position to the old drifted value.
+                setSpeed(1.0f);
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                renderBlocks(1);
+                const float expireRaw = position->getValue();
+                const float expireValue = positionNow();
+                setDepth(0.0f);
+                renderBlocks(2);
+                for (int i = 0; i < 33; ++i)
+                {
+                    block.clear();
+                    processAll(*drifting, block);
+                    rendered += kBlockSize;
+                }
+                position->setValueNotifyingHost(expireRaw);
+                renderBlocks(2);
+                const float expireRest = positionNow();
+                const bool expireAccepted = std::abs(expireRest - expireValue) < 0.002f;
+                std::printf("drift expire: old %.3f, rest %.3f%s\n", expireValue, expireRest,
+                            expireAccepted ? "" : " MISMATCH");
+
+                // The ring holds 16 steps. Record the first step (0.5 -> first drifted
+                // value), then write 16 more stepped echoes so the first slot is reused.
+                // Still within the frame window, repeating the first step must move
+                // Position because that slot no longer holds it.
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                renderBlocks(1);
+                const float wrapRaw = position->getValue();
+                const float wrapValue = positionNow();
+                for (int i = 0; i < 16; ++i)
+                {
+                    renderBlocks(1);
+                }
+                setDepth(0.0f);
+                renderBlocks(2);
+                position->setValueNotifyingHost(wrapRaw);
+                renderBlocks(2);
+                const float wrapRest = positionNow();
+                const bool wrapAccepted = std::abs(wrapRest - wrapValue) < 0.002f;
+                std::printf("drift wrap: old %.3f, rest %.3f%s\n", wrapValue, wrapRest,
+                            wrapAccepted ? "" : " MISMATCH");
+
                 const bool centred = std::abs(centre - 0.5f) < 0.001f &&
                                      std::abs(high + low - 1.0f) < 0.02f;
                 const bool amplitude = std::abs(high - 0.7f) < 0.02f &&
@@ -6334,7 +6389,7 @@ int main(int argc, char** argv)
                 const bool zeroStops = stopped && std::abs(stoppedAt - centre) < 0.001f;
                 driftWorks = centred && amplitude && speedFast && speedSlow && zeroStops &&
                              pauseResumes && lateWriteIgnored && oldWriteMoves &&
-                             depthZeroOldWrite;
+                             depthZeroOldWrite && expireAccepted && wrapAccepted;
                 std::printf("drift: centre %.3f, depth high %.3f at %.2f s, low %.3f at %.2f "
                             "s, zero %.3f, 0.5 Hz peak %.3f at %.2f s, sequencer %.3f, "
                             "resumed %.3f%s\n",
@@ -6388,9 +6443,17 @@ int main(int argc, char** argv)
                         pumpMessages();
                     }
                 };
+                const auto playGestureBlock = [&](bool pump) {
+                    block.clear();
+                    processAll(*echoGesture, block);
+                    if (pump)
+                    {
+                        pumpMessages();
+                    }
+                };
 
-                // Capture: one block at 0.5, three at 0.8, three at 0.5, so playback ends
-                // at 0.5 after the step 0.5 -> 0.8 has been written back.
+                // Capture: one block at 0.5, three at 0.8, three at 0.5, so playback has
+                // seven blocks: 0.5, 0.5, 0.8, 0.8, 0.8, 0.5, 0.5.
                 setPosition(0.5f);
                 setGlobalParameter(*echoGesture, "55", "Record Gesture",
                                    MorphFX::ParameterId::GestureRecord, 1.0f);
@@ -6405,17 +6468,26 @@ int main(int argc, char** argv)
                 renderGesture(2);
                 setGlobalParameter(*echoGesture, "56", "Play Gesture",
                                    MorphFX::ParameterId::GesturePlay, 1.0f);
-                for (int i = 0; i < 7; ++i)
-                {
-                    renderGesture(1);
-                    gesturePlaybackHigh = std::max(gesturePlaybackHigh, positionNow());
-                }
+                // Hold message pumping after block 2 so the 0.5 -> 0.8 write-back
+                // stays pending while the gesture plays. Pump it after block 6, when
+                // the gesture is back at 0.5: the echo reaches the parameter before
+                // block 7, while playback still owns Position. Block 7 repeats the
+                // step 0.5 -> 0.8, so the echo filter must ignore it during playback.
+                playGestureBlock(true);
+                playGestureBlock(true);
+                playGestureBlock(false);
+                playGestureBlock(false);
+                playGestureBlock(false);
+                playGestureBlock(false);
+                pumpMessages();
+                gesturePlaybackHigh = std::max(gesturePlaybackHigh, positionNow());
+                playGestureBlock(true);
                 const float playbackEnd = positionNow();
                 setGlobalParameter(*echoGesture, "56", "Play Gesture",
                                    MorphFX::ParameterId::GesturePlay, 0.0f);
-                // Repeat the old write-back step 0.5 -> 0.8 with the parameter at 0.5.
-                setGlobalParameter(*echoGesture, "9", "Morph Position",
-                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                // Let the audio thread see the playback end value before the repeat.
+                renderGesture(1);
+                // Repeat the old write-back step 0.5 -> 0.8 from the playback end value.
                 position->setValueNotifyingHost(
                     MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, 0.8f));
                 renderGesture(2);

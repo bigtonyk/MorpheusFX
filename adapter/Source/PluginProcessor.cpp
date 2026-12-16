@@ -11,10 +11,27 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 
 namespace {
+
+std::uint64_t packPositionStep(float replaced, float settled)
+{
+    return (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(replaced)) << 32) |
+           std::bit_cast<std::uint32_t>(settled);
+}
+
+float replacedOfPositionStep(std::uint64_t step)
+{
+    return std::bit_cast<float>(static_cast<std::uint32_t>(step >> 32));
+}
+
+float settledOfPositionStep(std::uint64_t step)
+{
+    return std::bit_cast<float>(static_cast<std::uint32_t>(step & 0xFFFFFFFFu));
+}
 
 /// Default for one side's copy of a program parameter. A starts at the parameter
 /// metadata defaults; B starts somewhere audibly different so a morph is worth
@@ -803,14 +820,9 @@ PluginProcessor::PluginProcessor()
     }
 
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
-    for (int slot = 0; slot < kPositionEchoCount; ++slot)
+    for (auto& written : m_positionEchoes)
     {
-        m_positionEchoFrom[static_cast<std::size_t>(slot)].store(-1.0f,
-                                                                 std::memory_order_relaxed);
-        m_positionEchoes[static_cast<std::size_t>(slot)].store(-1.0f,
-                                                              std::memory_order_relaxed);
-        m_positionEchoFrames[static_cast<std::size_t>(slot)].store(0,
-                                                                   std::memory_order_relaxed);
+        written.store(-1.0f, std::memory_order_relaxed);
     }
     m_curveValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurve));
     m_curveTypeValue =
@@ -2204,8 +2216,8 @@ void PluginProcessor::startNoteGlide()
 
 void PluginProcessor::rememberPositionEcho(float replaced, float written)
 {
-    const int slot = m_positionEchoNext.fetch_add(1, std::memory_order_relaxed) %
-                     kPositionEchoCount;
+    const int slot = m_positionEchoNext;
+    m_positionEchoNext = (slot + 1 == kPositionEchoCount) ? 0 : slot + 1;
     const std::size_t index = static_cast<std::size_t>(slot);
     m_positionEchoFrames[index].store(m_positionFrame.load(std::memory_order_relaxed),
                                       std::memory_order_relaxed);
@@ -2275,18 +2287,22 @@ void PluginProcessor::handleAsyncUpdate()
     // may write a parameter, and because the block must not (2.3's glide path needs it too).
     // Only while the parameter still holds the value the block was replacing: anything else is
     // a host write that landed after the move settled, and it is the newer position.
-    const float settledPosition = m_pendingPosition.exchange(-1.0f, std::memory_order_acquire);
-    const float replacedPosition = m_positionValue->load(std::memory_order_relaxed);
-    if (settledPosition >= 0.0f &&
-        replacedPosition == m_pendingPositionFrom.load(std::memory_order_relaxed))
+    const std::uint64_t pendingPosition =
+        m_pendingPosition.exchange(kNoPendingPosition, std::memory_order_acquire);
+    if (pendingPosition != kNoPendingPosition)
     {
-        if (auto* parameter =
-                m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
+        const float replacedPosition = replacedOfPositionStep(pendingPosition);
+        const float settledPosition = settledOfPositionStep(pendingPosition);
+        if (m_positionValue->load(std::memory_order_relaxed) == replacedPosition)
         {
-            const float normalised = MorphFX::normaliseParameter(
-                MorphFX::ParameterId::MorphPosition, settledPosition);
-            rememberPositionEcho(replacedPosition, normalised);
-            parameter->setValueNotifyingHost(normalised);
+            if (auto* parameter =
+                    m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
+            {
+                const float normalised = MorphFX::normaliseParameter(
+                    MorphFX::ParameterId::MorphPosition, settledPosition);
+                rememberPositionEcho(replacedPosition, normalised);
+                parameter->setValueNotifyingHost(normalised);
+            }
         }
     }
 
@@ -3887,10 +3903,11 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         const float replaced = m_positionValue->load(std::memory_order_relaxed);
         if (settled != replaced)
         {
-            // The value the write would replace travels with it: a host that writes before the
-            // message thread gets there has written the newer value, and its own stands.
-            m_pendingPositionFrom.store(replaced, std::memory_order_relaxed);
-            m_pendingPosition.store(settled, std::memory_order_release);
+            // The value the write would replace travels with it in one atomic step: the
+            // message thread checks that value before writing, so a host write that lands
+            // first has the newer value and its own stands.
+            m_pendingPosition.store(packPositionStep(replaced, settled),
+                                    std::memory_order_release);
             triggerAsyncUpdate();
         }
     }
