@@ -1108,8 +1108,7 @@ private:
     /// a host or automation, where the controller's own publishing never writes it mid-move.
     float m_positionParameterSeen{0.0f};
     /// One pending Position write: the replaced value in the upper 32 bits and the settled
-    /// value in the lower 32 bits. Both are non-negative 0..1 floats, so all ones (a sign bit
-    /// of 1) marks no pending write. Storing the pair as one atomic keeps them together.
+    /// value in the lower 32 bits. Both are 0..1 floats, so all ones marks no pending write.
     static constexpr std::uint64_t kNoPendingPosition = ~std::uint64_t{0};
     std::atomic<std::uint64_t> m_pendingPosition{kNoPendingPosition};
     /// The last few Position write-back steps: the value replaced and the value written, with

@@ -6140,6 +6140,14 @@ int main(int argc, char** argv)
                     return MorphFX::denormaliseParameter(MorphFX::ParameterId::MorphPosition,
                                                          position->getValue());
                 };
+                const auto renderRawBlocks = [&](int count) {
+                    for (int i = 0; i < count; ++i)
+                    {
+                        block.clear();
+                        processAll(*drifting, block);
+                        rendered += kBlockSize;
+                    }
+                };
                 const auto renderBlocks = [&](int count) {
                     for (int i = 0; i < count; ++i)
                     {
@@ -6283,12 +6291,7 @@ int main(int argc, char** argv)
                 setDepth(0.0f);
                 renderBlocks(2);
                 setDepth(0.4f);
-                for (int i = 0; i < 6; ++i)
-                {
-                    block.clear();
-                    processAll(*drifting, block);
-                    rendered += kBlockSize;
-                }
+                renderRawBlocks(6);
                 position->setValueNotifyingHost(echoRaw);
                 renderBlocks(6);
                 setDepth(0.0f);
@@ -6340,12 +6343,7 @@ int main(int argc, char** argv)
                 const float expireValue = positionNow();
                 setDepth(0.0f);
                 renderBlocks(2);
-                for (int i = 0; i < 33; ++i)
-                {
-                    block.clear();
-                    processAll(*drifting, block);
-                    rendered += kBlockSize;
-                }
+                renderRawBlocks(33);
                 position->setValueNotifyingHost(expireRaw);
                 renderBlocks(2);
                 const float expireRest = positionNow();
@@ -6365,10 +6363,7 @@ int main(int argc, char** argv)
                 renderBlocks(1);
                 const float wrapRaw = position->getValue();
                 const float wrapValue = positionNow();
-                for (int i = 0; i < 16; ++i)
-                {
-                    renderBlocks(1);
-                }
+                renderBlocks(16);
                 setDepth(0.0f);
                 renderBlocks(2);
                 position->setValueNotifyingHost(wrapRaw);
