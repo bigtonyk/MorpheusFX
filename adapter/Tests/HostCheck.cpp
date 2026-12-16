@@ -6567,58 +6567,78 @@ int main(int argc, char** argv)
     bool echoRingScanWorks = false;
     {
 #if defined(MORPHFX_ECHO_SCAN_TEST)
-        PluginProcessor direct;
-        PositionEchoTestAccess::remember(direct, 0.4f, 0.5f);
+        struct ScanState
+        {
+            std::mutex mutex;
+            std::condition_variable changed;
+            bool writerPaused = false;
+            bool releaseWriter = false;
+            bool scanFinished = false;
+            bool scanResult = true;
+        };
+        auto state = std::make_shared<ScanState>();
+        auto direct = std::make_shared<PluginProcessor>();
+        PositionEchoTestAccess::remember(*direct, 0.4f, 0.5f);
         for (int slot = 1; slot < PositionEchoTestAccess::echoSlotCount; ++slot)
         {
-            PositionEchoTestAccess::remember(direct, 0.1f, 0.2f);
+            PositionEchoTestAccess::remember(*direct, 0.1f, 0.2f);
         }
 
-        std::mutex mutex;
-        std::condition_variable changed;
-        bool writerPaused = false;
-        bool releaseWriter = false;
-        bool scanFinished = false;
-        bool scanResult = true;
-        PositionEchoTestAccess::setPause(direct, [&](int slot) {
+        PositionEchoTestAccess::setPause(*direct, [state](int slot) {
             if (slot != 0)
             {
                 return;
             }
-            std::unique_lock<std::mutex> lock(mutex);
-            writerPaused = true;
-            changed.notify_all();
-            changed.wait(lock, [&] { return releaseWriter; });
+            std::unique_lock<std::mutex> lock(state->mutex);
+            state->writerPaused = true;
+            state->changed.notify_all();
+            state->changed.wait(lock, [state] { return state->releaseWriter; });
         });
 
-        std::thread writer([&] { PositionEchoTestAccess::remember(direct, 0.6f, 0.8f); });
+        std::thread writer([direct] {
+            PositionEchoTestAccess::remember(*direct, 0.6f, 0.8f);
+        });
         {
-            std::unique_lock<std::mutex> lock(mutex);
-            changed.wait(lock, [&] { return writerPaused; });
+            std::unique_lock<std::mutex> lock(state->mutex);
+            state->changed.wait(lock, [state] { return state->writerPaused; });
         }
 
-        std::thread scanner([&] {
-            const bool result = PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
-            std::lock_guard<std::mutex> lock(mutex);
-            scanResult = result;
-            scanFinished = true;
-            changed.notify_all();
+        std::thread scanner([direct, state] {
+            const bool result = PositionEchoTestAccess::isEcho(*direct, 0.4f, 0.5f);
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->scanResult = result;
+            state->scanFinished = true;
+            state->changed.notify_all();
         });
 
         bool scanReturned = false;
+        bool scanResult = true;
         {
-            std::unique_lock<std::mutex> lock(mutex);
-            scanReturned = changed.wait_for(lock, std::chrono::milliseconds(500),
-                                            [&] { return scanFinished; });
-            releaseWriter = true;
+            std::unique_lock<std::mutex> lock(state->mutex);
+            scanReturned = state->changed.wait_for(lock, std::chrono::milliseconds(500),
+                                                   [state] { return state->scanFinished; });
+            state->releaseWriter = true;
+            scanResult = state->scanResult;
         }
-        changed.notify_all();
+        state->changed.notify_all();
         writer.join();
-        scanner.join();
+        if (scanReturned)
+        {
+            scanner.join();
+        }
+        else
+        {
+            scanner.detach();
+        }
 
         const bool rejectedChangingSlot = scanReturned && !scanResult;
-        const bool newEchoFound = PositionEchoTestAccess::isEcho(direct, 0.6f, 0.8f);
-        const bool oldEchoGone = !PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
+        bool newEchoFound = false;
+        bool oldEchoGone = false;
+        if (scanReturned)
+        {
+            newEchoFound = PositionEchoTestAccess::isEcho(*direct, 0.6f, 0.8f);
+            oldEchoGone = !PositionEchoTestAccess::isEcho(*direct, 0.4f, 0.5f);
+        }
         echoRingScanWorks = rejectedChangingSlot && newEchoFound && oldEchoGone;
         std::printf("echo ring scan: in time %s, rejected changing %s, new %s, old gone %s%s\n",
                     scanReturned ? "yes" : "no", rejectedChangingSlot ? "yes" : "no",
@@ -6636,69 +6656,87 @@ int main(int argc, char** argv)
     bool echoSeqChangeWorks = false;
     {
 #if defined(MORPHFX_ECHO_SCAN_TEST)
-        PluginProcessor direct;
-        PositionEchoTestAccess::remember(direct, 0.4f, 0.5f);
+        struct ScanState
+        {
+            std::mutex mutex;
+            std::condition_variable changed;
+            bool scanPaused = false;
+            bool releaseScan = false;
+            bool scanFinished = false;
+            bool scanResult = true;
+        };
+        auto state = std::make_shared<ScanState>();
+        auto direct = std::make_shared<PluginProcessor>();
+        PositionEchoTestAccess::remember(*direct, 0.4f, 0.5f);
         for (int slot = 1; slot < PositionEchoTestAccess::echoSlotCount; ++slot)
         {
-            PositionEchoTestAccess::remember(direct, 0.1f, 0.2f);
+            PositionEchoTestAccess::remember(*direct, 0.1f, 0.2f);
         }
 
-        std::mutex mutex;
-        std::condition_variable changed;
-        bool scanPaused = false;
-        bool releaseScan = false;
-        bool scanFinished = false;
-        bool scanResult = true;
-        PositionEchoTestAccess::setScanPause(direct, [&](int slot) {
+        PositionEchoTestAccess::setScanPause(*direct, [state](int slot) {
             if (slot != 0)
             {
                 return;
             }
-            std::unique_lock<std::mutex> lock(mutex);
-            if (scanPaused)
+            std::unique_lock<std::mutex> lock(state->mutex);
+            if (state->scanPaused)
             {
                 return;
             }
-            scanPaused = true;
-            changed.notify_all();
-            changed.wait(lock, [&] { return releaseScan; });
+            state->scanPaused = true;
+            state->changed.notify_all();
+            state->changed.wait(lock, [state] { return state->releaseScan; });
         });
 
-        std::thread scanner([&] {
-            const bool result = PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
-            std::lock_guard<std::mutex> lock(mutex);
-            scanResult = result;
-            scanFinished = true;
-            changed.notify_all();
+        std::thread scanner([direct, state] {
+            const bool result = PositionEchoTestAccess::isEcho(*direct, 0.4f, 0.5f);
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->scanResult = result;
+            state->scanFinished = true;
+            state->changed.notify_all();
         });
 
         bool reachedPause = false;
         {
-            std::unique_lock<std::mutex> lock(mutex);
-            reachedPause = changed.wait_for(lock, std::chrono::milliseconds(500),
-                                            [&] { return scanPaused; });
+            std::unique_lock<std::mutex> lock(state->mutex);
+            reachedPause = state->changed.wait_for(lock, std::chrono::milliseconds(500),
+                                                   [state] { return state->scanPaused; });
         }
         if (reachedPause)
         {
-            PositionEchoTestAccess::remember(direct, 0.6f, 0.8f);
+            PositionEchoTestAccess::remember(*direct, 0.6f, 0.8f);
         }
         {
-            std::lock_guard<std::mutex> lock(mutex);
-            releaseScan = true;
-            changed.notify_all();
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->releaseScan = true;
+            state->changed.notify_all();
         }
         bool scanReturned = false;
+        bool scanResult = true;
         {
-            std::unique_lock<std::mutex> lock(mutex);
-            scanReturned = changed.wait_for(lock, std::chrono::milliseconds(500),
-                                            [&] { return scanFinished; });
+            std::unique_lock<std::mutex> lock(state->mutex);
+            scanReturned = state->changed.wait_for(lock, std::chrono::milliseconds(500),
+                                                   [state] { return state->scanFinished; });
+            scanResult = state->scanResult;
         }
-        scanner.join();
-        PositionEchoTestAccess::setScanPause(direct, nullptr);
+        if (scanReturned)
+        {
+            scanner.join();
+            PositionEchoTestAccess::setScanPause(*direct, nullptr);
+        }
+        else
+        {
+            scanner.detach();
+        }
 
         const bool rejectedChangingSlot = reachedPause && scanReturned && !scanResult;
-        const bool newEchoFound = PositionEchoTestAccess::isEcho(direct, 0.6f, 0.8f);
-        const bool oldEchoGone = !PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
+        bool newEchoFound = false;
+        bool oldEchoGone = false;
+        if (scanReturned && reachedPause)
+        {
+            newEchoFound = PositionEchoTestAccess::isEcho(*direct, 0.6f, 0.8f);
+            oldEchoGone = !PositionEchoTestAccess::isEcho(*direct, 0.4f, 0.5f);
+        }
         echoSeqChangeWorks = rejectedChangingSlot && newEchoFound && oldEchoGone;
         std::printf("echo seq change: paused %s, in time %s, rejected %s, new %s, old gone %s%s\n",
                     reachedPause ? "yes" : "no", scanReturned ? "yes" : "no",
