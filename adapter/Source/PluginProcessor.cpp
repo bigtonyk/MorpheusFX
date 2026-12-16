@@ -805,6 +805,8 @@ PluginProcessor::PluginProcessor()
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
     for (int slot = 0; slot < kPositionEchoCount; ++slot)
     {
+        m_positionEchoFrom[static_cast<std::size_t>(slot)].store(-1.0f,
+                                                                 std::memory_order_relaxed);
         m_positionEchoes[static_cast<std::size_t>(slot)].store(-1.0f,
                                                               std::memory_order_relaxed);
         m_positionEchoFrames[static_cast<std::size_t>(slot)].store(0,
@@ -2200,31 +2202,29 @@ void PluginProcessor::startNoteGlide()
     m_morph.reverse(getEngine());
 }
 
-void PluginProcessor::rememberPositionEcho(float normalised)
+void PluginProcessor::rememberPositionEcho(float replaced, float written)
 {
     const int slot = m_positionEchoNext.fetch_add(1, std::memory_order_relaxed) %
                      kPositionEchoCount;
-    m_positionEchoFrames[static_cast<std::size_t>(slot)].store(
-        m_positionFrame.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    m_positionEchoes[static_cast<std::size_t>(slot)].store(normalised,
-                                                           std::memory_order_release);
+    const std::size_t index = static_cast<std::size_t>(slot);
+    m_positionEchoFrames[index].store(m_positionFrame.load(std::memory_order_relaxed),
+                                      std::memory_order_relaxed);
+    m_positionEchoFrom[index].store(replaced, std::memory_order_relaxed);
+    m_positionEchoes[index].store(written, std::memory_order_release);
 }
 
-bool PluginProcessor::isPositionEcho(float normalised) const
+bool PluginProcessor::isPositionEcho(float replaced, float written) const
 {
     const long long now = m_positionFrame.load(std::memory_order_relaxed);
     for (int slot = 0; slot < kPositionEchoCount; ++slot)
     {
-        if (m_positionEchoes[static_cast<std::size_t>(slot)].load(std::memory_order_acquire) ==
-            normalised)
+        const std::size_t index = static_cast<std::size_t>(slot);
+        if (m_positionEchoes[index].load(std::memory_order_acquire) == written &&
+            m_positionEchoFrom[index].load(std::memory_order_relaxed) == replaced &&
+            now - m_positionEchoFrames[index].load(std::memory_order_relaxed) <=
+                kPositionEchoWindowFrames)
         {
-            const long long written =
-                m_positionEchoFrames[static_cast<std::size_t>(slot)].load(
-                    std::memory_order_relaxed);
-            if (now - written <= kPositionEchoWindowFrames)
-            {
-                return true;
-            }
+            return true;
         }
     }
     return false;
@@ -2276,16 +2276,16 @@ void PluginProcessor::handleAsyncUpdate()
     // Only while the parameter still holds the value the block was replacing: anything else is
     // a host write that landed after the move settled, and it is the newer position.
     const float settledPosition = m_pendingPosition.exchange(-1.0f, std::memory_order_acquire);
+    const float replacedPosition = m_positionValue->load(std::memory_order_relaxed);
     if (settledPosition >= 0.0f &&
-        m_positionValue->load(std::memory_order_relaxed) ==
-            m_pendingPositionFrom.load(std::memory_order_relaxed))
+        replacedPosition == m_pendingPositionFrom.load(std::memory_order_relaxed))
     {
         if (auto* parameter =
                 m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
         {
             const float normalised = MorphFX::normaliseParameter(
                 MorphFX::ParameterId::MorphPosition, settledPosition);
-            rememberPositionEcho(normalised);
+            rememberPositionEcho(replacedPosition, normalised);
             parameter->setValueNotifyingHost(normalised);
         }
     }
@@ -3831,8 +3831,9 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         const float requested = m_positionValue->load(std::memory_order_relaxed);
         if (requested != m_positionParameterSeen)
         {
+            const float previous = m_positionParameterSeen;
             m_positionParameterSeen = requested;
-            if (requested != m_morph.getPosition() && !isPositionEcho(requested))
+            if (requested != m_morph.getPosition() && !isPositionEcho(previous, requested))
             {
                 m_morph.setPosition(renderEngine(), requested);
             }

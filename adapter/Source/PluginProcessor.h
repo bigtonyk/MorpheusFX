@@ -1113,20 +1113,21 @@ private:
     /// The parameter value that write would replace. The message thread writes only while the
     /// parameter still reads it: a host that wrote in between has the newer value.
     std::atomic<float> m_pendingPositionFrom{0.0f};
-    /// The last few values the processor wrote back into the Position parameter, with the
-    /// frame count when each was written. A host parameter change that reads one of these is
-    /// the plugin's own echo arriving late, not a hand or host write; treating it as one would
-    /// recentre a running drift or abort a move. Echoes older than the window are forgotten,
-    /// so a later hand or host write of the same value still lands. -1 marks an unused slot,
-    /// because a real value is 0 to 1.
+    /// The last few Position write-back steps: the value replaced and the value written, with
+    /// the frame count when it was written. A host parameter change that repeats a whole
+    /// recent step is the plugin's own echo arriving late, not a hand or host write; treating
+    /// it as one would recentre a running drift or abort a move. A hand or host write of an
+    /// old drifted value alone does not match a step and still moves the centre. Steps older
+    /// than the window are forgotten. -1 marks an unused slot, because a real value is 0 to 1.
     static constexpr int kPositionEchoCount = 16;
     static constexpr long long kPositionEchoWindowFrames = 16384;
+    std::array<std::atomic<float>, kPositionEchoCount> m_positionEchoFrom{};
     std::array<std::atomic<float>, kPositionEchoCount> m_positionEchoes{};
     std::array<std::atomic<long long>, kPositionEchoCount> m_positionEchoFrames{};
     std::atomic<int> m_positionEchoNext{0};
     std::atomic<long long> m_positionFrame{0};
-    void rememberPositionEcho(float normalised);
-    bool isPositionEcho(float normalised) const;
+    void rememberPositionEcho(float replaced, float written);
+    bool isPositionEcho(float replaced, float written) const;
     std::atomic<float>* m_curveValue{nullptr};
     std::atomic<float>* m_curveTypeValue{nullptr};
     std::atomic<float>* m_durationValue{nullptr};

@@ -6248,9 +6248,8 @@ int main(int argc, char** argv)
                 }
                 const bool pauseResumes = sequencedHeld && resumedHigh > 0.65f;
 
-                // A late write-back of a Position the drift wrote a few blocks ago must not
-                // look like a hand write and move the centre. Put one such value back into
-                // the parameter while the drift runs, then stop it: the rest must stay 0.5.
+                // A host or hand write of an old drifted value is a real write: from the
+                // current value it does not repeat a write-back step, so it moves the centre.
                 setSpeed(1.0f);
                 setDepth(0.0f);
                 setGlobalParameter(*drifting, "9", "Morph Position",
@@ -6258,18 +6257,71 @@ int main(int argc, char** argv)
                 renderBlocks(2);
                 setDepth(0.4f);
                 renderBlocks(8);
+                const float oldRaw = position->getValue();
+                const float oldValue = positionNow();
                 renderBlocks(6);
-                const float staleRaw = position->getValue();
-                const float staleValue = positionNow();
+                position->setValueNotifyingHost(oldRaw);
                 renderBlocks(6);
-                position->setValueNotifyingHost(staleRaw);
-                renderBlocks(8);
+                setDepth(0.0f);
+                renderBlocks(2);
+                const float oldRest = positionNow();
+                const bool oldWriteMoves = std::abs(oldRest - oldValue) < 0.002f;
+
+                // A late write-back repeats the whole step the plugin wrote: the parameter
+                // still holds the old value and the write brings the drifted value back.
+                // Hold the parameter at 0.5 while the drift moves on, then repeat the first
+                // step (0.5 -> first drifted value): it must be ignored and the rest stay 0.5.
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                renderBlocks(1);
+                const float echoRaw = position->getValue();
+                const float echoValue = positionNow();
+                setDepth(0.0f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                for (int i = 0; i < 6; ++i)
+                {
+                    block.clear();
+                    processAll(*drifting, block);
+                    rendered += kBlockSize;
+                }
+                position->setValueNotifyingHost(echoRaw);
+                renderBlocks(6);
                 setDepth(0.0f);
                 renderBlocks(2);
                 const float lateRest = positionNow();
                 const bool lateWriteIgnored = std::abs(lateRest - 0.5f) < 0.002f;
-                std::printf("drift echo: stale %.3f, rest %.3f%s\n", staleValue, lateRest,
-                            lateWriteIgnored ? "" : " MISMATCH");
+                std::printf("drift echo: late %.3f rest %.3f, old %.3f rest %.3f%s\n",
+                            echoValue, lateRest, oldValue, oldRest,
+                            (lateWriteIgnored && oldWriteMoves) ? "" : " MISMATCH");
+
+                // Once Depth is back at 0 the drift has stopped, so a host write of an old
+                // drifted value must still move Position to that value and leave it there.
+                setSpeed(1.0f);
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                renderBlocks(8);
+                const float depthZeroOldRaw = position->getValue();
+                const float depthZeroOldValue = positionNow();
+                renderBlocks(6);
+                setDepth(0.0f);
+                renderBlocks(2);
+                const float depthZeroBefore = positionNow();
+                position->setValueNotifyingHost(depthZeroOldRaw);
+                renderBlocks(2);
+                const float depthZeroRest = positionNow();
+                const bool depthZeroOldWrite =
+                    std::abs(depthZeroBefore - 0.5f) < 0.002f &&
+                    std::abs(depthZeroRest - depthZeroOldValue) < 0.002f;
+                std::printf("drift depth0: old %.3f, before %.3f, rest %.3f%s\n",
+                            depthZeroOldValue, depthZeroBefore, depthZeroRest,
+                            depthZeroOldWrite ? "" : " MISMATCH");
 
                 const bool centred = std::abs(centre - 0.5f) < 0.001f &&
                                      std::abs(high + low - 1.0f) < 0.02f;
@@ -6281,7 +6333,8 @@ int main(int argc, char** argv)
                 const bool speedSlow = std::abs(slowHighTime - 0.5) < 0.08;
                 const bool zeroStops = stopped && std::abs(stoppedAt - centre) < 0.001f;
                 driftWorks = centred && amplitude && speedFast && speedSlow && zeroStops &&
-                             pauseResumes && lateWriteIgnored;
+                             pauseResumes && lateWriteIgnored && oldWriteMoves &&
+                             depthZeroOldWrite;
                 std::printf("drift: centre %.3f, depth high %.3f at %.2f s, low %.3f at %.2f "
                             "s, zero %.3f, 0.5 Hz peak %.3f at %.2f s, sequencer %.3f, "
                             "resumed %.3f%s\n",
@@ -6299,6 +6352,88 @@ int main(int argc, char** argv)
         {
             std::printf("drift: an instance failed to load: %s\n", driftError.toRawUTF8());
         }
+    }
+
+    // A late Position echo during gesture playback: playback writes Position each block,
+    // recording write-back steps. Once playback ends, repeating a step (0.5 -> 0.8) from
+    // the parameter's old value must be ignored and leave the final playback Position at 0.5.
+    {
+        bool gestureEchoIgnored = false;
+        float gesturePlaybackHigh = 0.0f;
+        float gestureEchoRest = -1.0f;
+        juce::String gestureEchoError;
+        std::unique_ptr<juce::AudioPluginInstance> echoGesture =
+            instantiate(formats, bundle, gestureEchoError);
+        if (echoGesture != nullptr)
+        {
+            MorphFXChecks::enableMainBuses(*echoGesture);
+            echoGesture->prepareToPlay(kSampleRate, kBlockSize);
+            auto* const position = findParameter(*echoGesture, "9", "Morph Position");
+            if (position != nullptr)
+            {
+                juce::AudioBuffer<float> block(2, kBlockSize);
+                const auto positionNow = [position]() {
+                    return MorphFX::denormaliseParameter(MorphFX::ParameterId::MorphPosition,
+                                                         position->getValue());
+                };
+                const auto setPosition = [&echoGesture](float value) {
+                    setGlobalParameter(*echoGesture, "9", "Morph Position",
+                                       MorphFX::ParameterId::MorphPosition, value);
+                };
+                const auto renderGesture = [&](int count) {
+                    for (int i = 0; i < count; ++i)
+                    {
+                        block.clear();
+                        processAll(*echoGesture, block);
+                        pumpMessages();
+                    }
+                };
+
+                // Capture: one block at 0.5, three at 0.8, three at 0.5, so playback ends
+                // at 0.5 after the step 0.5 -> 0.8 has been written back.
+                setPosition(0.5f);
+                setGlobalParameter(*echoGesture, "55", "Record Gesture",
+                                   MorphFX::ParameterId::GestureRecord, 1.0f);
+                renderGesture(1);
+                setPosition(0.8f);
+                renderGesture(3);
+                setPosition(0.5f);
+                renderGesture(3);
+                setGlobalParameter(*echoGesture, "55", "Record Gesture",
+                                   MorphFX::ParameterId::GestureRecord, 0.0f);
+                setPosition(0.5f);
+                renderGesture(2);
+                setGlobalParameter(*echoGesture, "56", "Play Gesture",
+                                   MorphFX::ParameterId::GesturePlay, 1.0f);
+                for (int i = 0; i < 7; ++i)
+                {
+                    renderGesture(1);
+                    gesturePlaybackHigh = std::max(gesturePlaybackHigh, positionNow());
+                }
+                const float playbackEnd = positionNow();
+                setGlobalParameter(*echoGesture, "56", "Play Gesture",
+                                   MorphFX::ParameterId::GesturePlay, 0.0f);
+                // Repeat the old write-back step 0.5 -> 0.8 with the parameter at 0.5.
+                setGlobalParameter(*echoGesture, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                position->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::MorphPosition, 0.8f));
+                renderGesture(2);
+                gestureEchoRest = positionNow();
+                gestureEchoIgnored = gesturePlaybackHigh > 0.79f &&
+                                     std::abs(playbackEnd - 0.5f) < 0.002f &&
+                                     std::abs(gestureEchoRest - 0.5f) < 0.002f;
+            }
+            echoGesture->releaseResources();
+        }
+        else
+        {
+            std::printf("gesture echo: an instance failed to load: %s\n",
+                        gestureEchoError.toRawUTF8());
+        }
+        std::printf("gesture echo: high %.3f, rest %.3f%s\n", gesturePlaybackHigh,
+                    gestureEchoRest, gestureEchoIgnored ? "" : " MISMATCH");
+        gestureWorks = gestureWorks && gestureEchoIgnored;
     }
 
     plugin->releaseResources();
