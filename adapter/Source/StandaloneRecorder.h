@@ -45,14 +45,20 @@ juce::String stopReasonText(StopReason reason);
 class Recorder
 {
 public:
-    Recorder() = default;
+    /// @brief Makes the writer for a started recording. An empty factory uses the 32-bit
+    ///        float WAV writer; the check passes one that returns nullptr to cover the
+    ///        cleanup after writer creation fails.
+    using WriterFactory = std::unique_ptr<juce::AudioFormatWriter> (*)(
+        std::unique_ptr<juce::OutputStream>& stream, double sampleRate, int channels);
+
+    explicit Recorder(WriterFactory writerFactory = {});
     ~Recorder();
 
     /// @brief Open `file` as a new 32-bit float WAV at `sampleRate` with `channels` channels.
     ///
-    /// Refuses a second start while recording, a rate of 0 or less, a channel count below 1,
-    /// or a file that already exists. The file is created exclusively, so no existing take is
-    /// ever deleted or replaced. On failure `error` says why.
+    /// Refuses a second start while recording, a rate that is not finite or is 0 or less, a
+    /// channel count below 1, or a file that already exists. The file is created exclusively,
+    /// so no existing take is ever deleted or replaced. On failure `error` says why.
     bool start(const juce::File& file, double sampleRate, int channels, juce::String& error);
 
     /// @brief Open a new 32-bit float WAV in `folder` named for `time`.
@@ -92,10 +98,12 @@ public:
     void write(const float* const* channels, int numChannels, int numSamples);
 
 private:
+    bool validateStartLocked(double sampleRate, int channels, juce::String& error);
     bool openReservedFile(const juce::File& file, double sampleRate, int channels,
                           juce::String& error);
     void stopLocked(StopReason reason);
 
+    WriterFactory m_writerFactory{};
     juce::CriticalSection m_lock;
     std::unique_ptr<juce::AudioFormatWriter> m_writer;
     juce::File m_file;

@@ -198,6 +198,9 @@ It prints `RESULT ... setup=ok wiring=ok recorder=ok`. With the `MIDIINPUT` chil
 and the wildcard callback left out, the check prints `setup=FAILED wiring=FAILED` and exits 1.
 A real MIDI input device is still not opened by the check; the open itself and its driver
 remain a person's run.
+A callback behind the tap checks that the tap forwards `audioDeviceAboutToStart`,
+`audioDeviceStopped` and `audioDeviceError` unchanged; it prints
+`standalone tap: about_to_start=ok stopped=ok error=ok`.
 
 The recorder is measured the same way: `StandaloneCheck` renders the render check's state and
 input through `PluginProcessor` and `AudioProcessorPlayer` behind the shared `OutputTap` with a
@@ -218,10 +221,15 @@ The file names are checked too: the timestamped base name and its `-2`/`-3` suff
 fixed time, two recorders started in the same second in one folder getting separate files,
 and `start()` on an existing file refused without changing it. It prints
 `recorder names: format=ok same_second=ok existing=ok`.
-Start refusals are checked as well: a zero rate, a zero channel count, a second start while
-recording (both name forms) and a path whose folder is a file are refused with a reason, create
-no file and leave a running recording intact. It prints
-`recorder starts: rate=ok channels=ok running=ok path=ok`.
+Start refusals are checked as well: a zero or negative rate, a non-finite rate (NaN and both
+infinities), a zero or negative channel count, a second start while recording (both name
+forms) and a path whose folder is a file are refused with a reason, create no file and leave a
+running recording intact. The folder/time form is exercised for each bad rate and channel
+count too, and a writer that cannot be created removes the file reserved for it. A refused
+start keeps `getFramesWritten()` and `getStopReason()` as they were, both after a normal stop
+and after a fault stop. It prints
+`recorder starts: rate=ok channels=ok nonfinite=ok folder=ok running=ok path=ok state=ok
+writer=ok`.
 
 Not checked: the window's menu item, status text and a real audio device are not driven by
 the check - `HostCheck` drives the VST3 and never constructs this application - and the

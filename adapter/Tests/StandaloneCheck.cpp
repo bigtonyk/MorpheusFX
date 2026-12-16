@@ -35,6 +35,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -326,6 +327,57 @@ bool checkSavedSetup()
     std::printf("setup: saved=%s next_launch=%s no_device=%s%s\n", saved ? "ok" : "FAILED",
                 nextLaunch ? "ok" : "FAILED", noDevice ? "ok" : "FAILED",
                 ok ? "" : " MISMATCH");
+    return ok;
+}
+
+/// Remembers the device calls it gets, so the check can see what the tap forwards.
+class CountingDeviceCallback final : public juce::AudioIODeviceCallback
+{
+public:
+    void audioDeviceIOCallbackWithContext(const float* const*, int, float* const*, int, int,
+                                          const juce::AudioIODeviceCallbackContext&) override
+    {
+    }
+    void audioDeviceAboutToStart(juce::AudioIODevice* device) override
+    {
+        ++starts;
+        startedDevice = device;
+    }
+    void audioDeviceStopped() override { ++stops; }
+    void audioDeviceError(const juce::String& message) override
+    {
+        ++errors;
+        errorText = message;
+    }
+
+    int starts = 0;
+    int stops = 0;
+    int errors = 0;
+    const juce::AudioIODevice* startedDevice = nullptr;
+    juce::String errorText;
+};
+
+/// The tap must pass device start, stop and error calls to the next callback unchanged, so
+/// the player still starts, stops and reports errors, and the recorder stops on the same
+/// faults.
+bool checkTapForwarding()
+{
+    CountingDeviceCallback next;
+    StandaloneRecorder::Recorder recorder;
+    StandaloneRecorder::OutputTap tap(next, recorder);
+    LoopbackDevice device;
+    const char* const errorMessage = "device removed";
+
+    tap.audioDeviceAboutToStart(&device);
+    const bool startOk = next.starts == 1 && next.startedDevice == &device;
+    tap.audioDeviceStopped();
+    bool stopOk = next.stops == 1;
+    tap.audioDeviceError(errorMessage);
+    const bool errorOk = next.errors == 1 && next.errorText == errorMessage;
+    const bool ok = startOk && stopOk && errorOk;
+    std::printf("standalone tap: about_to_start=%s stopped=%s error=%s%s\n",
+                startOk ? "ok" : "FAILED", stopOk ? "ok" : "FAILED",
+                errorOk ? "ok" : "FAILED", ok ? "" : " MISMATCH");
     return ok;
 }
 
@@ -745,12 +797,16 @@ bool checkRecorderNames(const juce::File& directory, juce::String& error)
     return ok;
 }
 
-/// Start refusals: a bad rate, a bad channel count, a second start while recording and a
-/// path whose folder is a file are rejected with a reason, leave the recorder stopped and
-/// create no file. The running recording stays intact when a second start is refused.
+/// Start refusals: a zero, negative or non-finite rate, a bad channel count, a second start
+/// while recording and a path whose folder is a file are rejected with a reason, leave the
+/// recorder stopped and create no file. The folder/time form is exercised for the bad formats
+/// too, and a writer that cannot be created removes the file it reserved. The running
+/// recording stays intact when a second start is refused. Every refused start keeps the
+/// frame count and stop reason the recorder had before it.
 bool checkRecorderStarts(const juce::File& directory, juce::String& error)
 {
     using StandaloneRecorder::Recorder;
+    using StandaloneRecorder::StopReason;
 
     error.clear();
     const auto folder = directory.getChildFile("morphfx-recorder-starts");
@@ -763,51 +819,93 @@ bool checkRecorderStarts(const juce::File& directory, juce::String& error)
 
     const auto file = folder.getChildFile("take.wav");
     const auto otherFile = folder.getChildFile("other-take.wav");
+    const auto refusalFolder = folder.getChildFile("refused");
+    refusalFolder.createDirectory();
     const juce::Time time(2026, 12, 16, 9, 1, 4);
     Recorder recorder;
     juce::String reason;
 
-    bool rateOk = false;
-    if (!recorder.start(file, 0.0, kChannels, reason))
+    const auto refusedFileStart = [&](double rate, int channels)
     {
-        rateOk = !recorder.isRecording() && reason.isNotEmpty() && !file.exists();
-    }
-    else
+        reason.clear();
+        const bool accepted = recorder.start(file, rate, channels, reason);
+        return !accepted && !recorder.isRecording() && reason.isNotEmpty() && !file.exists() &&
+               recorder.getFramesWritten() == 0 &&
+               recorder.getStopReason() == StopReason::none;
+    };
+    const auto refusedFolderStart = [&](double rate, int channels)
     {
-        error = "start accepted a rate of zero";
-    }
+        reason.clear();
+        const bool accepted = recorder.start(refusalFolder, time, rate, channels, reason);
+        return !accepted && !recorder.isRecording() && reason.isNotEmpty() &&
+               refusalFolder.getNumberOfChildFiles(juce::File::findFiles) == 0 &&
+               recorder.getFramesWritten() == 0 &&
+               recorder.getStopReason() == StopReason::none;
+    };
+
+    bool rateOk = refusedFileStart(0.0, kChannels) && refusedFileStart(-kSampleRate, kChannels);
     if (!rateOk && error.isEmpty())
     {
-        error = reason.isEmpty() ? "a zero rate was not refused with a reason"
-                                 : "a zero rate created a file or left the recorder running";
+        error = "a zero or negative rate was accepted, created a file or left the recorder "
+                "running";
     }
 
-    reason.clear();
-    bool channelsOk = false;
-    if (!recorder.start(file, kSampleRate, 0, reason))
-    {
-        channelsOk = !recorder.isRecording() && reason.isNotEmpty() && !file.exists();
-    }
-    else
-    {
-        error = "start accepted a channel count of zero";
-    }
+    bool channelsOk = refusedFileStart(kSampleRate, 0) && refusedFileStart(kSampleRate, -2);
     if (!channelsOk && error.isEmpty())
     {
-        error = reason.isEmpty() ? "a zero channel count was not refused with a reason"
-                                 : "a zero channel count created a file or left it running";
+        error = "a zero or negative channel count was accepted, created a file or left the "
+                "recorder running";
     }
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    const bool nonfiniteOk = refusedFileStart(nan, kChannels) &&
+                             refusedFileStart(infinity, kChannels) &&
+                             refusedFileStart(-infinity, kChannels);
+    if (!nonfiniteOk && error.isEmpty())
+    {
+        error = "a non-finite rate was accepted, created a file or left the recorder running";
+    }
+
+    const bool folderOk = refusedFolderStart(0.0, kChannels) &&
+                          refusedFolderStart(-kSampleRate, kChannels) &&
+                          refusedFolderStart(nan, kChannels) &&
+                          refusedFolderStart(infinity, kChannels) &&
+                          refusedFolderStart(-infinity, kChannels) &&
+                          refusedFolderStart(kSampleRate, 0) &&
+                          refusedFolderStart(kSampleRate, -2);
+    if (!folderOk && error.isEmpty())
+    {
+        error = "the folder/time start did not refuse a bad format cleanly";
+    }
+
+    std::array<std::array<float, kBlockSize>, kChannels> block{};
+    std::array<const float*, kChannels> blockPointers{};
+    for (int channel = 0; channel < kChannels; ++channel)
+    {
+        blockPointers[static_cast<std::size_t>(channel)] =
+            block[static_cast<std::size_t>(channel)].data();
+    }
+    const auto writeOneBlock = [&]()
+    {
+        recorder.write(blockPointers.data(), kChannels, kBlockSize);
+    };
 
     reason.clear();
     bool runningOk = false;
     if (recorder.start(file, kSampleRate, kChannels, reason))
     {
+        writeOneBlock();
         const bool startedOther = recorder.start(otherFile, kSampleRate, kChannels, reason);
         const bool startedNamed = recorder.start(folder, time, kSampleRate, kChannels, reason);
-        const bool stillSame = recorder.isRecording() && recorder.getFile() == file;
+        const bool stillSame = recorder.isRecording() && recorder.getFile() == file &&
+                               recorder.getFramesWritten() == kBlockSize &&
+                               recorder.getStopReason() == StopReason::none;
         recorder.stop();
-        runningOk = !startedOther && !startedNamed && stillSame && reason.isNotEmpty() &&
-                    file.existsAsFile() && !otherFile.exists();
+        const bool stoppedKept = recorder.getFramesWritten() == kBlockSize &&
+                                 recorder.getStopReason() == StopReason::none;
+        runningOk = !startedOther && !startedNamed && stillSame && stoppedKept &&
+                    reason.isNotEmpty() && file.existsAsFile() && !otherFile.exists();
         if (startedOther || startedNamed)
         {
             error = "a second start while recording was accepted";
@@ -823,6 +921,10 @@ bool checkRecorderStarts(const juce::File& directory, juce::String& error)
         else if (otherFile.exists())
         {
             error = "a refused second start created a file";
+        }
+        else if (!stoppedKept)
+        {
+            error = "stop changed the frame count or stop reason";
         }
     }
     else
@@ -841,20 +943,86 @@ bool checkRecorderStarts(const juce::File& directory, juce::String& error)
     const bool folderRefused = recorder.start(blocker, time, kSampleRate, kChannels, reason);
     const bool folderSaidWhy = reason.isNotEmpty();
     pathOk = blocked && !fileRefused && !folderRefused && fileSaidWhy && folderSaidWhy &&
-             !recorder.isRecording() && !blockedFile.exists();
+             !recorder.isRecording() && !blockedFile.exists() &&
+             recorder.getFramesWritten() == kBlockSize &&
+             recorder.getStopReason() == StopReason::none;
     if (!pathOk && error.isEmpty())
     {
         error = "a start under a path that is a file was not refused cleanly";
     }
 
-    const bool ok = rateOk && channelsOk && runningOk && pathOk;
+    // A refused start after a fault keeps the frame count and stop reason of that take.
+    bool stateOk = false;
+    {
+        const auto keptFile = folder.getChildFile("stopped-take.wav");
+        reason.clear();
+        if (recorder.start(keptFile, kSampleRate, kChannels, reason))
+        {
+            writeOneBlock();
+            recorder.fail(StopReason::writeFailed);
+            reason.clear();
+            const bool badRateRefused =
+                !recorder.start(folder.getChildFile("never.wav"), 0.0, kChannels, reason);
+            const bool badRateSaidWhy = reason.isNotEmpty();
+            reason.clear();
+            const bool badFolderRefused =
+                !recorder.start(refusalFolder, time, -kSampleRate, kChannels, reason);
+            const bool badFolderSaidWhy = reason.isNotEmpty();
+            stateOk = badRateRefused && badRateSaidWhy && badFolderRefused &&
+                      badFolderSaidWhy && !recorder.isRecording() &&
+                      recorder.getFramesWritten() == kBlockSize &&
+                      recorder.getStopReason() == StopReason::writeFailed;
+            if (!stateOk && error.isEmpty())
+            {
+                error = "a refused start changed the frame count or stop reason of the last "
+                        "take";
+            }
+        }
+        else
+        {
+            error = "a valid recording did not start: " + reason;
+        }
+    }
+
+    bool writerOk = false;
+    {
+        const auto failedFile = folder.getChildFile("writer-failed.wav");
+        const auto failedFolder = folder.getChildFile("writer-failed-folder");
+        failedFolder.createDirectory();
+        Recorder failing(
+            [](std::unique_ptr<juce::OutputStream>&, double,
+               int) -> std::unique_ptr<juce::AudioFormatWriter> { return {}; });
+        reason.clear();
+        const bool writerFileRefused =
+            !failing.start(failedFile, kSampleRate, kChannels, reason);
+        const bool writerFileSaidWhy = reason.isNotEmpty();
+        reason.clear();
+        const bool writerFolderRefused =
+            !failing.start(failedFolder, time, kSampleRate, kChannels, reason);
+        const bool writerFolderSaidWhy = reason.isNotEmpty();
+        writerOk = writerFileRefused && writerFileSaidWhy && !failedFile.exists() &&
+                   writerFolderRefused && writerFolderSaidWhy &&
+                   failedFolder.getNumberOfChildFiles(juce::File::findFiles) == 0 &&
+                   !failing.isRecording() && failing.getFramesWritten() == 0 &&
+                   failing.getStopReason() == StopReason::none;
+        if (!writerOk && error.isEmpty())
+        {
+            error = "a writer that could not be created left a reserved file behind";
+        }
+    }
+
+    const bool ok = rateOk && channelsOk && nonfiniteOk && folderOk && runningOk && pathOk &&
+                    stateOk && writerOk;
     if (ok)
     {
         folder.deleteRecursively();
     }
-    std::printf("recorder starts: rate=%s channels=%s running=%s path=%s%s\n",
+    std::printf("recorder starts: rate=%s channels=%s nonfinite=%s folder=%s running=%s "
+                "path=%s state=%s writer=%s%s\n",
                 rateOk ? "ok" : "FAILED", channelsOk ? "ok" : "FAILED",
+                nonfiniteOk ? "ok" : "FAILED", folderOk ? "ok" : "FAILED",
                 runningOk ? "ok" : "FAILED", pathOk ? "ok" : "FAILED",
+                stateOk ? "ok" : "FAILED", writerOk ? "ok" : "FAILED",
                 ok ? "" : " MISMATCH");
     if (!ok && error.isNotEmpty())
     {
@@ -953,7 +1121,8 @@ int main(int argc, char** argv)
     }
 
     const bool setupOk = checkSavedSetup();
-    const bool wiringOk = checkMidiWiring();
+    const bool tapOk = checkTapForwarding();
+    const bool wiringOk = checkMidiWiring() && tapOk;
 
     // Row 37: the live output goes through the player and the output tap into a 32-bit float
     // WAV; the file read back has to match the live output sample for sample. The same tap

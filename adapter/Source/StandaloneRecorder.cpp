@@ -44,6 +44,19 @@ CreateResult createNewFile(const juce::File& file)
    #endif
 }
 
+std::unique_ptr<juce::AudioFormatWriter> createWavWriter(
+    std::unique_ptr<juce::OutputStream>& stream, double sampleRate, int channels)
+{
+    juce::WavAudioFormat format;
+    const auto options = juce::AudioFormatWriterOptions{}
+                             .withSampleRate(sampleRate)
+                             .withNumChannels(channels)
+                             .withBitsPerSample(32)
+                             .withSampleFormat(
+                                 juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    return format.createWriterFor(stream, options);
+}
+
 } // namespace
 
 juce::File defaultFolder()
@@ -76,24 +89,37 @@ juce::String stopReasonText(StopReason reason)
     return {};
 }
 
+Recorder::Recorder(WriterFactory writerFactory)
+    : m_writerFactory(writerFactory != nullptr ? writerFactory : createWavWriter)
+{
+}
+
 Recorder::~Recorder()
 {
     stop();
+}
+
+bool Recorder::validateStartLocked(double sampleRate, int channels, juce::String& error)
+{
+    if (m_writer != nullptr)
+    {
+        error = "a recording is already running";
+        return false;
+    }
+    if (! std::isfinite(sampleRate) || sampleRate <= 0.0 || channels < 1)
+    {
+        error = "the device has no output to record";
+        return false;
+    }
+    return true;
 }
 
 bool Recorder::start(const juce::File& file, double sampleRate, int channels,
                      juce::String& error)
 {
     const juce::ScopedLock lock(m_lock);
-    if (m_writer != nullptr)
+    if (! validateStartLocked(sampleRate, channels, error))
     {
-        error = "a recording is already running";
-        return false;
-    }
-    m_stopReason = StopReason::none;
-    if (sampleRate <= 0.0 || channels < 1)
-    {
-        error = "the device has no output to record";
         return false;
     }
 
@@ -122,15 +148,8 @@ bool Recorder::start(const juce::File& folder, const juce::Time& time, double sa
                      int channels, juce::String& error)
 {
     const juce::ScopedLock lock(m_lock);
-    if (m_writer != nullptr)
+    if (! validateStartLocked(sampleRate, channels, error))
     {
-        error = "a recording is already running";
-        return false;
-    }
-    m_stopReason = StopReason::none;
-    if (sampleRate <= 0.0 || channels < 1)
-    {
-        error = "the device has no output to record";
         return false;
     }
     if (!folder.isDirectory() && !folder.createDirectory())
@@ -162,21 +181,11 @@ bool Recorder::openReservedFile(const juce::File& file, double sampleRate, int c
                                 juce::String& error)
 {
     std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
-    if (stream == nullptr)
+    std::unique_ptr<juce::AudioFormatWriter> writer;
+    if (stream != nullptr)
     {
-        file.deleteFile();
-        error = "cannot write " + file.getFullPathName();
-        return false;
+        writer = m_writerFactory(stream, sampleRate, channels);
     }
-
-    juce::WavAudioFormat format;
-    const auto options = juce::AudioFormatWriterOptions{}
-                             .withSampleRate(sampleRate)
-                             .withNumChannels(channels)
-                             .withBitsPerSample(32)
-                             .withSampleFormat(
-                                 juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
-    std::unique_ptr<juce::AudioFormatWriter> writer = format.createWriterFor(stream, options);
     if (writer == nullptr)
     {
         stream.reset();
@@ -186,6 +195,7 @@ bool Recorder::openReservedFile(const juce::File& file, double sampleRate, int c
     }
 
     m_writer = std::move(writer);
+    m_stopReason = StopReason::none;
     m_file = file;
     m_sampleRate = sampleRate;
     m_channels = channels;

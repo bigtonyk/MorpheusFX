@@ -190,3 +190,29 @@ clock/start/stop/continue 0.000/0.125/0.125/0.250`,
 `recorder starts: rate=ok channels=ok running=ok path=ok`, `compare: ... within tolerance`
 and `RESULT ... recorder=ok`, exit 0. The peak and RMS figures are unchanged because the tap
 forwards the player's output without changing it.
+
+### 12.1 follow-up - start validation and writer cleanup
+
+Done 2026-12-16. `Recorder::start()` now rejects a non-finite sample rate as well as a rate of
+0 or less, and both overloads share one validation helper (`validateStartLocked`) instead of
+repeating the running, format and stop-reason reset code. `StandaloneCheck`'s
+`checkRecorderStarts()` covers zero, negative, NaN and infinite rates and zero or negative
+channel counts through both the file and folder/time forms, confirms the folder/time form
+leaves no file behind, and uses a `Recorder::WriterFactory` that returns no writer to check
+that the reserved file is deleted when writer creation fails. It prints
+`recorder starts: rate=ok channels=ok nonfinite=ok folder=ok running=ok path=ok writer=ok`
+inside `RESULT ... recorder=ok`.
+
+### 12.1 follow-up - tap forwarding and refused-start state
+
+Done 2026-12-16. `StandaloneCheck` now uses a counting callback behind `OutputTap` to check
+that `audioDeviceAboutToStart`, `audioDeviceStopped` and `audioDeviceError` reach the next
+callback with the same device and message; it prints
+`standalone tap: about_to_start=ok stopped=ok error=ok` and is part of `wiring=ok`.
+`Recorder` clears the stop reason only when a new recording opens its file, so a refused start
+keeps the frame count and stop reason of the last take. `checkRecorderStarts()` checks
+`getFramesWritten()` and `getStopReason()` after every refused start: on a fresh recorder they
+stay at 0 and `none`, after a running take they stay at the frames written and `none`, and
+after a fault stop they keep the fault reason and the frame count. It prints
+`recorder starts: rate=ok channels=ok nonfinite=ok folder=ok running=ok path=ok state=ok
+writer=ok` inside `RESULT ... recorder=ok`.
