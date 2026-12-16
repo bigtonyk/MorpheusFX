@@ -2328,6 +2328,12 @@ bool PluginProcessor::isPositionEcho(float replaced, float written) const
             const float slotFrom = m_positionEchoFrom[index].load(std::memory_order_relaxed);
             const long long slotFrame =
                 m_positionEchoFrames[index].load(std::memory_order_relaxed);
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+            if (m_positionEchoScanTestPause != nullptr)
+            {
+                m_positionEchoScanTestPause(slot);
+            }
+#endif
             std::atomic_thread_fence(std::memory_order_acquire);
             if (m_positionEchoSequence[index].load(std::memory_order_relaxed) != sequence)
             {

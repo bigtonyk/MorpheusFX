@@ -39,6 +39,11 @@ struct PositionEchoTestAccess
         processor.m_positionEchoTestPause = std::move(pause);
     }
 
+    static void setScanPause(PluginProcessor& processor, std::function<void(int)> pause)
+    {
+        processor.m_positionEchoScanTestPause = std::move(pause);
+    }
+
     static void remember(PluginProcessor& processor, float replaced, float written)
     {
         processor.rememberPositionEcho(replaced, written);
@@ -6624,6 +6629,86 @@ int main(int argc, char** argv)
 #endif
     }
 
+    // Pause the scanner after it reads a slot's even sequence and old values, overwrite
+    // the slot on the message thread so its sequence moves to a different even value,
+    // then let the scanner check again. The scan must reject the changing slot, find the
+    // new echo and return without hanging.
+    bool echoSeqChangeWorks = false;
+    {
+#if defined(MORPHFX_ECHO_SCAN_TEST)
+        PluginProcessor direct;
+        PositionEchoTestAccess::remember(direct, 0.4f, 0.5f);
+        for (int slot = 1; slot < PositionEchoTestAccess::echoSlotCount; ++slot)
+        {
+            PositionEchoTestAccess::remember(direct, 0.1f, 0.2f);
+        }
+
+        std::mutex mutex;
+        std::condition_variable changed;
+        bool scanPaused = false;
+        bool releaseScan = false;
+        bool scanFinished = false;
+        bool scanResult = true;
+        PositionEchoTestAccess::setScanPause(direct, [&](int slot) {
+            if (slot != 0)
+            {
+                return;
+            }
+            std::unique_lock<std::mutex> lock(mutex);
+            if (scanPaused)
+            {
+                return;
+            }
+            scanPaused = true;
+            changed.notify_all();
+            changed.wait(lock, [&] { return releaseScan; });
+        });
+
+        std::thread scanner([&] {
+            const bool result = PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
+            std::lock_guard<std::mutex> lock(mutex);
+            scanResult = result;
+            scanFinished = true;
+            changed.notify_all();
+        });
+
+        bool reachedPause = false;
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            reachedPause = changed.wait_for(lock, std::chrono::milliseconds(500),
+                                            [&] { return scanPaused; });
+        }
+        if (reachedPause)
+        {
+            PositionEchoTestAccess::remember(direct, 0.6f, 0.8f);
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            releaseScan = true;
+            changed.notify_all();
+        }
+        bool scanReturned = false;
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            scanReturned = changed.wait_for(lock, std::chrono::milliseconds(500),
+                                            [&] { return scanFinished; });
+        }
+        scanner.join();
+        PositionEchoTestAccess::setScanPause(direct, nullptr);
+
+        const bool rejectedChangingSlot = reachedPause && scanReturned && !scanResult;
+        const bool newEchoFound = PositionEchoTestAccess::isEcho(direct, 0.6f, 0.8f);
+        const bool oldEchoGone = !PositionEchoTestAccess::isEcho(direct, 0.4f, 0.5f);
+        echoSeqChangeWorks = rejectedChangingSlot && newEchoFound && oldEchoGone;
+        std::printf("echo seq change: paused %s, in time %s, rejected %s, new %s, old gone %s%s\n",
+                    reachedPause ? "yes" : "no", scanReturned ? "yes" : "no",
+                    rejectedChangingSlot ? "yes" : "no", newEchoFound ? "yes" : "no",
+                    oldEchoGone ? "yes" : "no", echoSeqChangeWorks ? "" : " MISMATCH");
+#else
+        std::printf("echo seq change: hook not compiled\n");
+#endif
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -6636,7 +6721,8 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s source=%s loopcolour=%s drift=%s echo=%s\n",
+                " clocktransport=%s source=%s loopcolour=%s drift=%s echo=%s"
+                " echochange=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -6679,7 +6765,8 @@ int main(int argc, char** argv)
                 midiSourceSwitch ? "ok" : "FAILED",
                 loopColourStage ? "ok" : "FAILED",
                 (driftEntries && driftWorks) ? "ok" : "FAILED",
-                echoRingScanWorks ? "ok" : "FAILED");
+                echoRingScanWorks ? "ok" : "FAILED",
+                echoSeqChangeWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -6699,7 +6786,8 @@ int main(int argc, char** argv)
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
-            loopColourStage && driftEntries && driftWorks && echoRingScanWorks)
+            loopColourStage && driftEntries && driftWorks && echoRingScanWorks &&
+            echoSeqChangeWorks)
                ? 0
                : 1;
 }

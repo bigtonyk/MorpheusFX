@@ -1135,10 +1135,11 @@ private:
     void rememberPositionEcho(float replaced, float written);
     bool isPositionEcho(float replaced, float written) const;
 #if defined(MORPHFX_ECHO_SCAN_TEST)
-    /// HostCheck only: pauses a slot write after it marks the slot odd, before it changes
-    /// the slot values, so the scan can be checked while the slot is changing.
+    /// HostCheck only: pauses the writer after it marks a slot odd, or the reader after
+    /// it reads a slot before it checks the sequence again.
     friend struct PositionEchoTestAccess;
     std::function<void(int)> m_positionEchoTestPause;
+    std::function<void(int)> m_positionEchoScanTestPause;
 #endif
     std::atomic<float>* m_curveValue{nullptr};
     std::atomic<float>* m_curveTypeValue{nullptr};
