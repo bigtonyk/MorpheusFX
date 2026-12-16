@@ -2570,8 +2570,9 @@ int main()
         // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
         // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
         // to 477, 8a's two labels and their two values to 483, M3's tempo source label and
-        // list to 486, and item 20's Near button to 487.
-        constexpr int kDrawnWords = 487;
+        // list to 486, item 20's Near button to 487, and 11a's Loop Colour labels and values
+        // to 493.
+        constexpr int kDrawnWords = 493;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3308,6 +3309,159 @@ int main()
                   sameValue(lowEnd, -12.0f),
               "the loop pitch list sits in the tap-division row's spare cell and writes its "
               "parameter");
+    }
+
+    // 11a's loop colour: both Classic panels hold a four-item list beside the loop pitch, the
+    // division row keeps its height, every list fits its one cell, and a pick writes a63/b63.
+    {
+        PluginProcessor colour;
+        PluginEditor colourEditor(colour);
+        const auto findLabel = [&colourEditor](char side, MorphFX::ParameterId id) {
+            const juce::String parameterId =
+                PluginProcessor::programParameterId(id, side);
+            return dynamic_cast<juce::Label*>(
+                colourEditor.findChildWithID(parameterId + "Label"));
+        };
+        const auto findBox = [&colourEditor](char side, MorphFX::ParameterId id) {
+            const juce::String parameterId =
+                PluginProcessor::programParameterId(id, side);
+            return dynamic_cast<juce::ComboBox*>(
+                colourEditor.findChildWithID(parameterId));
+        };
+        const auto longestItem = [](juce::ComboBox* box) {
+            float longest = 0.0f;
+            if (box != nullptr)
+            {
+                const juce::Font font = box->getLookAndFeel().getComboBoxFont(*box);
+                for (int i = 0; i < box->getNumItems(); ++i)
+                {
+                    longest = juce::jmax(longest, juce::GlyphArrangement::getStringWidth(
+                                                      font, box->getItemText(i)));
+                }
+            }
+            return longest;
+        };
+        auto* const label = findLabel('a', MorphFX::ParameterId::LoopColour);
+        auto* const box = findBox('a', MorphFX::ParameterId::LoopColour);
+        auto* const divisionLabel = findLabel('a', MorphFX::ParameterId::TapDivision);
+        auto* const divisionBox = findBox('a', MorphFX::ParameterId::TapDivision);
+        auto* const pitchLabel = findLabel('a', MorphFX::ParameterId::LoopPitch);
+        auto* const pitchBox = findBox('a', MorphFX::ParameterId::LoopPitch);
+        auto* const bankName =
+            dynamic_cast<juce::Component*>(colourEditor.findChildWithID("bankName"));
+        auto* const labelB = findLabel('b', MorphFX::ParameterId::LoopColour);
+        const int bCell = labelB != nullptr ? labelB->getWidth() : 0;
+        juce::String shownItems;
+        if (box != nullptr)
+        {
+            for (int i = 0; i < box->getNumItems(); ++i)
+            {
+                shownItems << (i == 0 ? "" : " ") << box->getItemText(i);
+            }
+        }
+        const int cell = label != nullptr ? label->getWidth() : 0;
+        auto* const reachedA = colour.getValueTreeState().getRawParameterValue(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::LoopColour, 'a'));
+        auto* const reachedB = colour.getValueTreeState().getRawParameterValue(
+            PluginProcessor::programParameterId(MorphFX::ParameterId::LoopColour, 'b'));
+        auto* const boxB = findBox('b', MorphFX::ParameterId::LoopColour);
+        const bool panelsHoldList = boxB != nullptr && labelB != nullptr &&
+                                    boxB->getNumItems() == 4 && bCell > 0;
+        float aOld = -1.0f;
+        float aWarm = -1.0f;
+        float bWorn = -1.0f;
+        if (box != nullptr && reachedA != nullptr && reachedB != nullptr)
+        {
+            box->setSelectedItemIndex(3, juce::sendNotificationSync);
+            aOld = reachedA->load();
+            box->setSelectedItemIndex(1, juce::sendNotificationSync);
+            aWarm = reachedA->load();
+            box->setSelectedItemIndex(0, juce::sendNotificationSync);
+        }
+        if (boxB != nullptr && reachedB != nullptr)
+        {
+            boxB->setSelectedItemIndex(2, juce::sendNotificationSync);
+            bWorn = reachedB->load();
+            boxB->setSelectedItemIndex(0, juce::sendNotificationSync);
+        }
+        const auto boxInside = [](juce::ComboBox* list, juce::Label* name) {
+            return list != nullptr && name != nullptr && list->getX() >= name->getX() &&
+                   list->getRight() <= name->getRight();
+        };
+        const bool fits = divisionBox != nullptr && pitchBox != nullptr &&
+                          divisionBox->getWidth() <= cell &&
+                          pitchBox->getWidth() <= cell && box != nullptr &&
+                          box->getWidth() <= cell &&
+                          longestItem(divisionBox) <= divisionBox->getWidth() &&
+                          longestItem(pitchBox) <= pitchBox->getWidth() &&
+                          longestItem(box) <= box->getWidth() &&
+                          boxInside(divisionBox, divisionLabel) &&
+                          boxInside(pitchBox, pitchLabel) && boxInside(box, label);
+        const bool placed = label != nullptr && box != nullptr && divisionLabel != nullptr &&
+                            pitchLabel != nullptr && bankName != nullptr &&
+                            divisionLabel->getWidth() == cell &&
+                            pitchLabel->getWidth() == cell &&
+                            pitchLabel->getX() == divisionLabel->getRight() &&
+                            label->getX() == pitchLabel->getRight() &&
+                            label->getY() == divisionLabel->getY() &&
+                            box->getY() == divisionBox->getY() &&
+                            colourEditor.getLocalBounds().contains(label->getBounds()) &&
+                            colourEditor.getLocalBounds().contains(box->getBounds()) &&
+                            box->getBottom() < bankName->getY();
+        std::printf("loop colour: items \"%s\", box %d px in a %d px cell, longest %.1f px, "
+                    "picks %.3f / %.3f / %.3f\n",
+                    shownItems.toRawUTF8(), box != nullptr ? box->getWidth() : 0, cell,
+                    static_cast<double>(longestItem(box)), static_cast<double>(aOld),
+                    static_cast<double>(aWarm), static_cast<double>(bWorn));
+        const bool panelANamed = label != nullptr && box != nullptr &&
+                                 box->getNumItems() == 4 &&
+                                 shownItems == "Clean Warm Worn Old" &&
+                                 box->getSelectedItemIndex() == 0;
+        juce::String shownB;
+        if (boxB != nullptr)
+        {
+            for (int i = 0; i < boxB->getNumItems(); ++i)
+            {
+                shownB << (i == 0 ? "" : " ") << boxB->getItemText(i);
+            }
+        }
+        check(panelANamed && panelsHoldList && shownB == "Clean Warm Worn Old",
+              "both Classic panels hold a four-item Loop Colour list in stop order");
+        check(fits && placed,
+              "Loop Colour, Loop Pitch and Tap Division each fit one cell and clear the bank row");
+        check(sameValue(aOld, 1.0f) && sameValue(aWarm, 1.0f / 3.0f) &&
+                  sameValue(bWorn, 2.0f / 3.0f),
+              "a Loop Colour pick writes its stop value to a63 or b63");
+    }
+
+    // 11a's loop colour is linear over 0..1, so a morph keeps the fraction between the stops
+    // rather than taking the nearer end.
+    {
+        PluginProcessor colourMorph;
+        colourMorph.prepareToPlay(44100.0, 256);
+        setSide(colourMorph, MorphFX::ParameterId::LoopColour, 'a', 0.0f);
+        setSide(colourMorph, MorphFX::ParameterId::LoopColour, 'b', 1.0f);
+        const auto colourAt = [&colourMorph](float position) {
+            if (auto* parameter = colourMorph.getValueTreeState().getParameter(
+                    PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)))
+            {
+                parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
+                    MorphFX::ParameterId::MorphPosition, position));
+            }
+            juce::AudioBuffer<float> buffer(2, 256);
+            buffer.clear();
+            juce::MidiBuffer midi;
+            colourMorph.processBlock(buffer, midi);
+            return colourMorph.getEngine().getParameter(MorphFX::ParameterId::LoopColour);
+        };
+        const float atA = colourAt(0.0f);
+        const float atMiddle = colourAt(0.5f);
+        const float atB = colourAt(1.0f);
+        std::printf("loop colour morph: A %.3f, middle %.3f, B %.3f\n",
+                    static_cast<double>(atA), static_cast<double>(atMiddle),
+                    static_cast<double>(atB));
+        check(sameValue(atA, 0.0f) && sameValue(atMiddle, 0.5f) && sameValue(atB, 1.0f),
+              "a Clean-to-Old morph reads 0.5 at Position 0.5");
     }
 
     // 4.6's switches: each end's mute is a toggle on its own panel's heading, and the master

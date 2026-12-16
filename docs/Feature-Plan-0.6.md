@@ -261,6 +261,69 @@ Update these in the slice that makes the fact true:
   them in the same commits as their slices. `NameLayer.txt` stays unchanged
   unless a measurement shows otherwise.
 
+## Progress
+
+### 11a - the control, storage and panel list
+
+Done 2026-12-15. The parameter, storage, panel list and checks are in; the 11b drive and
+wobble stage is not started, so `LoopColour` reads in the engine table but drives no sound.
+
+The checks were built in `build/adapter` with MSVC and run on the built VST3:
+
+- `MorphFXParamCheck` (`build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3`):
+  `ids        102 compared with ParameterIds.txt`, loop colour `Clean / Warm / Worn / Old`,
+  `RESULT ... colour=ok ids=ok`, exit 0.
+- `MorphFXHostCheck`: `parameters: 102 (expected 102)`, `new parameters: 23 core ids -> 46
+  host`, both ends' last default `Clean`, all `RESULT` fields ok, exit 0.
+- `MorphFXProgramCheck`: contrast `493 words on four surfaces, lowest 5.92:1 (Classic
+  effectOn "Effect")` (pin moved 487 -> 493); Classic tab walk `54 of 54 controls`; loop
+  colour `box 95 px in a 99 px cell, longest 38.7 px, picks 1.000 / 0.333 / 0.667`; loop
+  colour morph `A 0.000, middle 0.500, B 1.000`; `RESULT progbox=ok`, exit 0.
+- `MorphFXPresetCheck`: loop colour pair round-trip, version-20 default Clean, version-21
+  missing-key refusal by `a63`/`b63` and one-end own-key checks pass; `preset=ok`, exit 0.
+- `MorphFXRegisterCheck`: stored-slot recall, bank `p63` write/read and missing-`p63` default 0
+  pass; `RESULT registers=ok audio=ok bank=ok`, exit 0.
+- `MorphFXRenderCheck`: reference `cf6591b260cd19ed bit-identical (the render before the
+  routing mode existed)`; `RESULT ... reference=ok ...`, exit 0.
+- `MorphFXStandaloneCheck`: `RESULT state=ok processed=ok latency=ok compare=ok setup=ok
+  wiring=ok`, exit 0.
+- Core `DelayTest`: `parameters: 64 stable ids with complete metadata`, `ALL TESTS PASSED`.
+  `ParameterTest` moved its count pin from 63 to 64 and `StressTest` moved its driven
+  parameter pin from 35 to 36 for the new linear id.
+
+`Programs.txt` and `BankValues.txt` gained their trailing 0 column and now say 23 program
+parameters; `ParameterIds.txt` grew to 102 entries; `NameLayer.txt` is unchanged. Row 29 stays
+`new` in the brainstorm until 11b lands.
+
+### 11b - the loop stage: wobble and drive
+
+Done 2026-12-15. The drive and wobble stage is inside each loop, after the loop pitch shifter on
+the write path and joined to the read time. Colour 0 skips both, so the render stays
+bit-identical; the stage adds no buffer, no module set entry and no latency change. Row 29 is
+now `done 11a and 11b` in the brainstorm.
+
+The checks were built in `build/core` and `build/adapter` with MSVC and Ninja and run on the
+built VST3:
+
+- Core `DelayTest` (`ALL TESTS PASSED`): `LoopColourTest` adds four checks. Clean renders as the
+  engine does when the id is never set. At Old the third harmonic is `0.001592` against
+  `0.000000000` at Clean, with small-signal gain `0.99944`. Wobble at Old spreads repeat arrival
+  by `4.819 ms` and keeps the mean interval shift at `0.0255 ms` (first repeat `0.518 ms`);
+  Clean spreads `0.0000 ms`. Full stage at maximum feedback stays finite at 44.1/48/96 kHz and
+  0/2000 ms, with max |out| between `0.141` and `0.250`.
+- `MorphFXHostCheck`: `loop colour timing` dry diff `0.00e+00`, Clean spread `0.0000 ms`, Old
+  spread `3.793 ms`, mean interval shift `0.0251 ms`, unselected B window `0.00e+00` against A
+  `6.74e-04`; `loop colour drive` third ratio Clean `0.000000`, A Old `0.014892`, sweep
+  `0.000000/0.000082/0.000120/0.000903/0.014872`; full stage finite, peak `0.272`;
+  `RESULT ... loopcolour=ok`, exit 0.
+- `MorphFXRenderCheck`: reference `cf6591b260cd19ed bit-identical`, exit 0.
+- `MorphFXParamCheck`, `MorphFXProgramCheck` (contrast still 493 words, lowest 5.92:1),
+  `MorphFXPresetCheck`, `MorphFXRegisterCheck` and `MorphFXStandaloneCheck`: all `RESULT` fields
+  ok, exit 0. No pinned number moved in 11b.
+
+The guide now describes what Old sounds like, and the brainstorm closes row 29 as `done 11a
+and 11b` with rows 30-38 still `new`.
+
 ## Risks and refusals
 
 - **Stability:** drive never increases a sample's magnitude, and wobble only

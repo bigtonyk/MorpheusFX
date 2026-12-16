@@ -9,6 +9,7 @@
 
 #include "CheckSupport.h"
 #include "Parameter.h"
+#include "PluginProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -525,6 +526,61 @@ int main(int argc, char** argv)
            tempoSourceStepped);
     passes("the tempo source survives save and reopen", tempoSourceSaved);
 
+    // 11a's loop colour: the host parameter is named on both ends, defaults to 0 and names
+    // the nearest stop while the core value stays linear; the table text round-trips.
+    bool loopColourStops = false;
+    bool loopColourHost = false;
+    juce::String loopColourTexts("(no parameter)");
+    {
+        const MorphFX::ParameterInfo* const info =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::LoopColour);
+        const bool range = info != nullptr && info->minValue == 0.0f &&
+                           info->maxValue == 1.0f && info->defaultValue == 0.0f &&
+                           info->interpolation == MorphFX::InterpolationPolicy::Linear;
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String colourError;
+        auto colourPlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, colourError);
+        if (colourPlugin != nullptr)
+        {
+            auto* const colourA = parameter(*colourPlugin, "A: Loop Colour");
+            auto* const colourB = parameter(*colourPlugin, "B: Loop Colour");
+            const char* const names[] = {"Clean", "Warm", "Worn", "Old"};
+            const float values[] = {0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f};
+            bool named = colourA != nullptr && colourB != nullptr;
+            bool roundTrip = named;
+            loopColourTexts = {};
+            for (int i = 0; i < MorphFX::kLoopColourCount; ++i)
+            {
+                const juce::String expected = names[i];
+                const float normalised = MorphFX::normaliseParameter(
+                    MorphFX::ParameterId::LoopColour, values[i]);
+                if (colourA != nullptr)
+                {
+                    const juce::String text = colourA->getText(normalised, 32);
+                    named = named && text == expected;
+                    loopColourTexts << (i == 0 ? "" : " / ") << text;
+                }
+                roundTrip = roundTrip &&
+                            PluginProcessor::parameterText(MorphFX::ParameterId::LoopColour,
+                                                           values[i]) == expected &&
+                            std::abs(PluginProcessor::parameterValueFromText(
+                                         MorphFX::ParameterId::LoopColour, expected) -
+                                     values[i]) < 1.0e-5f;
+            }
+            loopColourHost = range && colourA != nullptr && colourB != nullptr &&
+                             colourA->getText(colourA->getDefaultValue(), 32) == "Clean" &&
+                             colourB->getText(colourB->getDefaultValue(), 32) == "Clean";
+            loopColourStops = named && roundTrip;
+        }
+    }
+    std::printf("loop colour: %s\n", loopColourTexts.toRawUTF8());
+    passes("the loop colour host parameter names Clean, Warm, Worn and Old and parses them",
+           loopColourStops);
+    passes("the loop colour host parameter is on both ends, 0 to 1, default Clean",
+           loopColourHost);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -619,12 +675,13 @@ int main(int argc, char** argv)
     passes("the host parameter ids match the golden list", ids);
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
-                "dry=%s routing=%s source=%s ids=%s\n",
+                "dry=%s routing=%s source=%s colour=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
                 dryHeld ? "ok" : "failed", routingNames ? "ok" : "failed",
                 (tempoSourceStepped && tempoSourceSaved) ? "ok" : "failed",
+                (loopColourStops && loopColourHost) ? "ok" : "failed",
                 ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

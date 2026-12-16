@@ -406,7 +406,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 100;
+    constexpr int kExpectedParameterCount = 102;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -437,6 +437,7 @@ int main(int argc, char** argv)
         {29, "Reverb Width", "1.00"},           {30, "Reverb Level", "0.00"},
         {31, "Pitch", "0.00"},                 {32, "Pitch Level", "0.00"},
         {50, "Routing Mode", "Stereo"}, {51, "End Trim", "0.00"},
+        {63, "Loop Colour", "Clean"},
     };
     bool newParametersComplete = true;
     juce::String newDefaultsA;
@@ -462,13 +463,14 @@ int main(int argc, char** argv)
                 defaults += " ";
             }
             defaults += text;
-            if (text != expected.defaultText)
+            if (text != expected.defaultText ||
+                (expected.id == 63 && parameter->getDefaultValue() != 0.0f))
             {
                 newParametersComplete = false;
             }
         }
     }
-    std::printf("new parameters: 22 core ids -> 44 host, A defaults \"%s\", B defaults \"%s\"%s\n",
+    std::printf("new parameters: 23 core ids -> 46 host, A defaults \"%s\", B defaults \"%s\"%s\n",
                 newDefaultsA.toRawUTF8(), newDefaultsB.toRawUTF8(),
                 newParametersComplete ? "" : " MISMATCH");
     // The pair's output trim (6.2) is a pair control like the duck: one id in the host's list,
@@ -5840,6 +5842,266 @@ int main(int argc, char** argv)
         switched.releaseResources();
     }
 
+    // 11b: the loop colour stage through the hosted VST3. A clean end repeats as it did; an
+    // Old end raises its third harmonic and drifts its repeat arrival slowly while the dry
+    // input stays unchanged. A morph at Position 0.5 sits between the two readings and moves
+    // with Position, the other path's window stays silent when not selected, and the full
+    // stage at maximum feedback stays finite below the output ceiling.
+    bool loopColourStage = false;
+    {
+        const auto configureColourPatch = [&](juce::AudioProcessor& host, float delayA,
+                                              float delayB, float feedback, float cross,
+                                              float mix, float colourA, float colourB) {
+            MorphFXChecks::enableMainBuses(host);
+            host.prepareToPlay(kSampleRate, kBlockSize);
+            for (const char side : {'a', 'b'})
+            {
+                setSideParameter(host, side, MorphFX::ParameterId::DelayTimeAMs, delayA);
+                setSideParameter(host, side, MorphFX::ParameterId::DelayTimeBMs, delayB);
+                setSideParameter(host, side, MorphFX::ParameterId::FeedbackA, feedback);
+                setSideParameter(host, side, MorphFX::ParameterId::FeedbackB, feedback);
+                setSideParameter(host, side, MorphFX::ParameterId::CrossFeedback, cross);
+                setSideParameter(host, side, MorphFX::ParameterId::Mix, mix);
+                setSideParameter(host, side, MorphFX::ParameterId::ModFxLevel, 1.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::EchoFxLevel, 1.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::LfoDepthMs, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::Diffusion, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::LoopPitch, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::TapLevel, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::ReverbLevel, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::PitchLevel, 0.0f);
+                setSideParameter(host, side, MorphFX::ParameterId::EndTrim, 0.0f);
+            }
+            setSideParameter(host, 'a', MorphFX::ParameterId::LoopColour, colourA);
+            setSideParameter(host, 'b', MorphFX::ParameterId::LoopColour, colourB);
+            setGlobalParameter(host, "9", "Morph Position",
+                               MorphFX::ParameterId::MorphPosition, 0.0f);
+            pumpMessages();
+        };
+
+        bool dryUnchanged = false;
+        bool wobbleMoves = false;
+        bool bWindowClean = false;
+        bool aOldRaises = false;
+        bool morphBetween = false;
+        bool fullStageBounded = false;
+        const int leadIn = static_cast<int>(kSampleRate * 0.1);
+        const int delayFrames = static_cast<int>(kSampleRate * 0.25);
+        const int halfWindow = static_cast<int>(kSampleRate * 0.01);
+        const int timingFrames = static_cast<int>(kSampleRate * 8.0);
+        juce::AudioBuffer<float> impulseInput(2, timingFrames);
+        impulseInput.clear();
+        impulseInput.setSample(0, leadIn, 0.05f);
+        impulseInput.setSample(1, leadIn, 0.05f);
+
+        juce::String colourError;
+        if (std::unique_ptr<juce::AudioPluginInstance> timing =
+                instantiate(formats, bundle, colourError))
+        {
+            configureColourPatch(*timing, 250.0f, 650.0f, 0.85f, 0.0f, 0.5f, 0.0f, 1.0f);
+            timing->reset();
+            juce::AudioBuffer<float> cleanOutput = impulseInput;
+            processAll(*timing, cleanOutput);
+
+            setSideParameter(*timing, 'a', MorphFX::ParameterId::LoopColour, 1.0f);
+            pumpMessages();
+            timing->reset();
+            juce::AudioBuffer<float> oldOutput = impulseInput;
+            processAll(*timing, oldOutput);
+
+            // Dry unchanged: before the first repeat leaves the line the output is the dry
+            // input scaled by Mix, and the two renders must be identical there.
+            double dryDifference = 0.0;
+            const int dryEnd = leadIn + static_cast<int>(kSampleRate * 0.24);
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                for (int frame = 0; frame < dryEnd; ++frame)
+                {
+                    dryDifference = std::max(
+                        dryDifference,
+                        std::abs(static_cast<double>(cleanOutput.getSample(channel, frame)) -
+                                 oldOutput.getSample(channel, frame)));
+                }
+            }
+            dryUnchanged = dryDifference <= 1.0e-7;
+
+            const auto repeatOffsets = [&](const juce::AudioBuffer<float>& audio) {
+                std::vector<double> offsets;
+                for (int n = 1; n <= 30; ++n)
+                {
+                    const int expected = leadIn + n * delayFrames;
+                    const int first = std::max(0, expected - halfWindow);
+                    const int last = std::min(audio.getNumSamples(), expected + halfWindow);
+                    double weight = 0.0;
+                    double moment = 0.0;
+                    for (int i = first; i < last; ++i)
+                    {
+                        const double energy = std::abs(audio.getSample(0, i));
+                        weight += energy;
+                        moment += energy * static_cast<double>(i);
+                    }
+                    if (weight > 1.0e-9)
+                    {
+                        offsets.push_back((moment / weight - expected) * 1000.0 / kSampleRate);
+                    }
+                }
+                return offsets;
+            };
+            const std::vector<double> cleanOffsets = repeatOffsets(cleanOutput);
+            const std::vector<double> oldOffsets = repeatOffsets(oldOutput);
+            const auto bounds = std::minmax_element(oldOffsets.begin(), oldOffsets.end());
+            const double cleanSpread = cleanOffsets.empty()
+                                           ? 1.0e9
+                                           : *std::minmax_element(cleanOffsets.begin(),
+                                                                  cleanOffsets.end())
+                                                     .second -
+                                                 *std::minmax_element(cleanOffsets.begin(),
+                                                                      cleanOffsets.end())
+                                                     .first;
+            const double oldSpread = (bounds.first != bounds.second)
+                                         ? *bounds.second - *bounds.first
+                                         : 0.0;
+            const double oldMeanInterval =
+                oldOffsets.size() > 1 ? (oldOffsets.back() - oldOffsets.front()) /
+                                            static_cast<double>(oldOffsets.size() - 1)
+                                      : 1.0e9;
+            wobbleMoves = !cleanOffsets.empty() && !oldOffsets.empty() &&
+                          cleanSpread < 0.05 && oldSpread > 1.0 &&
+                          std::abs(oldMeanInterval) < 0.1 &&
+                          std::abs(oldOffsets.front()) < 1.1;
+
+            // The unselected B path's window carries no repeat: A's repeats land every 250 ms,
+            // and the 650 ms window is clear of them.
+            const int bCenter = leadIn + static_cast<int>(kSampleRate * 0.65);
+            const double bEnergy = energyIn(oldOutput, bCenter - 480, 960);
+            const double aEnergy = energyIn(oldOutput, leadIn + delayFrames - 480, 960);
+            bWindowClean = bEnergy < 1.0e-8 && aEnergy > 1.0e-6;
+            std::printf("loop colour timing: dry diff %.2e, clean spread %.4f ms, old spread "
+                        "%.3f ms, mean interval shift %.4f ms, B window %.2e vs A %.2e%s\n",
+                        dryDifference, cleanSpread, oldSpread, oldMeanInterval, bEnergy,
+                        aEnergy, (dryUnchanged && wobbleMoves && bWindowClean) ? "" : " MISMATCH");
+            timing->releaseResources();
+        }
+        else
+        {
+            std::printf("loop colour timing: instance failed: %s\n",
+                        colourError.toRawUTF8());
+        }
+
+        if (std::unique_ptr<juce::AudioPluginInstance> harmonic =
+                instantiate(formats, bundle, colourError))
+        {
+            // Both delay paths carry the same 250 ms delay and no feedback, so a move of
+            // Position changes only the interpolated loop colour: the third harmonic has to
+            // rise with Position, one driven pass of the tone per repeat.
+            configureColourPatch(*harmonic, 250.0f, 250.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f);
+            const int toneFrames = static_cast<int>(kSampleRate * 2.5);
+            const int measureFirst = static_cast<int>(kSampleRate * 1.5);
+            const auto thirdRatio = [&](float colourA, float position) {
+                setSideParameter(*harmonic, 'a', MorphFX::ParameterId::LoopColour, colourA);
+                setSideParameter(*harmonic, 'b', MorphFX::ParameterId::LoopColour, 1.0f);
+                setGlobalParameter(*harmonic, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, position);
+                pumpMessages();
+                harmonic->reset();
+                juce::AudioBuffer<float> tone(2, toneFrames);
+                tone.clear();
+                for (int frame = 0; frame < toneFrames; ++frame)
+                {
+                    const double phase = 2.0 * juce::MathConstants<double>::pi * 500.0 *
+                                         static_cast<double>(frame) / kSampleRate;
+                    const float value = 0.3f * static_cast<float>(std::sin(phase));
+                    tone.setSample(0, frame, value);
+                    tone.setSample(1, frame, value);
+                }
+                processAll(*harmonic, tone);
+                const auto powerAt = [&](double hz) {
+                    const double coeff = 2.0 * std::cos(2.0 * juce::MathConstants<double>::pi * hz /
+                                                        kSampleRate);
+                    double s1 = 0.0;
+                    double s2 = 0.0;
+                    for (int i = measureFirst; i < toneFrames; ++i)
+                    {
+                        const double s0 = tone.getSample(0, i) + coeff * s1 - s2;
+                        s2 = s1;
+                        s1 = s0;
+                    }
+                    return s1 * s1 + s2 * s2 - coeff * s1 * s2;
+                };
+                const double fundamental = powerAt(500.0);
+                return fundamental > 0.0 ? powerAt(1500.0) / fundamental : 0.0;
+            };
+            const double cleanThird = thirdRatio(0.0f, 0.0f);
+            const double quarterThird = thirdRatio(0.0f, 0.25f);
+            const double midThird = thirdRatio(0.0f, 0.5f);
+            const double threeQuarterThird = thirdRatio(0.0f, 0.75f);
+            const double oldByMorph = thirdRatio(0.0f, 1.0f);
+            const double aOldThird = thirdRatio(1.0f, 0.0f);
+            aOldRaises = aOldThird > 3.0 * cleanThird && aOldThird > 1.0e-3;
+            morphBetween = cleanThird < quarterThird && quarterThird < midThird &&
+                           midThird < threeQuarterThird && threeQuarterThird < oldByMorph &&
+                           midThird > 1.4 * cleanThird && oldByMorph > 1.2 * midThird;
+            std::printf("loop colour drive: third ratio clean %.6f, A Old %.6f, sweep "
+                        "%.6f/%.6f/%.6f/%.6f/%.6f%s\n",
+                        cleanThird, aOldThird, cleanThird, quarterThird, midThird,
+                        threeQuarterThird, oldByMorph,
+                        (aOldRaises && morphBetween) ? "" : " MISMATCH");
+            harmonic->releaseResources();
+        }
+        else
+        {
+            std::printf("loop colour drive: instance failed: %s\n",
+                        colourError.toRawUTF8());
+        }
+
+        if (std::unique_ptr<juce::AudioPluginInstance> full =
+                instantiate(formats, bundle, colourError))
+        {
+            configureColourPatch(*full, 20.0f, 35.0f, 0.9f, 0.05f, 1.0f, 1.0f, 1.0f);
+            setGlobalParameter(*full, "9", "Morph Position",
+                               MorphFX::ParameterId::MorphPosition, 0.5f);
+            pumpMessages();
+            full->reset();
+            const int frames = static_cast<int>(kSampleRate * 2.5);
+            juce::AudioBuffer<float> noisy(2, frames);
+            for (int frame = 0; frame < frames; ++frame)
+            {
+                const float value =
+                    0.5f * static_cast<float>((frame * 37) % 101) / 101.0f - 0.25f;
+                noisy.setSample(0, frame, value);
+                noisy.setSample(1, frame, -value);
+            }
+            processAll(*full, noisy);
+            bool finite = true;
+            float peak = 0.0f;
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                for (int frame = 0; frame < frames; ++frame)
+                {
+                    const float value = noisy.getSample(channel, frame);
+                    finite = finite && std::isfinite(value);
+                    peak = std::max(peak, std::fabs(value));
+                }
+            }
+            fullStageBounded = finite && peak <= 4.0f && peak > 1.0e-3f;
+            std::printf("loop colour full stage: finite=%s peak=%.3f%s\n",
+                        finite ? "yes" : "no", static_cast<double>(peak),
+                        fullStageBounded ? "" : " MISMATCH");
+            full->releaseResources();
+        }
+        else
+        {
+            std::printf("loop colour full stage: instance failed: %s\n",
+                        colourError.toRawUTF8());
+        }
+
+        loopColourStage =
+            dryUnchanged && wobbleMoves && bWindowClean && aOldRaises && morphBetween &&
+            fullStageBounded;
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -5852,7 +6114,7 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s source=%s\n",
+                " clocktransport=%s source=%s loopcolour=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -5892,7 +6154,8 @@ int main(int argc, char** argv)
                 midiClockTempo ? "ok" : "FAILED",
                 midiClockJitter ? "ok" : "FAILED",
                 midiClockTransport ? "ok" : "FAILED",
-                midiSourceSwitch ? "ok" : "FAILED");
+                midiSourceSwitch ? "ok" : "FAILED",
+                loopColourStage ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -5911,7 +6174,8 @@ int main(int argc, char** argv)
             lfoDivisionWorks &&
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
-            midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch)
+            midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
+            loopColourStage)
                ? 0
                : 1;
 }

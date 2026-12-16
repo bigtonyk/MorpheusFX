@@ -243,6 +243,11 @@ constexpr std::array<ParameterInfo,
     // no sound of its own and no preset field.
     {ParameterId::TempoSource, "tempoSource", "", 0.0f, 2.0f, 0.0f, 0.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // 11a of the 0.6 plan: the loop colour, a linear value over 0..1 so a morph keeps the
+    // fractional value between the four named stops. 0 is Clean and the bypass; the stage
+    // that reads it arrives in 11b.
+    {ParameterId::LoopColour, "loopColour", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::Linear, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -301,7 +306,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::TempoSource,
+static_assert(kParameterTable.back().id == ParameterId::LoopColour,
               "the table must cover every ParameterId");
 
 } // namespace
@@ -407,6 +412,26 @@ int nearestTapDivision(float value) {
 
 int tapDivisionDivisor(float value) {
     return kTapDivisions[nearestTapDivision(value)].perQuarter;
+}
+
+int nearestLoopColour(float value) {
+    if (!std::isfinite(value)) {
+        return 0;
+    }
+    int nearest = 0;
+    float distance = std::fabs(value - kLoopColourStops[0].value);
+    for (int i = 1; i < kLoopColourCount; ++i) {
+        const float candidate = std::fabs(value - kLoopColourStops[i].value);
+        if (candidate < distance) {
+            distance = candidate;
+            nearest = i;
+        }
+    }
+    return nearest;
+}
+
+const char* loopColourName(float value) {
+    return kLoopColourStops[nearestLoopColour(value)].name;
 }
 
 float delayMsForDivision(int division, double bpm) {

@@ -9,8 +9,8 @@ wider list it draws from.
 Re-read 2026-12-12, when 0.3 closed: every row it borrowed is done, so the status column names
 the slice that did it. What is left is here, and the "chosen next" section names the first one.
 
-Re-read 2026-12-15, after 0.3.0: rows 29-38 are new ideas from a fresh review and none is built;
-their status is `new`.
+Re-read 2026-12-15, after 0.3.0: rows 29-38 were new ideas from a fresh review; row 29 is
+now done as 11a and 11b, and rows 30-38 stay `new`.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -30,7 +30,7 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 8 | Pitch shift in the feedback loop | Plus or minus twelve semitones, stepped; a delay becomes a shimmer | HostCheck: a repeat lands an octave up; DelayTest: the loop stays stable | L | done 8a and 8b |
 | 9 | Freeze with a crossfade | The hold fades in and out, so the latch does not click | HostCheck: the transition has no step; the held level matches | S | dropped, measured |
 | 10 | A sidechain key for the duck | The duck follows a second bus, as a host's key does | HostCheck: a key signal lowers the wet and never reaches the output | M | done 6.1 |
-| 29 | Loop colour: drive and worn-tape wobble | Soft saturation and slow pitch drift in the feedback loop; a clean echo morphs to a worn tape | DelayTest: the loop stays finite at full drive; HostCheck: drive and wobble move the wet repeats | M | new |
+| 29 | Loop colour: drive and worn-tape wobble | Soft saturation and slow pitch drift in the feedback loop; a clean echo morphs to a worn tape | DelayTest: the loop stays finite at full drive; HostCheck: drive and wobble move the wet repeats | M | done 11a and 11b |
 | 30 | Reverse echo per end | One end plays its repeats backward; a morph blends forward and reverse tails | HostCheck: a repeat plays backward and the blend moves between them; DelayTest: the render stays finite | L | new |
 | 31 | Swing on synced echoes | Alternate repeats move off the grid at a set swing amount | HostCheck: odd repeats move while the tempo stays as the host set it | S | new |
 | 32 | Echo rhythm pattern | A short on/off step pattern gates the repeats, like a gate on the delay tail | HostCheck: the pattern gates the tail at the steps it names; ProgramCheck: the pattern survives save and reopen | M | new |
@@ -110,5 +110,7 @@ dB, 8 kHz 4.22 dB, dry 0.000/0.000 dB`. `docs/Feature-Plan-0.4.md` ranked item 1
 5 as 8.2 and item 15 as 8.3, and all three are done. `docs/Feature-Plan-0.5.md` ranks the next
 three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3, also done. Item 8 was
 done as 8a and 8b, item 6 as 6a and 6b, and the last open row, item 20, as 10.1 from
-`docs/Design-20-Draw-Near.md`. Rows 1-28 have no open work now. Rows 29-38 are new and
+`docs/Design-20-Draw-Near.md`. Row 29 is done as 11a and 11b from
+`docs/Feature-Plan-0.6.md`: the Loop Colour control and its storage landed in 11a, and the
+drive and wobble stage in 11b. Rows 1-29 have no open work now. Rows 30-38 are new and
 unbuilt, and signing still waits on the Apple certificate, as 0.3 records.

@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 19.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 21.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -13,23 +13,23 @@ one-end document (Feature Plan 3.1); version 12 the morph sequencer (Feature Pla
 version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end routing mode
 (Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
 wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2);
-version 18 the per-end tap division (Feature Plan 9.2), version 19 each end's diffusion and
-version 20 each end's loop pitch
-(slice 6a). Older files still load - see "Versioning" - and are written no longer.
+version 18 the per-end tap division (Feature Plan 9.2), version 19 each end's diffusion
+(slice 6a), version 20 each end's loop pitch (slice 8a) and version 21 each end's loop colour
+(slice 11a). Older files still load - see "Versioning" - and are written no longer.
 
 ---
 
 ## What a preset is
 
 A preset is **one A/B pair** - or, from version 11, **one end of one**. A pair is both ends'
-twenty-two Classic values and thirteen Modern values (feedback damping, the tap structure, the
+twenty-three Classic values and thirteen Modern values (feedback damping, the tap structure, the
 filter type, the reverb and the shifter), in engine units, plus the morph's five values:
 position, curve, curve family, and the duration in milliseconds and in beats; from
 version 12 the sequencer's pattern: its switch, a step's length in beats and eight
 Positions; from version 13 the pair's duck depth: how far the wet is lowered while
 the input plays; and from version 16 the pair's wet tilt: the tone the wet return leaves at.
 An end is that
-end's twenty-two Classic and thirteen Modern values, its routing and its module set, with no
+end's twenty-three Classic and thirteen Modern values, its routing and its module set, with no
 axis, because
 position and the two durations describe the pair. That is the whole sound, and nothing else:
 
@@ -162,7 +162,7 @@ side's blocks and no `morph`.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `19` for documents this build writes; `1` to `18` are read and
+- **`version`** (integer) - `21` for documents this build writes; `1` to `20` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -
@@ -229,7 +229,12 @@ side's blocks and no `morph`.
   older document carried none, and 0 dB is the level its build returned at. From version 18 it
   includes `a59`/`b59`, each end's hand-picked tap division (9.2): 0 is `Row` and 1 to 5 are
   1/16, 1/8, 1/4, 1/2 and 1/1. An older document carried none, and Row - the row's own
-  divisions - is the millisecond the end holds, which is what its build played.
+  divisions - is the millisecond the end holds, which is what its build played. From version
+  20 it includes `a61`/`b61`, each end's loop pitch in semitones (-12 to 12; 0 is off). From
+  version 21 it includes `a63`/`b63`, each end's loop colour: a linear value from 0 (`Clean`)
+  through 1/3 (`Warm`) and 2/3 (`Worn`) to 1 (`Old`), where 0 is the bypass. A document older
+  than version 20 reads the loop pitch as 0; one older than version 21 reads the loop colour
+  as 0. A document at either version that lacks the key is refused by key.
 - **`matrix.a`, `matrix.b`** (array) - One end's modulation cells. Only cells that exist are
   written; an empty array is a patch that routes nothing.
 - **`source`, `destination`, `depth`** (integer, integer, number) - One cell: the source's row
@@ -285,7 +290,7 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `17`, or `1` to `16` (not `17.0`, not a string);
+3. `version` is the integer `21`, or `1` to `20` (not `21.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
@@ -300,9 +305,11 @@ A reader accepts a document only if all of this holds:
    thirteen Modern keys; a version-2 document from the four tap keys; a version-3 or -4 document
    from the filter-type key; a version-5 document from the reverb's four keys; a version-6
    document from the shifter's two, a document older than version 14 from `a50`/`b50`, and one
-   older than version 15 from `a51`/`b51`.
+   older than version 15 from `a51`/`b51`, one older than version 20 from `a61`/`b61` and one
+   older than version 21 from `a63`/`b63`.
    Those are filled from their parameter defaults instead - the bypass, the silence, low-pass, a
-   reverb at level 0, no shift, Stereo and 0 dB, which is what the older document described.
+   reverb at level 0, no shift, Stereo, 0 dB, no loop pitch and Clean, which is what the older
+   document described.
 7. `modules.a` and `modules.b` - required from version 9, and only the named side in a one-end
    document - are arrays of module names, each
    name one this build knows, no name repeated, and each list a set `validateTopology()` accepts
@@ -448,8 +455,8 @@ written by a build that could not duck, and a depth of 0 is what such a patch pl
 reads with no duck; the translated document is never written back, and the next export
 carries the depth.
 
-The current implementation is one reader that accepts versions 1 to 13, and one writer at
-version 13.
+The current implementation is one reader that accepts versions 1 to 21, and one writer at
+version 21.
 
 ## Verification
 

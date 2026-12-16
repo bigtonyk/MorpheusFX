@@ -115,6 +115,9 @@ constexpr std::array kSettings{
     Setting{MorphFX::ParameterId::Diffusion, 0.0f, 0.0f},
     // 8a's shift stays at 0 - the bypass - so the reference plays the same render.
     Setting{MorphFX::ParameterId::LoopPitch, 0.0f, 0.0f},
+    // 11a's loop colour stays at 0 - Clean and the bypass - so the reference plays the same
+    // render.
+    Setting{MorphFX::ParameterId::LoopColour, 0.0f, 0.0f},
 };
 static_assert(std::size(kSettings) == PluginProcessor::kProgramParameterCount,
               "every program parameter is named, so an added one cannot be left at a default");

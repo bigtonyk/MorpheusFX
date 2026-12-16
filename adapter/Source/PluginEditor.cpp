@@ -158,19 +158,22 @@ constexpr std::size_t kTapDivisionIndex =
     programIndex(MorphFX::ParameterId::TapDivision);
 constexpr std::size_t kDiffusionIndex = programIndex(MorphFX::ParameterId::Diffusion);
 constexpr std::size_t kLoopPitchIndex = programIndex(MorphFX::ParameterId::LoopPitch);
+constexpr std::size_t kLoopColourIndex = programIndex(MorphFX::ParameterId::LoopColour);
 // The panel's last rows assume the envelope pair, the routing mode, the trim, the tap division,
-// the diffusion and the loop pitch close the list in that order: the destination takes two
-// cells, the routing list, the trim and the diffusion one each, and the loop pitch shares the
-// tap-division row's spare cell.
+// the diffusion, the loop pitch and the loop colour close the list in that order: the
+// destination takes two cells, the routing list, the trim and the diffusion one each, and the
+// division row holds the tap division, loop pitch and loop colour as three one-cell lists.
 static_assert(kDestinationIndex + 1 == kAmountIndex &&
                   kAmountIndex + 1 == kRoutingModeIndex &&
                   kRoutingModeIndex + 1 == kTrimIndex &&
                   kTrimIndex + 1 == kTapDivisionIndex &&
                   kTapDivisionIndex + 1 == kDiffusionIndex &&
                   kDiffusionIndex + 1 == kLoopPitchIndex &&
-                  kLoopPitchIndex + 1 == PluginProcessor::kProgramParameterCount,
+                  kLoopPitchIndex + 1 == kLoopColourIndex &&
+                  kLoopColourIndex + 1 == PluginProcessor::kProgramParameterCount,
               "the chooser layout assumes the envelope pair, the routing mode, the trim, the "
-              "tap division, the diffusion and the loop pitch close kProgramParameters");
+              "tap division, the diffusion, the loop pitch and the loop colour close "
+              "kProgramParameters");
 
 constexpr std::size_t kMatrixSlotsPerSide =
     MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount;
@@ -367,6 +370,13 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
                 prepareNamedChoice(m_loopPitch[side], parameterId, label,
                                    PluginProcessor::kLoopPitchCount,
                                    &PluginProcessor::loopPitchName);
+                continue;
+            }
+            // 11a's loop colour is a list of four stops over a linear 0..1 parameter, so it
+            // binds its own stop values and names the nearest stop on a host write.
+            if (i == kLoopColourIndex)
+            {
+                prepareLoopColourChoice(m_loopColour[side], parameterId, label);
                 continue;
             }
             prepareControl(m_programs[side * kProgramCount + i], parameterId, label);
@@ -2045,6 +2055,51 @@ void PluginEditor::prepareNamedChoice(Choice& choice, const juce::String& parame
     }
 }
 
+void PluginEditor::prepareLoopColourChoice(Choice& choice, const juce::String& parameterId,
+                                           const juce::String& text)
+{
+    choice.label.setText(text, juce::dontSendNotification);
+    choice.label.setJustificationType(juce::Justification::centred);
+    choice.label.setFont(labelFont());
+    choice.label.setMinimumHorizontalScale(0.75f);
+    choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    choice.label.setComponentID(parameterId + "Label");
+    addAndMakeVisible(choice.label);
+
+    auto* const parameter = m_processor.getValueTreeState().getParameter(parameterId);
+    for (int i = 0; i < MorphFX::kLoopColourCount; ++i)
+    {
+        choice.box.addItem(MorphFX::kLoopColourStops[i].name, i + 1);
+    }
+    choice.box.setComponentID(parameterId);
+    choice.box.setTitle(text);
+    nameList(choice.box);
+    addAndMakeVisible(choice.box);
+
+    if (parameter != nullptr)
+    {
+        // A host write or a morph can hold a value between two stops: the list shows the
+        // nearest stop without writing the parameter back, so the engine keeps the fraction.
+        choice.attachment = std::make_unique<juce::ParameterAttachment>(
+            *parameter, [&box = choice.box](float value) {
+                box.setSelectedItemIndex(MorphFX::nearestLoopColour(value),
+                                         juce::dontSendNotification);
+                nameList(box);
+            });
+        choice.attachment->sendInitialUpdate();
+        choice.box.onChange = [this, &box = choice.box, parameter, step = text] {
+            m_processor.beginUndoEdit(step);
+            const int selected = box.getSelectedItemIndex();
+            if (selected >= 0 && selected < MorphFX::kLoopColourCount)
+            {
+                parameter->setValueNotifyingHost(parameter->convertTo0to1(
+                    MorphFX::kLoopColourStops[selected].value));
+            }
+            nameList(box);
+        };
+    }
+}
+
 void PluginEditor::buildModernPage()
 {
     m_modernPage.setComponentID("modernPageArea");
@@ -2786,18 +2841,19 @@ void PluginEditor::resized()
         // 6a's depth takes the last cell: a smear before the end's line, beside the trim.
         placeControl(m_programs[side * kProgramCount + kDiffusionIndex], routingRow);
 
-        // The hand-picked tap division (9.2) takes the row under the routing mode: both of this
-        // end's echoes take the one division, so it is a single two-cell list rather than a
-        // pair of dials. Its words sit at the top of that row rather than the middle: the
-        // panels' area ends a few pixels under it, and a centred box would take the bank's row.
+        // The hand-picked tap division (9.2) takes the first cell of the row under the routing
+        // mode: both of this end's echoes take the one division, and from 11a the row holds
+        // three one-cell lists. Its words sit at the top of that row rather than the middle:
+        // the panels' area ends a few pixels under it, and a centred box would take the bank's
+        // row.
         auto divisionRow = juce::Rectangle<int>(panel.getX(),
                                                 panel.getY() + (lastRow + 2) * kCellHeight,
                                                 panel.getWidth(),
                                                 kLabelHeight + kChoiceHeight + 2);
-        placeChoice(m_tapDivisions[side], divisionRow.removeFromLeft(2 * cellWidth));
-        // 8a's shift takes the row's spare cell: a list beside the division reads as its
-        // neighbour rather than as a new row, so the row holds both.
-        placeChoice(m_loopPitch[side], divisionRow);
+        placeChoice(m_tapDivisions[side], divisionRow.removeFromLeft(cellWidth));
+        // 8a's shift stays beside the division, and 11a's loop colour takes the third cell.
+        placeChoice(m_loopPitch[side], divisionRow.removeFromLeft(cellWidth));
+        placeChoice(m_loopColour[side], divisionRow.removeFromLeft(cellWidth));
     }
 }
 
@@ -2964,12 +3020,14 @@ void PluginEditor::buildMatrixPage()
         m_classicControls.push_back(&m_tapDivisions[side].box);
         m_classicControls.push_back(&m_loopPitch[side].label);
         m_classicControls.push_back(&m_loopPitch[side].box);
+        m_classicControls.push_back(&m_loopColour[side].label);
+        m_classicControls.push_back(&m_loopColour[side].box);
         for (std::size_t i = 0; i < kProgramCount; ++i)
         {
             // Those slots are the choosers, prepended above as m_destinations, the routing
-            // mode, the tap division and the loop pitch.
+            // mode, the tap division, the loop pitch and the loop colour.
             if (i == kDestinationIndex || i == kRoutingModeIndex || i == kTapDivisionIndex ||
-                i == kLoopPitchIndex)
+                i == kLoopPitchIndex || i == kLoopColourIndex)
             {
                 continue;
             }

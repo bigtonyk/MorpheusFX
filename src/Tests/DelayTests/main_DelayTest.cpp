@@ -135,6 +135,12 @@ void test_diffusion_tables_differ_per_end();
 void test_diffusion_memory_is_measured();
 void test_diffusion_graph_takes_its_end();
 
+// Defined in LoopColourTest.cpp.
+void test_loop_colour_default_is_the_old_render();
+void test_loop_colour_drive_adds_harmonics_and_keeps_gain();
+void test_loop_colour_wobble_moves_the_repeat();
+void test_loop_colour_full_stage_stays_bounded();
+
 // Defined in LoopPitchTest.cpp.
 void test_loop_pitch_default_is_the_old_render();
 void test_loop_pitch_shifts_each_repeat();
@@ -666,6 +672,11 @@ int main() {
     test_loop_pitch_memory_is_measured();
     test_loop_pitch_stays_bounded();
     test_loop_pitch_turn_keeps_the_wet();
+
+    test_loop_colour_default_is_the_old_render();
+    test_loop_colour_drive_adds_harmonics_and_keeps_gain();
+    test_loop_colour_wobble_moves_the_repeat();
+    test_loop_colour_full_stage_stays_bounded();
 
     test_matrix_default_routes_nothing();
     test_matrix_pair_and_cell_are_one_row();

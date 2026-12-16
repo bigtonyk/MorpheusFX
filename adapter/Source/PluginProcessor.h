@@ -59,7 +59,7 @@ public:
     /// processor stores the name and the window types it.
     static constexpr int kProgramNameLength = 48;
 
-    static constexpr std::size_t kProgramParameterCount = 22;
+    static constexpr std::size_t kProgramParameterCount = 23;
     static constexpr std::array<MorphFX::ParameterId, kProgramParameterCount>
         kProgramParameters{
             MorphFX::ParameterId::DelayTimeAMs,
@@ -83,17 +83,18 @@ public:
             MorphFX::ParameterId::EndTrim,
             MorphFX::ParameterId::TapDivision,
             MorphFX::ParameterId::Diffusion,
-            MorphFX::ParameterId::LoopPitch};
-    static_assert(kProgramParameters.back() == MorphFX::ParameterId::LoopPitch,
+            MorphFX::ParameterId::LoopPitch,
+            MorphFX::ParameterId::LoopColour};
+    static_assert(kProgramParameters.back() == MorphFX::ParameterId::LoopColour,
                   "the program list is appended to, never reordered");
     /// The preset version each program id arrived in, in kProgramParameters order: every id a
     /// version-1 document carried is 1, the routing mode (4.4) joined in 14, the end trim
-    /// (4.5) in 15, the tap division (9.2) in 18, the diffusion (6a) in 19 and the loop pitch
-    /// (8a) in 20. A document older than an id's version did not carry it, and that id's
-    /// default is the sound it described.
+    /// (4.5) in 15, the tap division (9.2) in 18, the diffusion (6a) in 19, the loop pitch
+    /// (8a) in 20 and the loop colour (11a) in 21. A document older than an id's version did
+    /// not carry it, and that id's default is the sound it described.
     /// The reader gate is PresetSchema's, beside the version it translates.
     static constexpr std::array<int, kProgramParameterCount> kProgramIdVersion{
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18, 19, 20};
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 14, 15, 18, 19, 20, 21};
 
     /// @brief Modern-mode parameters: engine ids that are not part of a Classic program row,
     ///        preset document or register slot. They are exposed to the host as the same A/B

@@ -685,8 +685,8 @@ int main()
               "each end's loop pitch round trips through the document");
 
         juce::var older = documentFrom(pitchText);
-        older.getDynamicObject()->setProperty("version",
-                                              MorphFX::PresetSchema::kVersion - 1);
+        // The document loop pitch predates: version 19, the one before it arrived.
+        older.getDynamicObject()->setProperty("version", 19);
         const auto dropPitch = [](const juce::var& end) {
             auto* const block = end.getDynamicObject();
             for (const char side : {'a', 'b'})
@@ -722,6 +722,77 @@ int main()
 
         writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'a', 0.0f);
         writeProgram(processor, MorphFX::ParameterId::LoopPitch, 'b', 0.0f);
+    }
+
+    // 11a's loop colour (schema version 21) travels inside each end's block like the rest of
+    // the program values. A version-20 document reads 0 at both ends, a version-21 document
+    // without either key is refused by name, and a one-end document carries only its own key.
+    {
+        juce::String colourReason;
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'a', 0.75f);
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'b', 0.25f);
+        const juce::String colourText = processor.presetAsJson();
+        check(processor.applyPresetJson(colourText, colourReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopColour, 'a'),
+                            0.75f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopColour, 'b'),
+                            0.25f),
+              "each end's loop colour round trips through the document");
+
+        juce::var older = documentFrom(colourText);
+        older.getDynamicObject()->setProperty("version", 20);
+        const auto dropColour = [](const juce::var& end) {
+            auto* const block = end.getDynamicObject();
+            for (const char side : {'a', 'b'})
+            {
+                block->removeProperty(juce::Identifier(
+                    PluginProcessor::programParameterId(MorphFX::ParameterId::LoopColour,
+                                                        side)));
+            }
+        };
+        dropColour(sideOf(older, 'a'));
+        dropColour(sideOf(older, 'b'));
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'a', 0.75f);
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'b', 0.75f);
+        check(processor.applyPresetJson(textOf(older), colourReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopColour, 'a'),
+                            0.0f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopColour, 'b'),
+                            0.0f),
+              "a version-20 document reads each end's loop colour as Clean");
+
+        for (const char side : {'a', 'b'})
+        {
+            const juce::String key = PluginProcessor::programParameterId(
+                MorphFX::ParameterId::LoopColour, side);
+            juce::var missing = documentFrom(colourText);
+            missing.getDynamicObject()
+                ->getProperty("parameters")
+                .getDynamicObject()
+                ->getProperty(side == 'a' ? "a" : "b")
+                .getDynamicObject()
+                ->removeProperty(juce::Identifier(key));
+            check(!processor.applyPresetJson(textOf(missing), colourReason) &&
+                      colourReason.contains(key),
+                  "a version-21 document without either loop colour is refused by name");
+        }
+
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'a', 0.75f);
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'b', 0.25f);
+        const juce::String endText = processor.endAsJson('a');
+        const juce::var endDocument = documentFrom(endText);
+        const bool onlyOwnKey =
+            endDocument.getProperty("end", {}).toString() == "a" &&
+            endText.contains("\"a63\"") && !endText.contains("\"b63\"");
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'a', 0.0f);
+        check(onlyOwnKey && processor.applyPresetJson(endText, colourReason) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopColour, 'a'),
+                            0.75f) &&
+                  sameValue(programValue(processor, MorphFX::ParameterId::LoopColour, 'b'),
+                            0.25f),
+              "a one-end document carries only its own loop colour key and leaves the other end");
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'a', 0.0f);
+        writeProgram(processor, MorphFX::ParameterId::LoopColour, 'b', 0.0f);
     }
 
     // The end trim (schema version 15) is an end's, so it travels inside that end's block. A

@@ -1332,6 +1332,56 @@ int main()
         presetFile.deleteFile();
     }
 
+    // 11a's loop colour: a stored slot keeps it through store and recall, the bank carries it as
+    // p63, and a bank that predates p63 keeps the value the slot ships with, Clean at 0.
+    {
+        const auto setColour = [](PluginProcessor& processor, char side, float value) {
+            if (auto* const parameter = processor.getValueTreeState().getParameter(
+                    PluginProcessor::programParameterId(
+                        MorphFX::ParameterId::LoopColour, side)))
+            {
+                parameter->setValueNotifyingHost(
+                    MorphFX::normaliseParameter(MorphFX::ParameterId::LoopColour, value));
+            }
+        };
+        PluginProcessor colourStore;
+        setColour(colourStore, 'a', 2.0f / 3.0f);
+        const bool stored = colourStore.storeRegister('a', 7);
+        setColour(colourStore, 'a', 0.0f);
+        const bool recalled = colourStore.selectRegister('a', 7);
+        const float storedColour =
+            parameterValue(colourStore, MorphFX::ParameterId::LoopColour, 'a');
+        check(stored && recalled &&
+                  std::abs(storedColour - 2.0f / 3.0f) < 1.0e-4f,
+              "a stored slot keeps the loop colour through store and recall");
+
+        juce::File colourBank = juce::File::createTempFile(".mfxb");
+        juce::String error;
+        const bool written = colourStore.saveBankToFile(colourBank, error);
+        const juce::String bankText =
+            colourBank.existsAsFile() ? colourBank.loadFileAsString() : juce::String();
+        PluginProcessor colourReader;
+        const bool readBack = colourReader.loadBankToFile(colourBank, error);
+        const bool selected = readBack && colourReader.selectRegister('a', 7);
+        const float bankColour =
+            parameterValue(colourReader, MorphFX::ParameterId::LoopColour, 'a');
+        check(written && bankText.contains("\"p63\"") && selected &&
+                  std::abs(bankColour - 2.0f / 3.0f) < 1.0e-4f,
+              "a bank writes p63 and reads the stored loop colour back");
+
+        colourBank.replaceWithText(
+            "{\"document\":\"morphfx-user-bank\",\"version\":1,\"slots\":[{\"index\":5,"
+            "\"stored\":true,\"p0\":300.0,\"morphRate\":0}]}");
+        PluginProcessor missingReader;
+        const bool missingRead = missingReader.loadBankToFile(colourBank, error);
+        const bool missingSelected = missingRead && missingReader.selectRegister('a', 5);
+        const float missingColour =
+            parameterValue(missingReader, MorphFX::ParameterId::LoopColour, 'a');
+        check(missingSelected && std::abs(missingColour - 0.0f) < 1.0e-5f,
+              "a bank without p63 reads the shipped loop colour 0");
+        colourBank.deleteFile();
+    }
+
     // Feature Plan 9.1 and 9.1b: the window's own path to the bank. 5.1 wrote the document and
     // read it, and no press in the window reached either, so a player who wants to carry a
     // library had to reach the file another way. One standing file meant one bank as well, so

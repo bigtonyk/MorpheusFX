@@ -458,17 +458,17 @@ std::array<Program, kProgramCount> buildPrograms()
             defaultForSide(id, 'b');
     }
 
-    // Values in the parameter's own unit, in kProgramParameters order: A's twenty-two values,
+    // Values in the parameter's own unit, in kProgramParameters order: A's twenty-three values,
     // then B's. The controls added since the first two programs are neutral - Stereo, no trim,
-    // Row, no diffusion, no shift - so the row sounds as it did. The list is written flat, so a
-    // value left out shifts B's block by one.
+    // Row, no diffusion, no shift, Clean - so the row sounds as it did. The list is written flat,
+    // so a value left out shifts B's block by one.
     programs[1] = {"Slapback",
                    {120.0f, 160.0f, 0.15f, 0.20f, 0.0f, 0.20f, 1.0f, 8000.0f, 0.7f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                    0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f,
                     180.0f, 240.0f, 0.30f, 0.35f, 0.05f, 0.50f, 2.0f, 5000.0f, 0.9f,
                     1.0f, 1.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                    0.0f, 0.0f}};
+                    0.0f, 0.0f, 0.0f}};
 
     // One program per Vortex preset, filled from the same provisional sheet the register
     // bank plays: the pair's two ends are the preset's A and B versions, so a row is the
@@ -1014,6 +1014,8 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::Diffusion: return "Diffusion";
     // 8a's shift: the amount each repeat comes back by, so the name says where it acts.
     case MorphFX::ParameterId::LoopPitch: return "Loop Pitch";
+    // 11a's loop colour: the age of each echo inside the loop.
+    case MorphFX::ParameterId::LoopColour: return "Loop Colour";
     case MorphFX::ParameterId::Count: break;
     }
     return {};
@@ -1181,6 +1183,12 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         // take, and a value between two choices names the choice the picker shows.
         return tapDivisionName(static_cast<int>(std::lround(value)));
     }
+    if (id == MorphFX::ParameterId::LoopColour)
+    {
+        // The list's nearest stop, not the number: a host's column and the window agree
+        // even while a morph keeps a fractional value between two stops.
+        return MorphFX::loopColourName(value);
+    }
     if (id == MorphFX::ParameterId::LfoDivision)
     {
         // The box's name, not the index: "1/4" is the division a cycle spans, and a value
@@ -1267,6 +1275,16 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
             if (text.trim().equalsIgnoreCase(MorphFX::kTapDivisions[i].name))
             {
                 return static_cast<float>(i);
+            }
+        }
+    }
+    if (id == MorphFX::ParameterId::LoopColour)
+    {
+        for (const auto& stop : MorphFX::kLoopColourStops)
+        {
+            if (text.trim().equalsIgnoreCase(stop.name))
+            {
+                return stop.value;
             }
         }
     }

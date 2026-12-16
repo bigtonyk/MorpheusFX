@@ -8,14 +8,15 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 19.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 21.
 ///
 /// A preset is one A/B pair: both ends' Classic values, both ends' Modern values,
 /// the morph's five values (position, curve, family, and the duration in milliseconds and
 /// in beats), the sequencer's pattern (version 12), the pair's duck depth (version 13) and each
 /// end's routing mode (version 14), each end's output trim (version 15), the pair's wet tilt
-/// (version 16), each end's tap division (version 18) and each end's diffusion (version 19),
-/// in engine units. It is not host state and not the user bank:
+/// (version 16), each end's tap division (version 18), each end's diffusion (version 19),
+/// each end's loop pitch (version 20) and each end's loop colour (version 21), in engine units.
+/// It is not host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
 /// stable ids (`a<id>`/`b<id>`), never display names or array positions.
@@ -26,9 +27,10 @@
 /// family, version 9 the module set per end, version 10 the morph's beat length, version 11 the
 /// one-end document, version 12 the morph sequencer, version 13 the pair's duck depth,
 /// version 14 the routing mode, version 15 the end trim, version 16 the wet tilt, version 17
-/// the matrix's drawn row, version 18 the tap division, version 19 the diffusion and version 20
-/// the loop pitch. An older document is still read, and its faithful translation is the ids and
-/// fields it predates at their default - the bypass for the damping, level 0 for the tap, the
+/// the matrix's drawn row, version 18 the tap division, version 19 the diffusion, version 20
+/// the loop pitch and version 21 the loop colour. An older document is still read, and its
+/// faithful translation is the ids and fields it predates at their default - the bypass for
+/// the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
 /// - because that is the sound the document described. The bump is deliberate: an older reader
 /// must refuse a newer file rather than drop a control and play a different sound under the
@@ -36,7 +38,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 20;
+inline constexpr int kVersion = 21;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
 /// end, and a one-end document is applied to one end alone - its own unless the importer asks

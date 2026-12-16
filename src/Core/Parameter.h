@@ -186,7 +186,11 @@ enum class ParameterId : std::uint32_t {
     // carry it. Host ignores the clock's tempo, Clock ignores the host's tempo and Tap
     // ignores both; a tap still overrides Host or Clock until the next source update.
     TempoSource = 62,
-    Count = 63
+    // 11a of the 0.6 plan: an end's loop colour (item 29), the age of its echo loop. Linear
+    // over 0..1 with four named stops; 0 is Clean and the exact bypass, and the drive and
+    // wobble stage reads it in 11b, so a patch that never moves it renders as it did.
+    LoopColour = 63,
+    Count = 64
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
@@ -237,6 +241,27 @@ inline constexpr TapDivision kTapDivisions[] = {{"Row", 0},  {"1/16", 16}, {"1/8
 /// @brief How many choices kTapDivisions holds, Row included.
 inline constexpr int kTapDivisionCount =
     static_cast<int>(sizeof(kTapDivisions) / sizeof(kTapDivisions[0]));
+
+/// One stop the loop colour list offers (11a): its name and the value it writes.
+struct LoopColourStop {
+    const char* name;
+    float value;
+};
+
+inline constexpr LoopColourStop kLoopColourStops[] = {{"Clean", 0.0f},
+                                                      {"Warm", 1.0f / 3.0f},
+                                                      {"Worn", 2.0f / 3.0f},
+                                                      {"Old", 1.0f}};
+
+/// @brief How many stops the loop colour list holds, Clean through Old.
+inline constexpr int kLoopColourCount =
+    static_cast<int>(sizeof(kLoopColourStops) / sizeof(kLoopColourStops[0]));
+
+/// @brief The stop a loop colour value names (11a): the nearest one, the lower on a tie.
+int nearestLoopColour(float value);
+
+/// @brief The name of the stop a loop colour value names (11a).
+const char* loopColourName(float value);
 
 /// @brief The choice a parameter value names (9.2): the nearest whole choice, clamped into
 ///        the table. 0 is Row.

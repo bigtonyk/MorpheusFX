@@ -578,6 +578,11 @@ private:
                             const juce::String& text, int itemCount,
                             juce::String (*itemName)(int));
 
+    /// @brief Build a chooser over the loop colour parameter (11a): the four named stops write
+    ///        their values, while a host write or morph names the nearest stop in the list.
+    void prepareLoopColourChoice(Choice& choice, const juce::String& parameterId,
+                                 const juce::String& text);
+
     /// @brief Build one end's register chooser and store button: 32 items numbered like the
     ///        unit, the store disabled until a slot is chosen.
     void prepareRegisterChoice(std::size_t side);
@@ -886,8 +891,10 @@ private:
     /// The hand-picked tap division (9.2), A then B: one value for both of that end's echoes,
     /// so a list rather than two dials, and the one a pick sets writes both lines.
     std::array<Choice, 2> m_tapDivisions;
-    /// 8a's loop pitch, A then B: whole semitones, a list in the tap-division row's spare cell.
+    /// 8a's loop pitch, A then B: whole semitones, a list in the division row.
     std::array<Choice, 2> m_loopPitch;
+    /// 11a's loop colour, A then B: four named stops in the division row's last cell.
+    std::array<Choice, 2> m_loopColour;
     /// The user bank, one chooser and store per end, A then B.
     std::array<RegisterChoice, 2> m_registerChoices;
 

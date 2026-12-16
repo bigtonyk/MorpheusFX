@@ -52,6 +52,15 @@ constexpr float kFeedbackToneOpenHz = 20000.0f;
 // which is the pair HostCheck measures.
 constexpr float kWetTiltPivotHz = 3000.0f;
 constexpr float kWetTiltRangeDb = 6.0f;
+// Loop colour (11b): the drive's curve gain and the wobble's fixed oscillators. The two rates
+// and weights are fixed wear, not controls: 0.47 Hz at 0.75 and 0.13 Hz at 0.25 move the read
+// by up to +/- 1.0 ms at colour 1, as the plan states.
+constexpr float kLoopColourDriveGain = 4.0f;
+constexpr float kLoopColourWobbleMaxMs = 1.0f;
+constexpr float kLoopColourWobbleRate1Hz = 0.47f;
+constexpr float kLoopColourWobbleRate2Hz = 0.13f;
+constexpr float kLoopColourWobbleWeight1 = 0.75f;
+constexpr float kLoopColourWobbleWeight2 = 0.25f;
 
 /// @brief One-pole low-pass coefficient for a cutoff: y += a * (x - y).
 float onePoleCoefficient(float cutoffHz, int sampleRate) {
@@ -302,6 +311,12 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
         m_tiltState[ch] = 0.0f;
     }
     m_tiltSplit = onePoleCoefficient(kWetTiltPivotHz, m_sampleRate);
+    m_wobblePhase1 = 0.0;
+    m_wobblePhase2 = 0.0;
+    m_wobbleStep1 = 2.0 * kPiDouble * static_cast<double>(kLoopColourWobbleRate1Hz) /
+                    static_cast<double>(m_sampleRate);
+    m_wobbleStep2 = 2.0 * kPiDouble * static_cast<double>(kLoopColourWobbleRate2Hz) /
+                    static_cast<double>(m_sampleRate);
     m_randomStepFrames =
         std::max(1, static_cast<int>(std::lround(kRandomStepMs * 0.001f * m_sampleRate)));
     m_envelopeAttack =
@@ -542,6 +557,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotMix = slot(ParameterId::Mix);
     const std::size_t slotDiffusion = slot(ParameterId::Diffusion);
     const std::size_t slotLoopPitch = slot(ParameterId::LoopPitch);
+    const std::size_t slotLoopColour = slot(ParameterId::LoopColour);
     const std::size_t slotModFx = slot(ParameterId::ModFxLevel);
     const std::size_t slotEchoFx = slot(ParameterId::EchoFxLevel);
     const std::size_t slotToneA = slot(ParameterId::FeedbackToneA);
@@ -648,6 +664,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
         // its level until the fade reaches 0, or the fade would have nothing to read.
         const float loopPitch = m_smoothers[slotLoopPitch].advance(frames);
         const bool loopPitchActive = std::abs(loopPitch) >= 0.5f;
+
+        // The loop colour (11b), resolved once per control block like the rest. Colour 0 is the
+        // exact bypass: no wobble offset, no oscillator read and no drive blend, so an
+        // untouched patch runs the arithmetic it ran before the stage existed.
+        const float loopColour = m_smoothers[slotLoopColour].advance(frames);
+        const bool loopColourActive = loopColour > 0.0f;
         for (std::size_t path = 0; path < 2; ++path) {
             if (loopPitchActive) {
                 m_loopPitch[path]->setSemitones(loopPitch);
@@ -766,8 +788,29 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                                      m_smoothers[slotDepth].next();
             const float delayBMod = m_modBuffer2[static_cast<std::size_t>(i)] *
                                      m_smoothers[slotDepth2].next();
-            const float readA = freezeA ? delayA : delayA + delayAMod;
-            const float readB = freezeB ? delayB : delayB + delayBMod;
+            // Loop colour wobble (11b): the two fixed oscillators join the read time, moving
+            // the repeat's pitch as tape speed does. The two loops read them half a cycle
+            // apart. At colour 0 the oscillators are not read and no offset is added.
+            float wobbleA = 0.0f;
+            float wobbleB = 0.0f;
+            if (loopColourActive) {
+                const float wave =
+                    kLoopColourWobbleWeight1 * static_cast<float>(std::sin(m_wobblePhase1)) +
+                    kLoopColourWobbleWeight2 * static_cast<float>(std::sin(m_wobblePhase2));
+                const float wobble = kLoopColourWobbleMaxMs * loopColour * wave;
+                wobbleA = wobble;
+                wobbleB = -wobble;
+                m_wobblePhase1 += m_wobbleStep1;
+                if (m_wobblePhase1 >= kTwoPiDouble) {
+                    m_wobblePhase1 -= kTwoPiDouble;
+                }
+                m_wobblePhase2 += m_wobbleStep2;
+                if (m_wobblePhase2 >= kTwoPiDouble) {
+                    m_wobblePhase2 -= kTwoPiDouble;
+                }
+            }
+            const float readA = freezeA ? delayA : delayA + delayAMod + wobbleA;
+            const float readB = freezeB ? delayB : delayB + delayBMod + wobbleB;
             const float morph = m_smoothers[slotMorph].next();
             // An end's mute (4.6): the gain its return leaves by, ramped so the switch does not
             // click. The paths keep running while an end is off - the gain is on the way out,
@@ -913,6 +956,28 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                 if (!freezeB) {
                     frameB[ch] = loopFrameB[ch] +
                                  m_loopPitchBlend[1] * (shiftedB[ch] - loopFrameB[ch]);
+                }
+            }
+
+            // Loop colour drive (11b), after the loop pitch and on the frame the loop writes,
+            // so the first repeat and every later pass carry the colour. The blend has unit
+            // small-signal gain, never raises a sample's magnitude, and holds at +/- 0.25 at
+            // colour 1. Colour 0 skips the blend entirely for the exact bypass.
+            if (loopColourActive) {
+                const float clean = 1.0f - loopColour;
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    if (!freezeA) {
+                        const float x = frameA[ch];
+                        frameA[ch] = clean * x +
+                                     loopColour * std::tanh(kLoopColourDriveGain * x) /
+                                         kLoopColourDriveGain;
+                    }
+                    if (!freezeB) {
+                        const float x = frameB[ch];
+                        frameB[ch] = clean * x +
+                                     loopColour * std::tanh(kLoopColourDriveGain * x) /
+                                         kLoopColourDriveGain;
+                    }
                 }
             }
 
@@ -1123,6 +1188,8 @@ void CoreEngine::reset() {
     }
     m_loopPitchBlend[0] = 0.0f;
     m_loopPitchBlend[1] = 0.0f;
+    m_wobblePhase1 = 0.0;
+    m_wobblePhase2 = 0.0;
     if (hasModule(ModuleType::Lfo)) {
         m_lfo->reset();
         m_lfo2->reset();

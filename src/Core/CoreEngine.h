@@ -326,6 +326,13 @@ private:
     float m_loopPitchBlendStep{0.0f};
     /// How long a turn of the loop pitch takes to crossfade, in milliseconds.
     static constexpr float kLoopPitchBlendMs = 10.0f;
+    /// The loop colour wobble's two fixed phases (11b), in radians. The second loop of one
+    /// end reads the same oscillators half a cycle away, so the two breathe out of step.
+    double m_wobblePhase1{0.0};
+    double m_wobblePhase2{0.0};
+    /// The phases' steps per sample, resolved by prepare() from the rate in force.
+    double m_wobbleStep1{0.0};
+    double m_wobbleStep2{0.0};
 
     // The host's musical position, for the sequencer (3.3). Plain members, not atomics: the
     // audio thread writes them at the start of a block and reads them later in the same one,
