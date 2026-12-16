@@ -14,8 +14,71 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <functional>
+#include <utility>
 
 namespace {
+
+/// Position keeps its own atomic value so the message thread can write its settled value only
+/// while the parameter still holds the value the block replaced. A host write before that
+/// succeeds makes the compare fail; a host write after it stores over the settled value.
+class AtomicPositionParameter final : public juce::RangedAudioParameter
+{
+public:
+    AtomicPositionParameter(const juce::ParameterID& id, const juce::String& name,
+                            juce::NormalisableRange<float> range, float defaultValue,
+                            const juce::AudioParameterFloatAttributes& attributes)
+        : RangedAudioParameter(id, name,
+                               attributes.getAudioProcessorParameterWithIDAttributes()),
+          m_range(std::move(range)),
+          m_defaultValue(m_range.convertTo0to1(defaultValue)),
+          m_value(defaultValue),
+          m_stringFromValue(attributes.getStringFromValueFunction()),
+          m_valueFromString(attributes.getValueFromStringFunction())
+    {
+    }
+
+    const juce::NormalisableRange<float>& getNormalisableRange() const override
+    {
+        return m_range;
+    }
+
+    float getValue() const override
+    {
+        return convertTo0to1(m_value.load(std::memory_order_relaxed));
+    }
+
+    void setValue(float newValue) override
+    {
+        m_value.store(convertFrom0to1(newValue), std::memory_order_release);
+    }
+
+    float getDefaultValue() const override { return m_defaultValue; }
+
+    juce::String getText(float normalisedValue, int maximumStringLength) const override
+    {
+        return m_stringFromValue(convertFrom0to1(normalisedValue), maximumStringLength);
+    }
+
+    float getValueForText(const juce::String& text) const override
+    {
+        return convertTo0to1(m_valueFromString(text));
+    }
+
+    bool compareAndSetDenormalised(float replaced, float settled)
+    {
+        return m_value.compare_exchange_strong(replaced, settled,
+                                               std::memory_order_acq_rel,
+                                               std::memory_order_acquire);
+    }
+
+private:
+    juce::NormalisableRange<float> m_range;
+    float m_defaultValue = 0.0f;
+    std::atomic<float> m_value{0.0f};
+    std::function<juce::String(float, int)> m_stringFromValue;
+    std::function<float(const juce::String&)> m_valueFromString;
+};
 
 std::uint64_t packPositionStep(float replaced, float settled)
 {
@@ -1377,8 +1440,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
             [parameter](float, float, float value) {
                 return MorphFX::normaliseParameter(parameter, value);
             });
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{id, 1}, name, range, defaultValue,
+        const juce::AudioParameterFloatAttributes attributes =
             juce::AudioParameterFloatAttributes()
                 .withLabel(info->unit)
                 // Now that the text is rounded, a string typed back in has to be
@@ -1389,7 +1451,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
                 })
                 .withValueFromStringFunction([parameter](const juce::String& text) {
                     return PluginProcessor::parameterValueFromText(parameter, text);
-                })));
+                });
+        if (parameter == MorphFX::ParameterId::MorphPosition)
+        {
+            layout.add(std::make_unique<AtomicPositionParameter>(
+                juce::ParameterID{id, 1}, name, range, defaultValue, attributes));
+        }
+        else
+        {
+            layout.add(std::make_unique<juce::AudioParameterFloat>(
+                juce::ParameterID{id, 1}, name, range, defaultValue, attributes));
+        }
     };
 
     for (const MorphFX::ParameterId id : {MorphFX::ParameterId::MorphPosition,
@@ -2293,15 +2365,19 @@ void PluginProcessor::handleAsyncUpdate()
     {
         const float replacedPosition = replacedOfPositionStep(pendingPosition);
         const float settledPosition = settledOfPositionStep(pendingPosition);
-        if (m_positionValue->load(std::memory_order_relaxed) == replacedPosition)
+        if (auto* parameter = dynamic_cast<AtomicPositionParameter*>(
+                m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition))))
         {
-            if (auto* parameter =
-                    m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
+            // Compare-and-set closes the check-then-write gap: a host write before it makes
+            // the step fail, and a host write after it stores over the settled value.
+            if (parameter->compareAndSetDenormalised(replacedPosition, settledPosition))
             {
                 const float normalised = MorphFX::normaliseParameter(
                     MorphFX::ParameterId::MorphPosition, settledPosition);
                 rememberPositionEcho(replacedPosition, normalised);
-                parameter->setValueNotifyingHost(normalised);
+                // A host write after the compare-and-set may already have replaced the
+                // settled value. Notify with the value the parameter holds now.
+                parameter->sendValueChangedMessageToListeners(parameter->getValue());
             }
         }
     }
