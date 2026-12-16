@@ -62,24 +62,8 @@ int restoreMidiInputs(
 /// that mentions the microphone wins, then the first endpoint that is not a loopback.
 juce::String microphoneName(const juce::StringArray& names);
 
-/// Register the player as both callbacks: audio blocks, and every MIDI input enabled in the
-/// settings, so clock and transport reach the processor.
-template <typename DeviceManager>
-void attachCallbacks(DeviceManager& manager, juce::AudioProcessorPlayer& player)
-{
-    manager.addAudioCallback(&player);
-    manager.addMidiInputDeviceCallback({}, &player);
-}
-
-/// Remove the player's callbacks before its device closes.
-template <typename DeviceManager>
-void detachCallbacks(DeviceManager& manager, juce::AudioProcessorPlayer& player)
-{
-    manager.removeMidiInputDeviceCallback({}, &player);
-    manager.removeAudioCallback(&player);
-}
-
-/// Register `audio` as the audio callback and the player as the MIDI callback. The standalone
+/// Register `audio` as the audio callback and the player as the MIDI callback for every MIDI
+/// input enabled in the settings, so clock and transport reach the processor. The standalone
 /// passes its output tap here so the player still receives every enabled MIDI input while the
 /// tap records what the player returns to the device (row 37).
 template <typename DeviceManager>

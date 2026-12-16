@@ -54,11 +54,16 @@ double dbfs(double gain)
 class LoopbackDevice final : public juce::AudioIODevice
 {
 public:
-    LoopbackDevice() : juce::AudioIODevice("loopback", "loopback") {}
+    explicit LoopbackDevice(double sampleRate = kSampleRate, int channels = kChannels)
+        : juce::AudioIODevice("loopback", "loopback")
+    {
+        m_sampleRate = sampleRate;
+        m_channels = channels;
+    }
 
-    juce::StringArray getOutputChannelNames() override { return {"L", "R"}; }
-    juce::StringArray getInputChannelNames() override { return {"L", "R"}; }
-    juce::Array<double> getAvailableSampleRates() override { return {kSampleRate}; }
+    juce::StringArray getOutputChannelNames() override { return channelNames(); }
+    juce::StringArray getInputChannelNames() override { return channelNames(); }
+    juce::Array<double> getAvailableSampleRates() override { return {m_sampleRate}; }
     juce::Array<int> getAvailableBufferSizes() override { return {kBlockSize}; }
     int getDefaultBufferSize() override { return kBlockSize; }
 
@@ -74,12 +79,12 @@ public:
     juce::String getLastError() override { return {}; }
 
     int getCurrentBufferSizeSamples() override { return kBlockSize; }
-    double getCurrentSampleRate() override { return kSampleRate; }
+    double getCurrentSampleRate() override { return m_sampleRate; }
     int getCurrentBitDepth() override { return 32; }
     juce::BigInteger getActiveOutputChannels() const override
     {
         juce::BigInteger channels;
-        channels.setRange(0, kChannels, true);
+        channels.setRange(0, m_channels, true);
         return channels;
     }
     juce::BigInteger getActiveInputChannels() const override
@@ -88,43 +93,50 @@ public:
     }
     int getOutputLatencyInSamples() override { return 0; }
     int getInputLatencyInSamples() override { return 0; }
-};
 
-/// Render `input` through the application's path. The player is prepared against the device
-/// before it is given the processor, which is the order the application uses and the reason it
-/// opens the device first: the player reads the rate and the block size from it.
-void renderThroughPlayer(PluginProcessor& processor, const juce::AudioBuffer<float>& input,
-                         juce::AudioBuffer<float>& output)
-{
-    LoopbackDevice device;
-    juce::AudioProcessorPlayer player;
-
-    player.audioDeviceAboutToStart(&device);
-    player.setProcessor(&processor);
-
-    const int frames = input.getNumSamples();
-    output.setSize(kChannels, frames);
-    output.clear();
-
-    std::array<float*, kChannels> inputs{};
-    std::array<float*, kChannels> outputs{};
-    for (int offset = 0; offset < frames; offset += kBlockSize)
+private:
+    juce::StringArray channelNames() const
     {
-        const int block = juce::jmin(kBlockSize, frames - offset);
-        for (int channel = 0; channel < kChannels; ++channel)
+        juce::StringArray names;
+        for (int channel = 0; channel < m_channels; ++channel)
         {
-            inputs[static_cast<std::size_t>(channel)] =
-                const_cast<float*>(input.getReadPointer(channel, offset));
-            outputs[static_cast<std::size_t>(channel)] =
-                output.getWritePointer(channel, offset);
+            names.add(juce::String(channel + 1));
         }
-        player.audioDeviceIOCallbackWithContext(inputs.data(), kChannels, outputs.data(),
-                                               kChannels, block, {});
+        return names;
     }
 
-    // Detaching releases the processor's resources; the latency it reported stays on it.
-    player.setProcessor(nullptr);
-}
+    double m_sampleRate = kSampleRate;
+    int m_channels = kChannels;
+};
+
+/// Fills every output channel with one value, so the fault checks need no processor behind the
+/// tap.
+class FixedOutputCallback final : public juce::AudioIODeviceCallback
+{
+public:
+    explicit FixedOutputCallback(float value) : m_value(value) {}
+
+    void audioDeviceIOCallbackWithContext(const float* const*, int,
+                                          float* const* outputChannelData, int numOutputChannels,
+                                          int numSamples,
+                                          const juce::AudioIODeviceCallbackContext&) override
+    {
+        for (int channel = 0; channel < numOutputChannels; ++channel)
+        {
+            if (outputChannelData[channel] != nullptr)
+            {
+                juce::FloatVectorOperations::fill(outputChannelData[channel], m_value, numSamples);
+            }
+        }
+    }
+
+    void audioDeviceAboutToStart(juce::AudioIODevice*) override {}
+    void audioDeviceStopped() override {}
+    void audioDeviceError(const juce::String&) override {}
+
+private:
+    float m_value;
+};
 
 /// Refuse a file that would make this a different test rather than a failing one.
 bool shapeOf(const MorphFXChecks::WavData& data, const char* what, juce::int64 frames,
@@ -317,18 +329,20 @@ bool checkSavedSetup()
     return ok;
 }
 
-/// The player is both callbacks, and the MIDI callback is the "" registration: every enabled
-/// input delivers to the same player. Clock, Start, Stop and Continue sent through that
-/// callback drive the processor's sequencer, so the wiring the standalone uses carries the
-/// transport as well as audio.
+/// The wiring the standalone uses: the output tap is the audio callback and the player is the
+/// MIDI callback with the "" identifier, so every enabled input delivers to the same player.
+/// Audio blocks pass through the tap to the player, and Clock, Start, Stop and Continue sent
+/// through the MIDI callback drive the processor's sequencer.
 bool checkMidiWiring()
 {
     CallbackManager manager;
     juce::AudioProcessorPlayer player;
-    StandaloneSetup::attachCallbacks(manager, player);
+    StandaloneRecorder::Recorder recorder;
+    StandaloneRecorder::OutputTap tap(player, recorder);
+    StandaloneSetup::attachCallbacks(manager, player, tap);
     const bool wildcard = manager.midiIdentifier.isEmpty();
     const bool attached =
-        manager.audio == &player && manager.midi == &player && wildcard;
+        manager.audio == &tap && manager.midi == &player && wildcard;
 
     PluginProcessor processor;
     MorphFXChecks::enableMainBuses(processor);
@@ -357,7 +371,7 @@ bool checkMidiWiring()
         PluginProcessor::parameterName(MorphFX::ParameterId::MorphPosition));
 
     LoopbackDevice device;
-    player.audioDeviceAboutToStart(&device);
+    tap.audioDeviceAboutToStart(&device);
     player.setProcessor(&processor);
 
     const auto renderBlock = [&]()
@@ -372,8 +386,9 @@ bool checkMidiWiring()
             inputs[index] = inBuffer[index].data();
             outputs[index] = outBuffer[index].data();
         }
-        player.audioDeviceIOCallbackWithContext(inputs.data(), kChannels, outputs.data(),
-                                               kChannels, kBlockSize, {});
+        manager.audio->audioDeviceIOCallbackWithContext(inputs.data(), kChannels,
+                                                       outputs.data(), kChannels, kBlockSize,
+                                                       {});
         juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
     };
     const auto send = [&](const juce::MidiMessage& message)
@@ -430,15 +445,422 @@ bool checkMidiWiring()
                  std::abs(continued - kPattern[2]) < 0.01f;
     }
 
-    StandaloneSetup::detachCallbacks(manager, player);
+    StandaloneSetup::detachCallbacks(manager, player, tap);
     const bool detached = manager.audio == nullptr && manager.midi == nullptr;
     player.setProcessor(nullptr);
-    std::printf("standalone MIDI wiring: callbacks=%s wildcard=%s clock/start/stop/continue "
-                "%.3f/%.3f/%.3f/%.3f%s\n",
-                attached ? "audio+midi" : "missing", wildcard ? "yes" : "unset", start, oneBeat,
-                stopped,
-                continued, attached && detached && wiring ? "" : " MISMATCH");
+
+    std::printf("standalone MIDI wiring: callbacks=%s wildcard=%s "
+                "clock/start/stop/continue %.3f/%.3f/%.3f/%.3f%s\n",
+                attached ? "tap+midi" : "missing", wildcard ? "yes" : "unset", start, oneBeat,
+                stopped, continued, attached && detached && wiring ? "" : " MISMATCH");
     return attached && detached && wiring;
+}
+
+/// Faults while recording: a changed device format, a stopped or failed device, a block with
+/// the wrong channel count or no buffer, and a refused write each end the take, close the file
+/// and keep only the frames written before the fault. The texts the window shows for the
+/// reasons are checked here too.
+bool checkRecorderFaults(const juce::File& directory, juce::String& error)
+{
+    using StandaloneRecorder::Recorder;
+    using StandaloneRecorder::StopReason;
+
+    error.clear();
+    const auto file = directory.getChildFile("morphfx-recorder-fault.wav");
+    FixedOutputCallback source(0.25f);
+    Recorder recorder;
+    StandaloneRecorder::OutputTap tap(source, recorder);
+    LoopbackDevice stereo;
+    LoopbackDevice changedRate(44100.0, kChannels);
+
+    std::array<std::array<float, kBlockSize>, kChannels> output{};
+    std::array<float*, kChannels> outputPointers{};
+    for (int channel = 0; channel < kChannels; ++channel)
+    {
+        outputPointers[static_cast<std::size_t>(channel)] =
+            output[static_cast<std::size_t>(channel)].data();
+    }
+
+    const auto drive = [&](int blocks, int channels = kChannels)
+    {
+        for (int block = 0; block < blocks; ++block)
+        {
+            tap.audioDeviceIOCallbackWithContext(nullptr, 0, outputPointers.data(), channels,
+                                                 kBlockSize, {});
+        }
+    };
+    const auto start = [&]()
+    {
+        file.deleteFile(); // the previous stage's artefact; start() never replaces a file
+        error.clear();
+        return recorder.start(file, kSampleRate, kChannels, error);
+    };
+    const auto readFrames = [&](juce::int64 expected, const char* what)
+    {
+        MorphFXChecks::WavData recorded;
+        if (!MorphFXChecks::readWav(file, recorded, error) ||
+            !shapeOf(recorded, what, expected, error))
+        {
+            return false;
+        }
+        if (recorder.getFramesWritten() != expected)
+        {
+            error = juce::String(what) + " counts " +
+                    juce::String(recorder.getFramesWritten()) + " frames, " +
+                    juce::String(expected) + " expected";
+            return false;
+        }
+        for (int channel = 0; channel < kChannels; ++channel)
+        {
+            const float* const samples = recorded.audio.getReadPointer(channel);
+            for (int frame = 0; frame < recorded.audio.getNumSamples(); ++frame)
+            {
+                if (samples[frame] != 0.25f)
+                {
+                    error = juce::String(what) + " does not hold the written value";
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    bool formatOk = false;
+    if (start())
+    {
+        tap.audioDeviceAboutToStart(&stereo);
+        drive(2);
+        tap.audioDeviceAboutToStart(&changedRate);
+        drive(1);
+        if (recorder.isRecording() || recorder.getStopReason() != StopReason::deviceChanged)
+        {
+            error = "a changed device format did not stop with deviceChanged";
+        }
+        else
+        {
+            formatOk = readFrames(2 * kBlockSize, "the format-change recording");
+        }
+    }
+
+    bool stopOk = false;
+    if (formatOk && start())
+    {
+        tap.audioDeviceAboutToStart(&stereo);
+        drive(1);
+        tap.audioDeviceStopped();
+        drive(1);
+        if (recorder.isRecording() || recorder.getStopReason() != StopReason::deviceStopped)
+        {
+            error = "a stopped device did not stop with deviceStopped";
+        }
+        else
+        {
+            stopOk = readFrames(kBlockSize, "the device-stop recording");
+        }
+    }
+
+    bool deviceErrorOk = false;
+    if (stopOk && start())
+    {
+        tap.audioDeviceAboutToStart(&stereo);
+        drive(1);
+        tap.audioDeviceError("device removed");
+        if (recorder.isRecording() || recorder.getStopReason() != StopReason::deviceError)
+        {
+            error = "a device error did not stop with deviceError";
+        }
+        else
+        {
+            deviceErrorOk = readFrames(kBlockSize, "the device-error recording");
+        }
+    }
+
+    bool channelsOk = false;
+    if (deviceErrorOk && start())
+    {
+        tap.audioDeviceAboutToStart(&stereo);
+        drive(1);
+        drive(1, 1);
+        if (recorder.isRecording() || recorder.getStopReason() != StopReason::deviceChanged)
+        {
+            error = "a block with one channel did not stop with deviceChanged";
+        }
+        else
+        {
+            channelsOk = readFrames(kBlockSize, "the channel-mismatch recording");
+        }
+    }
+
+    bool writeOk = false;
+    if (channelsOk && start())
+    {
+        tap.audioDeviceAboutToStart(&stereo);
+        drive(1);
+        std::array<const float*, kChannels> missing = {outputPointers[0], nullptr};
+        recorder.write(missing.data(), kChannels, kBlockSize);
+        if (recorder.isRecording() || recorder.getStopReason() != StopReason::writeFailed)
+        {
+            error = "a block with no buffer did not stop with writeFailed";
+        }
+        else
+        {
+            writeOk = readFrames(kBlockSize, "the write-failure recording");
+        }
+    }
+
+    bool normalOk = false;
+    if (writeOk && start())
+    {
+        tap.audioDeviceAboutToStart(&stereo);
+        drive(1);
+        recorder.stop();
+        if (recorder.isRecording() || recorder.getStopReason() != StopReason::none)
+        {
+            error = "a normal stop did not clear the stop reason";
+        }
+        else
+        {
+            normalOk = readFrames(kBlockSize, "the normal-stop recording");
+        }
+    }
+
+    const auto text = StandaloneRecorder::stopReasonText;
+    const bool textOk = text(StopReason::writeFailed) == "write failed" &&
+                        text(StopReason::deviceChanged).isNotEmpty() &&
+                        text(StopReason::deviceStopped).isNotEmpty() &&
+                        text(StopReason::deviceError).isNotEmpty() &&
+                        text(StopReason::none).isEmpty();
+    const bool ok = formatOk && stopOk && deviceErrorOk && channelsOk && writeOk && normalOk &&
+                    textOk;
+    if (ok)
+    {
+        file.deleteFile();
+    }
+    std::printf("recorder faults: format=%s stop=%s error=%s channels=%s write=%s normal=%s "
+                "text=%s%s\n",
+                formatOk ? "ok" : "FAILED", stopOk ? "ok" : "FAILED",
+                deviceErrorOk ? "ok" : "FAILED", channelsOk ? "ok" : "FAILED",
+                writeOk ? "ok" : "FAILED", normalOk ? "ok" : "FAILED",
+                textOk ? "ok" : "FAILED", ok ? "" : " MISMATCH");
+    if (!ok && error.isNotEmpty())
+    {
+        std::printf("recorder faults: %s\n", error.toRawUTF8());
+    }
+    return ok;
+}
+
+/// Recording file names: the timestamped base name, a -2 suffix when a take already holds
+/// that name in the same second, and an existing take that is never deleted or replaced by
+/// a new start. Two recorders started at the same time in one folder get separate files.
+bool checkRecorderNames(const juce::File& directory, juce::String& error)
+{
+    using StandaloneRecorder::Recorder;
+
+    error.clear();
+    const auto folder = directory.getChildFile("morphfx-recorder-names");
+    if (folder.exists() && !folder.deleteRecursively())
+    {
+        error = "cannot clear " + folder.getFullPathName();
+        return false;
+    }
+
+    const juce::Time time(2026, 12, 16, 9, 1, 4);
+    const juce::String stamp = time.formatted("%Y%m%d-%H%M%S");
+    const bool formatOk =
+        StandaloneRecorder::fileForTime(folder, time).getFileName() ==
+            "MorphFX-" + stamp + ".wav" &&
+        StandaloneRecorder::fileForTime(folder, time, 1).getFileName() ==
+            "MorphFX-" + stamp + "-2.wav" &&
+        StandaloneRecorder::fileForTime(folder, time, 2).getFileName() ==
+            "MorphFX-" + stamp + "-3.wav";
+
+    bool sameSecondOk = false;
+    bool existingOk = false;
+    if (formatOk)
+    {
+        Recorder first;
+        Recorder second;
+        const bool firstStarted = first.start(folder, time, kSampleRate, kChannels, error);
+        const juce::File firstFile = first.getFile();
+        const bool secondStarted =
+            firstStarted && second.start(folder, time, kSampleRate, kChannels, error);
+        const juce::File secondFile = second.getFile();
+        const bool bothRecording = first.isRecording() && second.isRecording();
+        first.stop();
+        juce::MemoryBlock firstBefore;
+        const bool firstSaved = firstFile.loadFileAsData(firstBefore);
+        second.stop();
+        juce::MemoryBlock firstAfter;
+        const bool firstStillSaved = firstFile.loadFileAsData(firstAfter);
+
+        sameSecondOk = firstStarted && secondStarted && bothRecording &&
+                       firstFile != secondFile &&
+                       firstFile.getFileName() == "MorphFX-" + stamp + ".wav" &&
+                       secondFile.getFileName() == "MorphFX-" + stamp + "-2.wav" &&
+                       firstFile.existsAsFile() && secondFile.existsAsFile() && firstSaved &&
+                       firstStillSaved && firstBefore == firstAfter;
+        if (!sameSecondOk && error.isEmpty())
+        {
+            error = "two same-second recordings did not get separate files";
+        }
+
+        if (firstStarted && firstSaved)
+        {
+            Recorder third;
+            const bool accepted = third.start(firstFile, kSampleRate, kChannels, error);
+            juce::MemoryBlock after;
+            const bool untouched = firstFile.loadFileAsData(after) && after == firstBefore;
+            existingOk = !accepted && !third.isRecording() && error.isNotEmpty() && untouched;
+            if (accepted)
+            {
+                error = "start accepted an existing file";
+            }
+            else if (!untouched)
+            {
+                error = "start changed an existing file";
+            }
+            else if (!error.isNotEmpty())
+            {
+                error = "starting on an existing file did not say why";
+            }
+            else
+            {
+                error.clear();
+            }
+        }
+    }
+
+    const bool ok = formatOk && sameSecondOk && existingOk;
+    if (ok)
+    {
+        folder.deleteRecursively();
+    }
+    std::printf("recorder names: format=%s same_second=%s existing=%s%s\n",
+                formatOk ? "ok" : "FAILED", sameSecondOk ? "ok" : "FAILED",
+                existingOk ? "ok" : "FAILED", ok ? "" : " MISMATCH");
+    if (!ok && error.isNotEmpty())
+    {
+        std::printf("recorder names: %s\n", error.toRawUTF8());
+    }
+    return ok;
+}
+
+/// Start refusals: a bad rate, a bad channel count, a second start while recording and a
+/// path whose folder is a file are rejected with a reason, leave the recorder stopped and
+/// create no file. The running recording stays intact when a second start is refused.
+bool checkRecorderStarts(const juce::File& directory, juce::String& error)
+{
+    using StandaloneRecorder::Recorder;
+
+    error.clear();
+    const auto folder = directory.getChildFile("morphfx-recorder-starts");
+    if (folder.exists() && !folder.deleteRecursively())
+    {
+        error = "cannot clear " + folder.getFullPathName();
+        return false;
+    }
+    folder.createDirectory();
+
+    const auto file = folder.getChildFile("take.wav");
+    const auto otherFile = folder.getChildFile("other-take.wav");
+    const juce::Time time(2026, 12, 16, 9, 1, 4);
+    Recorder recorder;
+    juce::String reason;
+
+    bool rateOk = false;
+    if (!recorder.start(file, 0.0, kChannels, reason))
+    {
+        rateOk = !recorder.isRecording() && reason.isNotEmpty() && !file.exists();
+    }
+    else
+    {
+        error = "start accepted a rate of zero";
+    }
+    if (!rateOk && error.isEmpty())
+    {
+        error = reason.isEmpty() ? "a zero rate was not refused with a reason"
+                                 : "a zero rate created a file or left the recorder running";
+    }
+
+    reason.clear();
+    bool channelsOk = false;
+    if (!recorder.start(file, kSampleRate, 0, reason))
+    {
+        channelsOk = !recorder.isRecording() && reason.isNotEmpty() && !file.exists();
+    }
+    else
+    {
+        error = "start accepted a channel count of zero";
+    }
+    if (!channelsOk && error.isEmpty())
+    {
+        error = reason.isEmpty() ? "a zero channel count was not refused with a reason"
+                                 : "a zero channel count created a file or left it running";
+    }
+
+    reason.clear();
+    bool runningOk = false;
+    if (recorder.start(file, kSampleRate, kChannels, reason))
+    {
+        const bool startedOther = recorder.start(otherFile, kSampleRate, kChannels, reason);
+        const bool startedNamed = recorder.start(folder, time, kSampleRate, kChannels, reason);
+        const bool stillSame = recorder.isRecording() && recorder.getFile() == file;
+        recorder.stop();
+        runningOk = !startedOther && !startedNamed && stillSame && reason.isNotEmpty() &&
+                    file.existsAsFile() && !otherFile.exists();
+        if (startedOther || startedNamed)
+        {
+            error = "a second start while recording was accepted";
+        }
+        else if (!stillSame)
+        {
+            error = "a refused second start changed the running recording";
+        }
+        else if (!reason.isNotEmpty())
+        {
+            error = "a refused second start did not say why";
+        }
+        else if (otherFile.exists())
+        {
+            error = "a refused second start created a file";
+        }
+    }
+    else
+    {
+        error = "a valid recording did not start: " + reason;
+    }
+
+    bool pathOk = false;
+    const auto blocker = folder.getChildFile("not-a-folder");
+    const bool blocked = blocker.replaceWithText("file in the way");
+    const auto blockedFile = blocker.getChildFile("take.wav");
+    reason.clear();
+    const bool fileRefused = recorder.start(blockedFile, kSampleRate, kChannels, reason);
+    const bool fileSaidWhy = reason.isNotEmpty();
+    reason.clear();
+    const bool folderRefused = recorder.start(blocker, time, kSampleRate, kChannels, reason);
+    const bool folderSaidWhy = reason.isNotEmpty();
+    pathOk = blocked && !fileRefused && !folderRefused && fileSaidWhy && folderSaidWhy &&
+             !recorder.isRecording() && !blockedFile.exists();
+    if (!pathOk && error.isEmpty())
+    {
+        error = "a start under a path that is a file was not refused cleanly";
+    }
+
+    const bool ok = rateOk && channelsOk && runningOk && pathOk;
+    if (ok)
+    {
+        folder.deleteRecursively();
+    }
+    std::printf("recorder starts: rate=%s channels=%s running=%s path=%s%s\n",
+                rateOk ? "ok" : "FAILED", channelsOk ? "ok" : "FAILED",
+                runningOk ? "ok" : "FAILED", pathOk ? "ok" : "FAILED",
+                ok ? "" : " MISMATCH");
+    if (!ok && error.isNotEmpty())
+    {
+        std::printf("recorder starts: %s\n", error.toRawUTF8());
+    }
+    return ok;
 }
 
 } // namespace
@@ -534,65 +956,68 @@ int main(int argc, char** argv)
     const bool wiringOk = checkMidiWiring();
 
     // Row 37: the live output goes through the player and the output tap into a 32-bit float
-    // WAV; the file read back has to match the live output sample for sample.
-    juce::String recorderError;
+    // WAV; the file read back has to match the live output sample for sample. The same tap
+    // output is the render measured against the VST3 reference below, so the comparison
+    // covers the path the standalone uses as well as the recorder.
     const juce::File recordingFile = directory.getChildFile("morphfx-standalone-recording.wav");
+    recordingFile.deleteFile(); // an artefact from an earlier run; start() never replaces a file
+    juce::AudioBuffer<float> output(kChannels, input.audio.getNumSamples());
+    output.clear();
     bool recorderOk = false;
-    PluginProcessor recorderProcessor;
-    MorphFXChecks::enableMainBuses(recorderProcessor);
-    if (!recorderProcessor.applyPresetJson(document, recorderError))
-    {
-        std::printf("recorder: cannot apply the state: %s\n", recorderError.toRawUTF8());
-    }
-    else
     {
         StandaloneRecorder::Recorder recorder;
-        if (!recorder.start(recordingFile, kSampleRate, kChannels, recorderError))
+        juce::String recorderError;
+        const bool started =
+            recorder.start(recordingFile, kSampleRate, kChannels, recorderError);
+        if (!started)
         {
             std::printf("recorder: cannot start: %s\n", recorderError.toRawUTF8());
         }
-        else
+
+        LoopbackDevice recorderDevice;
+        juce::AudioProcessorPlayer recorderPlayer;
+        recorderPlayer.audioDeviceAboutToStart(&recorderDevice);
+        recorderPlayer.setProcessor(&processor);
+        StandaloneRecorder::OutputTap tap(recorderPlayer, recorder);
+
+        const int frames = input.audio.getNumSamples();
+        std::array<float*, kChannels> recorderInputs{};
+        std::array<float*, kChannels> recorderOutputs{};
+        for (int offset = 0; offset < frames; offset += kBlockSize)
         {
-            LoopbackDevice recorderDevice;
-            juce::AudioProcessorPlayer recorderPlayer;
-            recorderPlayer.audioDeviceAboutToStart(&recorderDevice);
-            recorderPlayer.setProcessor(&recorderProcessor);
-            StandaloneRecorder::OutputTap tap(recorderPlayer, recorder);
-
-            juce::AudioBuffer<float> live(kChannels, input.audio.getNumSamples());
-            live.clear();
-            const int frames = input.audio.getNumSamples();
-            std::array<float*, kChannels> recorderInputs{};
-            std::array<float*, kChannels> recorderOutputs{};
-            for (int offset = 0; offset < frames; offset += kBlockSize)
-            {
-                const int block = juce::jmin(kBlockSize, frames - offset);
-                for (int channel = 0; channel < kChannels; ++channel)
-                {
-                    recorderInputs[static_cast<std::size_t>(channel)] =
-                        const_cast<float*>(input.audio.getReadPointer(channel, offset));
-                    recorderOutputs[static_cast<std::size_t>(channel)] =
-                        live.getWritePointer(channel, offset);
-                }
-                tap.audioDeviceIOCallbackWithContext(recorderInputs.data(), kChannels,
-                                                     recorderOutputs.data(), kChannels, block,
-                                                     {});
-            }
-
-            const bool wasRecording = recorder.isRecording();
-            recorder.stop();
-            recorderPlayer.setProcessor(nullptr);
-
-            // A block written after stop must not reach the file.
-            std::array<std::array<float, kBlockSize>, kChannels> extra{};
-            std::array<float*, kChannels> extraPointers{};
+            const int block = juce::jmin(kBlockSize, frames - offset);
             for (int channel = 0; channel < kChannels; ++channel)
             {
-                extraPointers[static_cast<std::size_t>(channel)] =
-                    extra[static_cast<std::size_t>(channel)].data();
+                recorderInputs[static_cast<std::size_t>(channel)] =
+                    const_cast<float*>(input.audio.getReadPointer(channel, offset));
+                recorderOutputs[static_cast<std::size_t>(channel)] =
+                    output.getWritePointer(channel, offset);
             }
-            recorder.write(extraPointers.data(), kChannels, kBlockSize);
+            tap.audioDeviceIOCallbackWithContext(recorderInputs.data(), kChannels,
+                                                 recorderOutputs.data(), kChannels, block, {});
+        }
 
+        const bool wasRecording = recorder.isRecording();
+        const juce::int64 writtenWhileRecording = recorder.getFramesWritten();
+        recorder.stop();
+        const juce::int64 writtenAfterStop = recorder.getFramesWritten();
+        recorderPlayer.setProcessor(nullptr);
+
+        // A block written after stop must not reach the file or the frame count.
+        std::array<std::array<float, kBlockSize>, kChannels> extra{};
+        std::array<float*, kChannels> extraPointers{};
+        for (int channel = 0; channel < kChannels; ++channel)
+        {
+            extraPointers[static_cast<std::size_t>(channel)] =
+                extra[static_cast<std::size_t>(channel)].data();
+        }
+        recorder.write(extraPointers.data(), kChannels, kBlockSize);
+        const bool framesHeld = writtenWhileRecording == frames &&
+                                writtenAfterStop == frames &&
+                                recorder.getFramesWritten() == frames;
+
+        if (started)
+        {
             MorphFXChecks::WavData recorded;
             if (!MorphFXChecks::readWav(recordingFile, recorded, recorderError) ||
                 !shapeOf(recorded, "the recording", frames, recorderError))
@@ -605,7 +1030,7 @@ int main(int argc, char** argv)
                 double maxDifference = 0.0;
                 for (int channel = 0; channel < kChannels; ++channel)
                 {
-                    const float* const saved = live.getReadPointer(channel);
+                    const float* const saved = output.getReadPointer(channel);
                     const float* const fileSamples = recorded.audio.getReadPointer(channel);
                     for (int frame = 0; frame < frames; ++frame)
                     {
@@ -614,26 +1039,32 @@ int main(int argc, char** argv)
                             ++mismatches;
                             maxDifference = std::max(
                                 maxDifference,
-                                static_cast<double>(std::abs(saved[frame] - fileSamples[frame])));
+                                static_cast<double>(
+                                    std::abs(saved[frame] - fileSamples[frame])));
                         }
                     }
                 }
-                const MorphFXChecks::Levels liveLevels = MorphFXChecks::levelsOf(live);
-                recorderOk = wasRecording && mismatches == 0 && liveLevels.finite &&
-                             liveLevels.peak > 0.0;
+                const MorphFXChecks::Levels liveLevels = MorphFXChecks::levelsOf(output);
+                recorderOk = wasRecording && framesHeld && mismatches == 0 &&
+                             liveLevels.finite && liveLevels.peak > 0.0;
                 std::printf("recorder: file=%s frames=%lld channels=%d rate=%.0f peak=%.6f "
-                            "mismatches=%lld max_diff=%.9f%s\n",
+                            "mismatches=%lld max_diff=%.9f frames_counted=%s%s\n",
                             recordingFile.getFileName().toRawUTF8(),
                             static_cast<long long>(recorded.frames), recorded.channels,
                             recorded.sampleRate, liveLevels.peak,
                             static_cast<long long>(mismatches), maxDifference,
+                            framesHeld ? "ok" : "FAILED",
                             recorderOk ? "" : " MISMATCH");
             }
         }
     }
 
-    juce::AudioBuffer<float> output;
-    renderThroughPlayer(processor, input.audio, output);
+    juce::String detailError;
+    const bool recorderFaultsOk = checkRecorderFaults(directory, detailError);
+    const bool recorderNamesOk = checkRecorderNames(directory, detailError);
+    const bool recorderStartsOk = checkRecorderStarts(directory, detailError);
+    recorderOk = recorderOk && recorderFaultsOk && recorderNamesOk && recorderStartsOk;
+
     const int latency = processor.getLatencySamples();
 
     const MorphFXChecks::Levels levels = MorphFXChecks::levelsOf(output);

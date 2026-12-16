@@ -44,11 +44,13 @@ Then, in order:
 
 `openAudioDevice()` does three things in an order that matters:
 
-- `addAudioCallback(&m_player)` and `addMidiInputDeviceCallback({}, &m_player)` before
+- `StandaloneSetup::attachCallbacks(m_deviceManager, m_player, m_outputTap)` before
   `initialise()`, because the callbacks have to be registered before a device can call them.
-  The empty identifier registers the player for every MIDI input, and the device manager calls
-  it only for the inputs switched on in the settings. This is how clock, Start, Continue and
-  Stop reach the processor (M2).
+  It adds the `OutputTap` as the audio callback - the tap hands each block to the player and
+  then writes the processed output into the recorder (row 37) - and adds the player as the
+  MIDI callback with the empty identifier, which registers it for every MIDI input; the
+  device manager calls it only for the inputs switched on in the settings. This is how clock,
+  Start, Continue and Stop reach the processor (M2).
 - `initialise()` with the processor's main-bus channel counts as both minimum and maximum, the
   saved `audioSetup` XML as its preferred setup (a null pointer on a first run),
   `selectDefaultDeviceOnFailure` true, and no separate saved state or device object.
@@ -56,32 +58,35 @@ Then, in order:
   size from the device, and its callback asserts that a device is current, so assigning the
   processor before the open would trip that assert.
 
-## Options -> Audio/MIDI Settings
+## Right-click menu -> Audio/MIDI Settings
 
-The window's title bar carries one `TextButton` labelled `Options`, resized with the window to
-`(8, 6, 60, titleBarHeight - 8)` so it sits in the title bar strip. Clicking it opens a
-`PopupMenu` with a single item, id 1, `Audio/MIDI Settings...`; the async result re-checks a
-`SafePointer` and then launches the dialog.
+The window has no title bar (6.2); a right-click anywhere in the window opens a `PopupMenu` at
+the pointer. Its items are `Audio/MIDI Settings...` (id 1), a separator, and the recorder item
+`Record Output to WAV` or `Stop Recording` (ids 2 and 3, row 37). Choosing the settings item
+re-checks a `SafePointer` and then launches the dialog; Ctrl+, opens the same dialog from the
+keyboard.
 
 The dialog is a `juce::AudioDeviceSelectorComponent` sized 500x450, owned by
 `DialogWindow::LaunchOptions`, with a native title bar, not resizable, and Escape triggering
 close. Its constructor arguments allow 0..`getMainBusNumInputChannels()` inputs and
 0..`getMainBusNumOutputChannels()` outputs, with MIDI inputs shown, MIDI output chooser and
 "MIDI output" section hidden, stereo-pair list shown and advanced options shown. Anything chosen
-there goes through the one `AudioDeviceManager` the player is attached to, so it takes effect on
-the next block and needs no restart. A MIDI input switched on in the dialog sends its messages
+there goes through the one `AudioDeviceManager` the audio tap and the player are attached to,
+so it takes effect on the next block and needs no restart. A MIDI input switched on in the dialog sends its messages
 to the player, including the plugin's learned CCs, program change, notes, MIDI clock and the
 Start, Continue and Stop transport messages. Tempo Source on the Sequencer page selects the
 clock for the tempo in force.
 
-## Options -> Record Output to WAV
+## Right-click menu -> Record Output to WAV
 
-The same right-click menu carries **Record Output to WAV**, which changes to **Stop
+The right-click menu's recorder item is **Record Output to WAV**, which changes to **Stop
 Recording** while a recording runs (row 37). Starting opens a 32-bit float WAV named
 `MorphFX-YYYYMMDD-HHMMSS.wav` in `MorphFX Recordings` in the user's documents folder, at
-the open device's sample rate and active output channel count; stopping closes it. With no
-audio device open there is nothing to record and the top strip says `MorphFX - no audio
-device`.
+the open device's sample rate and active output channel count; stopping closes it. If that
+name is already taken - by a take from the same second or by another running instance - the
+new file gets `-2`, `-3` and so on. Each name is reserved with an exclusive create, and
+`Recorder::start()` never deletes or replaces an existing file. With no audio device open
+there is nothing to record and the top strip says `MorphFX - no audio device`.
 
 The window registers an `OutputTap` (`Source/StandaloneRecorder.h`) with the device in place
 of the player as the audio callback and keeps the player as the MIDI callback. The tap calls
@@ -96,11 +101,22 @@ one lock, and `stop()` takes the same lock. That keeps the recorded samples exac
 the device received, at the cost of a disk write on the audio thread. A block after `stop()`
 is ignored, so a stopped recording cannot grow.
 
+A device change, device stop or write failure ends an active take instead of leaving it
+mislabeled or silently empty. `OutputTap::audioDeviceStopped()` and `audioDeviceError()`
+mark the recording stopped, a device that starts with a different sample rate or channel
+count fails `matchesFormat()` and stops it in `audioDeviceAboutToStart()`, and `write()` stops
+it rather than dropping a block whose channel count no longer matches the file. Each fault
+closes the file, keeps the frames already written and records a stop reason (`deviceChanged`,
+`deviceStopped`, `deviceError` or `writeFailed`). While a recording runs the window polls
+the recorder every 200 ms; when it sees a reason it puts
+`MorphFX - recording stopped: <reason>` in the top strip for four seconds. A block the file
+refuses, such as on a full disk, ends the recording the same way with `write failed`.
+
 ## What is written, and what it is read back from
 
-Closing the window runs the destructor, which removes the callback, calls `saveState()` and
-`saveAudioSetup()`, tells the processor its editor is being deleted, then clears the content
-component. `shutdown()` drops the window and calls `saveIfNeeded()` on the properties.
+Closing the window runs the destructor, which stops the status timer, removes the callbacks,
+stops any running recording, calls `saveState()` and `saveAudioSetup()`, tells the processor
+its editor is being deleted, then clears the content component. `shutdown()` drops the window and calls `saveIfNeeded()` on the properties.
 
 `filterState` is the processor's own `getStateInformation()` block, base64-encoded with
 `toBase64Encoding()`. On restore, `fromBase64Encoding()` is checked for success and a non-empty
@@ -151,8 +167,8 @@ open has nothing better to say than the last one that did.
 
 On the running application, not in a test:
 
-- The window appears with its editor, before the device opens; the Options button opens the menu
-  and the Audio/MIDI Settings dialog, and both close.
+- The window appears with its editor, before the device opens; the right-click menu opens and
+  its `Audio/MIDI Settings...` item opens the Audio/MIDI Settings dialog, and both close.
 - Selecting DirectSound in the dialog, closing the app and relaunching brought DirectSound back
   with 44100 Hz and 2560 samples - read from the dialog after the relaunch, and matching what
   was chosen before it.
@@ -174,18 +190,40 @@ name and identifier, the WASAPI fallback keeps it, the restore switches it on ag
 next launch by identifier or name, and a save with no audio device keeps the audio fields. The
 same check sends clock, Start, Stop and Continue through the player's MIDI callback and reads
 the sequencer move from 0.000 to 0.125, hold at 0.125 on Stop and reach 0.250 on Continue.
+Its audio blocks go through the `attachCallbacks(manager, player, tap)` wiring the application
+uses: the manager's audio callback is the `OutputTap`, which forwards each block to the
+player, and its MIDI callback is the player. It prints `standalone MIDI wiring:
+callbacks=tap+midi wildcard=yes clock/start/stop/continue 0.000/0.125/0.125/0.250`.
 It prints `RESULT ... setup=ok wiring=ok recorder=ok`. With the `MIDIINPUT` children removed
 and the wildcard callback left out, the check prints `setup=FAILED wiring=FAILED` and exits 1.
 A real MIDI input device is still not opened by the check; the open itself and its driver
 remain a person's run.
 
 The recorder is measured the same way: `StandaloneCheck` renders the render check's state and
-input through a fresh `PluginProcessor` and `AudioProcessorPlayer` behind the shared
-`OutputTap` with a `Recorder` writing `morphfx-standalone-recording.wav` into the render check's
-directory, then reads the file back and requires every frame to match the live output exactly
-at 48 kHz stereo, with 512 frames written after `stop()` not appended to the file. It prints `recorder: file=... frames=... channels=2 rate=48000 peak=... mismatches=0 max_diff=0.000000000`.
+input through `PluginProcessor` and `AudioProcessorPlayer` behind the shared `OutputTap` with a
+`Recorder` writing `morphfx-standalone-recording.wav` into the render check's directory, then
+reads the file back and requires every frame to match the live output exactly at 48 kHz
+stereo, with 512 frames written after `stop()` not appended to the file. The tap's output
+buffer is also the render compared against the VST3 reference, so the compare line covers the
+tap path. `getFramesWritten()` must equal the frame count while recording, after `stop()` and
+after the post-stop block. It prints `recorder: file=... frames=... channels=2 rate=48000
+peak=... mismatches=0 max_diff=0.000000000 frames_counted=ok`.
+The same check drives the fault paths: a changed device format stops with `deviceChanged`,
+`audioDeviceStopped()` with `deviceStopped`, `audioDeviceError()` with `deviceError`, a block
+with the wrong channel count with `deviceChanged`, a block with a null channel with
+`writeFailed`, a normal stop clears the reason, and each fault keeps the file and
+`getFramesWritten()` at the frames written before it and makes the next `start()` work. It
+prints `recorder faults: format=ok stop=ok error=ok channels=ok write=ok normal=ok text=ok`.
+The file names are checked too: the timestamped base name and its `-2`/`-3` suffixes for a
+fixed time, two recorders started in the same second in one folder getting separate files,
+and `start()` on an existing file refused without changing it. It prints
+`recorder names: format=ok same_second=ok existing=ok`.
+Start refusals are checked as well: a zero rate, a zero channel count, a second start while
+recording (both name forms) and a path whose folder is a file are refused with a reason, create
+no file and leave a running recording intact. It prints
+`recorder starts: rate=ok channels=ok running=ok path=ok`.
 
-Not checked: the window's menu item, status text and device registration are not driven by
+Not checked: the window's menu item, status text and a real audio device are not driven by
 the check - `HostCheck` drives the VST3 and never constructs this application - and the
 device-open delay was observed, not timed per driver. The five-second figure above is from the
 development machine's Realtek output at the time the window was written.

@@ -33,7 +33,9 @@ What the player gets:
   name while it runs, `MorphFX - saved <name>` for four seconds after stop, then returns to
   `MorphFX`.
 - The file is `MorphFX-YYYYMMDD-HHMMSS.wav` in `MorphFX Recordings` in the user's documents
-  folder, at the open device's sample rate and active output channel count.
+  folder, at the open device's sample rate and active output channel count. A name already
+  taken gets a `-2`, `-3` and so on suffix, reserved with an exclusive create, so a second
+  take in the same second or another running instance never replaces a file.
 - With no audio device open there is nothing to record: the strip says `MorphFX - no audio
   device` and no file is made.
 - 32-bit float WAV keeps every sample the device got, including samples above full scale; a
@@ -59,7 +61,7 @@ version, no panel control, no buffer and no latency change.
 
 ## Storage and downstream facts
 
-- **Parameter ids:** unchanged at 100 host parameters. `ParameterIds.txt` does not move.
+- **Parameter ids:** unchanged at 102 host parameters. `ParameterIds.txt` does not move.
 - **Preset and bank:** unchanged. No preset schema or bank change.
 - **Render pin:** unchanged; no core or plugin DSP code changes.
 - **Window layout:** unchanged. The standalone's 620x768 editor is not touched; the menu and
@@ -75,13 +77,15 @@ version, no panel control, no buffer and no latency change.
 
 ### 12.1 checks
 
-- `StandaloneCheck`: a fresh processor with the render check's state renders the render
-  check's input through `AudioProcessorPlayer` behind `OutputTap` with a `Recorder` writing
-  `morphfx-standalone-recording.wav` in the render check's directory. The file is read back
-  and must be 48 kHz stereo, the same frame count as the input, finite and audible, with zero
-  sample mismatches against the live output and `max_diff=0.000000000`. A 512-frame block
-  written after `stop()` must not append to the file. The result line gains a `recorder`
-  field: `RESULT ... setup=ok wiring=ok recorder=ok`.
+- `StandaloneCheck`: the render check's state is rendered through `PluginProcessor` and
+  `AudioProcessorPlayer` behind `OutputTap` with a `Recorder` writing
+  `morphfx-standalone-recording.wav` in the render check's directory. The tap's output is also
+  the render compared against the VST3 reference with the compare tolerance. The file is read
+  back and must be 48 kHz stereo, the same frame count as the input, finite and audible, with
+  zero sample mismatches against the live output, `max_diff=0.000000000` and
+  `getFramesWritten()` equal to the frame count. A 512-frame block written after `stop()` must
+  not append to the file or the count. The result line gains a `recorder` field:
+  `RESULT ... setup=ok wiring=ok recorder=ok`.
 - Existing `StandaloneCheck`, core `DelayTest` and the hosted checks are unchanged: no
   parameter, preset, bank, panel or render fact moves.
 
@@ -130,13 +134,59 @@ The targets were built in `build/adapter` with MSVC and Ninja (`MorphFX_Standalo
 `MorphFXStandaloneCheck`). `MorphFXStandaloneCheck` was run on `build/render-check`:
 
 - `recorder: file=morphfx-standalone-recording.wav frames=144384 channels=2 rate=48000
-  peak=0.127478 mismatches=0 max_diff=0.000000000` - every frame matches the live output
-  sample for sample, and a 512-frame block written after `stop()` was not appended.
+  peak=0.127478 mismatches=0 max_diff=0.000000000 frames_counted=ok` - every frame matches
+  the live output sample for sample, `getFramesWritten()` matches the frame count, and a
+  512-frame block written after `stop()` was not appended.
 - `RESULT state=ok processed=ok latency=ok compare=ok setup=ok wiring=ok recorder=ok`, exit 0.
-- Existing lines unchanged: `setup: saved=ok next_launch=ok no_device=ok`, `standalone MIDI
-  wiring: ... 0.000/0.125/0.125/0.250`, `compare: ... within tolerance`, latency 0.
+- `setup: saved=ok next_launch=ok no_device=ok`; `standalone MIDI wiring: callbacks=tap+midi
+  wildcard=yes clock/start/stop/continue 0.000/0.125/0.125/0.250`; `compare: ... within
+  tolerance` on the tap's output; latency 0.
 
 No pinned number moved: no parameter id, preset schema, bank value, panel control, core
 file or render pin was changed. `Standalone-App.md` and the user guide describe the menu,
 the file and what the check measures; the menu press and the top-strip status are not driven
 by the check and remain a person's run.
+
+### 12.1 follow-up - recorder faults
+
+Done 2026-12-16. A recording now ends instead of staying open with the wrong format when the
+device changes, stops, fails or is unplugged: `OutputTap` stops the recorder with
+`deviceChanged`, `deviceStopped` or `deviceError`, and `Recorder::write()` stops it with
+`deviceChanged` when the callback's channel count no longer matches the file or `writeFailed`
+when the file refuses a block. The recorder closes the file and keeps the frames already
+written; the window polls the stop reason every 200 ms while recording and shows
+`MorphFX - recording stopped: <reason>` in the top strip for four seconds. `StandaloneCheck`
+covers each fault and the stop-reason texts, printing
+`recorder faults: format=ok stop=ok error=ok channels=ok write=ok normal=ok text=ok` with
+`RESULT ... recorder=ok`. The window's timer and status text are not driven by the check.
+
+### 12.1 follow-up - unique recording names
+
+Done 2026-12-16. A recording name is reserved with an exclusive create (`CreateFileW` with
+`CREATE_NEW` on Windows, `open` with `O_CREAT | O_EXCL` on other platforms), trying
+`MorphFX-YYYYMMDD-HHMMSS.wav`, then `-2.wav`, `-3.wav` and so on when a take holds the name.
+`Recorder::start()` no longer deletes an existing file: it refuses the path instead. Two
+instances starting in the same second therefore get separate files and neither can replace
+an existing take. `StandaloneCheck` checks the base and suffix names, two recorders started
+at the same timestamp in one folder, and a refused start that leaves the existing file
+unchanged; it prints `recorder names: format=ok same_second=ok existing=ok` inside
+`RESULT ... recorder=ok`.
+
+### 12.1 follow-up - stronger recorder check
+
+Done 2026-12-16. `checkMidiWiring()` now drives the callback wiring the application uses -
+`attachCallbacks(manager, player, tap)` and its detach - with the `OutputTap` as the
+manager's audio callback and the player as its MIDI callback; the sequence transport moves
+still pass through the player. The unused two-argument overloads are removed. The main
+render now runs once through `OutputTap` and uses the tap's output as
+the render compared against the VST3 reference; `renderThroughPlayer()` is removed.
+`getFramesWritten()` is checked while recording, after `stop()` and after the post-stop
+block, and in every fault stage. A new `checkRecorderStarts()` checks a zero rate, a zero
+channel count, a second start while recording in both name forms, and a path whose folder is
+a file; each is refused with a reason, creates no file and leaves a running recording
+intact. Readings: `standalone MIDI wiring: callbacks=tap+midi wildcard=yes
+clock/start/stop/continue 0.000/0.125/0.125/0.250`,
+`recorder: ... mismatches=0 max_diff=0.000000000 frames_counted=ok`,
+`recorder starts: rate=ok channels=ok running=ok path=ok`, `compare: ... within tolerance`
+and `RESULT ... recorder=ok`, exit 0. The peak and RMS figures are unchanged because the tap
+forwards the player's output without changing it.

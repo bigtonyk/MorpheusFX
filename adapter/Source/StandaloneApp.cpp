@@ -66,7 +66,7 @@ public:
     }
 };
 
-class StandaloneWindow final : public juce::DocumentWindow
+class StandaloneWindow final : public juce::DocumentWindow, private juce::Timer
 {
 public:
     explicit StandaloneWindow (juce::PropertySet& settings)
@@ -132,6 +132,7 @@ public:
 
     ~StandaloneWindow() override
     {
+        stopTimer();
         StandaloneSetup::detachCallbacks (m_deviceManager, m_player, m_outputTap);
         m_recorder.stop();
 
@@ -216,8 +217,9 @@ public:
 private:
     void openAudioDevice()
     {
-        // The player is both callbacks: audio blocks, and every MIDI input enabled in the
-        // settings, so clock, start, continue and stop reach the plugin (M2).
+        // The output tap is the audio callback and records the processed output; the player
+        // is the MIDI callback for every input enabled in the settings, so clock, start,
+        // continue and stop reach the plugin (M2).
         StandaloneSetup::attachCallbacks (m_deviceManager, m_player, m_outputTap);
 
         auto savedSetup = m_settings.getXmlValue ("audioSetup");
@@ -394,6 +396,7 @@ private:
         {
             return;
         }
+        stopTimer();
 
         double rate = 0.0;
         int channels = 0;
@@ -408,15 +411,15 @@ private:
             return;
         }
 
-        const juce::File file = StandaloneRecorder::fileForTime (
-            StandaloneRecorder::defaultFolder(), juce::Time::getCurrentTime());
         juce::String error;
-        if (!m_recorder.start (file, rate, channels, error))
+        if (!m_recorder.start (StandaloneRecorder::defaultFolder(), juce::Time::getCurrentTime(),
+                               rate, channels, error))
         {
             showStatus ("MorphFX - record failed");
             return;
         }
-        showStatus ("MorphFX - recording " + file.getFileName());
+        showStatus ("MorphFX - recording " + m_recorder.getFile().getFileName());
+        startTimer (200);
     }
 
     void stopRecording()
@@ -425,9 +428,47 @@ private:
         {
             return;
         }
+        stopTimer();
         const juce::File file = m_recorder.getFile();
         m_recorder.stop();
-        showStatus ("MorphFX - saved " + file.getFileName());
+        showStoppedStatus (m_recorder.getStopReason(), file);
+    }
+
+    /// A recording that stopped early because the device changed, stopped or failed, or
+    /// because the file refused a block: the recorder has already closed the file, so the
+    /// strip says why the take stopped.
+    void timerCallback() override
+    {
+        const auto reason = m_recorder.getStopReason();
+        if (reason == StandaloneRecorder::StopReason::none)
+        {
+            return;
+        }
+        stopTimer();
+        showStoppedStatus (reason, m_recorder.getFile());
+    }
+
+    /// The window has no status bar; the name in the top strip doubles as one for the
+    /// recording's state.
+    void showStatus (const juce::String& text)
+    {
+        m_name.setText (text, juce::dontSendNotification);
+    }
+
+    /// After a stop: the saved name for a take the user ended, or the reason for one that
+    /// stopped early.
+    void showStoppedStatus (StandaloneRecorder::StopReason reason, const juce::File& file)
+    {
+        showTransientStatus (reason == StandaloneRecorder::StopReason::none
+                                 ? "MorphFX - saved " + file.getFileName()
+                                 : "MorphFX - recording stopped: " +
+                                       StandaloneRecorder::stopReasonText (reason));
+    }
+
+    /// Show `text` for four seconds, then return to the name unless a new recording started.
+    void showTransientStatus (const juce::String& text)
+    {
+        showStatus (text);
         juce::Timer::callAfterDelay (
             4000, [safe = juce::Component::SafePointer<StandaloneWindow> (this)]
                   {
@@ -436,13 +477,6 @@ private:
                           safe->m_name.setText ("MorphFX", juce::dontSendNotification);
                       }
                   });
-    }
-
-    /// The window has no status bar; the name in the top strip doubles as one for the
-    /// recording's state.
-    void showStatus (const juce::String& text)
-    {
-        m_name.setText (text, juce::dontSendNotification);
     }
 
     void saveState()

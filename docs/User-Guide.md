@@ -41,7 +41,9 @@ Control-click > Open, or System Settings > Privacy & Security > Open Anyway.
   menu also carries **Record Output to WAV**: choose it to start writing the live output to a
   32-bit float WAV in `MorphFX Recordings` in your documents folder, and choose **Stop
   Recording** to close the file; the top strip names the file while it records and briefly
-  shows the saved name when it stops.
+  shows the saved name when it stops. If the audio device stops, changes format or is
+  unplugged during a recording, the recording stops and the top strip says why; a failed
+  write to disk does the same.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
 taskbar showing. A host that asks for a bigger surface gets it at 125 or 150 percent: the window
