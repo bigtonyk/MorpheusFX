@@ -803,6 +803,13 @@ PluginProcessor::PluginProcessor()
     }
 
     m_positionValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphPosition));
+    for (int slot = 0; slot < kPositionEchoCount; ++slot)
+    {
+        m_positionEchoes[static_cast<std::size_t>(slot)].store(-1.0f,
+                                                              std::memory_order_relaxed);
+        m_positionEchoFrames[static_cast<std::size_t>(slot)].store(0,
+                                                                   std::memory_order_relaxed);
+    }
     m_curveValue = m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurve));
     m_curveTypeValue =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::MorphCurveType));
@@ -2193,6 +2200,36 @@ void PluginProcessor::startNoteGlide()
     m_morph.reverse(getEngine());
 }
 
+void PluginProcessor::rememberPositionEcho(float normalised)
+{
+    const int slot = m_positionEchoNext.fetch_add(1, std::memory_order_relaxed) %
+                     kPositionEchoCount;
+    m_positionEchoFrames[static_cast<std::size_t>(slot)].store(
+        m_positionFrame.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    m_positionEchoes[static_cast<std::size_t>(slot)].store(normalised,
+                                                           std::memory_order_release);
+}
+
+bool PluginProcessor::isPositionEcho(float normalised) const
+{
+    const long long now = m_positionFrame.load(std::memory_order_relaxed);
+    for (int slot = 0; slot < kPositionEchoCount; ++slot)
+    {
+        if (m_positionEchoes[static_cast<std::size_t>(slot)].load(std::memory_order_acquire) ==
+            normalised)
+        {
+            const long long written =
+                m_positionEchoFrames[static_cast<std::size_t>(slot)].load(
+                    std::memory_order_relaxed);
+            if (now - written <= kPositionEchoWindowFrames)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void PluginProcessor::handleAsyncUpdate()
 {
     // A CC a player taught (4.1) is written here, on the thread that may write a parameter. A
@@ -2246,8 +2283,10 @@ void PluginProcessor::handleAsyncUpdate()
         if (auto* parameter =
                 m_state.getParameter(parameterId(MorphFX::ParameterId::MorphPosition)))
         {
-            parameter->setValueNotifyingHost(MorphFX::normaliseParameter(
-                MorphFX::ParameterId::MorphPosition, settledPosition));
+            const float normalised = MorphFX::normaliseParameter(
+                MorphFX::ParameterId::MorphPosition, settledPosition);
+            rememberPositionEcho(normalised);
+            parameter->setValueNotifyingHost(normalised);
         }
     }
 
@@ -3793,7 +3832,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         if (requested != m_positionParameterSeen)
         {
             m_positionParameterSeen = requested;
-            if (requested != m_morph.getPosition())
+            if (requested != m_morph.getPosition() && !isPositionEcho(requested))
             {
                 m_morph.setPosition(renderEngine(), requested);
             }
@@ -3935,6 +3974,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     // From here a program change has a pair to move from.
     m_hasPlayed.store(true, std::memory_order_relaxed);
+    m_positionFrame.fetch_add(static_cast<long long>(frames), std::memory_order_relaxed);
 }
 
 PluginProcessor::OutputPeak PluginProcessor::takeOutputPeak()

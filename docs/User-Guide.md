@@ -467,6 +467,7 @@ The page keeps **Step Division** at its left end with **Sequencer On** beside it
 **Record Gesture** and **Play Gesture**, with the **Tempo Source** list at the row's right
 end, a **Snapshots** row of four buttons (A to D) under them, and the eight **Step** dials
 across the row below, labelled Step 1 to Step 8 and each set from 0 (end A) to 1 (end B).
+Under the first two steps sits a row with **Drift Depth** and **Drift Speed (Hz)**.
 The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight

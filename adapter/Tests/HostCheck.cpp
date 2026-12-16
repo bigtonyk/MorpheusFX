@@ -6248,6 +6248,29 @@ int main(int argc, char** argv)
                 }
                 const bool pauseResumes = sequencedHeld && resumedHigh > 0.65f;
 
+                // A late write-back of a Position the drift wrote a few blocks ago must not
+                // look like a hand write and move the centre. Put one such value back into
+                // the parameter while the drift runs, then stop it: the rest must stay 0.5.
+                setSpeed(1.0f);
+                setDepth(0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                renderBlocks(8);
+                renderBlocks(6);
+                const float staleRaw = position->getValue();
+                const float staleValue = positionNow();
+                renderBlocks(6);
+                position->setValueNotifyingHost(staleRaw);
+                renderBlocks(8);
+                setDepth(0.0f);
+                renderBlocks(2);
+                const float lateRest = positionNow();
+                const bool lateWriteIgnored = std::abs(lateRest - 0.5f) < 0.002f;
+                std::printf("drift echo: stale %.3f, rest %.3f%s\n", staleValue, lateRest,
+                            lateWriteIgnored ? "" : " MISMATCH");
+
                 const bool centred = std::abs(centre - 0.5f) < 0.001f &&
                                      std::abs(high + low - 1.0f) < 0.02f;
                 const bool amplitude = std::abs(high - 0.7f) < 0.02f &&
@@ -6258,7 +6281,7 @@ int main(int argc, char** argv)
                 const bool speedSlow = std::abs(slowHighTime - 0.5) < 0.08;
                 const bool zeroStops = stopped && std::abs(stoppedAt - centre) < 0.001f;
                 driftWorks = centred && amplitude && speedFast && speedSlow && zeroStops &&
-                             pauseResumes;
+                             pauseResumes && lateWriteIgnored;
                 std::printf("drift: centre %.3f, depth high %.3f at %.2f s, low %.3f at %.2f "
                             "s, zero %.3f, 0.5 Hz peak %.3f at %.2f s, sequencer %.3f, "
                             "resumed %.3f%s\n",
