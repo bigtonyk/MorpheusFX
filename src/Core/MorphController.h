@@ -220,7 +220,8 @@ private:
     /// rising edge on GesturePlay replays those positions over the same span, taking Position
     /// for itself the way the sequencer does - and after it, so a sweep wins over a pattern
     /// that is running. The sweep ends on its last point and stays there until the next edge.
-    void advanceGesture(CoreEngine& engine, int frames);
+    /// @return true while a capture or replay owns Position.
+    bool advanceGesture(CoreEngine& engine, int frames);
 
     /// @brief The recorded position at `samples` into the sweep, interpolated between points.
     float gesturePositionAt(double samples) const;
@@ -234,7 +235,8 @@ private:
     /// carries a pattern that is already running. Without a playhead, arming starts at step 1
     /// with no phase, so the first step sounds at once rather than after a rest of unknown
     /// length; disarming leaves Position where the last step put it.
-    void advanceSequencer(CoreEngine& engine, int frames);
+    /// @return true while the pattern owns Position.
+    bool advanceSequencer(CoreEngine& engine, int frames);
 
     MorphConfiguration m_configA;
     MorphConfiguration m_configB;
@@ -275,6 +277,19 @@ private:
     bool m_gesturePlayArmed{false};
     bool m_gesturePlaying{false};
     double m_gesturePlayed{0.0};
+
+    /// @brief The drift autopilot (12.2): a slow sine around the held Position while Depth
+    ///        is above 0. The centre is the position the hand, host or another Position
+    ///        driver last set, kept apart from the drifted value so returning Depth to 0 puts
+    ///        Position back on it. While `positionOwned` is true the sequencer, gesture or a
+    ///        timed morph is driving Position, so the drift pauses and takes the position
+    ///        they leave as its new centre.
+    void advanceDrift(CoreEngine& engine, int frames, bool positionOwned);
+    /// @brief Make `position` the centre of the swing and start a cycle there.
+    void recentreDrift(float position);
+    float m_driftCentre{0.0f};
+    double m_driftPhase{0.0};
+    bool m_driftActive{false};
 };
 
 } // namespace MorphFX

@@ -400,13 +400,13 @@ int main(int argc, char** argv)
     // and the tempo source (M3) - 25. Then 20 program parameters twice (the routing mode is
     // 4.4's, the trim 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4
     // S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch
-    // ids), plus the wrapper's Bypass and Program.
+    // ids), the drift autopilot's two controls (12.2), plus the wrapper's Bypass and Program.
     // A Modern id is exposed to the host like any other A/B parameter; only the editor and the
     // preset document keep it out of the Classic surface. The beat length, the curve family,
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 102;
+    constexpr int kExpectedParameterCount = 104;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -492,6 +492,20 @@ int main(int argc, char** argv)
                           "Wet Tilt"))
     {
         wetTiltEntry = tiltEntry->getText(tiltEntry->getDefaultValue(), 32) == "0.00";
+    }
+    // The drift autopilot's two controls (12.2) are pair controls: each appears once in the
+    // host's list, zero depth by default and the default speed of 0.2 Hz.
+    bool driftEntries = false;
+    if (auto* const depthEntry =
+            findParameter(*plugin, "64", "Drift Depth");
+        depthEntry != nullptr)
+    {
+        if (auto* const speedEntry = findParameter(*plugin, "65", "Drift Speed"))
+        {
+            driftEntries =
+                depthEntry->getText(depthEntry->getDefaultValue(), 32) == "0.00" &&
+                speedEntry->getText(speedEntry->getDefaultValue(), 32) == "0.20";
+        }
     }
 
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
@@ -6102,6 +6116,168 @@ int main(int argc, char** argv)
             fullStageBounded;
     }
 
+    // 12.2: the drift autopilot through the hosted VST3. Position sits at 0.5; depth 0.4
+    // swings it 0.2 either side of the centre, and the first peak arrives a quarter cycle in at
+    // the set speed (0.25 s at 1 Hz, 0.5 s at 0.5 Hz). Returning depth to 0 puts Position back
+    // on the centre and holds it there.
+    bool driftWorks = false;
+    {
+        juce::String driftError;
+        std::unique_ptr<juce::AudioPluginInstance> drifting =
+            instantiate(formats, bundle, driftError);
+        if (drifting != nullptr)
+        {
+            MorphFXChecks::enableMainBuses(*drifting);
+            drifting->prepareToPlay(kSampleRate, kBlockSize);
+            auto* const position = findParameter(*drifting, "9", "Morph Position");
+            auto* const driftDepth = findParameter(*drifting, "64", "Drift Depth");
+            auto* const driftSpeed = findParameter(*drifting, "65", "Drift Speed");
+            if (position != nullptr && driftDepth != nullptr && driftSpeed != nullptr)
+            {
+                juce::AudioBuffer<float> block(2, kBlockSize);
+                int rendered = 0;
+                const auto positionNow = [position]() {
+                    return MorphFX::denormaliseParameter(MorphFX::ParameterId::MorphPosition,
+                                                         position->getValue());
+                };
+                const auto renderBlocks = [&](int count) {
+                    for (int i = 0; i < count; ++i)
+                    {
+                        block.clear();
+                        processAll(*drifting, block);
+                        rendered += kBlockSize;
+                        pumpMessages();
+                    }
+                };
+                const auto setDepth = [&](float value) {
+                    setGlobalParameter(*drifting, "64", "Drift Depth",
+                                       MorphFX::ParameterId::DriftDepth, value);
+                };
+                const auto setSpeed = [&](float value) {
+                    setGlobalParameter(*drifting, "65", "Drift Speed",
+                                       MorphFX::ParameterId::DriftSpeed, value);
+                };
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                setDepth(0.0f);
+                setSpeed(1.0f);
+                renderBlocks(8);
+                const float centre = positionNow();
+
+                setDepth(0.4f);
+                float high = 0.0f;
+                float low = 1.0f;
+                double highTime = 0.0;
+                double lowTime = 0.0;
+                const int firstStart = rendered;
+                for (int i = 0; i < 100; ++i)
+                {
+                    renderBlocks(1);
+                    const float now = positionNow();
+                    const double t =
+                        static_cast<double>(rendered - firstStart) / kSampleRate;
+                    if (now > high)
+                    {
+                        high = now;
+                        highTime = t;
+                    }
+                    if (now < low)
+                    {
+                        low = now;
+                        lowTime = t;
+                    }
+                }
+
+                setDepth(0.0f);
+                renderBlocks(2);
+                bool stopped = true;
+                for (int i = 0; i < 30; ++i)
+                {
+                    renderBlocks(1);
+                    if (std::abs(positionNow() - centre) > 0.002f)
+                    {
+                        stopped = false;
+                    }
+                }
+                const float stoppedAt = positionNow();
+
+                setSpeed(0.5f);
+                renderBlocks(2);
+                setDepth(0.4f);
+                float slowHigh = 0.0f;
+                double slowHighTime = 0.0;
+                const int slowStart = rendered;
+                for (int i = 0; i < 60; ++i)
+                {
+                    renderBlocks(1);
+                    const float now = positionNow();
+                    if (now > slowHigh)
+                    {
+                        slowHigh = now;
+                        slowHighTime =
+                            static_cast<double>(rendered - slowStart) / kSampleRate;
+                    }
+                }
+
+                // The sequencer owns Position while On: the running drift pauses, Position
+                // holds Step 1 (default 0), and after the pattern stops the drift resumes
+                // around a fresh centre written by the host.
+                setGlobalParameter(*drifting, "37", "Sequencer On",
+                                   MorphFX::ParameterId::SequencerOn, 1.0f);
+                renderBlocks(2);
+                bool sequencedHeld = true;
+                for (int i = 0; i < 30; ++i)
+                {
+                    renderBlocks(1);
+                    if (std::abs(positionNow()) > 0.002f)
+                    {
+                        sequencedHeld = false;
+                    }
+                }
+                const float sequencedAt = positionNow();
+                setGlobalParameter(*drifting, "37", "Sequencer On",
+                                   MorphFX::ParameterId::SequencerOn, 0.0f);
+                setGlobalParameter(*drifting, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, 0.5f);
+                renderBlocks(2);
+                float resumedHigh = 0.0f;
+                for (int i = 0; i < 50; ++i)
+                {
+                    renderBlocks(1);
+                    resumedHigh = std::max(resumedHigh, positionNow());
+                }
+                const bool pauseResumes = sequencedHeld && resumedHigh > 0.65f;
+
+                const bool centred = std::abs(centre - 0.5f) < 0.001f &&
+                                     std::abs(high + low - 1.0f) < 0.02f;
+                const bool amplitude = std::abs(high - 0.7f) < 0.02f &&
+                                       std::abs(low - 0.3f) < 0.02f &&
+                                       std::abs(slowHigh - 0.7f) < 0.02f;
+                const bool speedFast = std::abs(highTime - 0.25) < 0.06 &&
+                                       std::abs(lowTime - 0.75) < 0.06;
+                const bool speedSlow = std::abs(slowHighTime - 0.5) < 0.08;
+                const bool zeroStops = stopped && std::abs(stoppedAt - centre) < 0.001f;
+                driftWorks = centred && amplitude && speedFast && speedSlow && zeroStops &&
+                             pauseResumes;
+                std::printf("drift: centre %.3f, depth high %.3f at %.2f s, low %.3f at %.2f "
+                            "s, zero %.3f, 0.5 Hz peak %.3f at %.2f s, sequencer %.3f, "
+                            "resumed %.3f%s\n",
+                            centre, high, highTime, low, lowTime, stoppedAt, slowHigh,
+                            slowHighTime, sequencedAt, resumedHigh,
+                            driftWorks ? "" : " MISMATCH");
+            }
+            else
+            {
+                std::printf("drift: Drift Depth or Drift Speed not found\n");
+            }
+            drifting->releaseResources();
+        }
+        else
+        {
+            std::printf("drift: an instance failed to load: %s\n", driftError.toRawUTF8());
+        }
+    }
+
     plugin->releaseResources();
 
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
@@ -6114,7 +6290,7 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s source=%s loopcolour=%s\n",
+                " clocktransport=%s source=%s loopcolour=%s drift=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -6155,7 +6331,8 @@ int main(int argc, char** argv)
                 midiClockJitter ? "ok" : "FAILED",
                 midiClockTransport ? "ok" : "FAILED",
                 midiSourceSwitch ? "ok" : "FAILED",
-                loopColourStage ? "ok" : "FAILED");
+                loopColourStage ? "ok" : "FAILED",
+                (driftEntries && driftWorks) ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -6175,7 +6352,7 @@ int main(int argc, char** argv)
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
-            loopColourStage)
+            loopColourStage && driftEntries && driftWorks)
                ? 0
                : 1;
 }

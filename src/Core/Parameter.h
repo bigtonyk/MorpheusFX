@@ -190,7 +190,13 @@ enum class ParameterId : std::uint32_t {
     // over 0..1 with four named stops; 0 is Clean and the exact bypass, and the drive and
     // wobble stage reads it in 11b, so a patch that never moves it renders as it did.
     LoopColour = 63,
-    Count = 64
+    // 12.2 / item 34: the morph drift autopilot. Depth is how far Position swings either
+    // side of the held centre and speed is how many cycles it makes each second. Both are
+    // controller-owned like the sequencer: 0 depth is the default and the exact bypass, so
+    // a patch that never asks for drift renders as it did.
+    DriftDepth = 64,
+    DriftSpeed = 65,
+    Count = 66
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

@@ -505,6 +505,19 @@ The gesture travels in the project's state, so a project reopens on the sweep it
 **Play Gesture** plays it again. A preset does not carry it, like a freeze: a preset is the
 sound, and the gesture is a performance.
 
+## Morph drift autopilot
+
+The **Drift Depth** and **Drift Speed** dials on the Sequencer page make a held patch breathe.
+While **Drift Depth** is above 0, Position moves slowly around the centre it holds, swinging
+up to the depth's fraction of half the axis either side. At **Drift Depth** 0.4 the Position
+swings 0.2 either side of the centre. **Drift Speed** sets how many swings happen each second,
+from 0.05 to 1 Hz, with 0.2 Hz as the default. Moving Position by hand or from the host while
+the drift runs moves the centre, and returning **Drift Depth** to 0 puts Position back on that
+centre and holds it there. The sequencer, a gesture capture or replay, and a timed glide own
+Position while they run: the drift pauses and resumes around the Position they leave. At 0
+the autopilot is off and the sound is exactly as it was before the dials existed. The two dials are parameters, so a host can automate them; the project
+stores them and a preset does not carry them, like the tempo source.
+
 ## Freeze
 
 **Freeze A** and **Freeze B**, under the glide buttons, hold one echo path each: A is the path
@@ -861,8 +874,8 @@ is not quieter and keeps the whole patch.
   with its end, so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`,
   `A: Pitch Level` and so on. The pair's controls are unprefixed: Morph Position, Morph Curve,
   Morph Curve Type, Morph Duration, Morph Beats, Preview, Tap Tempo, Tempo Source, Sequencer
-  On, Step Division, Steps 1 to 8, Freeze A and B, Mute A and B, Ducking, Wet Tilt and Output
-  Trim. The matrix cells and the
+  On, Step Division, Steps 1 to 8, Freeze A and B, Mute A and B, Ducking, Wet Tilt, Output
+  Trim, Record Gesture, Play Gesture, Drift Depth and Drift Speed. The matrix cells and the
   module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
@@ -893,9 +906,9 @@ is not quieter and keeps the whole patch.
   it, and the chosen source's next update takes over again. Tempo Source is saved with the
   project and a preset does not carry it.
 - **Saving.** The host's project stores the whole pair, the Modern controls, the matrix, the
-  sequencer, the module sets, the tempo source and what the performance switches were set to,
-  so a reopened session is as it was. Loading a project clears the Undo history and the A/B
-  slot.
+  sequencer, the module sets, the tempo source, the drift autopilot and what the performance
+  switches were set to, so a reopened session is as it was. Loading a project clears the Undo
+  history and the A/B slot.
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch
   inside the window is the softer version that keeps the delay lines running.
 

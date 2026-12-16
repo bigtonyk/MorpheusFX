@@ -9,8 +9,8 @@ Updated 2026-12-15: the counts and the gate in "Where the plugin is" are the cur
 
 ## Where the plugin is
 
-Two complete ends per patch, 102 host parameters, 32 register slots, 18 programs, a per-end
-matrix of four modulation sources over nine destinations, eight modules per end that can be left out of the engine, presets versioned at 21, and both a VST3
+Two complete ends per patch, 104 host parameters, 32 register slots, 18 programs, a per-end
+matrix of four modulation sources over nine destinations, eight modules per end that can be left out of the engine, presets versioned at 21, a morph drift autopilot, and both a VST3
 and a standalone whose live output can be recorded to a 32-bit float WAV. The gate runs
 the core's `DelayTest` and benchmark, the version, register, program, preset, host, parameter,
 render and standalone checks, and pluginval.

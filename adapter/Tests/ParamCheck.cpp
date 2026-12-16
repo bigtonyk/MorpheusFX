@@ -581,6 +581,43 @@ int main(int argc, char** argv)
     passes("the loop colour host parameter is on both ends, 0 to 1, default Clean",
            loopColourHost);
 
+    // 12.2's drift autopilot: two pair controls, depth 0 to 1 with 0 the bypass and speed
+    // 0.05 to 1 Hz with 0.2 Hz the default. A host lists each once under its own name.
+    bool driftHost = false;
+    juce::String driftTexts("(no parameter)");
+    {
+        const MorphFX::ParameterInfo* const depthInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::DriftDepth);
+        const MorphFX::ParameterInfo* const speedInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::DriftSpeed);
+        const bool range =
+            depthInfo != nullptr && depthInfo->minValue == 0.0f &&
+            depthInfo->maxValue == 1.0f && depthInfo->defaultValue == 0.0f &&
+            depthInfo->interpolation == MorphFX::InterpolationPolicy::None &&
+            speedInfo != nullptr && speedInfo->minValue == 0.05f &&
+            speedInfo->maxValue == 1.0f && speedInfo->defaultValue == 0.2f &&
+            speedInfo->interpolation == MorphFX::InterpolationPolicy::None;
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String driftError;
+        auto driftPlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, driftError);
+        if (driftPlugin != nullptr)
+        {
+            auto* const depth = parameter(*driftPlugin, "Drift Depth");
+            auto* const speed = parameter(*driftPlugin, "Drift Speed");
+            if (depth != nullptr && speed != nullptr)
+            {
+                driftTexts = depth->getText(depth->getDefaultValue(), 32) + " | " +
+                             speed->getText(speed->getDefaultValue(), 32);
+                driftHost = range && driftTexts == "0.00 | 0.20";
+            }
+        }
+    }
+    std::printf("drift: %s\n", driftTexts.toRawUTF8());
+    passes("the drift depth and speed host parameters name their defaults and ranges",
+           driftHost);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -675,13 +712,14 @@ int main(int argc, char** argv)
     passes("the host parameter ids match the golden list", ids);
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
-                "dry=%s routing=%s source=%s colour=%s ids=%s\n",
+                "dry=%s routing=%s source=%s colour=%s drift=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
                 dryHeld ? "ok" : "failed", routingNames ? "ok" : "failed",
                 (tempoSourceStepped && tempoSourceSaved) ? "ok" : "failed",
                 (loopColourStops && loopColourHost) ? "ok" : "failed",
+                driftHost ? "ok" : "failed",
                 ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

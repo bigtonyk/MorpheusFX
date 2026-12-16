@@ -898,6 +898,12 @@ PluginProcessor::PluginProcessor()
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::GesturePlay));
     jassert(m_gestureRecord != nullptr && m_gesturePlay != nullptr);
 
+    m_driftDepth =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::DriftDepth));
+    m_driftSpeed =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::DriftSpeed));
+    jassert(m_driftDepth != nullptr && m_driftSpeed != nullptr);
+
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
@@ -959,6 +965,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 4.4's two switches: a capture and a replay, so the names say which is which.
     case MorphFX::ParameterId::GestureRecord: return "Record Gesture";
     case MorphFX::ParameterId::GesturePlay: return "Play Gesture";
+    // 12.2's drift autopilot: depth around the held Position and the speed of the swing.
+    case MorphFX::ParameterId::DriftDepth: return "Drift Depth";
+    case MorphFX::ParameterId::DriftSpeed: return "Drift Speed";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
@@ -1447,6 +1456,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     // belongs to the pair, and a host has to reach both the capture and the replay.
     for (const MorphFX::ParameterId id :
          {MorphFX::ParameterId::GestureRecord, MorphFX::ParameterId::GesturePlay})
+    {
+        add(parameterId(id), parameterName(id), id,
+            MorphFX::getParameterInfo(id)->defaultValue);
+    }
+
+    // The drift autopilot's two controls (12.2) are pair controls beside the gesture: they
+    // move the pair's Position, so a host reaches both the depth and the speed.
+    for (const MorphFX::ParameterId id :
+         {MorphFX::ParameterId::DriftDepth, MorphFX::ParameterId::DriftSpeed})
     {
         add(parameterId(id), parameterName(id), id,
             MorphFX::getParameterInfo(id)->defaultValue);
@@ -3329,6 +3347,12 @@ void PluginProcessor::publishAutomatedParameters()
                         m_gestureRecord->load(std::memory_order_relaxed));
     engine.setParameter(MorphFX::ParameterId::GesturePlay,
                         m_gesturePlay->load(std::memory_order_relaxed));
+    // The drift autopilot (12.2) moves Position in the controller, so both controls travel
+    // with the block that reads them.
+    engine.setParameter(MorphFX::ParameterId::DriftDepth,
+                        m_driftDepth->load(std::memory_order_relaxed));
+    engine.setParameter(MorphFX::ParameterId::DriftSpeed,
+                        m_driftSpeed->load(std::memory_order_relaxed));
 }
 
 juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::String& id) const

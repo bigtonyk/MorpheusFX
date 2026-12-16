@@ -11,7 +11,8 @@ the slice that did it. What is left is here, and the "chosen next" section names
 
 Re-read 2026-12-15, after 0.3.0: rows 29-38 were new ideas from a fresh review; row 29 is
 now done as 11a and 11b. Re-read 2026-12-16: row 37 is done as 12.1 from
-`docs/Feature-Plan-0.7.md`; rows 30-36 and 38 stay `new`.
+`docs/Feature-Plan-0.7.md` and row 34 as 12.2 from `docs/Feature-Plan-0.8.md`; rows 30-33,
+35 and 36 stay `new`, and row 38 is deferred.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -59,7 +60,7 @@ switch moves the render less than the decay it stops, and the line is pinned the
 | 16 | Snapshots A, B, C and D | Four stored pairs, not one | ProgramCheck: each of the four returns the sound it stored | S | done 3.4 |
 | 17 | An undo list you can see | The sixteen steps exist; the window names them | ProgramCheck: the history names each step and restores any of them | S | done 5.4 |
 | 33 | Tape-stop gesture | A momentary press slows the loop to a stop and a release lets it spin back up | HostCheck: the press lowers the repeat pitch and level, and release restores them | M | new |
-| 34 | Morph drift autopilot | A slow automatic move around Position so a held patch breathes; depth and speed set it | HostCheck: Position moves around the centre at the set speed and stops at zero depth | S | new |
+| 34 | Morph drift autopilot | A slow automatic move around Position so a held patch breathes; depth and speed set it | HostCheck: Position moves around the centre at the set speed and stops at zero depth | S | done 12.2 |
 | 35 | Live performance page | One page for playing: large Position, Freeze, Mute, snapshots and four assignable knobs | ProgramCheck: each control fits the page, reaches its target and keeps the contrast floor | M | new |
 
 Item 14 depends on the glide path 3.2 of the 0.2.0 work left in place. Item 15 changes what a
@@ -99,7 +100,7 @@ Item 26 is an aid, not a feature: it must never take height from a page that a c
 | 27 | An AU on macOS | Many Mac hosts open AU before VST3 | a load through the AU wrapper restores the same state | M | done 1.2 |
 | 28 | An installer | A fresh machine installs and a host finds the plugin | a fresh install finds the plugin with no hand copy | M | done 1.4 |
 | 37 | Standalone WAV recorder | Record the standalone's live output to a WAV file | MorphFXStandaloneCheck: a recorded file matches the live output sample for sample | M | done 12.1 |
-| 38 | CLAP plugin build | A third plugin format for newer hosts, beside VST3 and AU | HostCheck: the CLAP build loads in a CLAP host and restores the same state and render | M | new |
+| 38 | CLAP plugin build | A third plugin format for newer hosts, beside VST3 and AU | HostCheck: the CLAP build loads in a CLAP host and restores the same state and render | M | deferred |
 
 Signing is the one slice of 0.3 still open, and it waits on the Apple certificate rather than on
 this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves them.
@@ -115,6 +116,8 @@ done as 8a and 8b, item 6 as 6a and 6b, and the last open row, item 20, as 10.1 
 `docs/Feature-Plan-0.6.md`: the Loop Colour control and its storage landed in 11a, and the
 drive and wobble stage in 11b. Row 37 is done as 12.1 from `docs/Feature-Plan-0.7.md`: the
 standalone records its live output to a 32-bit float WAV through a right-click menu, and
-`MorphFXStandaloneCheck` reads the file back sample for sample. Rows 1-29 and 37 have no
-open work now. Rows 30-36 and 38 are new and unbuilt, and signing still waits on the Apple
-certificate, as 0.3 records.
+`MorphFXStandaloneCheck` reads the file back sample for sample. Row 34 is done as 12.2 from
+`docs/Feature-Plan-0.8.md`: Drift Depth and Drift Speed on the Sequencer page swing Position
+around its centre, and `MorphFXHostCheck` reads the swing and its stop at zero depth. Rows
+1-29, 34 and 37 have no open work now. Rows 30-33, 35 and 36 are new and unbuilt, row 38
+is deferred, and signing still waits on the Apple certificate, as 0.3 records.

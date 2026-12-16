@@ -36,6 +36,8 @@
 1695  LFO Division
 1696  Record Gesture
 1697  Play Gesture
+1726  Drift Depth
+1727  Drift Speed
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

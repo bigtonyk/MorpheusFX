@@ -1175,6 +1175,11 @@ private:
     std::atomic<float>* m_gestureRecord{};
     std::atomic<float>* m_gesturePlay{};
 
+    /// The drift autopilot (12.2), read every block: the controller moves Position around
+    /// the held centre with them, and a host's write is the drift the next block plays.
+    std::atomic<float>* m_driftDepth{};
+    std::atomic<float>* m_driftSpeed{};
+
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.
     std::array<std::array<juce::RangedAudioParameter*, kProgramParameterCount>, 2>

@@ -248,6 +248,13 @@ constexpr std::array<ParameterInfo,
     // that reads it arrives in 11b.
     {ParameterId::LoopColour, "loopColour", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::Linear, NormalisationCurve::Linear},
+    // 12.2: the drift autopilot's two controls. Depth is a fraction of half the axis and
+    // 0 is the exact bypass; speed is in Hz, heard as a ratio, so it travels logarithmically.
+    // Both are controller-owned like the sequencer's pattern, not a value of an end.
+    {ParameterId::DriftDepth, "driftDepth", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::DriftSpeed, "driftSpeed", "Hz", 0.05f, 1.0f, 0.2f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Logarithmic},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -306,7 +313,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::LoopColour,
+static_assert(kParameterTable.back().id == ParameterId::DriftSpeed,
               "the table must cover every ParameterId");
 
 } // namespace

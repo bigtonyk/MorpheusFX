@@ -175,6 +175,11 @@ void MorphController::setPosition(CoreEngine& engine, float position) {
     m_position = std::clamp(position, 0.0f, 1.0f);
     m_target = m_position;
     m_morphing = false;
+    if (m_driftActive) {
+        // A hand or host write while the autopilot runs moves the centre the drift swings
+        // around, and starts the swing again from there.
+        recentreDrift(m_position);
+    }
     apply(engine);
 }
 
@@ -224,12 +229,12 @@ void MorphController::cancelPairGlide() {
     m_pairProgress = 1.0f;
 }
 
-void MorphController::advanceSequencer(CoreEngine& engine, int frames) {
+bool MorphController::advanceSequencer(CoreEngine& engine, int frames) {
     if (engine.getParameter(ParameterId::SequencerOn) < 0.5f) {
         // Off leaves Position on the step it reached. The parameter still holds that value on
         // the block after the block that wrote it back, so nothing looks like a host write.
         m_sequenced = false;
-        return;
+        return false;
     }
 
     const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
@@ -281,6 +286,7 @@ void MorphController::advanceSequencer(CoreEngine& engine, int frames) {
         m_target = step;
         m_morphing = false;
     }
+    return true;
 }
 
 float MorphController::gesturePositionAt(double samples) const {
@@ -334,7 +340,7 @@ void MorphController::setGesture(int count, double spanSamples, const float* pos
     }
 }
 
-void MorphController::advanceGesture(CoreEngine& engine, int frames) {
+bool MorphController::advanceGesture(CoreEngine& engine, int frames) {
     const bool recordArmed = engine.getParameter(ParameterId::GestureRecord) >= 0.5f;
     const bool playArmed = engine.getParameter(ParameterId::GesturePlay) >= 0.5f;
 
@@ -373,7 +379,7 @@ void MorphController::advanceGesture(CoreEngine& engine, int frames) {
     }
 
     if (!m_gesturePlaying) {
-        return;
+        return m_gestureRecording;
     }
 
     // The sweep owns Position while it runs, like the sequencer: a write that lands between
@@ -386,6 +392,46 @@ void MorphController::advanceGesture(CoreEngine& engine, int frames) {
             std::max(m_gesturePointCount - 1, 0))];
         m_gesturePlaying = false;
     }
+    return true;
+}
+
+void MorphController::recentreDrift(float position) {
+    m_driftCentre = position;
+    m_driftPhase = 0.0;
+}
+
+void MorphController::advanceDrift(CoreEngine& engine, int frames, bool positionOwned) {
+    if (positionOwned) {
+        // The sequencer, gesture or a timed morph owns Position: stop the swing and make the
+        // position they leave the centre it resumes around.
+        m_driftActive = false;
+        recentreDrift(m_position);
+        return;
+    }
+    const float depth = std::clamp(engine.getParameter(ParameterId::DriftDepth), 0.0f, 1.0f);
+    if (depth <= 0.0f) {
+        if (m_driftActive) {
+            m_driftActive = false;
+            m_driftPhase = 0.0;
+            m_position = m_target = m_driftCentre;
+            m_morphing = false;
+        }
+        return;
+    }
+    if (!m_driftActive) {
+        m_driftActive = true;
+        recentreDrift(m_position);
+    }
+    const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
+    const double speed = static_cast<double>(engine.getParameter(ParameterId::DriftSpeed));
+    if (frames > 0 && speed > 0.0) {
+        m_driftPhase += static_cast<double>(frames) / sampleRate * speed;
+        m_driftPhase -= std::floor(m_driftPhase);
+    }
+    const double twoPi = 6.28318530717958647692;
+    const float offset = 0.5f * depth * static_cast<float>(std::sin(twoPi * m_driftPhase));
+    m_position = std::clamp(m_driftCentre + offset, 0.0f, 1.0f);
+    m_target = m_position;
 }
 
 void MorphController::advance(CoreEngine& engine, int frames) {
@@ -402,13 +448,18 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
         m_position = std::clamp(requested, 0.0f, 1.0f);
         m_target = m_position;
         m_morphing = false;
+        if (m_driftActive) {
+            recentreDrift(m_position);
+        }
     }
 
     // The sequencer runs after the adoption, so a write that lands while it is on is replaced
     // by the current step in the block that would otherwise sound it (3.3). The gesture runs
     // after the sequencer, so a sweep a player records wins over a pattern that is playing.
-    advanceSequencer(engine, frames);
-    advanceGesture(engine, frames);
+    // The drift runs after both and pauses while either, or a timed morph, owns Position.
+    const bool sequenced = advanceSequencer(engine, frames);
+    const bool gestured = advanceGesture(engine, frames);
+    advanceDrift(engine, frames, sequenced || gestured || m_morphing);
 
     if (frames > 0 && (m_morphing || m_pairGliding)) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));

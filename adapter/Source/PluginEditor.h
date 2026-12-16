@@ -492,6 +492,10 @@ private:
         /// sequencer controls whose tempo it picks.
         Choice source;
         std::array<Control, PluginProcessor::kSequencerStepCount> steps;
+        /// The drift autopilot's two dials (12.2): depth around the held Position and the
+        /// speed of the swing, on the page whose steps also drive Position.
+        Control driftDepth;
+        Control driftSpeed;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.
         juce::TextButton record{"Record Gesture"};
