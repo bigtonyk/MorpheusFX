@@ -797,6 +797,21 @@ bool checkRecorderNames(const juce::File& directory, juce::String& error)
     return ok;
 }
 
+#if JUCE_WINDOWS
+const juce::File* blockedDeleteFile = nullptr;
+
+/// Marks the reserved file read-only before failing, so deleting the reserved file fails.
+std::unique_ptr<juce::AudioFormatWriter> blockDeleteWriter(
+    std::unique_ptr<juce::OutputStream>&, double, int)
+{
+    if (blockedDeleteFile != nullptr)
+    {
+        blockedDeleteFile->setReadOnly(true);
+    }
+    return {};
+}
+#endif
+
 /// Start refusals: a zero, negative or non-finite rate, a bad channel count, a second start
 /// while recording and a path whose folder is a file are rejected with a reason, leave the
 /// recorder stopped and create no file. The folder/time form is exercised for the bad formats
@@ -813,14 +828,25 @@ bool checkRecorderStarts(const juce::File& directory, juce::String& error)
     if (folder.exists() && !folder.deleteRecursively())
     {
         error = "cannot clear " + folder.getFullPathName();
+        std::printf("recorder starts: %s\n", error.toRawUTF8());
         return false;
     }
-    folder.createDirectory();
+    if (!folder.createDirectory())
+    {
+        error = "cannot create " + folder.getFullPathName();
+        std::printf("recorder starts: %s\n", error.toRawUTF8());
+        return false;
+    }
 
     const auto file = folder.getChildFile("take.wav");
     const auto otherFile = folder.getChildFile("other-take.wav");
     const auto refusalFolder = folder.getChildFile("refused");
-    refusalFolder.createDirectory();
+    if (!refusalFolder.createDirectory())
+    {
+        error = "cannot create " + refusalFolder.getFullPathName();
+        std::printf("recorder starts: %s\n", error.toRawUTF8());
+        return false;
+    }
     const juce::Time time(2026, 12, 16, 9, 1, 4);
     Recorder recorder;
     juce::String reason;
@@ -988,42 +1014,74 @@ bool checkRecorderStarts(const juce::File& directory, juce::String& error)
     {
         const auto failedFile = folder.getChildFile("writer-failed.wav");
         const auto failedFolder = folder.getChildFile("writer-failed-folder");
-        failedFolder.createDirectory();
-        Recorder failing(
-            [](std::unique_ptr<juce::OutputStream>&, double,
-               int) -> std::unique_ptr<juce::AudioFormatWriter> { return {}; });
-        reason.clear();
-        const bool writerFileRefused =
-            !failing.start(failedFile, kSampleRate, kChannels, reason);
-        const bool writerFileSaidWhy = reason.isNotEmpty();
-        reason.clear();
-        const bool writerFolderRefused =
-            !failing.start(failedFolder, time, kSampleRate, kChannels, reason);
-        const bool writerFolderSaidWhy = reason.isNotEmpty();
-        writerOk = writerFileRefused && writerFileSaidWhy && !failedFile.exists() &&
-                   writerFolderRefused && writerFolderSaidWhy &&
-                   failedFolder.getNumberOfChildFiles(juce::File::findFiles) == 0 &&
-                   !failing.isRecording() && failing.getFramesWritten() == 0 &&
-                   failing.getStopReason() == StopReason::none;
-        if (!writerOk && error.isEmpty())
+        if (!failedFolder.createDirectory())
         {
-            error = "a writer that could not be created left a reserved file behind";
+            error = "cannot create " + failedFolder.getFullPathName();
+        }
+        else
+        {
+            Recorder failing(
+                [](std::unique_ptr<juce::OutputStream>&, double,
+                   int) -> std::unique_ptr<juce::AudioFormatWriter> { return {}; });
+            reason.clear();
+            const bool writerFileRefused =
+                !failing.start(failedFile, kSampleRate, kChannels, reason);
+            const bool writerFileSaidWhy = reason.isNotEmpty();
+            reason.clear();
+            const bool writerFolderRefused =
+                !failing.start(failedFolder, time, kSampleRate, kChannels, reason);
+            const bool writerFolderSaidWhy = reason.isNotEmpty();
+            writerOk = writerFileRefused && writerFileSaidWhy && !failedFile.exists() &&
+                       writerFolderRefused && writerFolderSaidWhy &&
+                       failedFolder.getNumberOfChildFiles(juce::File::findFiles) == 0 &&
+                       !failing.isRecording() && failing.getFramesWritten() == 0 &&
+                       failing.getStopReason() == StopReason::none;
+            if (!writerOk && error.isEmpty())
+            {
+                error = "a writer that could not be created left a reserved file behind";
+            }
         }
     }
 
+    // A reserved file that cannot be deleted still refuses the start and reports the reason.
+    // On Windows a read-only file cannot be deleted; other systems allow it.
+    bool deleteOk = false;
+   #if JUCE_WINDOWS
+    {
+        const auto lockedFile = folder.getChildFile("writer-delete-blocked.wav");
+        blockedDeleteFile = &lockedFile;
+        Recorder blockedDelete(blockDeleteWriter);
+        reason.clear();
+        const bool refused = !blockedDelete.start(lockedFile, kSampleRate, kChannels, reason);
+        const bool saidWhy = reason.isNotEmpty();
+        const bool stayed = lockedFile.existsAsFile();
+        lockedFile.setReadOnly(false);
+        blockedDeleteFile = nullptr;
+        deleteOk = refused && saidWhy && stayed && !blockedDelete.isRecording() &&
+                   blockedDelete.getFramesWritten() == 0 &&
+                   blockedDelete.getStopReason() == StopReason::none;
+        if (!deleteOk && error.isEmpty())
+        {
+            error = "a reserved file that could not be deleted was not refused cleanly";
+        }
+    }
+   #else
+    deleteOk = true;
+   #endif
+
     const bool ok = rateOk && channelsOk && nonfiniteOk && folderOk && runningOk && pathOk &&
-                    stateOk && writerOk;
+                    stateOk && writerOk && deleteOk;
     if (ok)
     {
         folder.deleteRecursively();
     }
     std::printf("recorder starts: rate=%s channels=%s nonfinite=%s folder=%s running=%s "
-                "path=%s state=%s writer=%s%s\n",
+                "path=%s state=%s writer=%s delete=%s%s\n",
                 rateOk ? "ok" : "FAILED", channelsOk ? "ok" : "FAILED",
                 nonfiniteOk ? "ok" : "FAILED", folderOk ? "ok" : "FAILED",
                 runningOk ? "ok" : "FAILED", pathOk ? "ok" : "FAILED",
                 stateOk ? "ok" : "FAILED", writerOk ? "ok" : "FAILED",
-                ok ? "" : " MISMATCH");
+                deleteOk ? "ok" : "FAILED", ok ? "" : " MISMATCH");
     if (!ok && error.isNotEmpty())
     {
         std::printf("recorder starts: %s\n", error.toRawUTF8());

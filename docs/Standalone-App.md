@@ -227,9 +227,11 @@ forms) and a path whose folder is a file are refused with a reason, create no fi
 running recording intact. The folder/time form is exercised for each bad rate and channel
 count too, and a writer that cannot be created removes the file reserved for it. A refused
 start keeps `getFramesWritten()` and `getStopReason()` as they were, both after a normal stop
-and after a fault stop. It prints
+and after a fault stop. On Windows, a reserved file that cannot be deleted (a read-only file)
+still refuses the start with a reason. The check fails if its own test folders cannot be
+created. It prints
 `recorder starts: rate=ok channels=ok nonfinite=ok folder=ok running=ok path=ok state=ok
-writer=ok`.
+writer=ok delete=ok`.
 
 Not checked: the window's menu item, status text and a real audio device are not driven by
 the check - `HostCheck` drives the VST3 and never constructs this application - and the

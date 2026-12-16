@@ -216,3 +216,14 @@ stay at 0 and `none`, after a running take they stay at the frames written and `
 after a fault stop they keep the fault reason and the frame count. It prints
 `recorder starts: rate=ok channels=ok nonfinite=ok folder=ok running=ok path=ok state=ok
 writer=ok` inside `RESULT ... recorder=ok`.
+
+### 12.1 follow-up - start check setup and delete failure
+
+Done 2026-12-16. `checkRecorderStarts()` now checks that each test folder it creates exists,
+and fails with the folder path when it does not, so a failed setup cannot pass by accident. On
+Windows, a writer factory that marks the reserved file read-only before it fails checks that
+the start is still refused with a reason and leaves the recorder stopped with no frames and no
+stop reason when the reserved file cannot be deleted; it prints
+`recorder starts: rate=ok channels=ok nonfinite=ok folder=ok running=ok path=ok state=ok
+writer=ok delete=ok`. Other systems skip that subcheck because a read-only file can be
+deleted there.
