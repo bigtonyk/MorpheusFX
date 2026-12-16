@@ -74,6 +74,28 @@ to the player, including the plugin's learned CCs, program change, notes, MIDI c
 Start, Continue and Stop transport messages. Tempo Source on the Sequencer page selects the
 clock for the tempo in force.
 
+## Options -> Record Output to WAV
+
+The same right-click menu carries **Record Output to WAV**, which changes to **Stop
+Recording** while a recording runs (row 37). Starting opens a 32-bit float WAV named
+`MorphFX-YYYYMMDD-HHMMSS.wav` in `MorphFX Recordings` in the user's documents folder, at
+the open device's sample rate and active output channel count; stopping closes it. With no
+audio device open there is nothing to record and the top strip says `MorphFX - no audio
+device`.
+
+The window registers an `OutputTap` (`Source/StandaloneRecorder.h`) with the device in place
+of the player as the audio callback and keeps the player as the MIDI callback. The tap calls
+the player, which processes the frame in place, and then writes the output frame into the
+recorder. The top strip's name doubles as the status line: it shows the recording's file name
+while recording, shows `MorphFX - saved <name>` for four seconds after stop, and returns to
+`MorphFX`. Closing the window stops a running recording and closes the file before the
+processor is deleted.
+
+The recorder buffers nothing: each block is written to the file on the audio callback under
+one lock, and `stop()` takes the same lock. That keeps the recorded samples exactly the ones
+the device received, at the cost of a disk write on the audio thread. A block after `stop()`
+is ignored, so a stopped recording cannot grow.
+
 ## What is written, and what it is read back from
 
 Closing the window runs the destructor, which removes the callback, calls `saveState()` and
@@ -152,12 +174,18 @@ name and identifier, the WASAPI fallback keeps it, the restore switches it on ag
 next launch by identifier or name, and a save with no audio device keeps the audio fields. The
 same check sends clock, Start, Stop and Continue through the player's MIDI callback and reads
 the sequencer move from 0.000 to 0.125, hold at 0.125 on Stop and reach 0.250 on Continue.
-It prints `RESULT ... setup=ok wiring=ok`. With the `MIDIINPUT` children removed and the
-wildcard callback left out, the check prints `setup=FAILED wiring=FAILED` and exits 1. A real
-MIDI input device is still not opened by the check; the open itself and its driver remain a
-person's run.
+It prints `RESULT ... setup=ok wiring=ok recorder=ok`. With the `MIDIINPUT` children removed
+and the wildcard callback left out, the check prints `setup=FAILED wiring=FAILED` and exits 1.
+A real MIDI input device is still not opened by the check; the open itself and its driver
+remain a person's run.
 
-Not checked: the file has no automated test - `HostCheck` drives the VST3 and never constructs
-this application - and the device-open delay was observed, not timed per driver. The five-second
-figure above is from the development machine's Realtek output at the time the window was
-written.
+The recorder is measured the same way: `StandaloneCheck` renders the render check's state and
+input through a fresh `PluginProcessor` and `AudioProcessorPlayer` behind the shared
+`OutputTap` with a `Recorder` writing `morphfx-standalone-recording.wav` into the render check's
+directory, then reads the file back and requires every frame to match the live output exactly
+at 48 kHz stereo, with 512 frames written after `stop()` not appended to the file. It prints `recorder: file=... frames=... channels=2 rate=48000 peak=... mismatches=0 max_diff=0.000000000`.
+
+Not checked: the window's menu item, status text and device registration are not driven by
+the check - `HostCheck` drives the VST3 and never constructs this application - and the
+device-open delay was observed, not timed per driver. The five-second figure above is from the
+development machine's Realtek output at the time the window was written.

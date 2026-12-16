@@ -78,4 +78,24 @@ void detachCallbacks(DeviceManager& manager, juce::AudioProcessorPlayer& player)
     manager.removeMidiInputDeviceCallback({}, &player);
     manager.removeAudioCallback(&player);
 }
+
+/// Register `audio` as the audio callback and the player as the MIDI callback. The standalone
+/// passes its output tap here so the player still receives every enabled MIDI input while the
+/// tap records what the player returns to the device (row 37).
+template <typename DeviceManager>
+void attachCallbacks(DeviceManager& manager, juce::AudioProcessorPlayer& player,
+                     juce::AudioIODeviceCallback& audio)
+{
+    manager.addAudioCallback(&audio);
+    manager.addMidiInputDeviceCallback({}, &player);
+}
+
+/// Remove the audio tap and the player's MIDI callback before the device closes.
+template <typename DeviceManager>
+void detachCallbacks(DeviceManager& manager, juce::AudioProcessorPlayer& player,
+                     juce::AudioIODeviceCallback& audio)
+{
+    manager.removeMidiInputDeviceCallback({}, &player);
+    manager.removeAudioCallback(&audio);
+}
 }

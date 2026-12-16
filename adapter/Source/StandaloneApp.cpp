@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "PluginEditor.h"
+#include "StandaloneRecorder.h"
 #include "StandaloneSetup.h"
 
 extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
@@ -29,6 +30,8 @@ extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 namespace {
 
 constexpr int kAudioSettings = 1;
+constexpr int kRecord = 2;
+constexpr int kStopRecording = 3;
 /// The editor's own top margin: the strip a press can move the frame-less window by.
 constexpr int kDragStrip = 8;
 /// The name is as tall as that strip plus the 2 px the title row's buttons leave above them.
@@ -129,7 +132,8 @@ public:
 
     ~StandaloneWindow() override
     {
-        StandaloneSetup::detachCallbacks (m_deviceManager, m_player);
+        StandaloneSetup::detachCallbacks (m_deviceManager, m_player, m_outputTap);
+        m_recorder.stop();
 
         saveState();
         saveAudioSetup();
@@ -214,7 +218,7 @@ private:
     {
         // The player is both callbacks: audio blocks, and every MIDI input enabled in the
         // settings, so clock, start, continue and stop reach the plugin (M2).
-        StandaloneSetup::attachCallbacks (m_deviceManager, m_player);
+        StandaloneSetup::attachCallbacks (m_deviceManager, m_player, m_outputTap);
 
         auto savedSetup = m_settings.getXmlValue ("audioSetup");
         auto setup = preferredSetup (savedSetup.get());
@@ -320,6 +324,15 @@ private:
     {
         juce::PopupMenu menu;
         menu.addItem (kAudioSettings, "Audio/MIDI Settings...");
+        menu.addSeparator();
+        if (m_recorder.isRecording())
+        {
+            menu.addItem (kStopRecording, "Stop Recording");
+        }
+        else
+        {
+            menu.addItem (kRecord, "Record Output to WAV");
+        }
 
         auto options = juce::PopupMenu::Options().withTargetComponent (this);
         if (at != juce::Point<int>())
@@ -330,9 +343,21 @@ private:
         auto opened =
             [safe = juce::Component::SafePointer<StandaloneWindow> (this)] (int result)
             {
-                if (safe != nullptr && result == kAudioSettings)
+                if (safe == nullptr)
+                {
+                    return;
+                }
+                if (result == kAudioSettings)
                 {
                     safe->showAudioSettings();
+                }
+                else if (result == kRecord)
+                {
+                    safe->startRecording();
+                }
+                else if (result == kStopRecording)
+                {
+                    safe->stopRecording();
                 }
             };
 
@@ -358,6 +383,66 @@ private:
         options.useNativeTitleBar = true;
         options.resizable = false;
         options.launchAsync();
+    }
+
+    /// Row 37: start writing the live output to a timestamped WAV in the recordings folder.
+    /// The open device sets the rate and the channel count; with no device there is nothing
+    /// to record and the strip says so.
+    void startRecording()
+    {
+        if (m_recorder.isRecording())
+        {
+            return;
+        }
+
+        double rate = 0.0;
+        int channels = 0;
+        if (auto* const device = m_deviceManager.getCurrentAudioDevice())
+        {
+            rate = device->getCurrentSampleRate();
+            channels = device->getActiveOutputChannels().countNumberOfSetBits();
+        }
+        if (rate <= 0.0 || channels <= 0)
+        {
+            showStatus ("MorphFX - no audio device");
+            return;
+        }
+
+        const juce::File file = StandaloneRecorder::fileForTime (
+            StandaloneRecorder::defaultFolder(), juce::Time::getCurrentTime());
+        juce::String error;
+        if (!m_recorder.start (file, rate, channels, error))
+        {
+            showStatus ("MorphFX - record failed");
+            return;
+        }
+        showStatus ("MorphFX - recording " + file.getFileName());
+    }
+
+    void stopRecording()
+    {
+        if (!m_recorder.isRecording())
+        {
+            return;
+        }
+        const juce::File file = m_recorder.getFile();
+        m_recorder.stop();
+        showStatus ("MorphFX - saved " + file.getFileName());
+        juce::Timer::callAfterDelay (
+            4000, [safe = juce::Component::SafePointer<StandaloneWindow> (this)]
+                  {
+                      if (safe != nullptr && !safe->m_recorder.isRecording())
+                      {
+                          safe->m_name.setText ("MorphFX", juce::dontSendNotification);
+                      }
+                  });
+    }
+
+    /// The window has no status bar; the name in the top strip doubles as one for the
+    /// recording's state.
+    void showStatus (const juce::String& text)
+    {
+        m_name.setText (text, juce::dontSendNotification);
     }
 
     void saveState()
@@ -410,6 +495,8 @@ private:
         std::unique_ptr<juce::AudioProcessor> (createPluginFilter())};
     juce::AudioDeviceManager m_deviceManager;
     juce::AudioProcessorPlayer m_player;
+    StandaloneRecorder::Recorder m_recorder;
+    StandaloneRecorder::OutputTap m_outputTap{m_player, m_recorder};
     PluginEditor* m_editor = nullptr;
     juce::Label m_name;
     CloseButton m_close;

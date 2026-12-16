@@ -10,7 +10,8 @@ Re-read 2026-12-12, when 0.3 closed: every row it borrowed is done, so the statu
 the slice that did it. What is left is here, and the "chosen next" section names the first one.
 
 Re-read 2026-12-15, after 0.3.0: rows 29-38 were new ideas from a fresh review; row 29 is
-now done as 11a and 11b, and rows 30-38 stay `new`.
+now done as 11a and 11b. Re-read 2026-12-16: row 37 is done as 12.1 from
+`docs/Feature-Plan-0.7.md`; rows 30-36 and 38 stay `new`.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -97,7 +98,7 @@ Item 26 is an aid, not a feature: it must never take height from a page that a c
 | --- | --- | --- | --- | --- | --- |
 | 27 | An AU on macOS | Many Mac hosts open AU before VST3 | a load through the AU wrapper restores the same state | M | done 1.2 |
 | 28 | An installer | A fresh machine installs and a host finds the plugin | a fresh install finds the plugin with no hand copy | M | done 1.4 |
-| 37 | Standalone WAV recorder | Record the standalone's live output to a WAV file | MorphFXStandaloneCheck: a recorded file matches the live output sample for sample | M | new |
+| 37 | Standalone WAV recorder | Record the standalone's live output to a WAV file | MorphFXStandaloneCheck: a recorded file matches the live output sample for sample | M | done 12.1 |
 | 38 | CLAP plugin build | A third plugin format for newer hosts, beside VST3 and AU | HostCheck: the CLAP build loads in a CLAP host and restores the same state and render | M | new |
 
 Signing is the one slice of 0.3 still open, and it waits on the Apple certificate rather than on
@@ -112,5 +113,8 @@ three: item 21 as 9.1, which is done, item 3 as 9.2 and item 26 as 9.3, also don
 done as 8a and 8b, item 6 as 6a and 6b, and the last open row, item 20, as 10.1 from
 `docs/Design-20-Draw-Near.md`. Row 29 is done as 11a and 11b from
 `docs/Feature-Plan-0.6.md`: the Loop Colour control and its storage landed in 11a, and the
-drive and wobble stage in 11b. Rows 1-29 have no open work now. Rows 30-38 are new and
-unbuilt, and signing still waits on the Apple certificate, as 0.3 records.
+drive and wobble stage in 11b. Row 37 is done as 12.1 from `docs/Feature-Plan-0.7.md`: the
+standalone records its live output to a 32-bit float WAV through a right-click menu, and
+`MorphFXStandaloneCheck` reads the file back sample for sample. Rows 1-29 and 37 have no
+open work now. Rows 30-36 and 38 are new and unbuilt, and signing still waits on the Apple
+certificate, as 0.3 records.

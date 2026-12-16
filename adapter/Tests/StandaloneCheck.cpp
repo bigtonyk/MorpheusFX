@@ -29,6 +29,7 @@
 #include "CheckSupport.h"
 #include "PluginProcessor.h"
 #include "PresetSchema.h"
+#include "StandaloneRecorder.h"
 #include "StandaloneSetup.h"
 
 #include <array>
@@ -532,6 +533,105 @@ int main(int argc, char** argv)
     const bool setupOk = checkSavedSetup();
     const bool wiringOk = checkMidiWiring();
 
+    // Row 37: the live output goes through the player and the output tap into a 32-bit float
+    // WAV; the file read back has to match the live output sample for sample.
+    juce::String recorderError;
+    const juce::File recordingFile = directory.getChildFile("morphfx-standalone-recording.wav");
+    bool recorderOk = false;
+    PluginProcessor recorderProcessor;
+    MorphFXChecks::enableMainBuses(recorderProcessor);
+    if (!recorderProcessor.applyPresetJson(document, recorderError))
+    {
+        std::printf("recorder: cannot apply the state: %s\n", recorderError.toRawUTF8());
+    }
+    else
+    {
+        StandaloneRecorder::Recorder recorder;
+        if (!recorder.start(recordingFile, kSampleRate, kChannels, recorderError))
+        {
+            std::printf("recorder: cannot start: %s\n", recorderError.toRawUTF8());
+        }
+        else
+        {
+            LoopbackDevice recorderDevice;
+            juce::AudioProcessorPlayer recorderPlayer;
+            recorderPlayer.audioDeviceAboutToStart(&recorderDevice);
+            recorderPlayer.setProcessor(&recorderProcessor);
+            StandaloneRecorder::OutputTap tap(recorderPlayer, recorder);
+
+            juce::AudioBuffer<float> live(kChannels, input.audio.getNumSamples());
+            live.clear();
+            const int frames = input.audio.getNumSamples();
+            std::array<float*, kChannels> recorderInputs{};
+            std::array<float*, kChannels> recorderOutputs{};
+            for (int offset = 0; offset < frames; offset += kBlockSize)
+            {
+                const int block = juce::jmin(kBlockSize, frames - offset);
+                for (int channel = 0; channel < kChannels; ++channel)
+                {
+                    recorderInputs[static_cast<std::size_t>(channel)] =
+                        const_cast<float*>(input.audio.getReadPointer(channel, offset));
+                    recorderOutputs[static_cast<std::size_t>(channel)] =
+                        live.getWritePointer(channel, offset);
+                }
+                tap.audioDeviceIOCallbackWithContext(recorderInputs.data(), kChannels,
+                                                     recorderOutputs.data(), kChannels, block,
+                                                     {});
+            }
+
+            const bool wasRecording = recorder.isRecording();
+            recorder.stop();
+            recorderPlayer.setProcessor(nullptr);
+
+            // A block written after stop must not reach the file.
+            std::array<std::array<float, kBlockSize>, kChannels> extra{};
+            std::array<float*, kChannels> extraPointers{};
+            for (int channel = 0; channel < kChannels; ++channel)
+            {
+                extraPointers[static_cast<std::size_t>(channel)] =
+                    extra[static_cast<std::size_t>(channel)].data();
+            }
+            recorder.write(extraPointers.data(), kChannels, kBlockSize);
+
+            MorphFXChecks::WavData recorded;
+            if (!MorphFXChecks::readWav(recordingFile, recorded, recorderError) ||
+                !shapeOf(recorded, "the recording", frames, recorderError))
+            {
+                std::printf("recorder: %s\n", recorderError.toRawUTF8());
+            }
+            else
+            {
+                juce::int64 mismatches = 0;
+                double maxDifference = 0.0;
+                for (int channel = 0; channel < kChannels; ++channel)
+                {
+                    const float* const saved = live.getReadPointer(channel);
+                    const float* const fileSamples = recorded.audio.getReadPointer(channel);
+                    for (int frame = 0; frame < frames; ++frame)
+                    {
+                        if (saved[frame] != fileSamples[frame])
+                        {
+                            ++mismatches;
+                            maxDifference = std::max(
+                                maxDifference,
+                                static_cast<double>(std::abs(saved[frame] - fileSamples[frame])));
+                        }
+                    }
+                }
+                const MorphFXChecks::Levels liveLevels = MorphFXChecks::levelsOf(live);
+                recorderOk = wasRecording && mismatches == 0 && liveLevels.finite &&
+                             liveLevels.peak > 0.0;
+                std::printf("recorder: file=%s frames=%lld channels=%d rate=%.0f peak=%.6f "
+                            "mismatches=%lld max_diff=%.9f%s\n",
+                            recordingFile.getFileName().toRawUTF8(),
+                            static_cast<long long>(recorded.frames), recorded.channels,
+                            recorded.sampleRate, liveLevels.peak,
+                            static_cast<long long>(mismatches), maxDifference,
+                            recorderOk ? "" : " MISMATCH");
+            }
+        }
+    }
+
     juce::AudioBuffer<float> output;
     renderThroughPlayer(processor, input.audio, output);
     const int latency = processor.getLatencySamples();
@@ -553,11 +653,14 @@ int main(int argc, char** argv)
                 referenceFile.getFileName().toRawUTF8(), difference.peak, dbfs(difference.peak),
                 difference.rms, dbfs(difference.rms),
                 within ? " within tolerance" : " OUTSIDE TOLERANCE");
-    std::printf("RESULT state=%s processed=%s latency=%s compare=%s setup=%s wiring=%s\n",
+    std::printf("RESULT state=%s processed=%s latency=%s compare=%s setup=%s wiring=%s "
+                "recorder=%s\n",
                 stateApplied ? "ok" : "FAILED", processed ? "ok" : "FAILED",
                 latency == 0 ? "ok" : "FAILED", within ? "ok" : "FAILED",
-                setupOk ? "ok" : "FAILED", wiringOk ? "ok" : "FAILED");
+                setupOk ? "ok" : "FAILED", wiringOk ? "ok" : "FAILED",
+                recorderOk ? "ok" : "FAILED");
 
-    const bool ok = stateApplied && processed && latency == 0 && within && setupOk && wiringOk;
+    const bool ok =
+        stateApplied && processed && latency == 0 && within && setupOk && wiringOk && recorderOk;
     return ok ? 0 : 1;
 }

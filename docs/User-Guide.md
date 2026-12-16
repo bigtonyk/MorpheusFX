@@ -37,7 +37,11 @@ Control-click > Open, or System Settings > Privacy & Security > Open Anyway.
   launches; Ctrl+comma, or a right-click anywhere in the window, opens the device settings:
   the device type, then the input, the output, the sample rate and the buffer size, which are
   saved for the next launch as they are set. The MIDI inputs switched on in the same dialog
-  are saved too, so a controller or a clock source is ready on the next launch.
+  are saved too, so a controller or a clock source is ready on the next launch. A right-click
+  menu also carries **Record Output to WAV**: choose it to start writing the live output to a
+  32-bit float WAV in `MorphFX Recordings` in your documents folder, and choose **Stop
+  Recording** to close the file; the top strip names the file while it records and briefly
+  shows the saved name when it stops.
 
 The plug-in window is 620 x 768 pixels and not resizable, so it fits a 1366x768 laptop with the
 taskbar showing. A host that asks for a bigger surface gets it at 125 or 150 percent: the window
@@ -292,7 +296,8 @@ button reached by Tab and has no key of its own. A key that carries Ctrl or Comm
 function key, or Alt with anything other than 1 to 4 is left to the host, so the window never
 takes a key your host uses for its own Undo, its own save or its own menus.
 
-In the standalone, Ctrl+, opens the audio settings and Ctrl+W closes the window.
+In the standalone, Ctrl+, opens the audio settings, Ctrl+W closes the window, and the
+right-click menu's **Record Output to WAV** writes the live output to a file.
 
 ## Troubleshooting
 

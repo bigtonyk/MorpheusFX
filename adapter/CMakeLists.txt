@@ -64,6 +64,8 @@ target_sources(MorphFX PRIVATE
     Source/PresetSchema.cpp
     Source/PresetSchema.h
     Source/StandaloneApp.cpp
+    Source/StandaloneRecorder.cpp
+    Source/StandaloneRecorder.h
     Source/StandaloneSetup.cpp
     Source/StandaloneSetup.h)
 
@@ -82,6 +84,7 @@ target_compile_definitions(MorphFX PUBLIC
 target_link_libraries(MorphFX PRIVATE
     MorphFXCore
     MorphFXPresetSeeds
+    juce::juce_audio_formats
     juce::juce_audio_utils
     juce::juce_gui_basics
     PUBLIC
@@ -355,6 +358,7 @@ target_sources(MorphFXStandaloneCheck PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/PresetSchema.cpp
+    Source/StandaloneRecorder.cpp
     Source/StandaloneSetup.cpp)
 
 target_include_directories(MorphFXStandaloneCheck PRIVATE Source)
@@ -369,6 +373,7 @@ target_compile_definitions(MorphFXStandaloneCheck PRIVATE
 target_link_libraries(MorphFXStandaloneCheck PRIVATE
     MorphFXCore
     MorphFXPresetSeeds
+    juce::juce_audio_formats
     juce::juce_audio_utils
     juce::juce_gui_basics
     PUBLIC
