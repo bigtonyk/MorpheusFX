@@ -364,6 +364,74 @@ double echoArrivalMs(const juce::AudioBuffer<float>& audio, int impulseFrame, do
     return 1000.0 * fromImpulse / kSampleRate;
 }
 
+/// All echo peaks above 0.2% of the loudest energy between two times after the impulse, in
+/// order (amplitude about 4.5% under). A 4 ms energy window and a 25 ms separation keep one
+/// echo from counting twice.
+std::vector<double> echoPeakTimesMs(const juce::AudioBuffer<float>& audio, int impulseFrame,
+                                    double earliestMs, double latestMs)
+{
+    constexpr int kWindow = 192;
+    constexpr int kHop = 48;
+    constexpr double kSeparationMs = 25.0;
+    const int first = impulseFrame + static_cast<int>(earliestMs * 48.0);
+    const int last = impulseFrame + static_cast<int>(latestMs * 48.0);
+    struct Candidate
+    {
+        double timeMs;
+        double energy;
+    };
+    std::vector<Candidate> candidates;
+    double loudest = 0.0;
+    for (int start = first;
+         start + kWindow <= last && start + kWindow <= audio.getNumSamples(); start += kHop)
+    {
+        const double energy = energyIn(audio, start, kWindow);
+        const double timeMs =
+            1000.0 * (static_cast<double>(start - impulseFrame) + kWindow / 2.0) /
+            kSampleRate;
+        candidates.push_back({timeMs, energy});
+        loudest = std::max(loudest, energy);
+    }
+    std::vector<Candidate> kept;
+    if (loudest <= 0.0)
+    {
+        return {};
+    }
+    std::vector<Candidate> ordered = candidates;
+    std::sort(ordered.begin(), ordered.end(), [](const Candidate& a, const Candidate& b) {
+        return a.energy > b.energy;
+    });
+    for (const Candidate& candidate : ordered)
+    {
+        if (candidate.energy < 0.002 * loudest)
+        {
+            continue;
+        }
+        bool clear = true;
+        for (const Candidate& accepted : kept)
+        {
+            if (std::abs(candidate.timeMs - accepted.timeMs) < kSeparationMs)
+            {
+                clear = false;
+                break;
+            }
+        }
+        if (clear)
+        {
+            kept.push_back(candidate);
+        }
+    }
+    std::sort(kept.begin(), kept.end(), [](const Candidate& a, const Candidate& b) {
+        return a.timeMs < b.timeMs;
+    });
+    std::vector<double> times;
+    for (const Candidate& peak : kept)
+    {
+        times.push_back(peak.timeMs);
+    }
+    return times;
+}
+
 /// A playhead the check can move, the way a host moves one: the tempo is what the adapter
 /// reads, and a project time travels with it, because JUCE's VST3 host asserts one is there
 /// and every DAW supplies one. `ppq` is set only where a musical position is the point;
@@ -428,8 +496,8 @@ int main(int argc, char** argv)
     plugin->prepareToPlay(kSampleRate, kBlockSize);
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
-    // depth (4.2), the two mute switches (4.6), the LFO's division (4.3), the wet tilt (7.1)
-    // and the tempo source (M3) - 25. Then 20 program parameters twice (the routing mode is
+    // depth (4.2), the two mute switches (4.6), the LFO's division (4.3), the wet tilt (7.1),
+    // the tempo source (M3) and echo swing (13.1) - 26. Then 20 program parameters twice (the routing mode is
     // 4.4's, the trim 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4
     // S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch
     // ids), the drift autopilot's two controls (12.2), plus the wrapper's Bypass and Program.
@@ -438,7 +506,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 104;
+    constexpr int kExpectedParameterCount = 105;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -538,6 +606,12 @@ int main(int argc, char** argv)
                 depthEntry->getText(depthEntry->getDefaultValue(), 32) == "0.00" &&
                 speedEntry->getText(speedEntry->getDefaultValue(), 32) == "0.20";
         }
+    }
+    // Echo swing (13.1) is one pair control: id 66, named once and straight by default.
+    bool echoSwingEntries = false;
+    if (auto* const swingEntry = findParameter(*plugin, "66", "Echo Swing"))
+    {
+        echoSwingEntries = swingEntry->getText(swingEntry->getDefaultValue(), 32) == "0.00";
     }
 
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
@@ -3678,6 +3752,129 @@ int main(int argc, char** argv)
         }
     }
 
+    // Echo swing (13.1): one impulse, four repeats. Program 2's A division resolves to 62.5 ms
+    // at 120 bpm; straight swing puts the repeats at 62.5, 125, 187.5 and 250 ms. Swing 1
+    // moves the odd repeats half a delay later to 93.75 and 218.75 ms and leaves the even
+    // repeats at 125 and 250 ms. At 60 bpm the delay is 125 ms; the odd repeats move to 187.5
+    // and 437.5 ms and the even ones stay at 250 and 500 ms.
+    bool echoSwingWorks = false;
+    {
+        constexpr int kSwingTail = 105000;  // 2187.5 ms
+        constexpr double kSwingTailMs = 1000.0 * static_cast<double>(kSwingTail) / kSampleRate;
+        const auto matches = [](const std::vector<double>& peaks,
+                                const std::vector<double>& wanted) {
+            if (peaks.size() != wanted.size())
+            {
+                return false;
+            }
+            for (std::size_t i = 0; i < peaks.size(); ++i)
+            {
+                if (std::abs(peaks[i] - wanted[i]) > 8.0)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto formatPeaks = [](const std::vector<double>& peaks) {
+            juce::String text;
+            for (const double peak : peaks)
+            {
+                text += (text.isEmpty() ? "" : "/") + juce::String(peak, 1);
+            }
+            return text.isEmpty() ? juce::String("none") : text;
+        };
+        TempoPlayHead playHead;
+        playHead.bpm = 120.0;
+        juce::String swingError;
+        std::unique_ptr<juce::AudioPluginInstance> swung =
+            instantiate(formats, bundle, swingError);
+        if (swung != nullptr)
+        {
+            MorphFXChecks::enableMainBuses(*swung);
+            swung->prepareToPlay(kSampleRate, kBlockSize);
+            swung->setPlayHead(&playHead);
+            swung->setCurrentProgram(2);
+            prepareWetPatch(*swung);
+            for (const char side : {'a', 'b'})
+            {
+                setSideParameter(*swung, side, MorphFX::ParameterId::FeedbackA, 0.4f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::FeedbackB, 0.4f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::FeedbackToneA, 20000.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::FeedbackToneB, 20000.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::Envelope, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::Diffusion, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::LoopPitch, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::LoopColour, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::TapLevel, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::ReverbLevel, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::PitchLevel, 0.0f);
+                setSideParameter(*swung, side, MorphFX::ParameterId::EndTrim, 0.0f);
+            }
+            const auto writePair = [&swung](MorphFX::ParameterId id, float value) {
+                setGlobalParameter(*swung, PluginProcessor::parameterId(id),
+                                   PluginProcessor::parameterName(id), id, value);
+            };
+            writePair(MorphFX::ParameterId::Ducking, 0.0f);
+            writePair(MorphFX::ParameterId::OutputTrim, 0.0f);
+            writePair(MorphFX::ParameterId::WetTilt, 0.0f);
+            writePair(MorphFX::ParameterId::MuteA, 0.0f);
+            writePair(MorphFX::ParameterId::MuteB, 0.0f);
+            juce::AudioBuffer<float> settle(2, kBlockSize * 4);
+            settle.clear();
+            processAll(*swung, settle);
+            pumpMessages();
+
+            // Settle the tempo and the swing smoother first, then reset the engine and place
+            // the impulse at once: the swing phase must start on its moved first repeat, not
+            // partway through a cycle left by the silent settle.
+            const auto renderImpulseSwing = [&](float amount) {
+                setGlobalParameter(*swung, "66", "Echo Swing",
+                                   MorphFX::ParameterId::EchoSwing, amount);
+                juce::AudioBuffer<float> settleSwing(2, kBlockSize * 16);
+                settleSwing.clear();
+                processAll(*swung, settleSwing);
+                pumpMessages();
+                swung->reset();
+                juce::AudioBuffer<float> audio(2, kSwingTail);
+                audio.clear();
+                addImpulse(audio, 0);
+                processAll(*swung, audio);
+                return audio;
+            };
+
+            const juce::AudioBuffer<float> straight = renderImpulseSwing(0.0f);
+            const juce::AudioBuffer<float> swung120 = renderImpulseSwing(1.0f);
+            const std::vector<double> straightPeaks =
+                echoPeakTimesMs(straight, 0, 5.0, kSwingTailMs);
+            const std::vector<double> swung120Peaks =
+                echoPeakTimesMs(swung120, 0, 5.0, kSwingTailMs);
+
+            playHead.bpm = 60.0;
+            const juce::AudioBuffer<float> swung60 = renderImpulseSwing(1.0f);
+            const std::vector<double> swung60Peaks =
+                echoPeakTimesMs(swung60, 0, 5.0, kSwingTailMs);
+
+            const bool straightRight = matches(straightPeaks, {62.5, 125.0, 187.5, 250.0});
+            const bool swung120Right = matches(swung120Peaks, {93.75, 125.0, 218.75, 250.0});
+            const bool swung60Right = matches(swung60Peaks, {187.5, 250.0, 437.5, 500.0});
+            echoSwingWorks = straightRight && swung120Right && swung60Right;
+            std::printf("echo swing: straight %s, swing %s, 60 bpm %s%s\n",
+                        formatPeaks(straightPeaks).toRawUTF8(),
+                        formatPeaks(swung120Peaks).toRawUTF8(),
+                        formatPeaks(swung60Peaks).toRawUTF8(),
+                        echoSwingWorks ? "" : " MISMATCH");
+            swung->setPlayHead(nullptr);
+            swung->releaseResources();
+        }
+        else
+        {
+            std::printf("echo swing: an instance failed to load: %s\n",
+                        swingError.toRawUTF8());
+        }
+    }
+
     // The tap through the binary a host loads (2.2). ProgramCheck taps the processor
     // directly and the editor's button through a real clock; neither is a host. A host reaches
     // a control as a parameter, so the tap is one (id 35, the preview's reason in 1.4), and
@@ -6759,7 +6956,7 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s source=%s loopcolour=%s drift=%s echo=%s"
+                " clocktransport=%s source=%s loopcolour=%s drift=%s echoSwing=%s echo=%s"
                 " echochange=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -6803,6 +7000,7 @@ int main(int argc, char** argv)
                 midiSourceSwitch ? "ok" : "FAILED",
                 loopColourStage ? "ok" : "FAILED",
                 (driftEntries && driftWorks) ? "ok" : "FAILED",
+                (echoSwingEntries && echoSwingWorks) ? "ok" : "FAILED",
                 echoRingScanWorks ? "ok" : "FAILED",
                 echoSeqChangeWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -6824,8 +7022,8 @@ int main(int argc, char** argv)
             midiLearnWorks && gestureWorks && keyBusWorks && keyDucksWet &&
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
-            loopColourStage && driftEntries && driftWorks && echoRingScanWorks &&
-            echoSeqChangeWorks)
+            loopColourStage && driftEntries && driftWorks && echoSwingEntries &&
+            echoSwingWorks && echoRingScanWorks && echoSeqChangeWorks)
                ? 0
                : 1;
 }

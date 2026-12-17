@@ -496,6 +496,8 @@ private:
         /// speed of the swing, on the page whose steps also drive Position.
         Control driftDepth;
         Control driftSpeed;
+        /// Echo swing (13.1): its dial shares the drift row and moves every odd repeat later.
+        Control echoSwing;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.
         juce::TextButton record{"Record Gesture"};

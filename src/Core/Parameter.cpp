@@ -255,6 +255,11 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::DriftSpeed, "driftSpeed", "Hz", 0.05f, 1.0f, 0.2f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Logarithmic},
+    // 13.1: echo swing. 0 is the exact bypass; 1 moves each odd repeat later by half the
+    // delay, capped at 125 ms by the engine's small swing lines. Controller-owned like the
+    // drift: it is the pair's session control, not a value of either end.
+    {ParameterId::EchoSwing, "echoSwing", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -313,7 +318,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::DriftSpeed,
+static_assert(kParameterTable.back().id == ParameterId::EchoSwing,
               "the table must cover every ParameterId");
 
 } // namespace

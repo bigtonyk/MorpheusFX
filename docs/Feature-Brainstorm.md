@@ -11,8 +11,9 @@ the slice that did it. What is left is here, and the "chosen next" section names
 
 Re-read 2026-12-15, after 0.3.0: rows 29-38 were new ideas from a fresh review; row 29 is
 now done as 11a and 11b. Re-read 2026-12-16: row 37 is done as 12.1 from
-`docs/Feature-Plan-0.7.md` and row 34 as 12.2 from `docs/Feature-Plan-0.8.md`; rows 30-33,
-35 and 36 stay `new`, and row 38 is deferred.
+`docs/Feature-Plan-0.7.md`, row 34 as 12.2 from `docs/Feature-Plan-0.8.md` and row 31 as
+13.1 from `docs/Feature-Plan-0.9.md`; rows 30, 32, 33, 35 and 36 stay `new`, and row 38 is
+deferred.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -34,7 +35,7 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 10 | A sidechain key for the duck | The duck follows a second bus, as a host's key does | HostCheck: a key signal lowers the wet and never reaches the output | M | done 6.1 |
 | 29 | Loop colour: drive and worn-tape wobble | Soft saturation and slow pitch drift in the feedback loop; a clean echo morphs to a worn tape | DelayTest: the loop stays finite at full drive; HostCheck: drive and wobble move the wet repeats | M | done 11a and 11b |
 | 30 | Reverse echo per end | One end plays its repeats backward; a morph blends forward and reverse tails | HostCheck: a repeat plays backward and the blend moves between them; DelayTest: the render stays finite | L | new |
-| 31 | Swing on synced echoes | Alternate repeats move off the grid at a set swing amount | HostCheck: odd repeats move while the tempo stays as the host set it | S | new |
+| 31 | Swing on synced echoes | Alternate repeats move off the grid at a set swing amount | HostCheck: odd repeats move while the tempo stays as the host set it | S | done 13.1 |
 | 32 | Echo rhythm pattern | A short on/off step pattern gates the repeats, like a gate on the delay tail | HostCheck: the pattern gates the tail at the steps it names; ProgramCheck: the pattern survives save and reopen | M | new |
 
 Notes on the larger items. Item 8 needs a new engine stage, and it is the largest sound change
@@ -118,6 +119,9 @@ drive and wobble stage in 11b. Row 37 is done as 12.1 from `docs/Feature-Plan-0.
 standalone records its live output to a 32-bit float WAV through a right-click menu, and
 `MorphFXStandaloneCheck` reads the file back sample for sample. Row 34 is done as 12.2 from
 `docs/Feature-Plan-0.8.md`: Drift Depth and Drift Speed on the Sequencer page swing Position
-around its centre, and `MorphFXHostCheck` reads the swing and its stop at zero depth. Rows
-1-29, 34 and 37 have no open work now. Rows 30-33, 35 and 36 are new and unbuilt, row 38
-is deferred, and signing still waits on the Apple certificate, as 0.3 records.
+around its centre, and `MorphFXHostCheck` reads the swing and its stop at zero depth. Row
+31 is done as 13.1 from `docs/Feature-Plan-0.9.md`: the **Echo Swing** dial on the Sequencer
+page moves the odd repeats later by up to 125 ms, and `MorphFXHostCheck` reads `echo swing...`
+with odd repeats off the grid and even repeats on it. Rows 1-29, 31, 34 and 37 have no open
+work now. Rows 30, 32, 33, 35 and 36 are new and unbuilt, row 38 is deferred, and signing
+still waits on the Apple certificate, as 0.3 records.

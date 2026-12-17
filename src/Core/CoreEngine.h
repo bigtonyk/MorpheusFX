@@ -44,6 +44,10 @@ public:
     /// stereo for everything Phase 4 adds, and a 500 ms line is 0.73 MiB of it, where a
     /// 2000 ms line would be 2.93 MiB and cross the ceiling on its own.
     static constexpr float kMaxTapDelayMs = 500.0f;
+    /// Largest distance swing moves an odd repeat, in milliseconds. The two small swing
+    /// lines are twice this (250 ms each), so they fit the remaining 8 MiB budget headroom.
+    static constexpr float kMaxSwingShiftMs = 125.0f;
+    static constexpr float kMaxSwingRouteMs = 2.0f * kMaxSwingShiftMs;
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
 
@@ -302,6 +306,15 @@ private:
 
     std::unique_ptr<DelayLine> m_delayA;
     std::unique_ptr<DelayLine> m_delayB;
+    /// The small route lines swing uses (13.1): one per main path, each up to
+    /// kMaxSwingRouteMs. They carry only the odd-repeat route; swing 0 pushes zeros.
+    std::unique_ptr<DelayLine> m_swingA;
+    std::unique_ptr<DelayLine> m_swingB;
+    /// The swing phase per path, A then B: which route is active and how far it has run.
+    bool m_swingLongPhase[2]{true, true};
+    double m_swingElapsedMs[2]{0.0, 0.0};
+    float advanceSwing(std::size_t path, float delayMs, float swing, bool frozen,
+                       float frameMs, float& baseDelayMs, float& routeDelayMs);
     /// The Modern tap structure's own line (S2): a third structure, not a third read of A or
     /// B, fed by the dry input and output through its own level.
     std::unique_ptr<DelayLine> m_tapDelay;
@@ -326,6 +339,8 @@ private:
     float m_loopPitchBlendStep{0.0f};
     /// How long a turn of the loop pitch takes to crossfade, in milliseconds.
     static constexpr float kLoopPitchBlendMs = 10.0f;
+    /// How long the route crossfades between the direct and swung paths at each phase step.
+    static constexpr float kSwingBlendMs = 5.0f;
     /// The loop colour wobble's two fixed phases (11b), in radians. The second loop of one
     /// end reads the same oscillators half a cycle away, so the two breathe out of step.
     double m_wobblePhase1{0.0};

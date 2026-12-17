@@ -986,7 +986,9 @@ PluginProcessor::PluginProcessor()
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::DriftDepth));
     m_driftSpeed =
         m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::DriftSpeed));
-    jassert(m_driftDepth != nullptr && m_driftSpeed != nullptr);
+    m_echoSwing =
+        m_state.getRawParameterValue(parameterId(MorphFX::ParameterId::EchoSwing));
+    jassert(m_driftDepth != nullptr && m_driftSpeed != nullptr && m_echoSwing != nullptr);
 
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
@@ -1052,6 +1054,8 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     // 12.2's drift autopilot: depth around the held Position and the speed of the swing.
     case MorphFX::ParameterId::DriftDepth: return "Drift Depth";
     case MorphFX::ParameterId::DriftSpeed: return "Drift Speed";
+    // 13.1's echo swing: one dial that moves every odd repeat later, a pair control.
+    case MorphFX::ParameterId::EchoSwing: return "Echo Swing";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
@@ -1562,6 +1566,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
         add(parameterId(id), parameterName(id), id,
             MorphFX::getParameterInfo(id)->defaultValue);
     }
+
+    // Echo swing (13.1) is a pair control beside them: one dial shapes the pair's repeats,
+    // so a host reaches it once and the project saves it.
+    const MorphFX::ParameterId echoSwing = MorphFX::ParameterId::EchoSwing;
+    add(parameterId(echoSwing), parameterName(echoSwing), echoSwing,
+        MorphFX::getParameterInfo(echoSwing)->defaultValue);
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
@@ -3520,6 +3530,10 @@ void PluginProcessor::publishAutomatedParameters()
                         m_driftDepth->load(std::memory_order_relaxed));
     engine.setParameter(MorphFX::ParameterId::DriftSpeed,
                         m_driftSpeed->load(std::memory_order_relaxed));
+    // Echo swing (13.1) travels with the block: the engine steps its phase once per frame
+    // and reads the smoothed amount, so a host's write shapes the next block's repeats.
+    engine.setParameter(MorphFX::ParameterId::EchoSwing,
+                        m_echoSwing->load(std::memory_order_relaxed));
 }
 
 juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::String& id) const

@@ -196,7 +196,12 @@ enum class ParameterId : std::uint32_t {
     // a patch that never asks for drift renders as it did.
     DriftDepth = 64,
     DriftSpeed = 65,
-    Count = 66
+    // 13.1 / item 31: echo swing. 0 is straight; at 1 each odd repeat moves later by up to
+    // half the delay, capped at 125 ms so the small swing lines fit the engine budget. One
+    // pair control, controller-owned like the drift, so a morph must not write it and a
+    // preset does not carry it.
+    EchoSwing = 66,
+    Count = 67
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

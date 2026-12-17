@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 // Defined in DelayLineTest.cpp.
@@ -302,6 +303,106 @@ void test_engine_delay_timing() {
     CHECK(peak > 0.5f);
     std::cout << "[PASS] engine: delayed impulse at " << peakIndex
               << " (expected ~4410)\n";
+}
+
+void test_engine_echo_swing_timing_and_bounds() {
+    // 13.1: a 250 ms delay with 0.4 self feedback, an impulse after a 100 ms settle so the
+    // swing smoother is at its target. Straight repeats land every 250 ms; swing moves only
+    // the odd repeats later by s * D / 2 (capped at 125 ms).
+    constexpr int kLeadIn = 4410;  // 100 ms
+    const auto renderSwing = [](float amount, float delayMs, std::vector<float>& output) {
+        MorphFX::CoreEngine engine;
+        CHECK(engine.create(kSampleRate, kBlockSize, 1));
+        engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, delayMs);
+        engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, delayMs);
+        engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.4f);
+        engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+        engine.setParameter(MorphFX::ParameterId::EchoSwing, amount);
+        const int frames = kLeadIn + kSampleRate * 5 / 2;
+        std::vector<float> input(static_cast<std::size_t>(frames), 0.0f);
+        input[static_cast<std::size_t>(kLeadIn)] = 1.0f;
+        output = render(engine, input, frames, 1);
+        return frames;
+    };
+    const auto reading = [&](const std::vector<float>& output, double targetMs) {
+        const int centre = kLeadIn + static_cast<int>(std::lround(targetMs * 44.1));
+        const int halfWindow = 353;  // 8 ms
+        const int first = std::max(0, centre - halfWindow);
+        const int last = std::min(static_cast<int>(output.size()) - 1, centre + halfWindow);
+        int best = first;
+        float peak = 0.0f;
+        for (int i = first; i <= last; ++i) {
+            const float magnitude = std::fabs(output[static_cast<std::size_t>(i)]);
+            if (magnitude > peak) {
+                peak = magnitude;
+                best = i;
+            }
+        }
+        return std::make_pair(1000.0 * static_cast<double>(best - kLeadIn) / kSampleRate, peak);
+    };
+    const auto checkArrivals = [&](const std::vector<float>& output,
+                                   const double* wanted) {
+        bool right = true;
+        for (int i = 0; i < 4; ++i) {
+            const auto [timeMs, peak] = reading(output, wanted[i]);
+            right = right && std::fabs(timeMs - wanted[i]) <= 2.0 && peak > 0.01f;
+        }
+        return right;
+    };
+
+    std::vector<float> straight;
+    renderSwing(0.0f, 250.0f, straight);
+    const double straightWanted[] = {250.0, 500.0, 750.0, 1000.0};
+    const bool straightRight = checkArrivals(straight, straightWanted);
+
+    std::vector<float> swung;
+    renderSwing(1.0f, 250.0f, swung);
+    const double swungWanted[] = {375.0, 500.0, 875.0, 1000.0};
+    const bool swungRight = checkArrivals(swung, swungWanted);
+
+    std::vector<float> half;
+    renderSwing(0.5f, 250.0f, half);
+    const double halfWanted[] = {312.5, 500.0, 812.5, 1000.0};
+    const bool halfRight = checkArrivals(half, halfWanted);
+
+    // At 500 ms swing 1 would move an odd repeat by 250 ms, but the 125 ms cap holds it to
+    // 625 ms and leaves the even repeats on their 1000 ms grid.
+    std::vector<float> capped;
+    renderSwing(1.0f, 500.0f, capped);
+    const double cappedWanted[] = {625.0, 1000.0, 1625.0, 2000.0};
+    const bool cappedRight = checkArrivals(capped, cappedWanted);
+    CHECK(straightRight);
+    CHECK(swungRight);
+    CHECK(halfRight);
+    CHECK(cappedRight);
+
+    // Full swing at the maximum delay and feedback stays finite and inside the output ceiling.
+    MorphFX::CoreEngine ceiling;
+    CHECK(ceiling.create(kSampleRate, kBlockSize, 1));
+    ceiling.setParameter(MorphFX::ParameterId::DelayTimeAMs, 2000.0f);
+    ceiling.setParameter(MorphFX::ParameterId::DelayTimeBMs, 2000.0f);
+    ceiling.setParameter(MorphFX::ParameterId::FeedbackA, 0.9f);
+    ceiling.setParameter(MorphFX::ParameterId::FeedbackB, 0.9f);
+    ceiling.setParameter(MorphFX::ParameterId::CrossFeedback, 0.9f);
+    ceiling.setParameter(MorphFX::ParameterId::EchoSwing, 1.0f);
+    const int boundFrames = kSampleRate * 3;
+    std::vector<float> noise(static_cast<std::size_t>(boundFrames), 0.0f);
+    for (int i = 0; i < boundFrames; ++i) {
+        noise[static_cast<std::size_t>(i)] =
+            (i % 2 == 0 ? 0.5f : -0.5f) + 0.1f * std::sin(0.01f * static_cast<float>(i));
+    }
+    const std::vector<float> bounded = render(ceiling, noise, boundFrames, 1);
+    bool finite = true;
+    for (const float value : bounded) {
+        finite = finite && std::isfinite(value) && std::fabs(value) <= 4.0001f;
+    }
+    CHECK(finite);
+    std::cout << "[PASS] swing: straight at 250/500/750/1000 ms, swing 1 at 375/500/875/1000 "
+                 "ms, swing 0.5 at 312.5/500/812.5/1000 ms, swing 1 at 500 ms capped to "
+                 "625/1000/1625/2000 ms, full swing at max delay finite="
+              << (finite ? "yes" : "no") << "\n";
 }
 
 void test_engine_morph_selects_path() {
@@ -620,6 +721,7 @@ int main() {
 
     test_engine_lfo_does_not_overwrite_audio();
     test_engine_delay_timing();
+    test_engine_echo_swing_timing_and_bounds();
     test_engine_morph_selects_path();
     test_engine_stereo_isolation();
     test_engine_feedback_is_bounded();

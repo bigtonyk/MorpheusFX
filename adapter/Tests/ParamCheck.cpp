@@ -618,6 +618,34 @@ int main(int argc, char** argv)
     passes("the drift depth and speed host parameters name their defaults and ranges",
            driftHost);
 
+    // 13.1's echo swing: one pair control, 0 to 1 with 0 the bypass. A host lists it once under
+    // its own name and default.
+    bool echoSwingHost = false;
+    juce::String echoSwingText("(no parameter)");
+    {
+        const MorphFX::ParameterInfo* const swingInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::EchoSwing);
+        const bool range =
+            swingInfo != nullptr && swingInfo->minValue == 0.0f &&
+            swingInfo->maxValue == 1.0f && swingInfo->defaultValue == 0.0f &&
+            swingInfo->interpolation == MorphFX::InterpolationPolicy::None;
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String swingError;
+        auto swingPlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, swingError);
+        if (swingPlugin != nullptr)
+        {
+            if (auto* const swing = parameter(*swingPlugin, "Echo Swing"))
+            {
+                echoSwingText = swing->getText(swing->getDefaultValue(), 32);
+                echoSwingHost = range && echoSwingText == "0.00";
+            }
+        }
+    }
+    std::printf("echo swing: %s\n", echoSwingText.toRawUTF8());
+    passes("the echo swing host parameter names its default and range", echoSwingHost);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -712,14 +740,14 @@ int main(int argc, char** argv)
     passes("the host parameter ids match the golden list", ids);
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
-                "dry=%s routing=%s source=%s colour=%s drift=%s ids=%s\n",
+                "dry=%s routing=%s source=%s colour=%s drift=%s echoSwing=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
                 dryHeld ? "ok" : "failed", routingNames ? "ok" : "failed",
                 (tempoSourceStepped && tempoSourceSaved) ? "ok" : "failed",
                 (loopColourStops && loopColourHost) ? "ok" : "failed",
-                driftHost ? "ok" : "failed",
+                driftHost ? "ok" : "failed", echoSwingHost ? "ok" : "failed",
                 ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

@@ -22,8 +22,9 @@ namespace {
 /// 1.4 appended and the beat length 2.3 - the tap tempo 2.2, the LFO's division 4.3, the
 /// tempo source (M3), the sequencer's ten 3.3, the two freeze switches 4.1, the ducking depth
 /// 4.2, the two mute switches 4.6, the gesture recorder's two switches 4.4, the pair's output
-/// trim 6.2, the wet return's tone tilt 7.1 and the drift autopilot's two controls 12.2, which
-/// are global controls rather than patch values: none of them is something a patch draws. The
+/// trim 6.2, the wet return's tone tilt 7.1, the drift autopilot's two controls 12.2 and echo
+/// swing 13.1, which are global controls rather than patch values: none of them is something a
+/// patch draws. The
 /// generator skips them through the
 /// table's policy; this list exists so the checks can name the requirement and confirm the
 /// two agree.
@@ -58,6 +59,7 @@ constexpr ParameterId kControllerOwned[] = {
     ParameterId::WetTilt,
     ParameterId::DriftDepth,
     ParameterId::DriftSpeed,
+    ParameterId::EchoSwing,
 };
 
 bool isControllerOwned(ParameterId id) {

@@ -102,6 +102,8 @@ void dropModule(std::unique_ptr<Module>& module) {
 CoreEngine::CoreEngine()
     : m_delayA(std::make_unique<DelayLine>())
     , m_delayB(std::make_unique<DelayLine>())
+    , m_swingA(std::make_unique<DelayLine>())
+    , m_swingB(std::make_unique<DelayLine>())
     , m_tapDelay(std::make_unique<DelayLine>())
     , m_lfo(std::make_unique<LFO>())
     , m_lfo2(std::make_unique<LFO>())
@@ -138,9 +140,11 @@ std::size_t CoreEngine::moduleBytesFor(int sampleRate, int numChannels,
     std::size_t bytes = 0;
     if (topology.has(ModuleType::DelayA)) {
         bytes += DelayLine::bytesFor(rate, kMaxDelayMs, channels);
+        bytes += DelayLine::bytesFor(rate, kMaxSwingRouteMs, channels);
     }
     if (topology.has(ModuleType::DelayB)) {
         bytes += DelayLine::bytesFor(rate, kMaxDelayMs, channels);
+        bytes += DelayLine::bytesFor(rate, kMaxSwingRouteMs, channels);
     }
     if (topology.has(ModuleType::TapDelay)) {
         bytes += DelayLine::bytesFor(rate, kMaxTapDelayMs, channels);
@@ -165,9 +169,11 @@ std::size_t CoreEngine::getModuleBytes() const {
     std::size_t bytes = 0;
     if (m_topology.has(ModuleType::DelayA)) {
         bytes += m_delayA->getBufferBytes();
+        bytes += m_swingA->getBufferBytes();
     }
     if (m_topology.has(ModuleType::DelayB)) {
         bytes += m_delayB->getBufferBytes();
+        bytes += m_swingB->getBufferBytes();
     }
     if (m_topology.has(ModuleType::TapDelay)) {
         bytes += m_tapDelay->getBufferBytes();
@@ -209,14 +215,18 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     if (m_topology.has(ModuleType::DelayA)) {
         m_delayA->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
         m_delayA->setDelayTime(delayA);
+        m_swingA->initialize(m_sampleRate, kMaxSwingRouteMs, m_numChannels);
     } else {
         dropModule(m_delayA);
+        dropModule(m_swingA);
     }
     if (m_topology.has(ModuleType::DelayB)) {
         m_delayB->initialize(m_sampleRate, kMaxDelayMs, m_numChannels);
         m_delayB->setDelayTime(delayB);
+        m_swingB->initialize(m_sampleRate, kMaxSwingRouteMs, m_numChannels);
     } else {
         dropModule(m_delayB);
+        dropModule(m_swingB);
     }
 
     // The tap line is shorter than the two main paths, which is what keeps the third
@@ -313,6 +323,10 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     m_tiltSplit = onePoleCoefficient(kWetTiltPivotHz, m_sampleRate);
     m_wobblePhase1 = 0.0;
     m_wobblePhase2 = 0.0;
+    m_swingLongPhase[0] = true;
+    m_swingLongPhase[1] = true;
+    m_swingElapsedMs[0] = 0.0;
+    m_swingElapsedMs[1] = 0.0;
     m_wobbleStep1 = 2.0 * kPiDouble * static_cast<double>(kLoopColourWobbleRate1Hz) /
                     static_cast<double>(m_sampleRate);
     m_wobbleStep2 = 2.0 * kPiDouble * static_cast<double>(kLoopColourWobbleRate2Hz) /
@@ -376,6 +390,46 @@ void CoreEngine::snapParameters() {
     }
     m_appliedCutoff = -1.0f;
     m_appliedResonance = -1.0f;
+}
+
+float CoreEngine::advanceSwing(std::size_t path, float delayMs, float swing, bool frozen,
+                               float frameMs, float& baseDelayMs, float& routeDelayMs) {
+    auto& longPhase = m_swingLongPhase[path];
+    auto& elapsed = m_swingElapsedMs[path];
+    const float amount = std::clamp(swing, 0.0f, 1.0f);
+    const float delta =
+        frozen ? 0.0f : std::min(amount * delayMs * 0.5f, kMaxSwingShiftMs);
+    routeDelayMs = 2.0f * delta;
+    if (routeDelayMs <= 1.0e-4f) {
+        baseDelayMs = delayMs;
+        routeDelayMs = 0.0f;
+        longPhase = true;
+        elapsed = 0.0;
+        return 0.0f;
+    }
+    baseDelayMs = delayMs - delta;
+    double phaseMs = longPhase ? (delayMs + delta) : baseDelayMs;
+    if (phaseMs <= 0.001) {
+        baseDelayMs = delayMs;
+        routeDelayMs = 0.0f;
+        longPhase = true;
+        elapsed = 0.0;
+        return 0.0f;
+    }
+    if (elapsed >= phaseMs) {
+        elapsed = std::fmod(elapsed, phaseMs);
+        longPhase = !longPhase;
+        phaseMs = longPhase ? (delayMs + delta) : baseDelayMs;
+    }
+    const double remaining = std::max(0.0, phaseMs - elapsed);
+    const double fadeMs = std::min<double>(kSwingBlendMs, phaseMs * 0.5);
+    double weight = 0.0;
+    if (fadeMs > 0.0) {
+        weight = longPhase ? std::clamp(remaining / fadeMs, 0.0, 1.0)
+                           : std::clamp(1.0 - remaining / fadeMs, 0.0, 1.0);
+    }
+    elapsed += static_cast<double>(frameMs);
+    return static_cast<float>(weight);
 }
 
 void CoreEngine::applyModulationTargets(int frames) {
@@ -580,6 +634,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotMuteB = slot(ParameterId::MuteB);
     const std::size_t slotOutputTrim = slot(ParameterId::OutputTrim);
     const std::size_t slotWetTilt = slot(ParameterId::WetTilt);
+    const std::size_t slotEchoSwing = slot(ParameterId::EchoSwing);
+    const float frameMs = 1000.0f / static_cast<float>(m_sampleRate);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
@@ -784,6 +840,15 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
             // the loop's content and the held texture would not be stationary.
             const float delayA = m_smoothers[slotDelayA].next();
             const float delayB = m_smoothers[slotDelayB].next();
+            const float swingAmount = std::clamp(m_smoothers[slotEchoSwing].next(), 0.0f, 1.0f);
+            float baseDelayA = delayA;
+            float routeDelayA = 0.0f;
+            float baseDelayB = delayB;
+            float routeDelayB = 0.0f;
+            const float swingWeightA = advanceSwing(0, delayA, swingAmount, freezeA, frameMs,
+                                                    baseDelayA, routeDelayA);
+            const float swingWeightB = advanceSwing(1, delayB, swingAmount, freezeB, frameMs,
+                                                    baseDelayB, routeDelayB);
             const float delayAMod = m_modBuffer[static_cast<std::size_t>(i)] *
                                      m_smoothers[slotDepth].next();
             const float delayBMod = m_modBuffer2[static_cast<std::size_t>(i)] *
@@ -809,8 +874,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     m_wobblePhase2 -= kTwoPiDouble;
                 }
             }
-            const float readA = freezeA ? delayA : delayA + delayAMod + wobbleA;
-            const float readB = freezeB ? delayB : delayB + delayBMod + wobbleB;
+            const float readA = freezeA ? delayA : baseDelayA + delayAMod + wobbleA;
+            const float readB = freezeB ? delayB : baseDelayB + delayBMod + wobbleB;
             const float morph = m_smoothers[slotMorph].next();
             // An end's mute (4.6): the gain its return leaves by, ramped so the switch does not
             // click. The paths keep running while an end is off - the gain is on the way out,
@@ -920,6 +985,44 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     tapAdd[ch] = tapLevel * 0.5f * (tapMain + tapHead);
                     tapFrame[ch] = wetIn + tapFeedback * tapMain;
                 }
+            }
+
+            // 13.1's swing route: the direct path is the loop's own frame, and the swung
+            // path adds the small route line so an odd repeat lands later. The route line is
+            // fed by the current weight, so a short phase leaves no stale copy to re-enter.
+            if (hasDelayA) {
+                float extraInA[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    const float direct = loopFrameA[ch];
+                    if (routeDelayA > 0.0f && swingWeightA > 0.0f) {
+                        const float extraOut = m_swingA->readSample(ch, routeDelayA);
+                        loopFrameA[ch] =
+                            direct * (1.0f - swingWeightA) + extraOut * swingWeightA;
+                    } else if (routeDelayA > 0.0f) {
+                        loopFrameA[ch] = direct;
+                    }
+                    if (routeDelayA > 0.0f) {
+                        extraInA[ch] = direct * swingWeightA;
+                    }
+                }
+                m_swingA->pushFrame(extraInA);
+            }
+            if (hasDelayB) {
+                float extraInB[DelayLine::kMaxChannels] = {0.0f, 0.0f};
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    const float direct = loopFrameB[ch];
+                    if (routeDelayB > 0.0f && swingWeightB > 0.0f) {
+                        const float extraOut = m_swingB->readSample(ch, routeDelayB);
+                        loopFrameB[ch] =
+                            direct * (1.0f - swingWeightB) + extraOut * swingWeightB;
+                    } else if (routeDelayB > 0.0f) {
+                        loopFrameB[ch] = direct;
+                    }
+                    if (routeDelayB > 0.0f) {
+                        extraInB[ch] = direct * swingWeightB;
+                    }
+                }
+                m_swingB->pushFrame(extraInB);
             }
 
             // 8b's shifters, one per path, run once per frame on the sum that path writes, so
@@ -1173,10 +1276,16 @@ void CoreEngine::reset() {
     // replacing only the ones a set leaves out - so no null check is owed here.
     if (hasModule(ModuleType::DelayA)) {
         m_delayA->reset();
+        m_swingA->reset();
     }
     if (hasModule(ModuleType::DelayB)) {
         m_delayB->reset();
+        m_swingB->reset();
     }
+    m_swingLongPhase[0] = true;
+    m_swingLongPhase[1] = true;
+    m_swingElapsedMs[0] = 0.0;
+    m_swingElapsedMs[1] = 0.0;
     if (hasModule(ModuleType::TapDelay)) {
         m_tapDelay->reset();
     }

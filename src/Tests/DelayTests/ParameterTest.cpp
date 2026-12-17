@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 66);
+    CHECK(MorphFX::kParameterCount == 67);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -125,6 +125,20 @@ void test_parameter_metadata() {
     checkTap(MorphFX::ParameterId::TapLevel, "tapLevel", 0.0f, 1.0f, 0.0f);
     CHECK(MorphFX::getParameterInfo(MorphFX::ParameterId::TapLevel)->defaultValue ==
           MorphFX::getParameterInfo(MorphFX::ParameterId::TapLevel)->minValue);
+
+    // 13.1 appends echo swing at 66: linear 0..1, zero by default, controller-owned.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::EchoSwing) == 66);
+    const MorphFX::ParameterInfo* swing =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::EchoSwing);
+    CHECK(swing != nullptr);
+    if (swing != nullptr) {
+        CHECK(std::strcmp(swing->name, "echoSwing") == 0);
+        CHECK(swing->minValue == 0.0f);
+        CHECK(swing->maxValue == 1.0f);
+        CHECK(swing->defaultValue == 0.0f);
+        CHECK(swing->interpolation == MorphFX::InterpolationPolicy::None);
+        CHECK(swing->normalisation == MorphFX::NormalisationCurve::Linear);
+    }
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount
               << " stable ids with complete metadata\n";

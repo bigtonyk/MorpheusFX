@@ -3356,6 +3356,11 @@ void PluginEditor::buildSequencerPage()
                    PluginProcessor::parameterLabel(MorphFX::ParameterId::DriftSpeed));
     sequence.page.addAndMakeVisible(sequence.driftSpeed.label);
     sequence.page.addAndMakeVisible(sequence.driftSpeed.slider);
+    prepareControl(sequence.echoSwing,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::EchoSwing),
+                   PluginProcessor::parameterLabel(MorphFX::ParameterId::EchoSwing));
+    sequence.page.addAndMakeVisible(sequence.echoSwing.label);
+    sequence.page.addAndMakeVisible(sequence.echoSwing.slider);
 
     sequence.hint.setText("One step per division, looping; Tempo Source picks the host, clock "
                           "or tap, and the pattern follows the host's position.",
@@ -3424,13 +3429,14 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
         placeControl(sequence.steps[i], cell);
     }
 
-    // 12.2's drift dials share a row under the steps, a Modern cell's width each, so the page
-    // keeps its height and both labels fit.
+    // 12.2's drift dials and 13.1's echo swing share a row under the steps, a Modern cell's
+    // width each, so the page keeps its height and all three labels fit.
     page.removeFromTop(kRowGap);
     auto driftRow = page.removeFromTop(kCellHeight);
     const int driftWidth = driftRow.getWidth() / 6;
     placeControl(sequence.driftDepth, driftRow.removeFromLeft(driftWidth));
     placeControl(sequence.driftSpeed, driftRow.removeFromLeft(driftWidth));
+    placeControl(sequence.echoSwing, driftRow.removeFromLeft(driftWidth));
 }
 
 void PluginEditor::buildModuleChooser()

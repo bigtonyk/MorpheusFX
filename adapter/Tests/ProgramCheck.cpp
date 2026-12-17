@@ -2571,8 +2571,9 @@ int main()
         // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
         // to 477, 8a's two labels and their two values to 483, M3's tempo source label and
         // list to 486, item 20's Near button to 487, 11a's Loop Colour labels and values
-        // to 493, and 12.2's Drift Depth and Drift Speed labels and values to 497.
-        constexpr int kDrawnWords = 497;
+        // to 493, 12.2's Drift Depth and Drift Speed labels and values to 497, and 13.1's
+        // Echo Swing label and value to 499.
+        constexpr int kDrawnWords = 499;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3776,32 +3777,46 @@ int main()
         };
         auto* const depth = findDial(MorphFX::ParameterId::DriftDepth);
         auto* const speed = findDial(MorphFX::ParameterId::DriftSpeed);
+        auto* const swing = findDial(MorphFX::ParameterId::EchoSwing);
         auto* const depthLabel = findLabel(MorphFX::ParameterId::DriftDepth);
         auto* const speedLabel = findLabel(MorphFX::ParameterId::DriftSpeed);
+        auto* const swingLabel = findLabel(MorphFX::ParameterId::EchoSwing);
         bool laidOut = page != nullptr && depth != nullptr && speed != nullptr &&
-                       depthLabel != nullptr && speedLabel != nullptr;
+                       swing != nullptr && depthLabel != nullptr && speedLabel != nullptr &&
+                       swingLabel != nullptr;
         if (laidOut)
         {
             const juce::Rectangle<int> inner = page->getLocalBounds();
             laidOut = inner.contains(depth->getBounds()) && inner.contains(speed->getBounds()) &&
+                      inner.contains(swing->getBounds()) &&
                       inner.contains(depthLabel->getBounds()) &&
                       inner.contains(speedLabel->getBounds()) &&
+                      inner.contains(swingLabel->getBounds()) &&
                       depthLabel->getText() == "Drift Depth" &&
                       speedLabel->getText() == "Drift Speed (Hz)" &&
+                      swingLabel->getText() == "Echo Swing" &&
                       depth->getBounds().getWidth() >= 80 &&
                       speed->getBounds().getWidth() >= 80 &&
+                      swing->getBounds().getWidth() >= 80 &&
                       !depth->getBounds().intersects(speed->getBounds()) &&
+                      !speed->getBounds().intersects(swing->getBounds()) &&
+                      !swing->getBounds().intersects(depth->getBounds()) &&
                       !depth->getBounds().intersects(depthLabel->getBounds()) &&
-                      !speed->getBounds().intersects(speedLabel->getBounds());
+                      !speed->getBounds().intersects(speedLabel->getBounds()) &&
+                      !swing->getBounds().intersects(swingLabel->getBounds());
         }
-        std::printf("drift dials: depth %dx%d at %d, speed %dx%d at %d%s\n",
+        std::printf("drift dials: depth %dx%d at %d, speed %dx%d at %d, swing %dx%d at %d%s\n",
                     depth != nullptr ? depth->getWidth() : 0,
                     depth != nullptr ? depth->getHeight() : 0,
                     depth != nullptr ? depth->getX() : -1,
                     speed != nullptr ? speed->getWidth() : 0,
                     speed != nullptr ? speed->getHeight() : 0,
-                    speed != nullptr ? speed->getX() : -1, laidOut ? "" : " MISMATCH");
-        check(laidOut, "the sequencer page carries Drift Depth and Drift Speed under its steps");
+                    speed != nullptr ? speed->getX() : -1,
+                    swing != nullptr ? swing->getWidth() : 0,
+                    swing != nullptr ? swing->getHeight() : 0,
+                    swing != nullptr ? swing->getX() : -1, laidOut ? "" : " MISMATCH");
+        check(laidOut,
+              "the sequencer page carries Drift Depth, Drift Speed and Echo Swing under its steps");
     }
 
     // 4.4's two switches on the sequencer page: the page is where a hand reaches them, and the
