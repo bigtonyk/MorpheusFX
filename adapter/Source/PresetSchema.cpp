@@ -22,6 +22,8 @@ static_assert(PresetSchema::kWetTiltVersion <= kVersion,
               "the wet tilt arrives no later than the document version this build writes");
 static_assert(PresetSchema::kRandomSourceVersion <= kVersion,
               "the drawn row arrives no later than the document version this build writes");
+static_assert(PresetSchema::kEchoGateVersion <= kVersion,
+              "the echo gate arrives no later than the document version this build writes");
 
 namespace {
 
@@ -93,6 +95,45 @@ bool readRanged(const juce::var& object, const juce::String& name, const juce::S
     return true;
 }
 
+/// Read one pattern's eight step numbers, each inside its parameter's range.
+bool readSteps(const juce::var& container, const juce::String& key, const juce::String& path,
+               ParameterId firstStep, std::uint32_t count, float* out, juce::String& error)
+{
+    const juce::var steps = container.getProperty(key, {});
+    const juce::Array<juce::var>* const list = steps.getArray();
+    if (list == nullptr || list->size() != static_cast<int>(count))
+    {
+        error = path + " is missing or does not name eight steps";
+        return false;
+    }
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        const auto id = static_cast<ParameterId>(
+            static_cast<std::uint32_t>(firstStep) + i);
+        const juce::var& value = list->getReference(static_cast<int>(i));
+        if (value.isVoid() || (!value.isInt() && !value.isInt64() && !value.isDouble()))
+        {
+            error = path + "[" + juce::String(static_cast<int>(i)) + "] is not a number";
+            return false;
+        }
+        const double number =
+            value.isDouble()
+                ? static_cast<double>(value)
+                : static_cast<double>(static_cast<juce::int64>(value));
+        const MorphFX::ParameterInfo* const info = getParameterInfo(id);
+        if (!std::isfinite(number) || number < info->minValue || number > info->maxValue)
+        {
+            error = path + "[" + juce::String(static_cast<int>(i)) + "] " +
+                    juce::String(number) + " is outside " +
+                    juce::String(static_cast<double>(info->minValue)) + ".." +
+                    juce::String(static_cast<double>(info->maxValue));
+            return false;
+        }
+        out[i] = static_cast<float>(number);
+    }
+    return true;
+}
+
 const char* scopeName(Scope scope)
 {
     return scope == Scope::a ? "a" : scope == Scope::b ? "b" : "pair";
@@ -107,6 +148,17 @@ juce::String toJson(const Preset& preset)
     root->setProperty("mode", kModeClassic);
     root->setProperty("end", scopeName(preset.scope));
 
+    const auto divisionBeats = [](float beats) {
+        return static_cast<double>(
+            kSequencerDivisions[nearestSequencerDivision(beats)].beats);
+    };
+    const auto writeSteps = [](juce::DynamicObject& object, const auto& values) {
+        juce::Array<juce::var> list;
+        for (const float value : values) {
+            list.add(static_cast<double>(value));
+        }
+        object.setProperty("steps", juce::var(list));
+    };
 
     // A pair carries the axis; a one-end document does not, because position, curve and the two
     // durations describe the pair rather than either end (version 11).
@@ -130,17 +182,8 @@ juce::String toJson(const Preset& preset)
         // two choices is written as the choice the picker shows.
         auto* const sequencer = new juce::DynamicObject();
         sequencer->setProperty("on", preset.sequencerOn);
-        sequencer->setProperty(
-            "lengthBeats",
-            static_cast<double>(
-                kSequencerDivisions[nearestSequencerDivision(preset.sequencerLengthBeats)]
-                    .beats));
-        juce::Array<juce::var> steps;
-        for (const float step : preset.sequencerSteps)
-        {
-            steps.add(static_cast<double>(step));
-        }
-        sequencer->setProperty("steps", juce::var(steps));
+        sequencer->setProperty("lengthBeats", divisionBeats(preset.sequencerLengthBeats));
+        writeSteps(*sequencer, preset.sequencerSteps);
         morph->setProperty("sequencer", juce::var(sequencer));
         root->setProperty("morph", juce::var(morph));
 
@@ -151,6 +194,14 @@ juce::String toJson(const Preset& preset)
         // The pair's wet tilt (version 16), beside the duck's depth and for the same reason:
         // one wet return means one value, and a one-end document carries none.
         root->setProperty("wetTilt", static_cast<double>(preset.wetTilt));
+
+        // The echo rhythm gate (version 22), beside the duck and the tilt: it gates the pair's
+        // one wet return, so it is a pair control and a one-end document carries none.
+        auto* const echoGate = new juce::DynamicObject();
+        echoGate->setProperty("on", preset.echoGateOn);
+        echoGate->setProperty("lengthBeats", divisionBeats(preset.echoGateLengthBeats));
+        writeSteps(*echoGate, preset.echoGateSteps);
+        root->setProperty("echoGate", juce::var(echoGate));
     }
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
@@ -457,41 +508,11 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             preset.sequencerLengthBeats =
                 kSequencerDivisions[nearestSequencerDivision(preset.sequencerLengthBeats)]
                     .beats;
-
-            const juce::var steps = sequencer.getProperty("steps", {});
-            const juce::Array<juce::var>* const list = steps.getArray();
-            if (list == nullptr || list->size() != static_cast<int>(kSequencerStepCount))
+            if (!readSteps(sequencer, "steps", "morph.sequencer.steps",
+                           ParameterId::SequencerStep1, kSequencerStepCount,
+                           preset.sequencerSteps.data(), error))
             {
-                error = "morph.sequencer.steps is missing or does not name eight steps";
                 return std::nullopt;
-            }
-            for (std::uint32_t i = 0; i < kSequencerStepCount; ++i)
-            {
-                const auto id = static_cast<ParameterId>(
-                    static_cast<std::uint32_t>(ParameterId::SequencerStep1) + i);
-                const juce::var& value = list->getReference(static_cast<int>(i));
-                if (value.isVoid() ||
-                    (!value.isInt() && !value.isInt64() && !value.isDouble()))
-                {
-                    error = "morph.sequencer.steps[" + juce::String(static_cast<int>(i)) +
-                            "] is not a number";
-                    return std::nullopt;
-                }
-                const double number =
-                    value.isDouble()
-                        ? static_cast<double>(value)
-                        : static_cast<double>(static_cast<juce::int64>(value));
-                const MorphFX::ParameterInfo* const info = getParameterInfo(id);
-                if (!std::isfinite(number) || number < info->minValue ||
-                    number > info->maxValue)
-                {
-                    error = "morph.sequencer.steps[" + juce::String(static_cast<int>(i)) +
-                            "] " + juce::String(number) + " is outside " +
-                            juce::String(static_cast<double>(info->minValue)) + ".." +
-                            juce::String(static_cast<double>(info->maxValue));
-                    return std::nullopt;
-                }
-                preset.sequencerSteps[i] = static_cast<float>(number);
             }
         }
 
@@ -514,6 +535,53 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
                         preset.wetTilt, error))
         {
             return std::nullopt;
+        }
+
+        // The echo rhythm gate (version 22). An older document had no gate, so it translates
+        // to off with the default step length and alternating pattern; from version 22 the
+        // block is required, and a step list other than eight is refused rather than padded.
+        preset.echoGateOn = 0;
+        preset.echoGateLengthBeats =
+            getParameterInfo(ParameterId::EchoGateLengthBeats)->defaultValue;
+        for (std::uint32_t i = 0; i < kEchoGateStepCount; ++i)
+        {
+            const auto id = static_cast<ParameterId>(
+                static_cast<std::uint32_t>(ParameterId::EchoGateStep1) + i);
+            preset.echoGateSteps[i] = getParameterInfo(id)->defaultValue;
+        }
+        if (version >= kEchoGateVersion)
+        {
+            const juce::var echoGate = document.getProperty("echoGate", {});
+            if (!echoGate.isObject())
+            {
+                error = "echoGate is missing";
+                return std::nullopt;
+            }
+            int on = 0;
+            if (!readWhole(echoGate, "on", "echoGate.on", on, error))
+            {
+                return std::nullopt;
+            }
+            if (on < 0 || on > 1)
+            {
+                error = "echoGate.on " + juce::String(on) + " is not 0 or 1";
+                return std::nullopt;
+            }
+            preset.echoGateOn = on;
+            if (!readRanged(echoGate, "lengthBeats", "echoGate.lengthBeats",
+                            ParameterId::EchoGateLengthBeats, preset.echoGateLengthBeats,
+                            error))
+            {
+                return std::nullopt;
+            }
+            preset.echoGateLengthBeats =
+                kSequencerDivisions[nearestSequencerDivision(preset.echoGateLengthBeats)]
+                    .beats;
+            if (!readSteps(echoGate, "steps", "echoGate.steps", ParameterId::EchoGateStep1,
+                           kEchoGateStepCount, preset.echoGateSteps.data(), error))
+            {
+                return std::nullopt;
+            }
         }
     }
 

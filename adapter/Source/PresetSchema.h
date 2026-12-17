@@ -8,14 +8,15 @@
 #include "GraphTopology.h"
 #include "PluginProcessor.h"
 
-/// @brief The portable preset document (`docs/Preset-Schema.md`), version 21.
+/// @brief The portable preset document (`docs/Preset-Schema.md`), version 22.
 ///
 /// A preset is one A/B pair: both ends' Classic values, both ends' Modern values,
 /// the morph's five values (position, curve, family, and the duration in milliseconds and
 /// in beats), the sequencer's pattern (version 12), the pair's duck depth (version 13) and each
 /// end's routing mode (version 14), each end's output trim (version 15), the pair's wet tilt
 /// (version 16), each end's tap division (version 18), each end's diffusion (version 19),
-/// each end's loop pitch (version 20) and each end's loop colour (version 21), in engine units.
+/// each end's loop pitch (version 20), each end's loop colour (version 21) and the pair's echo
+/// rhythm gate (version 22), in engine units.
 /// It is not host state and not the user bank:
 /// nothing here names a program, a register, a file or a build, so the same document describes
 /// the same sound in the plugin and in the HaloLoop bridge. Parameter keys are the adapter's
@@ -28,7 +29,8 @@
 /// one-end document, version 12 the morph sequencer, version 13 the pair's duck depth,
 /// version 14 the routing mode, version 15 the end trim, version 16 the wet tilt, version 17
 /// the matrix's drawn row, version 18 the tap division, version 19 the diffusion, version 20
-/// the loop pitch and version 21 the loop colour. An older document is still read, and its
+/// the loop pitch, version 21 the loop colour and version 22 the echo rhythm gate. An older
+/// document is still read, and its
 /// faithful translation is the ids and fields it predates at their default - the bypass for
 /// the damping, level 0 for the tap, the
 /// reverb and the pitch, no cells for the matrix, low-pass for the type, Power for the family
@@ -38,7 +40,7 @@
 namespace MorphFX::PresetSchema
 {
 inline constexpr const char* kDocumentName = "morphfx-engine-preset";
-inline constexpr int kVersion = 21;
+inline constexpr int kVersion = 22;
 /// The version that named what the document is. Earlier documents were always a pair, which is
 /// what they translate to; from version 11 a document says whether it carries a pair or one
 /// end, and a one-end document is applied to one end alone - its own unless the importer asks
@@ -75,6 +77,9 @@ inline constexpr int kEndTrimVersion = 15;
 /// The version that added the pair's wet tilt (7.1). Earlier documents were written by a build
 /// with a flat wet return, and 0 - the tilt such a patch plays at - is what they translate to.
 inline constexpr int kWetTiltVersion = 16;
+/// The version that added the pair's echo rhythm gate (16.1). Earlier documents were written by
+/// a build whose wet return had no gate, so they translate to off with the default pattern.
+inline constexpr int kEchoGateVersion = 22;
 /// The version that added the matrix's drawn row (8.2). Earlier documents had three sources, so
 /// a fourth in one is refused: no build before this one could have written it.
 inline constexpr int kRandomSourceVersion = 17;
@@ -121,6 +126,13 @@ struct Preset
     int sequencerOn{};
     float sequencerLengthBeats{};
     std::array<float, PluginProcessor::kSequencerStepCount> sequencerSteps{};
+    /// The echo rhythm gate (schema version 22): whether it runs, how long a step is held in
+    /// beats, and the eight on/off steps that gate the wet return. A pair control like the
+    /// sequencer's pattern, so a one-end document carries none; older documents played no gate,
+    /// and off is what they translate to.
+    int echoGateOn{};
+    float echoGateLengthBeats{};
+    std::array<float, PluginProcessor::kEchoGateStepCount> echoGateSteps{};
     /// The family the morph plays through: 0 power, 1 smooth (schema version 8). A choice
     /// rather than a fraction, and the value the engine's control resolves to, so a document
     /// reopens as the shape it exported rather than as a rounding of the host's automation.

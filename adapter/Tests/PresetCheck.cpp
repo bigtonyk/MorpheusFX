@@ -448,6 +448,121 @@ int main()
         writeMorph(processor, MorphFX::ParameterId::SequencerOn, 0.0f);
     }
 
+    // The echo rhythm gate (schema version 22). A pattern belongs to the pair like the
+    // sequencer's, so a pair document carries the switch, the step division and the eight
+    // on/off steps; a version-21 document reads the default off pattern, a current document
+    // without the block is refused by name, and a one-end document carries none.
+    {
+        const bool pattern[PluginProcessor::kEchoGateStepCount] = {true, true, false, true,
+                                                                   false, false, true, true};
+        const bool defaultPattern[PluginProcessor::kEchoGateStepCount] = {
+            true, false, true, false, true, false, true, false};
+        const auto stepId = [](std::size_t index) {
+            return static_cast<MorphFX::ParameterId>(
+                static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) +
+                static_cast<std::uint32_t>(index));
+        };
+        const auto writeSteps = [&](const auto& valueAt) {
+            for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+            {
+                writeMorph(processor, stepId(i), valueAt(i));
+            }
+        };
+        const auto gateMatches = [&](const bool* expected, bool on, float length) {
+            const float storedOn = morphValue(processor, MorphFX::ParameterId::EchoGateOn);
+            bool matches =
+                sameValue(storedOn, on ? 1.0f : 0.0f) &&
+                sameValue(morphValue(processor,
+                                     MorphFX::ParameterId::EchoGateLengthBeats),
+                          length);
+            for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+            {
+                matches = matches &&
+                          sameValue(morphValue(processor, stepId(i)),
+                                    expected[i] ? 1.0f : 0.0f);
+            }
+            return matches;
+        };
+
+        writeMorph(processor, MorphFX::ParameterId::EchoGateOn, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::EchoGateLengthBeats, 1.0f);
+        writeSteps([&](std::size_t i) { return pattern[i] ? 1.0f : 0.0f; });
+        const juce::String gateText = processor.presetAsJson();
+        const juce::var gateDocument = documentFrom(gateText);
+        const juce::var echoGate = gateDocument.getProperty("echoGate", {});
+        const juce::Array<juce::var>* const steps =
+            echoGate.getProperty("steps", {}).getArray();
+        bool shape = echoGate.isObject() &&
+                     static_cast<int>(numberProperty(echoGate, "on")) == 1 &&
+                     sameValue(static_cast<float>(numberProperty(echoGate, "lengthBeats")),
+                               1.0f) &&
+                     steps != nullptr &&
+                     steps->size() == static_cast<int>(PluginProcessor::kEchoGateStepCount);
+        if (shape)
+        {
+            for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+            {
+                shape = shape &&
+                        sameValue(static_cast<float>(steps->getReference(static_cast<int>(i))),
+                                  pattern[i] ? 1.0f : 0.0f);
+            }
+        }
+        check(shape, "a pair writes its echo gate pattern");
+
+        writeMorph(processor, MorphFX::ParameterId::EchoGateOn, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::EchoGateLengthBeats, 0.5f);
+        writeSteps([](std::size_t) { return 0.0f; });
+        juce::String reason;
+        check(processor.applyPresetJson(gateText, reason) &&
+                  gateMatches(pattern, true, 1.0f),
+              "the echo gate pattern round trips through the document");
+
+        juce::var older = documentFrom(gateText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kEchoGateVersion - 1);
+        older.getDynamicObject()->removeProperty(juce::Identifier("echoGate"));
+        writeMorph(processor, MorphFX::ParameterId::EchoGateOn, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::EchoGateLengthBeats, 2.0f);
+        writeSteps([](std::size_t) { return 0.0f; });
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  gateMatches(defaultPattern, false, 0.5f),
+              "a version-21 document loads with the echo gate off and its default pattern");
+
+        juce::var missing = documentFrom(gateText);
+        missing.getDynamicObject()->removeProperty(juce::Identifier("echoGate"));
+        check(!processor.applyPresetJson(textOf(missing), reason) &&
+                  reason.contains("echoGate"),
+              "a version-22 document without an echo gate block is refused by name");
+
+        juce::var shortGate = documentFrom(gateText);
+        shortGate.getProperty("echoGate", {})
+            .getDynamicObject()
+            ->getProperty("steps")
+            .getArray()
+            ->remove(static_cast<int>(PluginProcessor::kEchoGateStepCount) - 1);
+        check(!processor.applyPresetJson(textOf(shortGate), reason) &&
+                  reason.contains("steps"),
+              "an echo gate pattern that does not name eight steps is refused");
+
+        writeMorph(processor, MorphFX::ParameterId::EchoGateOn, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::EchoGateLengthBeats, 1.0f);
+        writeSteps([&](std::size_t i) { return pattern[i] ? 1.0f : 0.0f; });
+        const juce::String endText = processor.endAsJson('a');
+        check(documentFrom(endText).getProperty("echoGate", {}).isVoid(),
+              "a one-end document carries no echo gate");
+        writeMorph(processor, MorphFX::ParameterId::EchoGateOn, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::EchoGateLengthBeats, 0.5f);
+        writeSteps([&](std::size_t i) { return defaultPattern[i] ? 1.0f : 0.0f; });
+        juce::String endReason;
+        check(processor.applyPresetJson(endText, endReason) &&
+                  gateMatches(defaultPattern, false, 0.5f),
+              "a one-end import leaves the pair's echo gate alone");
+
+        writeMorph(processor, MorphFX::ParameterId::EchoGateOn, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::EchoGateLengthBeats, 0.5f);
+        writeSteps([](std::size_t i) { return i % 2 == 0 ? 1.0f : 0.0f; });
+    }
+
     // The pair's duck depth (schema version 13). Freeze and the previews are performance
     // actions, so a preset carries neither; the duck is a depth the patch is played at, like
     // Mix, so it travels. One wet return means one value, which is why it sits beside the

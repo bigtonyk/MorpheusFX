@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -20,7 +21,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 68);
+    CHECK(MorphFX::kParameterCount == 78);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -155,6 +156,47 @@ void test_parameter_metadata() {
         CHECK(tape->defaultValue == 0.0f);
         CHECK(tape->interpolation == MorphFX::InterpolationPolicy::None);
         CHECK(tape->normalisation == MorphFX::NormalisationCurve::Linear);
+    }
+
+    // 16.1 appends the echo rhythm gate at 68: On, a step length and eight on/off steps,
+    // controller-owned like the sequencer's pattern, with alternating defaults so arming the
+    // gate changes the tail at once. On defaults off, so an untouched patch is unchanged.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateOn) == 68);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateLengthBeats) == 69);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) == 70);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep8) == 77);
+    const MorphFX::ParameterInfo* gateOn =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::EchoGateOn);
+    CHECK(gateOn != nullptr);
+    if (gateOn != nullptr) {
+        CHECK(std::strcmp(gateOn->name, "echoGateOn") == 0);
+        CHECK(gateOn->minValue == 0.0f);
+        CHECK(gateOn->maxValue == 1.0f);
+        CHECK(gateOn->defaultValue == 0.0f);
+        CHECK(gateOn->interpolation == MorphFX::InterpolationPolicy::None);
+    }
+    const MorphFX::ParameterInfo* gateLength =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::EchoGateLengthBeats);
+    CHECK(gateLength != nullptr);
+    if (gateLength != nullptr) {
+        CHECK(std::strcmp(gateLength->name, "echoGateStep") == 0);
+        CHECK(gateLength->minValue == 0.125f);
+        CHECK(gateLength->maxValue == 8.0f);
+        CHECK(gateLength->defaultValue == 0.5f);
+        CHECK(gateLength->interpolation == MorphFX::InterpolationPolicy::None);
+    }
+    for (std::uint32_t i = 0; i < MorphFX::kEchoGateStepCount; ++i) {
+        const auto id = static_cast<MorphFX::ParameterId>(
+            static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) + i);
+        const MorphFX::ParameterInfo* step = MorphFX::getParameterInfo(id);
+        CHECK(step != nullptr);
+        if (step != nullptr) {
+            CHECK(std::strcmp(step->name, ("echoGateStep" + std::to_string(i + 1)).c_str()) == 0);
+            CHECK(step->minValue == 0.0f);
+            CHECK(step->maxValue == 1.0f);
+            CHECK(step->defaultValue == (i % 2 == 0 ? 1.0f : 0.0f));
+            CHECK(step->interpolation == MorphFX::InterpolationPolicy::None);
+        }
     }
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount

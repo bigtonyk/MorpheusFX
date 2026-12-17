@@ -242,27 +242,19 @@ bool MorphController::advanceSequencer(CoreEngine& engine, int frames) {
     const double beats =
         std::max(static_cast<double>(engine.getParameter(ParameterId::SequencerLengthBeats)),
                  1.0e-6);
-    // A quarter note is 60000 / the tempo, so a length in beats is that many of them. A
-    // tempo of 0 names no beat; the tempo parameter never is, and the guard keeps a
-    // malformed one from dividing by it.
-    const double stepSamples =
-        bpm > 0.0 ? std::max(1.0, beats * 60.0 / bpm * sampleRate) : sampleRate;
+    // The shared pattern law sets one step's length and the transport's step/phase, so the
+    // sequencer and the echo rhythm gate stay on the same grid.
+    const double stepSamples = patternStepSamples(bpm, beats, sampleRate);
 
     if (engine.hasTransport()) {
         // The transport's timeline is the clock: playback that starts at the top sounds Step 1,
         // a locate sounds the step its position holds, and a stopped transport holds that
         // position. The phase within that step is kept, so a source that stops reporting a
         // position resumes the fallback clock where the timeline had got to.
-        const double steps = engine.getTransportPpq() / beats;
-        const double whole = std::floor(steps);
-        const int count = static_cast<int>(kSequencerStepCount);
-        int index = static_cast<int>(std::fmod(whole, static_cast<double>(count)));
-        if (index < 0) {
-            index += count;
-        }
         m_sequenced = true;
-        m_sequencedStep = index;
-        m_sequencePhase = (steps - whole) * stepSamples;
+        m_sequencedStep = patternTransportStep(
+            engine.getTransportPpq(), beats, stepSamples,
+            static_cast<int>(kSequencerStepCount), m_sequencePhase);
     } else if (!m_sequenced) {
         // No playhead to follow: arming starts the pattern at its first step, with no phase,
         // so the first step is heard at once rather than after a rest of unknown length.

@@ -125,6 +125,23 @@ float wetTiltMagnitudeDb(float tilt, float frequencyHz, int sampleRate) {
     return 10.0f * std::log10(std::max(re * re + im * im, 1.0e-12f));
 }
 
+double patternStepSamples(double bpm, double beats, double sampleRate) {
+    const double rate = std::max(sampleRate, 1.0);
+    return bpm > 0.0 ? std::max(1.0, beats * 60.0 / bpm * rate) : rate;
+}
+
+int patternTransportStep(double ppq, double beats, double stepSamples, int count,
+                         double& phase) {
+    const double steps = ppq / beats;
+    const double whole = std::floor(steps);
+    int index = static_cast<int>(std::fmod(whole, static_cast<double>(count)));
+    if (index < 0) {
+        index += count;
+    }
+    phase = (steps - whole) * stepSamples;
+    return index;
+}
+
 CoreEngine::CoreEngine()
     : m_delayA(std::make_unique<DelayLine>())
     , m_delayB(std::make_unique<DelayLine>())
@@ -286,6 +303,14 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     m_tapeRampStep = 1.0f / (kTapeStopRampMs * 0.001f * static_cast<float>(m_sampleRate));
     m_tapeRestoreStep = 1.0f / (kTapeRestoreMs * 0.001f * static_cast<float>(m_sampleRate));
     resetTapeStop();
+
+    // The echo rhythm gate (16.1) adds no memory: its state is the step clock and a per-frame
+    // gain ramp. prepare() starts it at rest with the gain open.
+    m_echoGateActive = false;
+    m_echoGateStep = 0;
+    m_echoGatePhase = 0.0;
+    m_echoGateGain = 1.0f;
+    m_echoGateRampStep = 1.0f / (kEchoGateFadeMs * 0.001f * static_cast<float>(m_sampleRate));
 
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
@@ -745,6 +770,39 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotTapeStop = slot(ParameterId::TapeStop);
     const float frameMs = 1000.0f / static_cast<float>(m_sampleRate);
 
+    // Echo rhythm gate (16.1): the step clock follows the sequencer's law through the shared
+    // pattern helpers. A host transport's position picks the step; without one the sample
+    // clock starts at Step 1 when the gate is armed and advances by the frames processed. Off
+    // stops the clock, so arming restarts at Step 1 while the transport is absent.
+    const bool echoGateOn =
+        m_parameterTargets[slot(ParameterId::EchoGateOn)].load(std::memory_order_acquire) >=
+        0.5f;
+    double echoGateStepSamples = 1.0;
+    if (echoGateOn) {
+        const double echoGateBpm = static_cast<double>(
+            m_parameterTargets[slot(ParameterId::TapTempoBpm)].load(std::memory_order_acquire));
+        const double echoGateBeats = std::max(
+            static_cast<double>(
+                m_parameterTargets[slot(ParameterId::EchoGateLengthBeats)].load(
+                    std::memory_order_acquire)),
+            1.0e-6);
+        echoGateStepSamples = patternStepSamples(
+            echoGateBpm, echoGateBeats,
+            static_cast<double>(std::max(m_sampleRate, 1)));
+        if (m_hasTransport) {
+            m_echoGateActive = true;
+            m_echoGateStep = patternTransportStep(
+                m_transportPpq, echoGateBeats, echoGateStepSamples,
+                static_cast<int>(kEchoGateStepCount), m_echoGatePhase);
+        } else if (!m_echoGateActive) {
+            m_echoGateActive = true;
+            m_echoGateStep = 0;
+            m_echoGatePhase = 0.0;
+        }
+    } else {
+        m_echoGateActive = false;
+    }
+
     // The dry path is the input as it arrived. Copied before anything writes to the output,
     // because the adapter processes in place and the two pointers are the same buffer. While
     // the shifter is engaged its own delayed dry overwrites these entries frame by frame, and
@@ -756,6 +814,12 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
 
     for (int start = 0; start < numFrames; start += kControlBlockFrames) {
         const int frames = std::min(kControlBlockFrames, numFrames - start);
+        // Echo rhythm gate (16.1): the step the block is on decides whether the wet passes.
+        const std::size_t gateStepSlot =
+            slot(ParameterId::EchoGateStep1) + static_cast<std::size_t>(m_echoGateStep);
+        const bool echoGateClosed =
+            echoGateOn && m_echoGateActive &&
+            m_parameterTargets[gateStepSlot].load(std::memory_order_acquire) < 0.5f;
 
         // Cutoff and resonance drive biquad coefficients, so they are resolved
         // once per control block and then applied to that sub-block.
@@ -1361,6 +1425,26 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     output[index + static_cast<std::size_t>(ch)] = wetFrame[ch];
                 }
             }
+            // Echo rhythm gate (16.1): gates the pair's wet return after the tilt and the
+            // tape stop, before the dry/wet mix. The ramp keeps a step edge from clicking,
+            // and with the gate off the branch is skipped so the default render is unchanged.
+            if (echoGateClosed || m_echoGateGain < 1.0f) {
+                const float gateTarget = echoGateClosed ? 0.0f : 1.0f;
+                if (m_echoGateGain != gateTarget) {
+                    const float gateStep =
+                        echoGateClosed ? -m_echoGateRampStep : m_echoGateRampStep;
+                    m_echoGateGain = std::clamp(m_echoGateGain + gateStep, 0.0f, 1.0f);
+                }
+                if (m_echoGateGain <= 0.0f) {
+                    for (int ch = 0; ch < m_numChannels; ++ch) {
+                        output[index + static_cast<std::size_t>(ch)] = 0.0f;
+                    }
+                } else if (m_echoGateGain < 1.0f) {
+                    for (int ch = 0; ch < m_numChannels; ++ch) {
+                        output[index + static_cast<std::size_t>(ch)] *= m_echoGateGain;
+                    }
+                }
+            }
             const float mix = m_smoothers[slotMix].next();
             if (mix >= 1.0f) {
                 continue;
@@ -1386,6 +1470,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                 sampleOffset + static_cast<std::size_t>(offset) * m_numChannels;
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 output[at + static_cast<std::size_t>(ch)] *= outputTrim;
+            }
+        }
+        if (echoGateOn && !m_hasTransport) {
+            m_echoGatePhase += static_cast<double>(frames);
+            while (m_echoGatePhase >= echoGateStepSamples) {
+                m_echoGatePhase -= echoGateStepSamples;
+                m_echoGateStep =
+                    (m_echoGateStep + 1) % static_cast<int>(kEchoGateStepCount);
             }
         }
     }
@@ -1426,6 +1518,10 @@ void CoreEngine::reset() {
     m_loopPitchBlend[0] = 0.0f;
     m_loopPitchBlend[1] = 0.0f;
     resetTapeStop();
+    m_echoGateActive = false;
+    m_echoGateStep = 0;
+    m_echoGatePhase = 0.0;
+    m_echoGateGain = 1.0f;
     m_wobblePhase1 = 0.0;
     m_wobblePhase2 = 0.0;
     if (hasModule(ModuleType::Lfo)) {

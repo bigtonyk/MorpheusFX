@@ -674,6 +674,58 @@ int main(int argc, char** argv)
     std::printf("tape stop: %s\n", tapeStopText.toRawUTF8());
     passes("the tape stop host parameter names its default and range", tapeStopHost);
 
+    // 16.1's echo rhythm gate: ten pair controls, controller-owned, with the switch Off by
+    // default, the step at an eighth and the steps reading On/Off. A host lists each once.
+    bool echoGateHost = false;
+    juce::String echoGateText("(no parameter)");
+    {
+        const MorphFX::ParameterInfo* const onInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::EchoGateOn);
+        const MorphFX::ParameterInfo* const lengthInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::EchoGateLengthBeats);
+        const MorphFX::ParameterInfo* const stepInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::EchoGateStep1);
+        const bool range =
+            onInfo != nullptr && onInfo->minValue == 0.0f && onInfo->maxValue == 1.0f &&
+            onInfo->defaultValue == 0.0f &&
+            onInfo->interpolation == MorphFX::InterpolationPolicy::None &&
+            lengthInfo != nullptr && lengthInfo->minValue == 0.125f &&
+            lengthInfo->maxValue == 8.0f && lengthInfo->defaultValue == 0.5f &&
+            lengthInfo->interpolation == MorphFX::InterpolationPolicy::None &&
+            stepInfo != nullptr && stepInfo->minValue == 0.0f && stepInfo->maxValue == 1.0f &&
+            stepInfo->defaultValue == 1.0f &&
+            stepInfo->interpolation == MorphFX::InterpolationPolicy::None;
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String gateError;
+        auto gatePlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, gateError);
+        if (gatePlugin != nullptr)
+        {
+            if (auto* const on = parameter(*gatePlugin, "Echo Gate On"))
+            {
+                if (auto* const length = parameter(*gatePlugin, "Echo Gate Step"))
+                {
+                    if (auto* const stepOne = parameter(*gatePlugin, "Gate Step 1"))
+                    {
+                        if (auto* const stepTwo = parameter(*gatePlugin, "Gate Step 2"))
+                        {
+                            echoGateText = on->getText(on->getDefaultValue(), 32) + " / " +
+                                           length->getText(length->getDefaultValue(), 32) +
+                                           " / " +
+                                           stepOne->getText(stepOne->getDefaultValue(), 32) +
+                                           "/" +
+                                           stepTwo->getText(stepTwo->getDefaultValue(), 32);
+                            echoGateHost = range && echoGateText == "Off / 1/8 / On/Off";
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::printf("echo gate: %s\n", echoGateText.toRawUTF8());
+    passes("the echo gate host parameters name their defaults and ranges", echoGateHost);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -769,7 +821,7 @@ int main(int argc, char** argv)
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
                 "dry=%s routing=%s source=%s colour=%s drift=%s echoSwing=%s tapeStop=%s "
-                "ids=%s\n",
+                "echoGate=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
@@ -777,6 +829,7 @@ int main(int argc, char** argv)
                 (tempoSourceStepped && tempoSourceSaved) ? "ok" : "failed",
                 (loopColourStops && loopColourHost) ? "ok" : "failed",
                 driftHost ? "ok" : "failed", echoSwingHost ? "ok" : "failed",
-                tapeStopHost ? "ok" : "failed", ids ? "ok" : "failed");
+                tapeStopHost ? "ok" : "failed", echoGateHost ? "ok" : "failed",
+                ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

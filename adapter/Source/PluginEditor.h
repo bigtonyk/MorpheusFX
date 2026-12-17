@@ -642,6 +642,17 @@ private:
         /// Tape stop (14.1): a momentary press on the drift row slows the wet to a stop.
         MomentaryButton tapeStop{"Tape Stop"};
         std::unique_ptr<juce::ParameterAttachment> tapeStopAttachment;
+        /// The echo rhythm gate (16.1): a heading, an On switch, a division picker, a hint
+        /// and eight on/off step toggles under the drift row.
+        juce::Label gateHeading;
+        juce::ToggleButton gateOn;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateOnAttachment;
+        DivisionChoice gateLength;
+        juce::Label gateHint;
+        std::array<juce::ToggleButton, PluginProcessor::kEchoGateStepCount> gateSteps;
+        std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,
+                   PluginProcessor::kEchoGateStepCount>
+            gateStepAttachments;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.
         juce::TextButton record{"Record Gesture"};

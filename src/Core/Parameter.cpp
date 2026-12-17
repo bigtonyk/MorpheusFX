@@ -265,6 +265,30 @@ constexpr std::array<ParameterInfo,
     // so the parameter does not smooth; it is controller-owned like the swing.
     {ParameterId::TapeStop, "tapeStop", "", 0.0f, 1.0f, 0.0f, 0.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // 16.1 / item 32: the echo rhythm pattern. Eight on/off steps gate the pair's wet return
+    // at the tempo in force. On is 0 and the default pattern alternates open and closed, so
+    // arming it gates the tail at once; all ten ids are controller-owned pair controls like
+    // the sequencer's, because a morph must not write them.
+    {ParameterId::EchoGateOn, "echoGateOn", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateLengthBeats, "echoGateStep", "beats", 0.125f, 8.0f, 0.5f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep1, "echoGateStep1", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep2, "echoGateStep2", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep3, "echoGateStep3", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep4, "echoGateStep4", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep5, "echoGateStep5", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep6, "echoGateStep6", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep7, "echoGateStep7", "", 0.0f, 1.0f, 1.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::EchoGateStep8, "echoGateStep8", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -323,7 +347,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::TapeStop,
+static_assert(kParameterTable.back().id == ParameterId::EchoGateStep8,
               "the table must cover every ParameterId");
 
 } // namespace

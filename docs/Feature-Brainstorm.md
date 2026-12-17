@@ -15,8 +15,8 @@ now done as 11a and 11b. Re-read 2026-12-16: row 37 is done as 12.1 from
 13.1 from `docs/Feature-Plan-0.9.md`; rows 30, 32, 33, 35 and 36 stay `new`, and row 38 is
 deferred. Re-read 2026-12-17: row 33 is done as 14.1 from `docs/Feature-Plan-0.10.md`; 
 rows 30, 32, 35 and 36 stay `new`, and row 38 is deferred. Later on 2026-12-17: row 36 is
-done as 15.1 from `docs/Feature-Plan-0.11.md`; rows 30, 32 and 35 stay `new`, and row 38 is
-deferred.
+done as 15.1 from `docs/Feature-Plan-0.11.md` and row 32 as 16.1 from
+`docs/Feature-Plan-0.12.md`; rows 30 and 35 stay `new`, and row 38 is deferred.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -39,7 +39,7 @@ only place it is written down. An effort of S is roughly a day, M a week, L more
 | 29 | Loop colour: drive and worn-tape wobble | Soft saturation and slow pitch drift in the feedback loop; a clean echo morphs to a worn tape | DelayTest: the loop stays finite at full drive; HostCheck: drive and wobble move the wet repeats | M | done 11a and 11b |
 | 30 | Reverse echo per end | One end plays its repeats backward; a morph blends forward and reverse tails | HostCheck: a repeat plays backward and the blend moves between them; DelayTest: the render stays finite | L | new |
 | 31 | Swing on synced echoes | Alternate repeats move off the grid at a set swing amount | HostCheck: odd repeats move while the tempo stays as the host set it | S | done 13.1 |
-| 32 | Echo rhythm pattern | A short on/off step pattern gates the repeats, like a gate on the delay tail | HostCheck: the pattern gates the tail at the steps it names; ProgramCheck: the pattern survives save and reopen | M | new |
+| 32 | Echo rhythm pattern | A short on/off step pattern gates the repeats, like a gate on the delay tail | HostCheck: the pattern gates the tail at the steps it names; ProgramCheck: the pattern survives save and reopen | M | done 16.1 |
 
 Notes on the larger items. Item 8 needs a new engine stage, and it is the largest sound change
 on this list. Its stability report is `docs/Stability-8-Pitch-In-Loop.md` and its design pass is
@@ -128,9 +128,12 @@ page moves the odd repeats later by up to 125 ms, and `MorphFXHostCheck` reads `
 with odd repeats off the grid and even repeats on it. Row 33 is done as 14.1 from
 `docs/Feature-Plan-0.10.md`: the **Tape Stop** button on the Sequencer page slows the wet
 return to a stop while held, and `MorphFXHostCheck` reads the lowered pitch and level, the
-silence at the stop and the restored sound after release. Rows 1-29, 31, 33, 34 and 37 have
+silence at the stop and the restored sound after release. Rows 1-29, 31-34, 36 and 37 have
 no open work now. Row 36 is done as 15.1 from `docs/Feature-Plan-0.11.md`: the **tone curve**
 strip at the foot of the Modern page draws both ends' filter response with the pair's wet tilt,
 and `MorphFXProgramCheck` reads the curves following the filter and tilt values with no words
-painted. Rows 30, 32 and 35 are new and unbuilt, row 38 is deferred, and signing still waits on
+painted. Row 32 is done as 16.1 from `docs/Feature-Plan-0.12.md`: the **Echo Gate** on the
+Sequencer page gates the wet return with eight on/off steps, `MorphFXHostCheck` reads the tail
+open at the steps the pattern names, and `MorphFXProgramCheck` reads the pattern surviving save
+and reopen. Rows 30 and 35 are new and unbuilt, row 38 is deferred, and signing still waits on
 the Apple certificate, as 0.3 records.

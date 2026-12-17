@@ -40,6 +40,16 @@
 1727  Drift Speed
 1728  Echo Swing
 1729  Tape Stop
+1730  Echo Gate On
+1731  Echo Gate Step
+1753  Gate Step 1
+1754  Gate Step 2
+1755  Gate Step 3
+1756  Gate Step 4
+1757  Gate Step 5
+1758  Gate Step 6
+1759  Gate Step 7
+1760  Gate Step 8
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

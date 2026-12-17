@@ -497,7 +497,8 @@ int main(int argc, char** argv)
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
     // depth (4.2), the two mute switches (4.6), the LFO's division (4.3), the wet tilt (7.1),
-    // the tempo source (M3), echo swing (13.1) and tape stop (14.1) - 27. Then 20 program parameters twice (the routing mode is
+    // the tempo source (M3), echo swing (13.1), tape stop (14.1) and the echo rhythm gate's
+    // ten (16.1) - 37. Then 20 program parameters twice (the routing mode is
     // 4.4's, the trim 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4
     // S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch
     // ids), the drift autopilot's two controls (12.2), plus the wrapper's Bypass and Program.
@@ -506,7 +507,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 106;
+    constexpr int kExpectedParameterCount = 116;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -619,6 +620,18 @@ int main(int argc, char** argv)
     {
         tapeStopEntries = tapeEntry->getText(tapeEntry->getDefaultValue(), 32) == "0.00";
     }
+    // The echo rhythm gate (16.1) is ten pair controls: switch 68, division 69 and the eight
+    // gate steps 70 to 77. Their names and words are what a host lists.
+    const auto defaultText = [&plugin](const char* id, const char* name) {
+        auto* const parameter = findParameter(*plugin, id, name);
+        return parameter != nullptr
+                   ? parameter->getText(parameter->getDefaultValue(), 32)
+                   : juce::String();
+    };
+    const bool echoGateEntries = defaultText("68", "Echo Gate On") == "Off" &&
+                                 defaultText("69", "Echo Gate Step") == "1/8" &&
+                                 defaultText("70", "Gate Step 1") == "On" &&
+                                 defaultText("71", "Gate Step 2") == "Off";
 
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
     // value column names the choice, and a value set from the host reads back as its name.
@@ -4006,6 +4019,130 @@ int main(int argc, char** argv)
         stopping.releaseResources();
     }
 
+    // Echo rhythm gate (16.1): a steady 440 Hz tone through a fully wet 80 ms echo; eight
+    // on/off steps of half a beat gate the wet return. At 120 bpm each step is 250 ms; the
+    // pattern opens Steps 1, 3, 6 and 8 and closes 2, 4, 5 and 7, so the windows inside the
+    // open steps carry the wet and the closed ones are silent. At 60 bpm the same pattern's
+    // closed Step 2 spans 0.5 to 1.0 s, where 120 bpm's open Step 3 sits.
+    bool echoGateWorks = false;
+    {
+        constexpr int kGateBlock = 512;
+        const int totalFrames = static_cast<int>(kSampleRate * 2.0);
+        const bool gateOpen[8] = {true, false, true, false, false, true, false, true};
+        TempoPlayHead playHead;
+        playHead.bpm = 120.0;
+        PluginProcessor gating;
+        prepareWetPatch(gating);
+        for (const char side : {'a', 'b'})
+        {
+            setSideParameter(gating, side, MorphFX::ParameterId::DelayTimeAMs, 80.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::DelayTimeBMs, 80.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::FeedbackA, 0.7f);
+            setSideParameter(gating, side, MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::FeedbackToneA, 20000.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::FeedbackToneB, 20000.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::Envelope, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::Diffusion, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::LoopPitch, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::LoopColour, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::TapLevel, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::ReverbLevel, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::PitchLevel, 0.0f);
+            setSideParameter(gating, side, MorphFX::ParameterId::EndTrim, 0.0f);
+        }
+        const auto setGate = [&gating](MorphFX::ParameterId id, float value) {
+            setGlobalParameter(gating, PluginProcessor::parameterId(id),
+                               PluginProcessor::parameterName(id), id, value);
+        };
+        const auto gateStepId = [](std::uint32_t index) {
+            return static_cast<MorphFX::ParameterId>(
+                static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) + index);
+        };
+        setGate(MorphFX::ParameterId::Ducking, 0.0f);
+        setGate(MorphFX::ParameterId::EchoGateOn, 1.0f);
+        setGate(MorphFX::ParameterId::EchoGateLengthBeats, 0.5f);
+        for (std::uint32_t i = 0; i < MorphFX::kEchoGateStepCount; ++i)
+        {
+            setGate(gateStepId(i), gateOpen[i] ? 1.0f : 0.0f);
+        }
+        gating.setPlayHead(&playHead);
+        gating.prepareToPlay(kSampleRate, kGateBlock);
+
+        std::vector<float> tone(static_cast<std::size_t>(totalFrames), 0.0f);
+        for (int i = 0; i < totalFrames; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            tone[static_cast<std::size_t>(i)] = 0.3f * static_cast<float>(
+                std::sin(2.0 * juce::MathConstants<double>::pi * 440.0 * t));
+        }
+        const auto renderGate = [&](double bpm) {
+            playHead.bpm = bpm;
+            gating.reset();
+            std::vector<float> rendered(static_cast<std::size_t>(totalFrames), 0.0f);
+            for (int at = 0; at < totalFrames;)
+            {
+                const int frames = std::min(kGateBlock, totalFrames - at);
+                juce::AudioBuffer<float> block(2, frames);
+                for (int frame = 0; frame < frames; ++frame)
+                {
+                    const float value = tone[static_cast<std::size_t>(at + frame)];
+                    block.setSample(0, frame, value);
+                    block.setSample(1, frame, value);
+                }
+                juce::MidiBuffer midi;
+                gating.processBlock(block, midi);
+                for (int frame = 0; frame < frames; ++frame)
+                {
+                    rendered[static_cast<std::size_t>(at + frame)] =
+                        block.getSample(0, frame);
+                }
+                at += frames;
+            }
+            return rendered;
+        };
+        const auto windowRms = [](const std::vector<float>& data, double fromSeconds,
+                                  double toSeconds) {
+            const int first = static_cast<int>(fromSeconds * kSampleRate);
+            const int last = static_cast<int>(toSeconds * kSampleRate);
+            double energy = 0.0;
+            for (int i = first; i < last; ++i)
+            {
+                const double value = data[static_cast<std::size_t>(i)];
+                energy += value * value;
+            }
+            return std::sqrt(energy / static_cast<double>(last - first));
+        };
+
+        const std::vector<float> rendered = renderGate(120.0);
+        bool stepsRight = true;
+        double lowestOpen = 1.0;
+        double highestClosed = 0.0;
+        for (int step = 0; step < 8; ++step)
+        {
+            const double rms = windowRms(rendered, step * 0.25 + 0.06, step * 0.25 + 0.20);
+            if (gateOpen[step])
+            {
+                lowestOpen = std::min(lowestOpen, rms);
+                stepsRight = stepsRight && rms > 0.02;
+            }
+            else
+            {
+                highestClosed = std::max(highestClosed, rms);
+                stepsRight = stepsRight && rms < 1.0e-4;
+            }
+        }
+        const std::vector<float> slow = renderGate(60.0);
+        const double slowStepTwo = windowRms(slow, 0.56, 0.70);
+        const double slowStepThree = windowRms(slow, 1.06, 1.20);
+        echoGateWorks = stepsRight && slowStepTwo < 1.0e-4 && slowStepThree > 0.02;
+        std::printf("echo gate: open at least %.4f rms, closed at most %.5f rms, 60 bpm"
+                    " step 2 %.5f / step 3 %.4f%s\n",
+                    lowestOpen, highestClosed, slowStepTwo, slowStepThree,
+                    echoGateWorks ? "" : " MISMATCH");
+        gating.setPlayHead(nullptr);
+        gating.releaseResources();
+    }
+
     // The tap through the binary a host loads (2.2). ProgramCheck taps the processor
     // directly and the editor's button through a real clock; neither is a host. A host reaches
     // a control as a parameter, so the tap is one (id 35, the preview's reason in 1.4), and
@@ -7088,7 +7225,7 @@ int main(int argc, char** argv)
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
                 " clocktransport=%s source=%s loopcolour=%s drift=%s echoSwing=%s "
-                "tapeStop=%s echo=%s"
+                "tapeStop=%s echoGate=%s echo=%s"
                 " echochange=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -7134,6 +7271,7 @@ int main(int argc, char** argv)
                 (driftEntries && driftWorks) ? "ok" : "FAILED",
                 (echoSwingEntries && echoSwingWorks) ? "ok" : "FAILED",
                 (tapeStopEntries && tapeStopWorks) ? "ok" : "FAILED",
+                (echoGateEntries && echoGateWorks) ? "ok" : "FAILED",
                 echoRingScanWorks ? "ok" : "FAILED",
                 echoSeqChangeWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -7156,7 +7294,8 @@ int main(int argc, char** argv)
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
             loopColourStage && driftEntries && driftWorks && echoSwingEntries &&
-            echoSwingWorks && tapeStopEntries && tapeStopWorks && echoRingScanWorks && echoSeqChangeWorks)
+            echoSwingWorks && tapeStopEntries && tapeStopWorks && echoGateEntries &&
+            echoGateWorks && echoRingScanWorks && echoSeqChangeWorks)
                ? 0
                : 1;
 }

@@ -205,12 +205,29 @@ enum class ParameterId : std::uint32_t {
     // wet return to a stop and lowers its level, and 0 spins it back up. Controller-owned
     // like the drift and swing, so a morph does not write it and a preset does not carry it.
     TapeStop = 67,
-    Count = 68
+    // 16.1 / item 32: echo rhythm pattern. Eight on/off steps gate the pair's wet return
+    // at the tempo in force. On is 0 by default and the pattern is skipped, so a patch that
+    // never asks for it renders as it did. All ten ids are controller-owned pair controls
+    // like the sequencer's, so a morph does not write them and a preset carries the pattern.
+    EchoGateOn = 68,
+    EchoGateLengthBeats = 69,
+    EchoGateStep1 = 70,
+    EchoGateStep2 = 71,
+    EchoGateStep3 = 72,
+    EchoGateStep4 = 73,
+    EchoGateStep5 = 74,
+    EchoGateStep6 = 75,
+    EchoGateStep7 = 76,
+    EchoGateStep8 = 77,
+    Count = 78
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from
 ///        SequencerStep1 to SequencerStep8 without a gap.
 inline constexpr std::uint32_t kSequencerStepCount = 8;
+/// @brief The number of on/off steps in the echo rhythm pattern (16.1). The ids run from
+///        EchoGateStep1 to EchoGateStep8 without a gap.
+inline constexpr std::uint32_t kEchoGateStepCount = 8;
 
 /// One length the Sequencer page's division picker offers (3.3), in quarter notes: a
 /// sixteenth through two bars of 4/4.

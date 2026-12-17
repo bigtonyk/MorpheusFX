@@ -19,6 +19,14 @@
 
 namespace {
 
+/// Whether an id is one of the echo rhythm gate's on/off switches (16.1).
+bool isEchoGateSwitch(MorphFX::ParameterId id)
+{
+    return id == MorphFX::ParameterId::EchoGateOn ||
+           (id >= MorphFX::ParameterId::EchoGateStep1 &&
+            id <= MorphFX::ParameterId::EchoGateStep8);
+}
+
 /// Position keeps its own atomic value so the message thread can write its settled value only
 /// while the parameter still holds the value the block replaced. A host write before that
 /// succeeds makes the compare fail; a host write after it stores over the settled value.
@@ -951,6 +959,12 @@ PluginProcessor::PluginProcessor()
         jassert(m_sequencer[i] != nullptr);
     }
 
+    for (std::size_t i = 0; i < kEchoGateParameterCount; ++i)
+    {
+        m_echoGate[i] = m_state.getRawParameterValue(parameterId(kEchoGateParameters[i]));
+        jassert(m_echoGate[i] != nullptr);
+    }
+
     for (std::size_t i = 0; i < kFreezeParameters.size(); ++i)
     {
         m_freeze[i] = m_state.getRawParameterValue(parameterId(kFreezeParameters[i]));
@@ -1061,6 +1075,18 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::EchoSwing: return "Echo Swing";
     // 14.1's tape stop: one held action that slows the wet return to a stop.
     case MorphFX::ParameterId::TapeStop: return "Tape Stop";
+    // 16.1's echo rhythm gate: the switch, the division a step spans, then the eight on/off
+    // gate steps in playing order. "Echo Gate Step" names the picker; the value is beats.
+    case MorphFX::ParameterId::EchoGateOn: return "Echo Gate On";
+    case MorphFX::ParameterId::EchoGateLengthBeats: return "Echo Gate Step";
+    case MorphFX::ParameterId::EchoGateStep1: return "Gate Step 1";
+    case MorphFX::ParameterId::EchoGateStep2: return "Gate Step 2";
+    case MorphFX::ParameterId::EchoGateStep3: return "Gate Step 3";
+    case MorphFX::ParameterId::EchoGateStep4: return "Gate Step 4";
+    case MorphFX::ParameterId::EchoGateStep5: return "Gate Step 5";
+    case MorphFX::ParameterId::EchoGateStep6: return "Gate Step 6";
+    case MorphFX::ParameterId::EchoGateStep7: return "Gate Step 7";
+    case MorphFX::ParameterId::EchoGateStep8: return "Gate Step 8";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
@@ -1268,10 +1294,10 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
     }
     if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
         id == MorphFX::ParameterId::FreezeB || id == MorphFX::ParameterId::MuteA ||
-        id == MorphFX::ParameterId::MuteB)
+        id == MorphFX::ParameterId::MuteB || isEchoGateSwitch(id))
     {
         // A switch reads as a word: a host's value column showing "1.00" says nothing about
-        // whether the pattern is running or an end is holding or off.
+        // whether the pattern is running, an end is holding, or the wet passes the gate.
         return value >= 0.5f ? "On" : "Off";
     }
     if (id == MorphFX::ParameterId::RoutingMode)
@@ -1297,7 +1323,8 @@ juce::String PluginProcessor::parameterText(MorphFX::ParameterId id, float value
         // between two choices still names the choice the box shows.
         return MorphFX::kLfoDivisions[MorphFX::nearestLfoDivision(value)].name;
     }
-    if (id == MorphFX::ParameterId::SequencerLengthBeats)
+    if (id == MorphFX::ParameterId::SequencerLengthBeats ||
+        id == MorphFX::ParameterId::EchoGateLengthBeats)
     {
         // The picker's name, not the beat count: the page offers divisions, and a host's value
         // column should read the one a step spans. A value between two choices still names the
@@ -1392,7 +1419,7 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
     }
     if (id == MorphFX::ParameterId::SequencerOn || id == MorphFX::ParameterId::FreezeA ||
         id == MorphFX::ParameterId::FreezeB || id == MorphFX::ParameterId::MuteA ||
-        id == MorphFX::ParameterId::MuteB)
+        id == MorphFX::ParameterId::MuteB || isEchoGateSwitch(id))
     {
         if (text.trim().equalsIgnoreCase("On"))
         {
@@ -1403,7 +1430,8 @@ float PluginProcessor::parameterValueFromText(MorphFX::ParameterId id, const juc
             return 0.0f;
         }
     }
-    if (id == MorphFX::ParameterId::SequencerLengthBeats)
+    if (id == MorphFX::ParameterId::SequencerLengthBeats ||
+        id == MorphFX::ParameterId::EchoGateLengthBeats)
     {
         for (const auto& division : MorphFX::kSequencerDivisions)
         {
@@ -1583,6 +1611,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     const MorphFX::ParameterId tapeStop = MorphFX::ParameterId::TapeStop;
     add(parameterId(tapeStop), parameterName(tapeStop), tapeStop,
         MorphFX::getParameterInfo(tapeStop)->defaultValue);
+
+    // The echo rhythm gate's ten controls (16.1) sit beside the sequencer's pattern: they are
+    // pair controls added once, so a host reaches the gate the same way it reaches the
+    // sequencer's steps.
+    for (const MorphFX::ParameterId id : kEchoGateParameters)
+    {
+        add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
+    }
 
     // Both lists are exposed as the same A/B pair. The split is the editor's and the
     // preset document's, not the host's: a Modern control automates and saves like any
@@ -3549,6 +3585,13 @@ void PluginProcessor::publishAutomatedParameters()
     // stop, and 0 lets the release spin back up.
     engine.setParameter(MorphFX::ParameterId::TapeStop,
                         m_tapeStop->load(std::memory_order_relaxed));
+    // The echo rhythm gate (16.1) travels with the block: the engine resolves the pattern's
+    // step clock and reads the eight gate steps from the same block.
+    for (std::size_t i = 0; i < kEchoGateParameterCount; ++i)
+    {
+        engine.setParameter(kEchoGateParameters[i],
+                            m_echoGate[i]->load(std::memory_order_relaxed));
+    }
 }
 
 juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::String& id) const
@@ -4168,6 +4211,16 @@ juce::String PluginProcessor::presetAsJson() const
         preset.sequencerSteps[i] = m_sequencer[i + 2]->load(std::memory_order_relaxed);
     }
 
+    // The echo rhythm gate (16.1) is the pair's like the sequencer's pattern: a pair document
+    // carries the switch, the step division and the eight on/off steps.
+    preset.echoGateOn =
+        static_cast<int>(std::lround(m_echoGate[0]->load(std::memory_order_relaxed)));
+    preset.echoGateLengthBeats = m_echoGate[1]->load(std::memory_order_relaxed);
+    for (std::size_t i = 0; i < kEchoGateStepCount; ++i)
+    {
+        preset.echoGateSteps[i] = m_echoGate[i + 2]->load(std::memory_order_relaxed);
+    }
+
     // The duck depth (4.2) is a depth the patch is played at rather than a performance
     // action, so the document carries it: one wet return means one value, not one per end.
     preset.ducking = m_ducking->load(std::memory_order_relaxed);
@@ -4299,12 +4352,13 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // The family is written with the curve it refines, including for a document that predates
     // it: such a document is Power, which is what its build played. The beat length comes with
     // the millisecond duration it stands in for; a document that predates it says 0 there.
-    // The pair's controls: the axis's five, the duck depth (4.2), the wet tilt (7.1), then the
-    // sequencer's ten (version 12). A document that predates the sequencer has already been
-    // translated to off and the default pattern, one that predates the duck to 0 and one that
-    // predates the tilt to 0, so applying all seventeen is what makes an old file load as the
-    // sound it described.
-    constexpr std::size_t kPairControls = 7 + kSequencerParameterCount;
+    // The pair's controls: the axis's five, the duck depth (4.2), the wet tilt (7.1), the
+    // sequencer's ten (version 12) and the echo rhythm gate's ten (version 22). A document
+    // that predates any of them has already been translated to the defaults that sound it
+    // described, so applying all of them is what makes an old file load as its build played.
+    constexpr std::size_t kSequencerStart = 7;
+    constexpr std::size_t kEchoGateStart = kSequencerStart + kSequencerParameterCount;
+    constexpr std::size_t kPairControls = kEchoGateStart + kEchoGateParameterCount;
     const std::array<MorphFX::ParameterId, kPairControls> morphIds{
         MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
         MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs,
@@ -4314,7 +4368,12 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         MorphFX::ParameterId::SequencerStep1, MorphFX::ParameterId::SequencerStep2,
         MorphFX::ParameterId::SequencerStep3, MorphFX::ParameterId::SequencerStep4,
         MorphFX::ParameterId::SequencerStep5, MorphFX::ParameterId::SequencerStep6,
-        MorphFX::ParameterId::SequencerStep7, MorphFX::ParameterId::SequencerStep8};
+        MorphFX::ParameterId::SequencerStep7, MorphFX::ParameterId::SequencerStep8,
+        MorphFX::ParameterId::EchoGateOn, MorphFX::ParameterId::EchoGateLengthBeats,
+        MorphFX::ParameterId::EchoGateStep1, MorphFX::ParameterId::EchoGateStep2,
+        MorphFX::ParameterId::EchoGateStep3, MorphFX::ParameterId::EchoGateStep4,
+        MorphFX::ParameterId::EchoGateStep5, MorphFX::ParameterId::EchoGateStep6,
+        MorphFX::ParameterId::EchoGateStep7, MorphFX::ParameterId::EchoGateStep8};
     std::array<float, kPairControls> morphValues{};
     morphValues[0] = preset->position;
     morphValues[1] = preset->curve;
@@ -4323,11 +4382,17 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     morphValues[4] = preset->beats;
     morphValues[5] = preset->ducking;
     morphValues[6] = preset->wetTilt;
-    morphValues[7] = static_cast<float>(preset->sequencerOn);
-    morphValues[8] = preset->sequencerLengthBeats;
+    morphValues[kSequencerStart] = static_cast<float>(preset->sequencerOn);
+    morphValues[kSequencerStart + 1] = preset->sequencerLengthBeats;
     for (std::size_t i = 0; i < kSequencerStepCount; ++i)
     {
-        morphValues[9 + i] = preset->sequencerSteps[i];
+        morphValues[kSequencerStart + 2 + i] = preset->sequencerSteps[i];
+    }
+    morphValues[kEchoGateStart] = static_cast<float>(preset->echoGateOn);
+    morphValues[kEchoGateStart + 1] = preset->echoGateLengthBeats;
+    for (std::size_t i = 0; i < kEchoGateStepCount; ++i)
+    {
+        morphValues[kEchoGateStart + 2 + i] = preset->echoGateSteps[i];
     }
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {

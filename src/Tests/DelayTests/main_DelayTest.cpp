@@ -515,6 +515,140 @@ void test_engine_tape_stop_gesture() {
               << "\n";
 }
 
+void test_engine_echo_gate_pattern() {
+    // 16.1: a steady 440 Hz tone through a fully wet 80 ms echo, gated by eight on/off steps
+    // of half a beat at 120 bpm (250 ms, 11025 frames). The pattern opens Steps 1, 3, 6 and 8
+    // and closes 2, 4, 5 and 7: the windows inside the open steps carry the wet and the
+    // windows inside the closed steps are exactly silent. The dry path is untouched, an
+    // all-open pattern matches the gate off, and a host transport position picks the step.
+    constexpr int kRate = 44100;
+    constexpr int kBlock = 441;
+    constexpr float kAmp = 0.3f;
+    constexpr double kToneHz = 440.0;
+    constexpr double kPi = 3.14159265358979323846;
+    const int totalFrames = kRate * 2;
+    const bool gateOpen[8] = {true, false, true, false, false, true, false, true};
+    const bool gateAllOpen[8] = {true, true, true, true, true, true, true, true};
+
+    const auto renderGate = [&](float mix, float gateOn, bool transport, double ppq,
+                                const bool (&pattern)[8], std::vector<float>& output) {
+        MorphFX::CoreEngine engine;
+        CHECK(engine.create(kRate, kBlock, 1));
+        engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 80.0f);
+        engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, 80.0f);
+        engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.7f);
+        engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+        engine.setParameter(MorphFX::ParameterId::Mix, mix);
+        engine.setParameter(MorphFX::ParameterId::ModFxLevel, 1.0f);
+        engine.setParameter(MorphFX::ParameterId::EchoFxLevel, 1.0f);
+        engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::Envelope, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::LfoDepthMs, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::Diffusion, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::LoopPitch, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::LoopColour, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::TapLevel, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::ReverbLevel, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::PitchLevel, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::EndTrim, 0.0f);
+        engine.setParameter(MorphFX::ParameterId::TapTempoBpm, 120.0f);
+        engine.setParameter(MorphFX::ParameterId::EchoGateOn, gateOn);
+        engine.setParameter(MorphFX::ParameterId::EchoGateLengthBeats, 0.5f);
+        for (std::uint32_t i = 0; i < MorphFX::kEchoGateStepCount; ++i) {
+            const auto id = static_cast<MorphFX::ParameterId>(
+                static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) + i);
+            engine.setParameter(id, pattern[i] ? 1.0f : 0.0f);
+        }
+        if (transport) {
+            engine.setTransport(ppq, true);
+        }
+        std::vector<float> input(static_cast<std::size_t>(totalFrames), 0.0f);
+        for (int i = 0; i < totalFrames; ++i) {
+            input[static_cast<std::size_t>(i)] =
+                kAmp * static_cast<float>(std::sin(2.0 * kPi * kToneHz *
+                                                 static_cast<double>(i) / kRate));
+        }
+        output.assign(static_cast<std::size_t>(totalFrames), 0.0f);
+        for (int offset = 0; offset < totalFrames; offset += kBlock) {
+            engine.process(input.data() + offset, output.data() + offset, kBlock);
+        }
+    };
+    const auto windowRms = [](const std::vector<float>& data, double fromSeconds,
+                              double toSeconds) {
+        const int first = static_cast<int>(fromSeconds * kRate);
+        const int last = static_cast<int>(toSeconds * kRate);
+        double energy = 0.0;
+        for (int i = first; i < last; ++i) {
+            const double value = static_cast<double>(data[static_cast<std::size_t>(i)]);
+            energy += value * value;
+        }
+        return std::sqrt(energy / static_cast<double>(last - first));
+    };
+    const auto maxDifference = [](const std::vector<float>& a,
+                                  const std::vector<float>& b) {
+        float difference = 0.0f;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            difference = std::max(difference, std::fabs(a[i] - b[i]));
+        }
+        return difference;
+    };
+
+    std::vector<float> gated;
+    renderGate(1.0f, 1.0f, false, 0.0, gateOpen, gated);
+    bool stepsRight = true;
+    double lowestOpen = 1.0;
+    double highestClosed = 0.0;
+    for (int step = 0; step < 8; ++step) {
+        const double from = step * 0.25 + 0.06;
+        const double to = step * 0.25 + 0.20;
+        const double rms = windowRms(gated, from, to);
+        if (gateOpen[step]) {
+            lowestOpen = std::min(lowestOpen, rms);
+            stepsRight = stepsRight && rms > 0.02;
+        } else {
+            highestClosed = std::max(highestClosed, rms);
+            stepsRight = stepsRight && rms < 1.0e-6;
+        }
+    }
+    CHECK(stepsRight);
+
+    // The dry path is untouched: Mix 0 returns the input alone, so gating the wet cannot move
+    // it by a single sample.
+    std::vector<float> dryOff;
+    std::vector<float> dryOn;
+    renderGate(0.0f, 0.0f, false, 0.0, gateOpen, dryOff);
+    renderGate(0.0f, 1.0f, false, 0.0, gateOpen, dryOn);
+    const float dryDifference = maxDifference(dryOff, dryOn);
+    CHECK(dryDifference == 0.0f);
+
+    // An all-open pattern leaves the gain at unity and skips the branch, so it matches the
+    // gate off bit for bit.
+    std::vector<float> openGate;
+    std::vector<float> noGate;
+    renderGate(1.0f, 1.0f, false, 0.0, gateAllOpen, openGate);
+    renderGate(1.0f, 0.0f, false, 0.0, gateAllOpen, noGate);
+    const float openDifference = maxDifference(openGate, noGate);
+    CHECK(openDifference == 0.0f);
+
+    // With a host transport, the timeline picks the step: ppq 0.5 is Step 2 (closed) and
+    // ppq 1.0 is Step 3 (open).
+    std::vector<float> transportClosed;
+    std::vector<float> transportOpen;
+    renderGate(1.0f, 1.0f, true, 0.5, gateOpen, transportClosed);
+    renderGate(1.0f, 1.0f, true, 1.0, gateOpen, transportOpen);
+    const double transportClosedRms = windowRms(transportClosed, 0.06, 0.20);
+    const double transportOpenRms = windowRms(transportOpen, 0.06, 0.20);
+    CHECK(transportClosedRms < 1.0e-6 && transportOpenRms > 0.02);
+
+    std::cout << "[PASS] gate: open steps at least " << lowestOpen << " rms, closed steps at most "
+              << highestClosed << " rms, dry difference " << dryDifference
+              << ", all-open difference " << openDifference << ", transport closed "
+              << transportClosedRms << " / open " << transportOpenRms << "\n";
+}
+
 void test_engine_morph_selects_path() {
     MorphFX::CoreEngine engine;
     CHECK(engine.create(kSampleRate, kBlockSize, 1));
@@ -833,6 +967,7 @@ int main() {
     test_engine_delay_timing();
     test_engine_echo_swing_timing_and_bounds();
     test_engine_tape_stop_gesture();
+    test_engine_echo_gate_pattern();
     test_engine_morph_selects_path();
     test_engine_stereo_isolation();
     test_engine_feedback_is_bounded();

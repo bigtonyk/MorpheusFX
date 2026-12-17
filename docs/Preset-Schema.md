@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 21.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 22.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -14,8 +14,9 @@ version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end rout
 (Feature Plan 4.4); version 15 each end's output trim (Feature Plan 4.5); version 16 the pair's
 wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2);
 version 18 the per-end tap division (Feature Plan 9.2), version 19 each end's diffusion
-(slice 6a), version 20 each end's loop pitch (slice 8a) and version 21 each end's loop colour
-(slice 11a). Older files still load - see "Versioning" - and are written no longer.
+(slice 6a), version 20 each end's loop pitch (slice 8a), version 21 each end's loop colour
+(slice 11a) and version 22 the pair's echo rhythm gate (slice 16.1). Older files still load -
+see "Versioning" - and are written no longer.
 
 ---
 
@@ -27,7 +28,9 @@ filter type, the reverb and the shifter), in engine units, plus the morph's five
 position, curve, curve family, and the duration in milliseconds and in beats; from
 version 12 the sequencer's pattern: its switch, a step's length in beats and eight
 Positions; from version 13 the pair's duck depth: how far the wet is lowered while
-the input plays; and from version 16 the pair's wet tilt: the tone the wet return leaves at.
+the input plays; from version 16 the pair's wet tilt: the tone the wet return leaves at;
+and from version 22 the pair's echo rhythm gate: its switch, a step's length in beats and
+eight on/off steps.
 An end is that
 end's twenty-three Classic and thirteen Modern values, its routing and its module set, with no
 axis, because
@@ -211,6 +214,13 @@ side's blocks and no `morph`.
   the pair, because there is one wet return to shape, so a one-end document carries none. A
   document that predates the control was written by a build with a flat return, and 0 is what
   it translates to.
+- **`echoGate`** (object) - The pair's echo rhythm gate, required from version 22: an integer
+  `on` (0 or 1), a numeric `lengthBeats` in 0.125 to 8 (a step's length, read as the nearest
+  step division the page offers and written as one) and `steps`, an array of exactly eight
+  numbers from 0 to 1 in playing order (0 Off, 1 On). A gate belongs to the pair like the
+  sequencer's pattern, so a one-end document carries none. A document older than version 22
+  was written by a build with no gate, and reads with `on` 0, `lengthBeats` 0.5 (an eighth
+  note) and the alternating pattern 1, 0, 1, 0, 1, 0, 1, 0.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
   one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
@@ -290,15 +300,17 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `21`, or `1` to `20` (not `21.0`, not a string);
+3. `version` is the integer `22`, or `1` to `21` (not `22.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
    - from version 10 - a numeric `beats` in 0 to 32, and - from version 12 - a `sequencer`
    object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the
    nearest division the page offers) and `steps`, an array of exactly eight numbers in 0 to
-   1, - in a pair document, from version 13 - a numeric `ducking` in 0 to 1, and - from
-   version 16 - a numeric `wetTilt` in -1 to 1;
+   1, - in a pair document, from version 13 - a numeric `ducking` in 0 to 1, - from
+   version 16 - a numeric `wetTilt` in -1 to 1, and - from version 22 - an `echoGate` object
+   with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the nearest
+   division the page offers) and `steps`, an array of exactly eight numbers in 0 to 1;
 6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
    names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
    parameter's range. A version-1 document is exempt from all
@@ -354,7 +366,7 @@ one bad value cannot leave a half-imported pair.
 ## Import and export in the adapter
 
 - `PluginProcessor::presetAsJson()` captures the pair: the morph's five values, the duck
-  depth, the wet tilt and both ends' values read from the live parameter tree (the same atomics
+  depth, the wet tilt, the echo rhythm gate and both ends' values read from the live parameter tree (the same atomics
   the host and the DSP read).
   `endAsJson('a'/'b')` captures one end as a one-end document, and `applyEnd()` is the path its
   import takes, so a set or a grid cannot travel differently from a copy.
@@ -455,8 +467,13 @@ written by a build that could not duck, and a depth of 0 is what such a patch pl
 reads with no duck; the translated document is never written back, and the next export
 carries the depth.
 
-The current implementation is one reader that accepts versions 1 to 21, and one writer at
-version 21.
+**Version 21 to 22.** The only addition is the pair's `echoGate`. A version-21 document was
+written by a build with no gate, so it reads with the gate off, a half-beat (1/8) step and the
+alternating pattern 1, 0, 1, 0, 1, 0, 1, 0 - the state in which it played; the translated
+document is never written back, and the next export carries the gate.
+
+The current implementation is one reader that accepts versions 1 to 22, and one writer at
+version 22.
 
 ## Verification
 
@@ -485,6 +502,11 @@ rather than audio:
 - the duck depth (version 13): a pair writing it, a round trip from a pair that does not duck,
   a version-12 document loading with no duck, a current document without the field refused by
   name, and a one-end document carrying none and leaving the pair's depth alone;
+- the echo rhythm gate (version 22): a pair writing the switch, step length and eight steps, a
+  round trip of the pattern and the length, a version-21 document loading with the gate off
+  and alternating steps, a current document refused without its `echoGate` block or with a
+  `steps` array that does not name eight values, and a one-end document carrying none and
+  leaving the pair's gate alone;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2

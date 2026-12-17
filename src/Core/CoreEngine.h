@@ -335,6 +335,15 @@ private:
     bool m_tapeEngaged{false};
     bool m_tapeRestoring{false};
     static constexpr float kTapeRestoreMs = 20.0f;
+    /// The echo rhythm gate (16.1): eight on/off steps at the tempo in force gate the pair's
+    /// wet return. Its clock follows the sequencer's - host transport when present, sample
+    /// clock otherwise - and the gain ramps over kEchoGateFadeMs so a step edge does not click.
+    bool m_echoGateActive{false};
+    int m_echoGateStep{0};
+    double m_echoGatePhase{0.0};
+    float m_echoGateGain{1.0f};
+    float m_echoGateRampStep{0.0f};
+    static constexpr float kEchoGateFadeMs = 5.0f;
     /// Put the tape-stop line and its ramp back at rest: used by prepare(), reset() and
     /// the end of a release's crossfade.
     void resetTapeStop();
@@ -478,5 +487,23 @@ private:
 /// flat. Pure arithmetic, no allocation.
 /// @param sampleRate the rate the one-pole split is laid out for
 float wetTiltMagnitudeDb(float tilt, float frequencyHz, int sampleRate = 44100);
+
+/// @brief Length of one step of a tempo-synced pattern, in samples (sequencer and echo gate).
+/// @param bpm tempo in quarter notes per minute; 0 uses one second per step
+/// @param beats the step length in quarter notes
+/// @param sampleRate the rate in samples per second
+///
+/// Both patterns use this one law, so their steps stay on the same grid.
+double patternStepSamples(double bpm, double beats, double sampleRate);
+
+/// @brief The step and phase a host transport's PPQ position names in a pattern.
+/// @param ppq the host transport position in quarter notes
+/// @param beats the step length in quarter notes
+/// @param stepSamples the length of one step from patternStepSamples()
+/// @param count the number of steps in the pattern
+/// @param phase receives the sample offset within the step
+/// @return the step index, 0 to count - 1
+int patternTransportStep(double ppq, double beats, double stepSamples, int count,
+                         double& phase);
 
 } // namespace MorphFX

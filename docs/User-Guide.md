@@ -468,7 +468,9 @@ The page keeps **Step Division** at its left end with **Sequencer On** beside it
 end, a **Snapshots** row of four buttons (A to D) under them, and the eight **Step** dials
 across the row below, labelled Step 1 to Step 8 and each set from 0 (end A) to 1 (end B).
 Under the Step dials sits a row with **Drift Depth**, **Drift Speed (Hz)** and **Echo
-Swing**, with the **Tape Stop** button at its right end.
+Swing**, with the **Tape Stop** button at its right end. Below that row is the **Echo Gate**
+block: its heading, the **Echo Gate On** switch, a **Step Division** list, a hint, and the
+eight **Step 1** to **Step 8** switches across the bottom.
 The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight
@@ -534,6 +536,22 @@ the key go to end the hold.
 The gesture shapes the pair's wet return after the tone tilt and before the dry/wet mix. It
 is a pair control, so a host can automate it and a project saves it; a preset does not carry
 it, like the tempo source and the drift dials. When released, the sound is unchanged.
+
+## Echo gate
+
+**Echo Gate** on the Sequencer page gates the wet return with a short on/off pattern. Set
+**Echo Gate On** to gate the echoes; the dry input keeps passing. **Step Division** sets the
+length of each step from a sixteenth to two bars, and the eight **Step 1** to **Step 8**
+switches turn each step on or off. An on step lets the wet through and an off step silences
+it; each change takes 5 ms, so the gate does not click. The pattern loops with the tempo in
+force and follows the same musical position as the sequencer: a host playhead places it on
+the timeline, and without one it starts at Step 1 when the gate is on. The default pattern is
+on, off, on, off, on, off, on, off, with an eighth note for each step.
+
+The gate sits after **Wet Tilt** and **Tape Stop** and before the dry/wet mix, and it acts on
+the pair's wet return, not on one end. At off the sound is unchanged. Each control is a
+parameter, so a host can automate it, and the switch, step length and eight steps are saved
+with the project and in a preset.
 
 ## Morph drift autopilot
 
@@ -758,7 +776,7 @@ the row in this window, not in the host's preset menu.
 **Two files**, beside the browser, loads two presets as the pair: the first file becomes end A
 and the second end B. Each file becomes the sound it plays at its own position, so a preset
 saved at B contributes its B end rather than its A end, and a one-end file lands as it stands.
-The pair's Position, Curve, both durations and the sequencer stay as they are, so a load moves
+The pair's Position, Curve, both durations, the sequencer and the echo gate stay as they are, so a load moves
 no blend and stops no pattern. While such a pair is loaded the program list shows **Two files**
 instead of a row, because no program names it; picking a program row, loading any preset,
 undoing the load, a compare swap that brings another pair back, a scramble or a near draw puts
@@ -909,13 +927,14 @@ plugin loaded for one channel reads 1.00x of one channel of the stereo load, so 
 is not quieter and keeps the whole patch.
 
 - **Parameters.** The dials and the switches are parameters with the names the window
-  shows, and so are the six lists that pick a value: Curve Type, Filter Type, Routing Mode,
-  the envelope's destination, Step Division and Tempo Source. A per-end control is prefixed
+  shows, and so are the seven lists that pick a value: Curve Type, Filter Type, Routing Mode,
+  the envelope's destination, Step Division, Echo Gate Step and Tempo Source. A per-end control is prefixed
   with its end, so a host's automation list holds `A: Delay A`, `B: Filter Cutoff`,
   `A: Pitch Level` and so on. The pair's controls are unprefixed: Morph Position, Morph Curve,
   Morph Curve Type, Morph Duration, Morph Beats, Preview, Tap Tempo, Tempo Source, Sequencer
   On, Step Division, Steps 1 to 8, Freeze A and B, Mute A and B, Ducking, Wet Tilt, Output
-  Trim, Record Gesture, Play Gesture, Drift Depth, Drift Speed, Echo Swing and Tape Stop. The matrix cells and the
+  Trim, Record Gesture, Play Gesture, Drift Depth, Drift Speed, Echo Swing, Tape Stop, Echo
+  Gate On, Echo Gate Step and Gate Steps 1 to 8. The matrix cells and the
   module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
@@ -934,8 +953,8 @@ is not quieter and keeps the whole patch.
   Delete: the row goes and the pair plays on, because the row is a name for the sound and not
   part of it. A program change, a scramble or another load ends it too.
 - **Automation.** Any parameter can be automated. A stepped one - Curve Type, Preview,
-  Routing Mode, Filter Type, the envelope's destination, Step Division, Tempo Source - takes
-  the nearer choice rather than passing through what lies between, and a value a host writes
+  Routing Mode, Filter Type, the envelope's destination, Step Division, Echo Gate Step,
+  Tempo Source - takes the nearer choice rather than passing through what lies between, and a value a host writes
   is not an edit Undo can put back.
 - **Sample rate.** A patch keeps its level at another rate: on a steady tone, every factory
   end is within 1 dB of its 48 kHz reading at 44.1 and 96 kHz, with its own modulation and
@@ -946,7 +965,8 @@ is not quieter and keeps the whole patch.
   it, and the chosen source's next update takes over again. Tempo Source is saved with the
   project and a preset does not carry it.
 - **Saving.** The host's project stores the whole pair, the Modern controls, the matrix, the
-  sequencer, the module sets, the tempo source, the drift autopilot, Echo Swing, Tape Stop and what the performance
+  sequencer, the echo gate, the module sets, the tempo source, the drift autopilot, Echo Swing,
+  Tape Stop and what the performance
   switches were set to, so a reopened session is as it was. Loading a project clears the Undo
   history and the A/B slot.
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch

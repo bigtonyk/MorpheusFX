@@ -118,8 +118,9 @@ or button is drawn, so the contrast run's pinned word count stays at 500. The wi
 
 ## Not in this plan
 
-Rows 30, 32 and 35 of `docs/Feature-Brainstorm.md` stay `new` and unbuilt. Row 38 (CLAP
-build) stays deferred, and signing and the DAW render follow-up keep their existing status.
+Rows 30 and 35 of `docs/Feature-Brainstorm.md` stay `new` and unbuilt; row 32 (echo rhythm
+pattern) is done as 16.1 in `docs/Feature-Plan-0.12.md`. Row 38 (CLAP build) stays deferred,
+and signing and the DAW render follow-up keep their existing status.
 
 ## Progress
 

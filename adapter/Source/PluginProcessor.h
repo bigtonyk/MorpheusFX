@@ -153,6 +153,28 @@ public:
     static_assert(kSequencerParameters.back() == MorphFX::ParameterId::SequencerStep8,
                   "the sequencer list ends on the last step");
 
+    /// @brief The echo rhythm gate's ten controls (16.1), pair controls beside the sequencer's:
+    ///        On, the step length in beats, then the eight on/off steps. The block publishes
+    ///        them into the engine before the controller advances, and the engine gates the
+    ///        wet return at the tempo in force.
+    static constexpr std::size_t kEchoGateStepCount =
+        static_cast<std::size_t>(MorphFX::kEchoGateStepCount);
+    static constexpr std::size_t kEchoGateParameterCount = kEchoGateStepCount + 2;
+    static constexpr std::array<MorphFX::ParameterId, kEchoGateParameterCount>
+        kEchoGateParameters{
+            MorphFX::ParameterId::EchoGateOn,
+            MorphFX::ParameterId::EchoGateLengthBeats,
+            MorphFX::ParameterId::EchoGateStep1,
+            MorphFX::ParameterId::EchoGateStep2,
+            MorphFX::ParameterId::EchoGateStep3,
+            MorphFX::ParameterId::EchoGateStep4,
+            MorphFX::ParameterId::EchoGateStep5,
+            MorphFX::ParameterId::EchoGateStep6,
+            MorphFX::ParameterId::EchoGateStep7,
+            MorphFX::ParameterId::EchoGateStep8};
+    static_assert(kEchoGateParameters.back() == MorphFX::ParameterId::EchoGateStep8,
+                  "the echo gate list ends on the last step");
+
     /// @brief The two freeze switches (4.1), pair controls like the pattern's: each holds one
     ///        end's echo path, so a patch can sustain one end while the other stays live.
     static constexpr std::array<MorphFX::ParameterId, 2> kFreezeParameters{
@@ -1171,6 +1193,10 @@ private:
     /// The sequencer's ten atomics in kSequencerParameters order, read every block so the
     /// controller's step reads see host automation of the pattern without a state lookup.
     std::array<std::atomic<float>*, kSequencerParameterCount> m_sequencer{};
+
+    /// The echo gate's ten atomics in kEchoGateParameters order, read every block so the
+    /// engine sees host automation of the pattern without a state lookup.
+    std::array<std::atomic<float>*, kEchoGateParameterCount> m_echoGate{};
 
     /// The freeze switches in kFreezeParameters order, read every block so host automation
     /// reaches the engine on the block it is made.

@@ -2572,8 +2572,9 @@ int main()
         // to 477, 8a's two labels and their two values to 483, M3's tempo source label and
         // list to 486, item 20's Near button to 487, 11a's Loop Colour labels and values
         // to 493, 12.2's Drift Depth and Drift Speed labels and values to 497, 13.1's
-        // Echo Swing label and value to 499, and 14.1's Tape Stop button to 500.
-        constexpr int kDrawnWords = 500;
+        // Echo Swing label and value to 499, 14.1's Tape Stop button to 500, and 16.1's echo
+        // gate heading, switch, division, hint and eight steps to 514.
+        constexpr int kDrawnWords = 514;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -4100,6 +4101,154 @@ int main()
         check(spaceHolds, "space holds Tape Stop and writes its held value");
         check(spaceClears, "releasing space ends Tape Stop and its light");
         check(hostKeyRefused, "a host's Ctrl and Return leaves Tape Stop alone");
+    }
+
+    // 16.1's echo rhythm gate: a heading, switch, division picker, hint and eight step toggles
+    // under the drift row. Each control writes its host parameter, the pattern survives a
+    // project save and reopen, and a reopened window draws the saved lights.
+    {
+        PluginProcessor gateProcessor;
+        PluginEditor gateEditor(gateProcessor);
+        const auto stepId = [](std::size_t index) {
+            return static_cast<MorphFX::ParameterId>(
+                static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) +
+                static_cast<std::uint32_t>(index));
+        };
+        auto* const page = gateEditor.findChildWithID("sequencerPageArea");
+        auto* const heading = page != nullptr
+                                  ? dynamic_cast<juce::Label*>(
+                                        page->findChildWithID("echoGateHeading"))
+                                  : nullptr;
+        auto* const hint = page != nullptr
+                               ? dynamic_cast<juce::Label*>(
+                                     page->findChildWithID("echoGateHint"))
+                               : nullptr;
+        const juce::String onId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::EchoGateOn);
+        const juce::String lengthId =
+            PluginProcessor::parameterId(MorphFX::ParameterId::EchoGateLengthBeats);
+        auto* const on = page != nullptr
+                             ? dynamic_cast<juce::ToggleButton*>(page->findChildWithID(onId))
+                             : nullptr;
+        auto* const lengthBox = page != nullptr
+                                    ? dynamic_cast<juce::ComboBox*>(
+                                          page->findChildWithID(lengthId))
+                                    : nullptr;
+        auto* const lengthLabel = page != nullptr
+                                      ? dynamic_cast<juce::Label*>(
+                                            page->findChildWithID(lengthId + "Label"))
+                                      : nullptr;
+        std::array<juce::ToggleButton*, PluginProcessor::kEchoGateStepCount> stepToggles{};
+        bool stepsFound = true;
+        for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+        {
+            stepToggles[i] =
+                page != nullptr
+                    ? dynamic_cast<juce::ToggleButton*>(
+                          page->findChildWithID(PluginProcessor::parameterId(stepId(i))))
+                    : nullptr;
+            stepsFound = stepsFound && stepToggles[i] != nullptr;
+        }
+        bool laidOut = page != nullptr && heading != nullptr && hint != nullptr && on != nullptr &&
+                       lengthBox != nullptr && lengthLabel != nullptr && stepsFound;
+        if (laidOut)
+        {
+            const auto contains = [page](juce::Component* component) {
+                return component != nullptr && component->getHeight() > 0 &&
+                       page->getLocalBounds().reduced(8).contains(component->getBounds());
+            };
+            laidOut = contains(heading) && contains(hint) && contains(on) &&
+                      contains(lengthBox) && contains(lengthLabel);
+            for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+            {
+                laidOut = laidOut && contains(stepToggles[i]) &&
+                          stepToggles[i]->getButtonText() ==
+                              "Step " + juce::String(static_cast<int>(i) + 1) &&
+                          stepToggles[i]->getBounds().getWidth() >= 60;
+                if (i > 0)
+                {
+                    laidOut = laidOut &&
+                              !stepToggles[i]->getBounds().intersects(
+                                  stepToggles[i - 1]->getBounds());
+                }
+            }
+            laidOut = laidOut && heading->getText().startsWith("Echo Gate") &&
+                      on->getButtonText() == "Echo Gate On" &&
+                      lengthLabel->getText() == "Step Division" &&
+                      lengthBox->getSelectedItemIndex() == 1;
+            std::printf("echo gate: heading %d px, on %d px, division %d px, steps %d px\n",
+                        heading->getWidth(), on->getWidth(), lengthBox->getWidth(),
+                        stepToggles[0]->getWidth());
+        }
+        check(laidOut, "the sequencer page carries the echo gate under its drift row");
+
+        bool writes = false;
+        bool survives = false;
+        bool lights = false;
+        if (laidOut)
+        {
+            const bool pattern[PluginProcessor::kEchoGateStepCount] = {true, true, false,
+                                                                       true, false, false,
+                                                                       true, true};
+            on->setToggleState(true, juce::sendNotification);
+            lengthBox->setSelectedItemIndex(2, juce::sendNotificationSync);
+            for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+            {
+                stepToggles[i]->setToggleState(pattern[i], juce::sendNotification);
+            }
+            const auto valueOf = [](PluginProcessor& source, MorphFX::ParameterId id) {
+                const auto* raw = source.getValueTreeState().getRawParameterValue(
+                    PluginProcessor::parameterId(id));
+                return raw != nullptr ? raw->load() : -1.0f;
+            };
+            const auto patternSaved = [&](PluginProcessor& source) {
+                bool matches = valueOf(source, MorphFX::ParameterId::EchoGateOn) >= 0.5f &&
+                               sameValue(valueOf(source, MorphFX::ParameterId::EchoGateLengthBeats),
+                                         1.0f);
+                for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+                {
+                    matches = matches &&
+                              ((valueOf(source, stepId(i)) >= 0.5f) == pattern[i]);
+                }
+                return matches;
+            };
+            writes = patternSaved(gateProcessor);
+
+            juce::MemoryBlock saved;
+            gateProcessor.getStateInformation(saved);
+            PluginProcessor reopened;
+            reopened.setStateInformation(saved.getData(),
+                                         static_cast<int>(saved.getSize()));
+            survives = patternSaved(reopened);
+
+            PluginEditor reopenedEditor(reopened);
+            const auto* const reopenedPage =
+                reopenedEditor.findChildWithID("sequencerPageArea");
+            auto* const reopenedOn =
+                reopenedPage != nullptr
+                    ? dynamic_cast<juce::ToggleButton*>(
+                          reopenedPage->findChildWithID(onId))
+                    : nullptr;
+            auto* const reopenedLength =
+                reopenedPage != nullptr
+                    ? dynamic_cast<juce::ComboBox*>(reopenedPage->findChildWithID(lengthId))
+                    : nullptr;
+            lights = reopenedOn != nullptr && reopenedOn->getToggleState() &&
+                     reopenedLength != nullptr && reopenedLength->getSelectedItemIndex() == 2;
+            for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount && lights; ++i)
+            {
+                auto* const step =
+                    reopenedPage != nullptr
+                        ? dynamic_cast<juce::ToggleButton*>(
+                              reopenedPage->findChildWithID(
+                                  PluginProcessor::parameterId(stepId(i))))
+                        : nullptr;
+                lights = step != nullptr && step->getToggleState() == pattern[i];
+            }
+        }
+        check(writes, "the echo gate controls write the host parameters");
+        check(survives, "the echo gate pattern survives a project save and reopen");
+        check(lights, "a reopened window draws the saved echo gate pattern");
     }
 
     // 4.4's two switches on the sequencer page: the page is where a hand reaches them, and the

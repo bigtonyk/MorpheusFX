@@ -3404,52 +3404,59 @@ void PluginEditor::buildSequencerPage()
         sequence.page.addAndMakeVisible(slot);
     }
 
-    // The step length is a list of note values, not a continuous control: a step should land
+    // A step length is a list of note values, not a continuous control: a step should land
     // on a division. The parameter still counts beats, so the box is bound through a
     // ParameterAttachment that maps a value to the nearest choice; a ComboBoxAttachment would
-    // write the item id, which is a list position rather than a length.
-    const juce::String lengthId =
-        PluginProcessor::parameterId(MorphFX::ParameterId::SequencerLengthBeats);
-    sequence.length.label.setText("Step Division", juce::dontSendNotification);
-    sequence.length.label.setJustificationType(juce::Justification::centred);
-    sequence.length.label.setFont(labelFont());
-    sequence.length.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    sequence.length.label.setComponentID(lengthId + "Label");
-    sequence.page.addAndMakeVisible(sequence.length.label);
+    // write the item id, which is a list position rather than a length. The sequencer's step
+    // and the echo gate's share this binding.
+    const auto bindDivisionChoice = [this, &sequence](DivisionChoice& choice,
+                                                      MorphFX::ParameterId id,
+                                                      const juce::String& tooltip) {
+        const juce::String parameterId = PluginProcessor::parameterId(id);
+        choice.label.setText("Step Division", juce::dontSendNotification);
+        choice.label.setJustificationType(juce::Justification::centred);
+        choice.label.setFont(labelFont());
+        choice.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        choice.label.setComponentID(parameterId + "Label");
+        sequence.page.addAndMakeVisible(choice.label);
 
-    for (int i = 0; i < MorphFX::kSequencerDivisionCount; ++i)
-    {
-        sequence.length.box.addItem(MorphFX::kSequencerDivisions[i].name, i + 1);
-    }
-    sequence.length.box.setComponentID(lengthId);
-    sequence.length.box.setTooltip("How long a step holds: a note value at the tempo in force");
-    // What a screen reader says (K7): the label's words as the title, and the division the list
-    // is on as the description. The label is the only place the words are written, so a rename
-    // cannot leave the title behind, and the description comes from the attachment below, which
-    // runs on sendInitialUpdate; the naming pass covers a missing parameter.
-    sequence.length.box.setTitle(sequence.length.label.getText());
-    sequence.page.addAndMakeVisible(sequence.length.box);
-
-    if (auto* const parameter = m_processor.getValueTreeState().getParameter(lengthId))
-    {
-        sequence.length.attachment = std::make_unique<juce::ParameterAttachment>(
-            *parameter, [&sequence](float beats) {
-                sequence.length.box.setSelectedId(
-                    MorphFX::nearestSequencerDivision(beats) + 1,
-                    juce::dontSendNotification);
-                nameList(sequence.length.box);
-            });
-        sequence.length.attachment->sendInitialUpdate();
-    }
-    sequence.length.box.onChange = [&sequence] {
-        const int index = sequence.length.box.getSelectedItemIndex();
-        if (index >= 0 && sequence.length.attachment != nullptr)
+        for (int i = 0; i < MorphFX::kSequencerDivisionCount; ++i)
         {
-            sequence.length.attachment->setValueAsCompleteGesture(
-                MorphFX::kSequencerDivisions[index].beats);
+            choice.box.addItem(MorphFX::kSequencerDivisions[i].name, i + 1);
         }
-        nameList(sequence.length.box);
+        choice.box.setComponentID(parameterId);
+        choice.box.setTooltip(tooltip);
+        // What a screen reader says (K7): the label's words as the title, and the division
+        // the list is on as the description. The label is the only place the words are
+        // written, so a rename cannot leave the title behind, and the description comes from
+        // the attachment below, which runs on sendInitialUpdate; the naming pass covers a
+        // missing parameter.
+        choice.box.setTitle(choice.label.getText());
+        sequence.page.addAndMakeVisible(choice.box);
+
+        if (auto* const parameter = m_processor.getValueTreeState().getParameter(parameterId))
+        {
+            choice.attachment = std::make_unique<juce::ParameterAttachment>(
+                *parameter, [&choice](float beats) {
+                    choice.box.setSelectedId(
+                        MorphFX::nearestSequencerDivision(beats) + 1,
+                        juce::dontSendNotification);
+                    nameList(choice.box);
+                });
+            choice.attachment->sendInitialUpdate();
+        }
+        choice.box.onChange = [&choice] {
+            const int index = choice.box.getSelectedItemIndex();
+            if (index >= 0 && choice.attachment != nullptr)
+            {
+                choice.attachment->setValueAsCompleteGesture(
+                    MorphFX::kSequencerDivisions[index].beats);
+            }
+            nameList(choice.box);
+        };
     };
+    bindDivisionChoice(sequence.length, MorphFX::ParameterId::SequencerLengthBeats,
+                       "How long a step holds: a note value at the tempo in force");
 
     for (std::size_t i = 0; i < PluginProcessor::kSequencerStepCount; ++i)
     {
@@ -3509,6 +3516,56 @@ void PluginEditor::buildSequencerPage()
     sequence.hint.setColour(juce::Label::textColourId, kSecondaryText);
     sequence.hint.setComponentID("sequencerHint");
     sequence.page.addAndMakeVisible(sequence.hint);
+
+    // The echo rhythm gate (16.1) sits under the drift row, on the same page as the tempo it
+    // follows. Its heading says what the eight on/off steps do, and the On switch, division
+    // and steps are the same host parameters a project and a preset carry.
+    sequence.gateHeading.setText(
+        "Echo Gate - eight on/off steps gate the wet return at the tempo in force",
+        juce::dontSendNotification);
+    sequence.gateHeading.setFont(juce::FontOptions(12.0f));
+    sequence.gateHeading.setJustificationType(juce::Justification::centredLeft);
+    sequence.gateHeading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    sequence.gateHeading.setComponentID("echoGateHeading");
+    sequence.page.addAndMakeVisible(sequence.gateHeading);
+
+    const juce::String gateOnId =
+        PluginProcessor::parameterId(MorphFX::ParameterId::EchoGateOn);
+    sequence.gateOn.setButtonText("Echo Gate On");
+    sequence.gateOn.setComponentID(gateOnId);
+    sequence.gateOn.setTooltip("Run the eight-step gate over the wet return at the tempo in force");
+    sequence.gateOnAttachment =
+        std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(), gateOnId, sequence.gateOn);
+    sequence.page.addAndMakeVisible(sequence.gateOn);
+
+    bindDivisionChoice(sequence.gateLength, MorphFX::ParameterId::EchoGateLengthBeats,
+                       "How long a gate step holds: a note value at the tempo in force");
+
+    sequence.gateHint.setText("On leaves the wet open; off mutes it for that step.",
+                              juce::dontSendNotification);
+    sequence.gateHint.setFont(juce::FontOptions(10.0f));
+    sequence.gateHint.setJustificationType(juce::Justification::centredLeft);
+    sequence.gateHint.setMinimumHorizontalScale(0.7f);
+    sequence.gateHint.setColour(juce::Label::textColourId, kSecondaryText);
+    sequence.gateHint.setComponentID("echoGateHint");
+    sequence.page.addAndMakeVisible(sequence.gateHint);
+
+    for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+    {
+        const auto id = static_cast<MorphFX::ParameterId>(
+            static_cast<std::uint32_t>(MorphFX::ParameterId::EchoGateStep1) +
+            static_cast<std::uint32_t>(i));
+        juce::ToggleButton& step = sequence.gateSteps[i];
+        step.setButtonText("Step " + juce::String(static_cast<int>(i) + 1));
+        step.setComponentID(PluginProcessor::parameterId(id));
+        step.setTooltip("Gate Step " + juce::String(static_cast<int>(i) + 1) +
+                        ": On leaves the wet return open, Off mutes it");
+        sequence.gateStepAttachments[i] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+                m_processor.getValueTreeState(), PluginProcessor::parameterId(id), step);
+        sequence.page.addAndMakeVisible(step);
+    }
 }
 
 void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
@@ -3581,6 +3638,36 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
     sequence.tapeStop.setBounds(
         tapeCell.reduced(kTextPadding, 0)
             .withSizeKeepingCentre(tapeCell.getWidth() - 2 * kTextPadding, 24));
+
+    // 16.1's echo gate takes a block of its own under the drift row: the heading, then its
+    // switch, division and hint, then the eight step toggles across one line. The Sequencer
+    // page has spare height below the drift row, so the 620x768 window does not grow.
+    page.removeFromTop(kRowGap);
+    sequence.gateHeading.setBounds(page.removeFromTop(kPanelHeading));
+    page.removeFromTop(kRowGap);
+    auto gateControls = page.removeFromTop(kCellHeight);
+    auto gateLengthCell = gateControls.removeFromLeft(120);
+    sequence.gateLength.label.setBounds(gateLengthCell.removeFromTop(kLabelHeight));
+    sequence.gateLength.box.setBounds(
+        gateLengthCell.withSizeKeepingCentre(gateLengthCell.getWidth() - kChoiceInset,
+                                             kChoiceHeight));
+    gateControls.removeFromLeft(kRowGap);
+    sequence.gateOn.setBounds(gateControls.removeFromLeft(130).withSizeKeepingCentre(130, 24));
+    gateControls.removeFromLeft(kRowGap);
+    sequence.gateHint.setBounds(
+        gateControls.withSizeKeepingCentre(gateControls.getWidth(), kButtonHeight));
+    page.removeFromTop(kRowGap);
+    auto gateStepsRow = page.removeFromTop(24);
+    const int gateWidth =
+        gateStepsRow.getWidth() / static_cast<int>(PluginProcessor::kEchoGateStepCount);
+    for (std::size_t i = 0; i < PluginProcessor::kEchoGateStepCount; ++i)
+    {
+        const juce::Rectangle<int> cell =
+            (i + 1 == PluginProcessor::kEchoGateStepCount)
+                ? gateStepsRow
+                : gateStepsRow.removeFromLeft(gateWidth);
+        sequence.gateSteps[i].setBounds(cell);
+    }
 }
 
 void PluginEditor::buildModuleChooser()
