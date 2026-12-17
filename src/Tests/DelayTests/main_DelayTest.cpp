@@ -92,6 +92,7 @@ void test_randomizer_makes_no_allocations();
 void test_reverse_reader_reverses_the_repeat_and_blends();
 void test_reverse_paths_read_forward_and_backward_peaks();
 void test_reverse_above_1000_ms_stays_forward();
+void test_reverse_limit_fades_over_20_ms();
 void test_reverse_stress_stays_finite();
 
 // Defined in StressTest.cpp.
@@ -977,6 +978,7 @@ int main() {
     test_reverse_reader_reverses_the_repeat_and_blends();
     test_reverse_paths_read_forward_and_backward_peaks();
     test_reverse_above_1000_ms_stays_forward();
+    test_reverse_limit_fades_over_20_ms();
     test_reverse_stress_stays_finite();
     test_engine_morph_selects_path();
     test_engine_stereo_isolation();

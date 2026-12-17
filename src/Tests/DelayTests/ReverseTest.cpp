@@ -215,6 +215,117 @@ void test_reverse_above_1000_ms_stays_forward() {
                 static_cast<double>(maxDifference));
 }
 
+void test_reverse_limit_fades_over_20_ms() {
+    // 17.2: with path A reversed at 900 ms, moving the delay to 1200 ms crosses the
+    // 1000 ms limit during playback. The input steps to 1.0 at 100 ms, so at the 900 ms
+    // block boundary the backward read is the steady step and the forward read is still
+    // before the input began. The output is then the effective reverse amount: a 1.0
+    // plateau below the limit, then a 20 ms linear fade to 0 with no single-sample step.
+    constexpr int kStepFrames = kRate / 10;          // 100 ms at 44.1 kHz
+    constexpr int kBoundaryFrames = kRate * 9 / 10;  // 900 ms, one reverse block
+    constexpr int kTailFrames = kRate / 20;          // 50 ms
+    constexpr int kTotalFrames = kBoundaryFrames + kTailFrames;
+    constexpr int kEdgeSamples = kRate * 2 / 1000;   // 2 ms block edge
+    constexpr int kFadeSamples = kRate * 20 / 1000;  // 20 ms limit fade
+    constexpr int kCrossExpected = kFadeSamples / 3; // 100/300 of the 20 ms delay ramp
+    constexpr int kStartTolerance = 2;
+
+    std::vector<float> input(static_cast<std::size_t>(kTotalFrames), 0.0f);
+    for (int i = kStepFrames; i < kTotalFrames; ++i) {
+        input[static_cast<std::size_t>(i)] = 1.0f;
+    }
+
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kRate, kBlock, 1, pathATopology()));
+    engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 900.0f);
+    engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.0f);
+    setNeutral(engine);
+    engine.setParameter(MorphFX::ParameterId::ReverseA, 1.0f);
+
+    std::vector<float> output(static_cast<std::size_t>(kTotalFrames), 0.0f);
+    int offset = 0;
+    while (offset < kBoundaryFrames) {
+        const int frames = std::min(kBlock, kBoundaryFrames - offset);
+        engine.process(input.data() + offset, output.data() + offset, frames);
+        offset += frames;
+    }
+    // Change the delay at the reverse block boundary, so the new block reads the steady step.
+    engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 1200.0f);
+    while (offset < kTotalFrames) {
+        const int frames = std::min(kBlock, kTotalFrames - offset);
+        engine.process(input.data() + offset, output.data() + offset, frames);
+        offset += frames;
+    }
+
+    const auto at = [&output](int frame) {
+        return output[static_cast<std::size_t>(kBoundaryFrames + frame)];
+    };
+
+    // Skip the 2 ms block-edge ramp. The plateau holds until the delay ramp crosses 1000 ms.
+    bool plateauRight = true;
+    for (int k = kEdgeSamples; k < kCrossExpected - kStartTolerance; ++k) {
+        plateauRight = plateauRight && std::fabs(at(k) - 1.0f) < 1.0e-4f;
+    }
+
+    int fadeStart = -1;
+    for (int k = kEdgeSamples; k < kTailFrames; ++k) {
+        if (at(k) < 0.999f) {  // first sample below the plateau
+            fadeStart = k;
+            break;
+        }
+    }
+    int fadeZero = -1;
+    if (fadeStart >= 0) {
+        for (int k = fadeStart; k < kTailFrames; ++k) {
+            if (at(k) <= 1.0e-5f) {
+                fadeZero = k;
+                break;
+            }
+        }
+    }
+
+    const bool fadeFound = fadeStart >= 0 && fadeZero > fadeStart;
+    bool fadeMonotonic = fadeFound;
+    float maxStep = 0.0f;
+    if (fadeFound) {
+        for (int k = fadeStart; k <= fadeZero; ++k) {
+            const float change = at(k) - at(k - 1);
+            maxStep = std::max(maxStep, std::fabs(change));
+            fadeMonotonic = fadeMonotonic && change <= 1.0e-5f;
+        }
+    }
+    const int fadeFrames = fadeFound ? fadeZero - fadeStart + 1 : 0;
+    const double fadeMs =
+        1000.0 * static_cast<double>(fadeFrames) / static_cast<double>(kRate);
+    const float midpoint = fadeFound ? at(fadeStart + fadeFrames / 2) : -1.0f;
+    bool settledSilent = fadeZero >= 0;
+    if (settledSilent) {
+        for (int k = fadeZero; k < kTailFrames; ++k) {
+            settledSilent = settledSilent && std::fabs(at(k)) <= 1.0e-5f;
+        }
+    }
+
+    const bool fadeTimeRight = std::fabs(fadeMs - 20.0) <= 0.5;
+    const bool linear = std::fabs(midpoint - 0.5f) < 0.02f;
+    const bool noStep = fadeFound && maxStep <= 2.0f / static_cast<float>(kFadeSamples);
+    const bool fadeStartsAtCrossing =
+        fadeStart >= 0 && std::abs(fadeStart - kCrossExpected) <= kStartTolerance;
+
+    CHECK(plateauRight);
+    CHECK(fadeStart >= 0);
+    CHECK(fadeZero > fadeStart);
+    CHECK(fadeMonotonic);
+    CHECK(fadeTimeRight);
+    CHECK(linear);
+    CHECK(noStep);
+    CHECK(settledSilent);
+    CHECK(fadeStartsAtCrossing);
+    std::printf("[PASS] reverse limit: delay 900 -> 1200 ms fades reverse over %.2f ms "
+                "(start %d, zero %d, midpoint %.3f, max step %.5f)\n",
+                fadeMs, fadeStart, fadeZero, static_cast<double>(midpoint),
+                static_cast<double>(maxStep));
+}
+
 void test_reverse_stress_stays_finite() {
     for (const float delayMs : {2000.0f, 1000.0f}) {
         MorphFX::CoreEngine engine;
