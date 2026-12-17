@@ -20,7 +20,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 67);
+    CHECK(MorphFX::kParameterCount == 68);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -37,8 +37,10 @@ void test_parameter_metadata() {
         CHECK(info->minValue < info->maxValue);
         CHECK(info->defaultValue >= info->minValue);
         CHECK(info->defaultValue <= info->maxValue);
-        // Tempo Source is a session switch and has no smoothing; every other value is smoothed.
-        CHECK(info->smoothingMs > 0.0f || id == MorphFX::ParameterId::TempoSource);
+        // Tempo Source and the tape-stop gesture are actions with no table smoothing;
+        // every other value is smoothed.
+        CHECK(info->smoothingMs > 0.0f || id == MorphFX::ParameterId::TempoSource ||
+              id == MorphFX::ParameterId::TapeStop);
 
         // Names are the stable lookup key and must not collide.
         for (std::uint32_t j = i + 1; j < MorphFX::kParameterCount; ++j) {
@@ -138,6 +140,21 @@ void test_parameter_metadata() {
         CHECK(swing->defaultValue == 0.0f);
         CHECK(swing->interpolation == MorphFX::InterpolationPolicy::None);
         CHECK(swing->normalisation == MorphFX::NormalisationCurve::Linear);
+    }
+
+    // 14.1 appends tape stop at 67: a held action, linear 0..1, zero by default,
+    // controller-owned like echo swing.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::TapeStop) == 67);
+    const MorphFX::ParameterInfo* tape =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::TapeStop);
+    CHECK(tape != nullptr);
+    if (tape != nullptr) {
+        CHECK(std::strcmp(tape->name, "tapeStop") == 0);
+        CHECK(tape->minValue == 0.0f);
+        CHECK(tape->maxValue == 1.0f);
+        CHECK(tape->defaultValue == 0.0f);
+        CHECK(tape->interpolation == MorphFX::InterpolationPolicy::None);
+        CHECK(tape->normalisation == MorphFX::NormalisationCurve::Linear);
     }
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount

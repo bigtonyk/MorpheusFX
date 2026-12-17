@@ -48,6 +48,11 @@ public:
     /// lines are twice this (250 ms each), so they fit the remaining 8 MiB budget headroom.
     static constexpr float kMaxSwingShiftMs = 125.0f;
     static constexpr float kMaxSwingRouteMs = 2.0f * kMaxSwingShiftMs;
+    /// The tape-stop line's maximum lag: a full press ramp and a full release ramp add
+    /// 120 ms between them, and the extra 30 ms keeps the line inside the 8 MiB budget.
+    static constexpr float kMaxTapeStopMs = 150.0f;
+    /// How long a full press takes to reach a stop, and a release to spin back up.
+    static constexpr float kTapeStopRampMs = 120.0f;
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
 
@@ -315,6 +320,24 @@ private:
     double m_swingElapsedMs[2]{0.0, 0.0};
     float advanceSwing(std::size_t path, float delayMs, float swing, bool frozen,
                        float frameMs, float& baseDelayMs, float& routeDelayMs);
+    /// The pair's tape-stop line (14.1): one small line after the wet blend, read at a
+    /// speed that ramps down to zero while TapeStop is held and back up on release.
+    std::unique_ptr<DelayLine> m_tapeStop;
+    float m_tapeSpeed{1.0f};
+    float m_tapeLagSamples{1.0f};
+    float m_tapeRampStep{0.0f};
+    float m_tapeRestoreStep{0.0f};
+    float m_tapeRestoreMix{0.0f};
+    bool m_tapeEngaged{false};
+    bool m_tapeRestoring{false};
+    static constexpr float kTapeRestoreMs = 20.0f;
+    /// Put the tape-stop line and its ramp back at rest: used by prepare(), reset() and
+    /// the end of a release's crossfade.
+    void resetTapeStop();
+    /// Start a held gesture from rest: clears the line and starts at full speed.
+    void beginTapeStop();
+    /// Process one wet frame in place while the tape-stop gesture is engaged.
+    void applyTapeStop(float* frame, bool pressed, float frameMs);
     /// The Modern tap structure's own line (S2): a third structure, not a third read of A or
     /// B, fed by the dry input and output through its own level.
     std::unique_ptr<DelayLine> m_tapDelay;

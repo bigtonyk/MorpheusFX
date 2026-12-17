@@ -468,7 +468,7 @@ The page keeps **Step Division** at its left end with **Sequencer On** beside it
 end, a **Snapshots** row of four buttons (A to D) under them, and the eight **Step** dials
 across the row below, labelled Step 1 to Step 8 and each set from 0 (end A) to 1 (end B).
 Under the Step dials sits a row with **Drift Depth**, **Drift Speed (Hz)** and **Echo
-Swing**.
+Swing**, with the **Tape Stop** button at its right end.
 The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight
@@ -521,6 +521,19 @@ The dial shapes the two main echo paths, A and B. The tap and the reverb do not 
 frozen path holds its read head still, so freeze wins over swing. Swing is a pair control, so
 a host can automate it and a project saves it; a preset does not carry it, like the tempo
 source and the drift dials.
+
+## Tape stop
+
+Hold the **Tape Stop** button on the Sequencer page to slow the wet echoes to a stop. While
+the button is held, the echoes fall in pitch and level over 120 ms and then go silent. The dry
+sound keeps passing. Release the button and the echoes spin back up over 120 ms and return to
+their normal pitch and level. Letting the pointer leave the button or losing the window focus
+also ends the hold. From the keyboard, hold Return or space while the button has the ring; let
+the key go to end the hold.
+
+The gesture shapes the pair's wet return after the tone tilt and before the dry/wet mix. It
+is a pair control, so a host can automate it and a project saves it; a preset does not carry
+it, like the tempo source and the drift dials. When released, the sound is unchanged.
 
 ## Morph drift autopilot
 
@@ -892,7 +905,7 @@ is not quieter and keeps the whole patch.
   `A: Pitch Level` and so on. The pair's controls are unprefixed: Morph Position, Morph Curve,
   Morph Curve Type, Morph Duration, Morph Beats, Preview, Tap Tempo, Tempo Source, Sequencer
   On, Step Division, Steps 1 to 8, Freeze A and B, Mute A and B, Ducking, Wet Tilt, Output
-  Trim, Record Gesture, Play Gesture, Drift Depth, Drift Speed and Echo Swing. The matrix cells and the
+  Trim, Record Gesture, Play Gesture, Drift Depth, Drift Speed, Echo Swing and Tape Stop. The matrix cells and the
   module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
@@ -923,7 +936,7 @@ is not quieter and keeps the whole patch.
   it, and the chosen source's next update takes over again. Tempo Source is saved with the
   project and a preset does not carry it.
 - **Saving.** The host's project stores the whole pair, the Modern controls, the matrix, the
-  sequencer, the module sets, the tempo source, the drift autopilot, Echo Swing and what the performance
+  sequencer, the module sets, the tempo source, the drift autopilot, Echo Swing, Tape Stop and what the performance
   switches were set to, so a reopened session is as it was. Loading a project clears the Undo
   history and the A/B slot.
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch

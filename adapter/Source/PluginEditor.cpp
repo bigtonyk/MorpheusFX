@@ -3362,6 +3362,26 @@ void PluginEditor::buildSequencerPage()
     sequence.page.addAndMakeVisible(sequence.echoSwing.label);
     sequence.page.addAndMakeVisible(sequence.echoSwing.slider);
 
+    // 14.1's tape stop shares the drift row at the right: a press writes 1 while held and 0
+    // on release, so the pedal-like gesture is one parameter a host can automate too.
+    const juce::String tapeStopId =
+        PluginProcessor::parameterId(MorphFX::ParameterId::TapeStop);
+    sequence.tapeStop.setComponentID(tapeStopId);
+    sequence.tapeStop.setTitle("Tape Stop");
+    sequence.tapeStop.setTooltip("Hold to slow the echoes to a stop; release to spin them back up");
+    sequence.page.addAndMakeVisible(sequence.tapeStop);
+    if (auto* const parameter = m_processor.getValueTreeState().getParameter(tapeStopId))
+    {
+        sequence.tapeStopAttachment = std::make_unique<juce::ParameterAttachment>(
+            *parameter, [&button = sequence.tapeStop](float value) {
+                button.setToggleState(value >= 0.5f, juce::dontSendNotification);
+            });
+        sequence.tapeStopAttachment->sendInitialUpdate();
+        sequence.tapeStop.onHeld = [&attachment = sequence.tapeStopAttachment](bool held) {
+            attachment->setValueAsCompleteGesture(held ? 1.0f : 0.0f);
+        };
+    }
+
     sequence.hint.setText("One step per division, looping; Tempo Source picks the host, clock "
                           "or tap, and the pattern follows the host's position.",
                           juce::dontSendNotification);
@@ -3437,6 +3457,12 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
     placeControl(sequence.driftDepth, driftRow.removeFromLeft(driftWidth));
     placeControl(sequence.driftSpeed, driftRow.removeFromLeft(driftWidth));
     placeControl(sequence.echoSwing, driftRow.removeFromLeft(driftWidth));
+    // 14.1's tape stop sits at the right end of the same row, clear of Echo Swing, so the
+    // gesture has a place beside the timing controls and the page adds no row.
+    const juce::Rectangle<int> tapeCell = driftRow.removeFromRight(driftWidth);
+    sequence.tapeStop.setBounds(
+        tapeCell.reduced(kTextPadding, 0)
+            .withSizeKeepingCentre(tapeCell.getWidth() - 2 * kTextPadding, 24));
 }
 
 void PluginEditor::buildModuleChooser()
@@ -3906,7 +3932,16 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
         {
             if (activate && button->isEnabled())
             {
-                button->triggerClick();
+                // A momentary button holds on the key itself (14.1), so the key's release can
+                // end the hold; the base click path would only flash the light.
+                if (auto* const momentary = dynamic_cast<MomentaryButton*>(button))
+                {
+                    momentary->keyPressed(key);
+                }
+                else
+                {
+                    button->triggerClick();
+                }
                 return true;
             }
         }

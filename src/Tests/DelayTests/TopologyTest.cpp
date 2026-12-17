@@ -1,4 +1,5 @@
 #include "CoreEngine.h"
+#include "DelayLine.h"
 #include "GraphTopology.h"
 #include "TestSupport.h"
 
@@ -256,11 +257,14 @@ void test_engine_set_budget() {
     filterOnly.add(ModuleType::Filter);
     const GraphTopology full = GraphTopology::full();
 
-    // 384 kHz stereo: the two path lines alone cross the ceiling, and a filter-only set holds
-    // no module buffers at all - so the budget answers for the set it is asked about.
+    // 384 kHz stereo: the two path lines alone cross the ceiling, while a filter-only set
+    // holds only the always-prepared tape-stop line - so the budget answers for the set it
+    // is asked about (14.1).
+    const std::size_t tapeLine =
+        MorphFX::DelayLine::bytesFor(384000, MorphFX::CoreEngine::kMaxTapeStopMs, 2);
     CHECK(!MorphFX::CoreEngine::fitsBudget(384000, 2, full));
     CHECK(MorphFX::CoreEngine::fitsBudget(384000, 2, filterOnly));
-    CHECK(MorphFX::CoreEngine::moduleBytesFor(384000, 2, filterOnly) == 0);
+    CHECK(MorphFX::CoreEngine::moduleBytesFor(384000, 2, filterOnly) == tapeLine);
 
     MorphFX::CoreEngine refused;
     CHECK(!refused.create(384000, 64, 2, full));
@@ -268,7 +272,7 @@ void test_engine_set_budget() {
 
     MorphFX::CoreEngine small;
     CHECK(small.create(384000, 64, 2, filterOnly));
-    CHECK(small.getModuleBytes() == 0);
+    CHECK(small.getModuleBytes() == tapeLine);
 
     std::cout << "[PASS] topology: the memory ceiling is measured per set\n";
 }

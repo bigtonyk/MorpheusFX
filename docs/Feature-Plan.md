@@ -5,12 +5,12 @@ Written 2026-12-04, after the checks moved to every push. It plans the work in
 enough that each slice lands with a check that fails without it. Nothing here ships by being
 written: a slice is done when a measurement in `adapter/Tests/` proves it.
 
-Updated 2026-12-16: the counts and the gate in "Where the plugin is" are the current tree.
+Updated 2026-12-17: the counts and the gate in "Where the plugin is" are the current tree.
 
 ## Where the plugin is
 
-Two complete ends per patch, 105 host parameters, 32 register slots, 18 programs, a per-end
-matrix of four modulation sources over nine destinations, eight modules per end that can be left out of the engine, presets versioned at 21, a morph drift autopilot, an echo swing control, and both a VST3
+Two complete ends per patch, 106 host parameters, 32 register slots, 18 programs, a per-end
+matrix of four modulation sources over nine destinations, eight modules per end that can be left out of the engine, presets versioned at 21, a morph drift autopilot, an echo swing control, a tape-stop gesture, and both a VST3
 and a standalone whose live output can be recorded to a 32-bit float WAV. The gate runs
 the core's `DelayTest` and benchmark, the version, register, program, preset, host, parameter,
 render and standalone checks, and pluginval.

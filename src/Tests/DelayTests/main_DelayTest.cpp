@@ -405,6 +405,114 @@ void test_engine_echo_swing_timing_and_bounds() {
               << (finite ? "yes" : "no") << "\n";
 }
 
+void test_engine_tape_stop_gesture() {
+    // 14.1: a steady 440 Hz tone through a fully wet 80 ms echo. Pressing TapeStop ramps the
+    // wet to a stop over 120 ms, lowering both its pitch and its level; the held wet is
+    // silent, and releasing it spins the wet back up to the reference frequency and level.
+    constexpr int kRate = 44100;
+    constexpr int kBlock = 441;  // 10 ms, so press and release land on block boundaries
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kToneHz = 440.0;
+    constexpr float kAmplitude = 0.3f;
+    const int totalFrames = kRate * 2;
+    const int pressFrame = kRate / 2;
+    const int releaseFrame = kRate * 4 / 5;
+
+    MorphFX::CoreEngine engine;
+    CHECK(engine.create(kRate, kBlock, 1));
+    engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, 80.0f);
+    engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, 80.0f);
+    engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+    engine.setParameter(MorphFX::ParameterId::Mix, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::ModFxLevel, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::EchoFxLevel, 1.0f);
+    engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::Envelope, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::LfoDepthMs, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::Lfo2DepthMs, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::Diffusion, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::LoopPitch, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::LoopColour, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::TapLevel, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::ReverbLevel, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::PitchLevel, 0.0f);
+    engine.setParameter(MorphFX::ParameterId::EndTrim, 0.0f);
+
+    std::vector<float> input(static_cast<std::size_t>(totalFrames), 0.0f);
+    std::vector<float> output(static_cast<std::size_t>(totalFrames), 0.0f);
+    for (int i = 0; i < totalFrames; ++i) {
+        input[static_cast<std::size_t>(i)] =
+            kAmplitude * static_cast<float>(std::sin(2.0 * kPi * kToneHz *
+                                                     static_cast<double>(i) / kRate));
+    }
+    for (int offset = 0; offset < totalFrames; offset += kBlock) {
+        if (offset == pressFrame) {
+            engine.setParameter(MorphFX::ParameterId::TapeStop, 1.0f);
+        }
+        if (offset == releaseFrame) {
+            engine.setParameter(MorphFX::ParameterId::TapeStop, 0.0f);
+        }
+        engine.process(input.data() + offset, output.data() + offset, kBlock);
+    }
+
+    const auto windowRms = [&output, kRate](double fromSeconds, double toSeconds) {
+        const int first = static_cast<int>(fromSeconds * kRate);
+        const int last = static_cast<int>(toSeconds * kRate);
+        double energy = 0.0;
+        for (int i = first; i < last; ++i) {
+            const double value = output[static_cast<std::size_t>(i)];
+            energy += value * value;
+        }
+        return std::sqrt(energy / static_cast<double>(last - first));
+    };
+    const auto windowFrequency = [&output, kRate](double fromSeconds, double toSeconds) {
+        const int first = static_cast<int>(fromSeconds * kRate);
+        const int last = static_cast<int>(toSeconds * kRate);
+        double firstCrossing = 0.0;
+        double lastCrossing = 0.0;
+        int crossings = 0;
+        for (int i = first + 1; i < last; ++i) {
+            const double previous = output[static_cast<std::size_t>(i - 1)];
+            const double current = output[static_cast<std::size_t>(i)];
+            if (previous <= 0.0 && current > 0.0) {
+                const double fraction = -previous / (current - previous);
+                const double at = static_cast<double>(i - 1) + fraction;
+                if (crossings == 0) {
+                    firstCrossing = at;
+                }
+                lastCrossing = at;
+                ++crossings;
+            }
+        }
+        return crossings >= 2 ? static_cast<double>(kRate) * static_cast<double>(crossings - 1) /
+                                   (lastCrossing - firstCrossing)
+                             : 0.0;
+    };
+
+    const double baseHz = windowFrequency(0.25, 0.45);
+    const double baseLevel = windowRms(0.25, 0.45);
+    const double lowHz = windowFrequency(0.54, 0.59);
+    const double lowLevel = windowRms(0.54, 0.59);
+    const double stoppedLevel = windowRms(0.68, 0.78);
+    const double restoredHz = windowFrequency(1.05, 1.25);
+    const double restoredLevel = windowRms(1.05, 1.25);
+    const bool pressedRight = baseHz > 420.0 && baseHz < 460.0 && lowHz > 0.0 &&
+                              lowHz < baseHz * 0.75 && lowLevel < baseLevel * 0.75;
+    const bool stoppedRight = stoppedLevel < baseLevel * 0.01;
+    const bool restoredRight = std::abs(restoredHz - baseHz) < baseHz * 0.05 &&
+                               std::abs(restoredLevel - baseLevel) < baseLevel * 0.05;
+    CHECK(pressedRight);
+    CHECK(stoppedRight);
+    CHECK(restoredRight);
+    std::cout << "[PASS] tape stop: 440 Hz base " << baseHz << " Hz level " << baseLevel
+              << ", press " << lowHz << " Hz level " << lowLevel << ", stopped level "
+              << stoppedLevel << ", release " << restoredHz << " Hz level " << restoredLevel
+              << "\n";
+}
+
 void test_engine_morph_selects_path() {
     MorphFX::CoreEngine engine;
     CHECK(engine.create(kSampleRate, kBlockSize, 1));
@@ -722,6 +830,7 @@ int main() {
     test_engine_lfo_does_not_overwrite_audio();
     test_engine_delay_timing();
     test_engine_echo_swing_timing_and_bounds();
+    test_engine_tape_stop_gesture();
     test_engine_morph_selects_path();
     test_engine_stereo_isolation();
     test_engine_feedback_is_bounded();

@@ -646,6 +646,34 @@ int main(int argc, char** argv)
     std::printf("echo swing: %s\n", echoSwingText.toRawUTF8());
     passes("the echo swing host parameter names its default and range", echoSwingHost);
 
+    // 14.1's tape stop: one pair control, 0 to 1 with 0 released. A host lists it once under
+    // its own name and default.
+    bool tapeStopHost = false;
+    juce::String tapeStopText("(no parameter)");
+    {
+        const MorphFX::ParameterInfo* const tapeInfo =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::TapeStop);
+        const bool range =
+            tapeInfo != nullptr && tapeInfo->minValue == 0.0f &&
+            tapeInfo->maxValue == 1.0f && tapeInfo->defaultValue == 0.0f &&
+            tapeInfo->interpolation == MorphFX::InterpolationPolicy::None;
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String tapeError;
+        auto tapePlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, tapeError);
+        if (tapePlugin != nullptr)
+        {
+            if (auto* const tape = parameter(*tapePlugin, "Tape Stop"))
+            {
+                tapeStopText = tape->getText(tape->getDefaultValue(), 32);
+                tapeStopHost = range && tapeStopText == "0.00";
+            }
+        }
+    }
+    std::printf("tape stop: %s\n", tapeStopText.toRawUTF8());
+    passes("the tape stop host parameter names its default and range", tapeStopHost);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -740,7 +768,8 @@ int main(int argc, char** argv)
     passes("the host parameter ids match the golden list", ids);
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
-                "dry=%s routing=%s source=%s colour=%s drift=%s echoSwing=%s ids=%s\n",
+                "dry=%s routing=%s source=%s colour=%s drift=%s echoSwing=%s tapeStop=%s "
+                "ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
@@ -748,6 +777,6 @@ int main(int argc, char** argv)
                 (tempoSourceStepped && tempoSourceSaved) ? "ok" : "failed",
                 (loopColourStops && loopColourHost) ? "ok" : "failed",
                 driftHost ? "ok" : "failed", echoSwingHost ? "ok" : "failed",
-                ids ? "ok" : "failed");
+                tapeStopHost ? "ok" : "failed", ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

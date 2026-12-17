@@ -497,7 +497,7 @@ int main(int argc, char** argv)
     // The single controls: Position, Curve, Curve Type, Duration and Beats, the preview and
     // the tap tempo, the sequencer's ten (3.3), the two freeze switches (4.1), the ducking
     // depth (4.2), the two mute switches (4.6), the LFO's division (4.3), the wet tilt (7.1),
-    // the tempo source (M3) and echo swing (13.1) - 26. Then 20 program parameters twice (the routing mode is
+    // the tempo source (M3), echo swing (13.1) and tape stop (14.1) - 27. Then 20 program parameters twice (the routing mode is
     // 4.4's, the trim 4.5's and the tap division 9.2's) and the 13 Modern ids twice (Phase 4
     // S1's damping, S2's tap, S5a's filter type, S5b's four reverb ids and S6's two pitch
     // ids), the drift autopilot's two controls (12.2), plus the wrapper's Bypass and Program.
@@ -506,7 +506,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 105;
+    constexpr int kExpectedParameterCount = 106;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -612,6 +612,12 @@ int main(int argc, char** argv)
     if (auto* const swingEntry = findParameter(*plugin, "66", "Echo Swing"))
     {
         echoSwingEntries = swingEntry->getText(swingEntry->getDefaultValue(), 32) == "0.00";
+    }
+    // Tape stop (14.1) is one pair control: id 67, named once and released by default.
+    bool tapeStopEntries = false;
+    if (auto* const tapeEntry = findParameter(*plugin, "67", "Tape Stop"))
+    {
+        tapeStopEntries = tapeEntry->getText(tapeEntry->getDefaultValue(), 32) == "0.00";
     }
 
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
@@ -3875,6 +3881,131 @@ int main(int argc, char** argv)
         }
     }
 
+    // Tape stop (14.1): a steady 440 Hz tone through a fully wet 80 ms delay. Pressing the
+    // held parameter lowers both the repeat pitch and its level; the held stop is silent;
+    // releasing it restores the reference pitch and level.
+    bool tapeStopWorks = false;
+    {
+        constexpr int kTapeBlock = 64;
+        const int totalFrames = static_cast<int>(kSampleRate * 2.0);
+        const int pressFrame = static_cast<int>(kSampleRate * 0.5);
+        const int releaseFrame = static_cast<int>(kSampleRate * 0.8);
+        PluginProcessor stopping;
+        prepareWetPatch(stopping);
+        for (const char side : {'a', 'b'})
+        {
+            setSideParameter(stopping, side, MorphFX::ParameterId::DelayTimeAMs, 80.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::DelayTimeBMs, 80.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::FilterCutoffHz, 20000.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::FeedbackToneA, 20000.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::FeedbackToneB, 20000.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::Envelope, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::Diffusion, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::LoopPitch, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::LoopColour, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::TapLevel, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::ReverbLevel, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::PitchLevel, 0.0f);
+            setSideParameter(stopping, side, MorphFX::ParameterId::EndTrim, 0.0f);
+        }
+        setGlobalParameter(stopping, PluginProcessor::parameterId(MorphFX::ParameterId::Ducking),
+                           PluginProcessor::parameterName(MorphFX::ParameterId::Ducking),
+                           MorphFX::ParameterId::Ducking, 0.0f);
+        setGlobalParameter(stopping, "67", "Tape Stop", MorphFX::ParameterId::TapeStop, 0.0f);
+        stopping.prepareToPlay(kSampleRate, kBlockSize);
+        juce::AudioBuffer<float> settle(2, kBlockSize * 4);
+        settle.clear();
+        processAll(stopping, settle);
+
+        std::vector<float> rendered(static_cast<std::size_t>(totalFrames), 0.0f);
+        juce::AudioBuffer<float> block(2, kTapeBlock);
+        for (int at = 0; at < totalFrames; at += kTapeBlock)
+        {
+            if (at == pressFrame)
+            {
+                setGlobalParameter(stopping, "67", "Tape Stop",
+                                   MorphFX::ParameterId::TapeStop, 1.0f);
+            }
+            if (at == releaseFrame)
+            {
+                setGlobalParameter(stopping, "67", "Tape Stop",
+                                   MorphFX::ParameterId::TapeStop, 0.0f);
+            }
+            for (int frame = 0; frame < kTapeBlock; ++frame)
+            {
+                const double t = static_cast<double>(at + frame) / kSampleRate;
+                const float value =
+                    0.3f * static_cast<float>(std::sin(2.0 * juce::MathConstants<double>::pi *
+                                                      440.0 * t));
+                block.setSample(0, frame, value);
+                block.setSample(1, frame, value);
+            }
+            juce::MidiBuffer midi;
+            stopping.processBlock(block, midi);
+            for (int frame = 0; frame < kTapeBlock; ++frame)
+            {
+                rendered[static_cast<std::size_t>(at + frame)] = block.getSample(0, frame);
+            }
+        }
+        const auto windowRms = [&rendered, &stopping](double fromSeconds, double toSeconds) {
+            const int first = static_cast<int>(fromSeconds * kSampleRate);
+            const int last = static_cast<int>(toSeconds * kSampleRate);
+            double energy = 0.0;
+            for (int i = first; i < last; ++i)
+            {
+                const double value = rendered[static_cast<std::size_t>(i)];
+                energy += value * value;
+            }
+            return std::sqrt(energy / static_cast<double>(last - first));
+        };
+        const auto windowFrequency = [&rendered](double fromSeconds, double toSeconds) {
+            const int first = static_cast<int>(fromSeconds * kSampleRate);
+            const int last = static_cast<int>(toSeconds * kSampleRate);
+            double firstCrossing = 0.0;
+            double lastCrossing = 0.0;
+            int crossings = 0;
+            for (int i = first + 1; i < last; ++i)
+            {
+                const double previous = rendered[static_cast<std::size_t>(i - 1)];
+                const double current = rendered[static_cast<std::size_t>(i)];
+                if (previous <= 0.0 && current > 0.0)
+                {
+                    const double fraction = -previous / (current - previous);
+                    const double at = static_cast<double>(i - 1) + fraction;
+                    if (crossings == 0)
+                    {
+                        firstCrossing = at;
+                    }
+                    lastCrossing = at;
+                    ++crossings;
+                }
+            }
+            return crossings >= 2
+                       ? kSampleRate * static_cast<double>(crossings - 1) /
+                             (lastCrossing - firstCrossing)
+                       : 0.0;
+        };
+
+        const double baseHz = windowFrequency(0.25, 0.45);
+        const double baseLevel = windowRms(0.25, 0.45);
+        const double lowHz = windowFrequency(0.54, 0.59);
+        const double lowLevel = windowRms(0.54, 0.59);
+        const double stoppedLevel = windowRms(0.68, 0.78);
+        const double restoredHz = windowFrequency(1.05, 1.25);
+        const double restoredLevel = windowRms(1.05, 1.25);
+        const bool pressedRight = baseHz > 420.0 && baseHz < 460.0 && lowHz > 0.0 &&
+                                  lowHz < baseHz * 0.75 && lowLevel < baseLevel * 0.75;
+        const bool stoppedRight = stoppedLevel < baseLevel * 0.01;
+        const bool restoredRight = std::abs(restoredHz - baseHz) < baseHz * 0.05 &&
+                                   std::abs(restoredLevel - baseLevel) < baseLevel * 0.05;
+        tapeStopWorks = pressedRight && stoppedRight && restoredRight;
+        std::printf("tape stop: base %.1f Hz level %.4f, press %.1f Hz level %.4f, "
+                    "stopped level %.5f, release %.1f Hz level %.4f%s\n",
+                    baseHz, baseLevel, lowHz, lowLevel, stoppedLevel, restoredHz,
+                    restoredLevel, tapeStopWorks ? "" : " MISMATCH");
+        stopping.releaseResources();
+    }
+
     // The tap through the binary a host loads (2.2). ProgramCheck taps the processor
     // directly and the editor's button through a real clock; neither is a host. A host reaches
     // a control as a parameter, so the tap is one (id 35, the preview's reason in 1.4), and
@@ -6956,7 +7087,8 @@ int main(int argc, char** argv)
                 " trim=%s mutes=%s outtrim=%s tilt=%s prog=%s hostprog=%s lfo=%s midi=%s"
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
-                " clocktransport=%s source=%s loopcolour=%s drift=%s echoSwing=%s echo=%s"
+                " clocktransport=%s source=%s loopcolour=%s drift=%s echoSwing=%s "
+                "tapeStop=%s echo=%s"
                 " echochange=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -7001,6 +7133,7 @@ int main(int argc, char** argv)
                 loopColourStage ? "ok" : "FAILED",
                 (driftEntries && driftWorks) ? "ok" : "FAILED",
                 (echoSwingEntries && echoSwingWorks) ? "ok" : "FAILED",
+                (tapeStopEntries && tapeStopWorks) ? "ok" : "FAILED",
                 echoRingScanWorks ? "ok" : "FAILED",
                 echoSeqChangeWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -7023,7 +7156,7 @@ int main(int argc, char** argv)
             noteGlideWorks && positionCellWorks && randomSourceWorks && loopPitchOctave &&
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
             loopColourStage && driftEntries && driftWorks && echoSwingEntries &&
-            echoSwingWorks && echoRingScanWorks && echoSeqChangeWorks)
+            echoSwingWorks && tapeStopEntries && tapeStopWorks && echoRingScanWorks && echoSeqChangeWorks)
                ? 0
                : 1;
 }

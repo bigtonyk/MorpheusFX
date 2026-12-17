@@ -159,10 +159,11 @@ path and every other module keep their existing code.
 
 ## Not in this plan
 
-Rows 30, 32, 33, 35 and 36 of `docs/Feature-Brainstorm.md` stay `new` and unbuilt. Swing for
-the tap delay or reverb, a separate swing amount per end, swing patterns that change over
-bars, and odd/even reversal are out. Row 38 (CLAP build) stays deferred, and signing and the
-DAW render follow-up keep their existing status.
+Rows 30, 32, 35 and 36 of `docs/Feature-Brainstorm.md` stay `new` and unbuilt. Row 33 (tape
+stop) is done as 14.1 in `docs/Feature-Plan-0.10.md`. Swing for the tap delay or reverb, a
+separate swing amount per end, swing patterns that change over bars, and odd/even reversal are
+out. Row 38 (CLAP build) stays deferred, and signing and the DAW render follow-up keep their
+existing status.
 
 ## Progress
 

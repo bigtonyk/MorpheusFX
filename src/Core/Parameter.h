@@ -201,7 +201,11 @@ enum class ParameterId : std::uint32_t {
     // pair control, controller-owned like the drift, so a morph must not write it and a
     // preset does not carry it.
     EchoSwing = 66,
-    Count = 67
+    // 14.1 / item 33: tape-stop gesture. A momentary pair control: 1 while held slows the
+    // wet return to a stop and lowers its level, and 0 spins it back up. Controller-owned
+    // like the drift and swing, so a morph does not write it and a preset does not carry it.
+    TapeStop = 67,
+    Count = 68
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

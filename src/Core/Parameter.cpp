@@ -260,6 +260,11 @@ constexpr std::array<ParameterInfo,
     // drift: it is the pair's session control, not a value of either end.
     {ParameterId::EchoSwing, "echoSwing", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // 14.1: the tape-stop gesture. One held action, so 0 while released is the exact bypass
+    // and 1 while held slows the wet return to a stop. The engine ramps the speed itself,
+    // so the parameter does not smooth; it is controller-owned like the swing.
+    {ParameterId::TapeStop, "tapeStop", "", 0.0f, 1.0f, 0.0f, 0.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -318,7 +323,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::EchoSwing,
+static_assert(kParameterTable.back().id == ParameterId::TapeStop,
               "the table must cover every ParameterId");
 
 } // namespace

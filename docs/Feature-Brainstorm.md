@@ -13,7 +13,8 @@ Re-read 2026-12-15, after 0.3.0: rows 29-38 were new ideas from a fresh review; 
 now done as 11a and 11b. Re-read 2026-12-16: row 37 is done as 12.1 from
 `docs/Feature-Plan-0.7.md`, row 34 as 12.2 from `docs/Feature-Plan-0.8.md` and row 31 as
 13.1 from `docs/Feature-Plan-0.9.md`; rows 30, 32, 33, 35 and 36 stay `new`, and row 38 is
-deferred.
+deferred. Re-read 2026-12-17: row 33 is done as 14.1 from `docs/Feature-Plan-0.10.md`;
+rows 30, 32, 35 and 36 stay `new`, and row 38 is deferred.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -60,7 +61,7 @@ switch moves the render less than the decay it stops, and the line is pinned the
 | 15 | Momentary freeze and mute | A press holds while held, as a footswitch does | ProgramCheck: press, hold and release each do what the switch says | S | done 8.3 |
 | 16 | Snapshots A, B, C and D | Four stored pairs, not one | ProgramCheck: each of the four returns the sound it stored | S | done 3.4 |
 | 17 | An undo list you can see | The sixteen steps exist; the window names them | ProgramCheck: the history names each step and restores any of them | S | done 5.4 |
-| 33 | Tape-stop gesture | A momentary press slows the loop to a stop and a release lets it spin back up | HostCheck: the press lowers the repeat pitch and level, and release restores them | M | new |
+| 33 | Tape-stop gesture | A momentary press slows the loop to a stop and a release lets it spin back up | HostCheck: the press lowers the repeat pitch and level, and release restores them | M | done 14.1 |
 | 34 | Morph drift autopilot | A slow automatic move around Position so a held patch breathes; depth and speed set it | HostCheck: Position moves around the centre at the set speed and stops at zero depth | S | done 12.2 |
 | 35 | Live performance page | One page for playing: large Position, Freeze, Mute, snapshots and four assignable knobs | ProgramCheck: each control fits the page, reaches its target and keeps the contrast floor | M | new |
 
@@ -122,6 +123,9 @@ standalone records its live output to a 32-bit float WAV through a right-click m
 around its centre, and `MorphFXHostCheck` reads the swing and its stop at zero depth. Row
 31 is done as 13.1 from `docs/Feature-Plan-0.9.md`: the **Echo Swing** dial on the Sequencer
 page moves the odd repeats later by up to 125 ms, and `MorphFXHostCheck` reads `echo swing...`
-with odd repeats off the grid and even repeats on it. Rows 1-29, 31, 34 and 37 have no open
-work now. Rows 30, 32, 33, 35 and 36 are new and unbuilt, row 38 is deferred, and signing
+with odd repeats off the grid and even repeats on it. Row 33 is done as 14.1 from
+`docs/Feature-Plan-0.10.md`: the **Tape Stop** button on the Sequencer page slows the wet
+return to a stop while held, and `MorphFXHostCheck` reads the lowered pitch and level, the
+silence at the stop and the restored sound after release. Rows 1-29, 31, 33, 34 and 37 have
+no open work now. Rows 30, 32, 35 and 36 are new and unbuilt, row 38 is deferred, and signing
 still waits on the Apple certificate, as 0.3 records.

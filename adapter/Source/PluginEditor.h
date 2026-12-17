@@ -80,6 +80,113 @@ private:
     bool m_held{};
 };
 
+/// @brief A button that is on only while the pointer or a key holds it (14.1).
+///
+/// Tape Stop is a gesture rather than a latch: the press writes its parameter to 1, so the
+/// wet slows while the hand holds the button, and the release writes 0, so the release spins
+/// it back up. Losing the pointer ends the hold, as a footswitch being let go does. Return
+/// and space hold it from the keyboard while either key is down, and the key's release ends
+/// the hold. The light is bound to the parameter, so it cannot change without the write.
+class MomentaryButton final : public juce::TextButton
+{
+public:
+    explicit MomentaryButton(const juce::String& text) : juce::TextButton(text)
+    {
+        setToggleable(true);
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (! event.mods.isPopupMenu())
+        {
+            m_pointerHeld = true;
+            updateHeld();
+        }
+        juce::TextButton::mouseDown(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        m_pointerHeld = false;
+        updateHeld();
+        juce::TextButton::mouseUp(event);
+    }
+
+    void mouseExit(const juce::MouseEvent& event) override
+    {
+        m_pointerHeld = false;
+        updateHeld();
+        juce::TextButton::mouseExit(event);
+    }
+
+    /// Return and space hold the gesture while the key is down (K5). The base button's click
+    /// path is not used, so a key press cannot flash the button without writing the parameter.
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        const juce::ModifierKeys modifiers = key.getModifiers();
+        if (modifiers.isCtrlDown() || modifiers.isCommandDown() || modifiers.isAltDown())
+        {
+            return false;
+        }
+        if (!key.isKeyCode(juce::KeyPress::returnKey) &&
+            !key.isKeyCode(juce::KeyPress::spaceKey))
+        {
+            return false;
+        }
+        if (!isEnabled())
+        {
+            return false;
+        }
+        m_keyHeld = true;
+        updateHeld();
+        return true;
+    }
+
+    bool keyStateChanged(bool keyIsDown) override
+    {
+        if (keyIsDown || ! m_keyHeld ||
+            juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::returnKey) ||
+            juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey))
+        {
+            return false;
+        }
+        m_keyHeld = false;
+        updateHeld();
+        return true;
+    }
+
+    void focusLost(juce::Component::FocusChangeType cause) override
+    {
+        m_pointerHeld = false;
+        m_keyHeld = false;
+        updateHeld();
+        juce::TextButton::focusLost(cause);
+    }
+
+    /// Called with true when the press starts and false when it ends.
+    std::function<void(bool)> onHeld;
+
+private:
+    void updateHeld()
+    {
+        const bool held = m_pointerHeld || m_keyHeld;
+        if (m_held == held)
+        {
+            return;
+        }
+        m_held = held;
+        // The parameter link moves the light; this only writes the gesture.
+        if (onHeld)
+        {
+            onHeld(held);
+        }
+    }
+
+    bool m_pointerHeld{};
+    bool m_keyHeld{};
+    bool m_held{};
+};
+
 /// @brief Minimal editor: a program selector, a register chooser and store for each end,
 ///        the three morph controls with timed moves, a page selector (Classic panels, routing,
 ///        Modern), plus a rotary for every program parameter and the Modern ones on their own
@@ -498,6 +605,9 @@ private:
         Control driftSpeed;
         /// Echo swing (13.1): its dial shares the drift row and moves every odd repeat later.
         Control echoSwing;
+        /// Tape stop (14.1): a momentary press on the drift row slows the wet to a stop.
+        MomentaryButton tapeStop{"Tape Stop"};
+        std::unique_ptr<juce::ParameterAttachment> tapeStopAttachment;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.
         juce::TextButton record{"Record Gesture"};

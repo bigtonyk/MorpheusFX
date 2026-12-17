@@ -2571,9 +2571,9 @@ int main()
         // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
         // to 477, 8a's two labels and their two values to 483, M3's tempo source label and
         // list to 486, item 20's Near button to 487, 11a's Loop Colour labels and values
-        // to 493, 12.2's Drift Depth and Drift Speed labels and values to 497, and 13.1's
-        // Echo Swing label and value to 499.
-        constexpr int kDrawnWords = 499;
+        // to 493, 12.2's Drift Depth and Drift Speed labels and values to 497, 13.1's
+        // Echo Swing label and value to 499, and 14.1's Tape Stop button to 500.
+        constexpr int kDrawnWords = 500;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -3817,6 +3817,130 @@ int main()
                     swing != nullptr ? swing->getX() : -1, laidOut ? "" : " MISMATCH");
         check(laidOut,
               "the sequencer page carries Drift Depth, Drift Speed and Echo Swing under its steps");
+    }
+
+    // 14.1's tape stop button: a momentary button on the drift row, clear of Echo Swing. A
+    // press writes 1 while held, and a release or a pointer exit writes 0, so the button is
+    // the gesture rather than a latch.
+    {
+        PluginProcessor stopping;
+        PluginEditor tapeEditor(stopping);
+        auto* const page = tapeEditor.findChildWithID("sequencerPageArea");
+        const juce::String id =
+            PluginProcessor::parameterId(MorphFX::ParameterId::TapeStop);
+        auto* const tape =
+            page != nullptr ? dynamic_cast<juce::Button*>(page->findChildWithID(id)) : nullptr;
+        auto* const swing =
+            page != nullptr
+                ? page->findChildWithID(PluginProcessor::parameterId(
+                      MorphFX::ParameterId::EchoSwing))
+                : nullptr;
+        bool laidOut = page != nullptr && tape != nullptr && swing != nullptr;
+        if (laidOut)
+        {
+            const juce::Rectangle<int> inner = page->getLocalBounds();
+            laidOut = inner.contains(tape->getBounds()) &&
+                      tape->getButtonText() == "Tape Stop" &&
+                      tape->getBounds().getWidth() >= 80 &&
+                      !tape->getBounds().intersects(swing->getBounds());
+        }
+        const auto value = [&stopping](MorphFX::ParameterId parameter) {
+            const auto* raw = stopping.getValueTreeState().getRawParameterValue(
+                PluginProcessor::parameterId(parameter));
+            return raw != nullptr ? raw->load() : -1.0f;
+        };
+        bool pressHolds = false;
+        bool releaseClears = false;
+        bool exitClears = false;
+        bool pointerFocusClears = false;
+        bool keyFocusClears = false;
+        bool returnHolds = false;
+        bool returnClears = false;
+        bool spaceHolds = false;
+        bool spaceClears = false;
+        bool hostKeyRefused = false;
+        if (tape != nullptr)
+        {
+            const juce::Time when = juce::Time::getCurrentTime();
+            auto* const tapeKey = dynamic_cast<MomentaryButton*>(tape);
+            const auto cleared = [&] {
+                return value(MorphFX::ParameterId::TapeStop) < 0.5f &&
+                       !tape->getToggleState();
+            };
+            const auto held = [&] {
+                return value(MorphFX::ParameterId::TapeStop) >= 0.5f &&
+                       tape->getToggleState();
+            };
+            sendSwitchEvent(*tape, &juce::Component::mouseDown, when, when);
+            pressHolds = held();
+            sendSwitchEvent(*tape, &juce::Component::mouseUp, when, when);
+            releaseClears = cleared();
+            sendSwitchEvent(*tape, &juce::Component::mouseDown, when, when);
+            sendSwitchEvent(*tape, &juce::Component::mouseExit, when, when);
+            exitClears = cleared();
+            sendSwitchEvent(*tape, &juce::Component::mouseDown, when, when);
+            if (tapeKey != nullptr)
+            {
+                tapeKey->focusLost(juce::Component::focusChangedDirectly);
+            }
+            pointerFocusClears = cleared();
+
+            // Keyboard activation (K5): Return and space hold the gesture while the key is
+            // down and end it on release or focus loss. The light must follow the parameter
+            // on both edges, and a key the host owns must leave both alone.
+            const bool shown = tapeEditor.keyPressed(
+                juce::KeyPress('4', juce::ModifierKeys::altModifier, 0));
+            const bool focused = tapeEditor.focusControlWithId(id);
+            returnHolds = shown && focused && tapeKey != nullptr &&
+                          tapeEditor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)) &&
+                          held();
+            if (tapeKey != nullptr)
+            {
+                tapeKey->keyStateChanged(false);
+            }
+            returnClears = cleared();
+            if (tapeKey != nullptr)
+            {
+                tapeKey->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                tapeKey->focusLost(juce::Component::focusChangedDirectly);
+            }
+            keyFocusClears = cleared();
+            spaceHolds = focused && tapeKey != nullptr &&
+                         tapeKey->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)) &&
+                         held();
+            if (tapeKey != nullptr)
+            {
+                tapeKey->keyStateChanged(false);
+            }
+            spaceClears = cleared();
+            hostKeyRefused = focused &&
+                             !tapeEditor.keyPressed(juce::KeyPress(
+                                 juce::KeyPress::returnKey,
+                                 juce::ModifierKeys::ctrlModifier, 0)) &&
+                             cleared();
+        }
+        std::printf("tape stop: %dx%d at %d,%d press %d release %d exit %d "
+                    "focus %d/%d Return %d/%d space %d/%d host key %d%s\n",
+                    tape != nullptr ? tape->getWidth() : 0,
+                    tape != nullptr ? tape->getHeight() : 0,
+                    tape != nullptr ? tape->getX() : -1,
+                    tape != nullptr ? tape->getY() : -1, pressHolds ? 1 : 0,
+                    releaseClears ? 1 : 0, exitClears ? 1 : 0,
+                    pointerFocusClears ? 1 : 0, keyFocusClears ? 1 : 0,
+                    returnHolds ? 1 : 0, returnClears ? 1 : 0,
+                    spaceHolds ? 1 : 0, spaceClears ? 1 : 0,
+                    hostKeyRefused ? 1 : 0, laidOut ? "" : " MISMATCH");
+        check(laidOut, "the sequencer page carries a Tape Stop button on the drift row");
+        check(pressHolds, "holding Tape Stop writes its held value");
+        check(releaseClears, "releasing Tape Stop writes its released value");
+        check(exitClears, "leaving Tape Stop ends the hold");
+        check(pointerFocusClears, "losing focus ends a pointer hold");
+        check(keyFocusClears, "losing focus ends a key hold");
+        check(returnHolds, "Return holds Tape Stop and writes its held value");
+        check(returnClears, "releasing Return ends Tape Stop and its light");
+        check(spaceHolds, "space holds Tape Stop and writes its held value");
+        check(spaceClears, "releasing space ends Tape Stop and its light");
+        check(hostKeyRefused, "a host's Ctrl and Return leaves Tape Stop alone");
     }
 
     // 4.4's two switches on the sequencer page: the page is where a hand reaches them, and the

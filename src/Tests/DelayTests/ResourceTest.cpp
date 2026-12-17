@@ -23,7 +23,8 @@ constexpr std::size_t kTapLineBytes = 768'032;
 constexpr std::size_t kReverbBytes = 273'536;
 constexpr std::size_t kPitchBytes = 153'632;
 constexpr std::size_t kSwingLineBytes = 384'032;
-constexpr std::size_t kEngineAt192k = 8'107'328;
+constexpr std::size_t kTapeStopLineBytes = 230'432;
+constexpr std::size_t kEngineAt192k = 8'337'760;
 
 /// An impulse on every channel, rendered through the engine as it stands.
 std::vector<float> renderImpulse(CoreEngine& engine, int frames, int channels) {
@@ -46,6 +47,7 @@ void test_resource_bytes_match_the_recorded_figures() {
     CHECK(ReverbNetwork::bytesFor(192000, 2) == kReverbBytes);
     CHECK(PitchShifter::bytesFor(192000, 2) == kPitchBytes);
     CHECK(DelayLine::bytesFor(192000, CoreEngine::kMaxSwingRouteMs, 2) == kSwingLineBytes);
+    CHECK(DelayLine::bytesFor(192000, CoreEngine::kMaxTapeStopMs, 2) == kTapeStopLineBytes);
 
     // A plan before allocation, a module set measured after it: one number.
     CHECK(CoreEngine::moduleBytesFor(192000, 2) == kEngineAt192k);
@@ -142,7 +144,8 @@ void test_graph_pool_builds_the_graphs_own_set() {
         filterOnly.add(ModuleType::Filter);
         CHECK(big->configure(filterOnly, MorphConfiguration{}));
         CHECK(big->isPrepared());
-        CHECK(big->engine().getModuleBytes() == 0);
+        CHECK(big->engine().getModuleBytes() ==
+              DelayLine::bytesFor(384000, CoreEngine::kMaxTapeStopMs, 2));
     }
     pool.release();
 

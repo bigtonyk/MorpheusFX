@@ -104,6 +104,7 @@ CoreEngine::CoreEngine()
     , m_delayB(std::make_unique<DelayLine>())
     , m_swingA(std::make_unique<DelayLine>())
     , m_swingB(std::make_unique<DelayLine>())
+    , m_tapeStop(std::make_unique<DelayLine>())
     , m_tapDelay(std::make_unique<DelayLine>())
     , m_lfo(std::make_unique<LFO>())
     , m_lfo2(std::make_unique<LFO>())
@@ -138,6 +139,9 @@ std::size_t CoreEngine::moduleBytesFor(int sampleRate, int numChannels,
     const int rate = std::max(1, sampleRate);
     const int channels = std::clamp(numChannels, 1, kMaxChannels);
     std::size_t bytes = 0;
+    // The tape-stop line is always prepared: the gesture belongs to the pair, not to a
+    // module in either end's set, so every topology carries it.
+    bytes += DelayLine::bytesFor(rate, kMaxTapeStopMs, channels);
     if (topology.has(ModuleType::DelayA)) {
         bytes += DelayLine::bytesFor(rate, kMaxDelayMs, channels);
         bytes += DelayLine::bytesFor(rate, kMaxSwingRouteMs, channels);
@@ -167,6 +171,7 @@ std::size_t CoreEngine::getModuleBytes() const {
         return 0;
     }
     std::size_t bytes = 0;
+    bytes += m_tapeStop->getBufferBytes();
     if (m_topology.has(ModuleType::DelayA)) {
         bytes += m_delayA->getBufferBytes();
         bytes += m_swingA->getBufferBytes();
@@ -248,6 +253,13 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     }
     m_loopPitchBlendStep =
         1.0f / (kLoopPitchBlendMs * 0.001f * static_cast<float>(m_sampleRate));
+
+    // The tape-stop line (14.1) is prepared whatever the set, like the diffuser: the
+    // gesture shapes the pair's wet return, and its 150 ms line fits the budget.
+    m_tapeStop->initialize(m_sampleRate, kMaxTapeStopMs, m_numChannels);
+    m_tapeRampStep = 1.0f / (kTapeStopRampMs * 0.001f * static_cast<float>(m_sampleRate));
+    m_tapeRestoreStep = 1.0f / (kTapeRestoreMs * 0.001f * static_cast<float>(m_sampleRate));
+    resetTapeStop();
 
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
@@ -430,6 +442,75 @@ float CoreEngine::advanceSwing(std::size_t path, float delayMs, float swing, boo
     }
     elapsed += static_cast<double>(frameMs);
     return static_cast<float>(weight);
+}
+
+void CoreEngine::resetTapeStop() {
+    if (m_tapeStop != nullptr) {
+        m_tapeStop->reset();
+    }
+    m_tapeSpeed = 1.0f;
+    m_tapeLagSamples = 1.0f;
+    m_tapeRestoreMix = 0.0f;
+    m_tapeEngaged = false;
+    m_tapeRestoring = false;
+}
+
+void CoreEngine::beginTapeStop() {
+    resetTapeStop();
+    m_tapeEngaged = true;
+}
+
+void CoreEngine::applyTapeStop(float* frame, bool pressed, float frameMs) {
+    if (!m_tapeEngaged) {
+        return;
+    }
+    if (!m_tapeRestoring) {
+        if (pressed) {
+            m_tapeSpeed = std::max(0.0f, m_tapeSpeed - m_tapeRampStep);
+            if (m_tapeSpeed <= 0.0f) {
+                // The tape has stopped: the wet is silent and the line holds the last state,
+                // so a release spins up from where the press stopped it.
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    frame[ch] = 0.0f;
+                }
+                return;
+            }
+        } else {
+            m_tapeSpeed = std::min(1.0f, m_tapeSpeed + m_tapeRampStep);
+            if (m_tapeSpeed >= 1.0f) {
+                m_tapeRestoring = true;
+                m_tapeRestoreMix = 0.0f;
+            }
+        }
+    }
+
+    float wet[kMaxChannels] = {0.0f, 0.0f};
+    for (int ch = 0; ch < m_numChannels; ++ch) {
+        wet[ch] = frame[ch];
+    }
+    m_tapeStop->pushFrame(wet);
+    const float lagMs = m_tapeLagSamples * frameMs;
+    float tapeOut[kMaxChannels] = {0.0f, 0.0f};
+    for (int ch = 0; ch < m_numChannels; ++ch) {
+        tapeOut[ch] = m_tapeStop->readSample(ch, lagMs);
+    }
+
+    if (m_tapeRestoring) {
+        const float direct = m_tapeRestoreMix;
+        for (int ch = 0; ch < m_numChannels; ++ch) {
+            frame[ch] = tapeOut[ch] * (1.0f - direct) + wet[ch] * direct;
+        }
+        m_tapeRestoreMix = std::min(1.0f, m_tapeRestoreMix + m_tapeRestoreStep);
+        if (m_tapeRestoreMix >= 1.0f) {
+            resetTapeStop();
+        }
+        return;
+    }
+
+    m_tapeLagSamples += 1.0f - m_tapeSpeed;
+    for (int ch = 0; ch < m_numChannels; ++ch) {
+        frame[ch] = tapeOut[ch] * m_tapeSpeed;
+    }
 }
 
 void CoreEngine::applyModulationTargets(int frames) {
@@ -635,6 +716,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotOutputTrim = slot(ParameterId::OutputTrim);
     const std::size_t slotWetTilt = slot(ParameterId::WetTilt);
     const std::size_t slotEchoSwing = slot(ParameterId::EchoSwing);
+    const std::size_t slotTapeStop = slot(ParameterId::TapeStop);
     const float frameMs = 1000.0f / static_cast<float>(m_sampleRate);
 
     // The dry path is the input as it arrived. Copied before anything writes to the output,
@@ -796,6 +878,14 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
             0, static_cast<int>(kRoutingModeCount) - 1);
         const bool pingPong = routing == static_cast<int>(RoutingMode::PingPong);
         const bool mono = routing == static_cast<int>(RoutingMode::Mono);
+
+        // Tape stop (14.1): a held action, read whole like freeze. Pressing from rest or
+        // during the release crossfade starts a fresh gesture from the top of the ramp.
+        const bool tapePressed =
+            m_parameterTargets[slotTapeStop].load(std::memory_order_acquire) >= 0.5f;
+        if (tapePressed && (!m_tapeEngaged || m_tapeRestoring)) {
+            beginTapeStop();
+        }
 
         for (int offset = 0; offset < frames; ++offset) {
             const int i = start + offset;
@@ -1233,6 +1323,18 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     output[at] = low * lowGain + (wet - low) * highGain;
                 }
             }
+            // Tape stop (14.1) shapes the wet return only, after the tilt and before the
+            // dry/wet mix: the dry input keeps passing while the echoes slow to a stop.
+            if (m_tapeEngaged) {
+                float wetFrame[kMaxChannels] = {0.0f, 0.0f};
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    wetFrame[ch] = output[index + static_cast<std::size_t>(ch)];
+                }
+                applyTapeStop(wetFrame, tapePressed, frameMs);
+                for (int ch = 0; ch < m_numChannels; ++ch) {
+                    output[index + static_cast<std::size_t>(ch)] = wetFrame[ch];
+                }
+            }
             const float mix = m_smoothers[slotMix].next();
             if (mix >= 1.0f) {
                 continue;
@@ -1297,6 +1399,7 @@ void CoreEngine::reset() {
     }
     m_loopPitchBlend[0] = 0.0f;
     m_loopPitchBlend[1] = 0.0f;
+    resetTapeStop();
     m_wobblePhase1 = 0.0;
     m_wobblePhase2 = 0.0;
     if (hasModule(ModuleType::Lfo)) {

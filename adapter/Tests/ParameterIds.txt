@@ -39,6 +39,7 @@
 1726  Drift Depth
 1727  Drift Speed
 1728  Echo Swing
+1729  Tape Stop
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

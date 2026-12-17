@@ -1211,6 +1211,7 @@ private:
     /// Echo swing (13.1), read every block: the engine moves every odd echo repeat later by
     /// it, and a host's write is the swing the next block plays.
     std::atomic<float>* m_echoSwing{};
+    std::atomic<float>* m_tapeStop{};
 
     /// The same parameters by id, held so a program change writes them without
     /// rebuilding an id string and searching the state's table on every write.
