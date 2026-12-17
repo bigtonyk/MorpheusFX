@@ -507,7 +507,7 @@ int main(int argc, char** argv)
     // the preview and the tap tempo are added once rather than per end: one says how long a
     // glide takes, one shapes a transition, one says which end sounds, and one is the tempo the
     // echoes resolve at.
-    constexpr int kExpectedParameterCount = 116;
+    constexpr int kExpectedParameterCount = 118;
     const int parameterCount = plugin->getParameters().size();
     const bool parameterCountMatches = parameterCount == kExpectedParameterCount;
     std::printf("parameters: %d (expected %d)%s\n", parameterCount, kExpectedParameterCount,
@@ -632,6 +632,25 @@ int main(int argc, char** argv)
                                  defaultText("69", "Echo Gate Step") == "1/8" &&
                                  defaultText("70", "Gate Step 1") == "On" &&
                                  defaultText("71", "Gate Step 2") == "Off";
+    // The reverse amounts (17.1) are two pair controls beside the gate: each appears once by
+    // id and name, defaults to 0.00, and a host write reads back.
+    const bool reverseEntries = defaultText("78", "Reverse A") == "0.00" &&
+                                defaultText("79", "Reverse B") == "0.00";
+    bool reverseWorks = false;
+    if (auto* const reverseA = findParameter(*plugin, "78", "Reverse A"))
+    {
+        if (auto* const reverseB = findParameter(*plugin, "79", "Reverse B"))
+        {
+            reverseA->setValueNotifyingHost(0.75f);
+            reverseB->setValueNotifyingHost(0.25f);
+            reverseWorks = std::abs(reverseA->getValue() - 0.75f) < 1.0e-4f &&
+                           std::abs(reverseB->getValue() - 0.25f) < 1.0e-4f;
+            reverseA->setValueNotifyingHost(0.0f);
+            reverseB->setValueNotifyingHost(0.0f);
+        }
+    }
+    std::printf("reverse echo: entries %s, host write readback %s\n",
+                reverseEntries ? "ok" : "FAILED", reverseWorks ? "ok" : "FAILED");
 
     // The LFO's division (4.3) is a pair control, so the host's list holds one of it: the
     // value column names the choice, and a value set from the host reads back as its name.
@@ -4143,6 +4162,221 @@ int main(int argc, char** argv)
         gating.releaseResources();
     }
 
+    // Reverse echo (17.2): the hosted binary renders a two-tone burst through a forward path
+    // and a reverse path at 300 ms delay. The forward repeat puts the burst's first tone first;
+    // the reverse repeat puts its last tone first. With path A forward and path B reverse,
+    // sweeping Position moves the balance from the forward tail to the reverse tail. At 1200 ms
+    // the limit holds and the reverse end stays forward.
+    bool reverseAudioWorks = false;
+    {
+        constexpr int kRevDelayMs = 300;
+        constexpr int kRevDelayFrames = 14400;  // 300 ms at 48 kHz
+        constexpr int kBurstHalf = 1920;        // 40 ms at 48 kHz
+        constexpr int kBurstFrames = 2 * kBurstHalf;
+        constexpr int kRevFrames = 40000;       // reaches past 600 ms
+        constexpr double kLowTone = 500.0;
+        constexpr double kHighTone = 2000.0;
+        const int forwardStart = kRevDelayFrames;
+        const int reverseStart = 2 * kRevDelayFrames - kBurstFrames;
+
+        juce::String reverseError;
+        std::unique_ptr<juce::AudioPluginInstance> reverseHost =
+            instantiate(formats, bundle, reverseError);
+        if (reverseHost != nullptr)
+        {
+            MorphFXChecks::enableMainBuses(*reverseHost);
+            reverseHost->prepareToPlay(kSampleRate, kBlockSize);
+            prepareWetPatch(*reverseHost);
+            const auto configureDelay = [&reverseHost](float delayMs) {
+                for (const char side : {'a', 'b'})
+                {
+                    setSideParameter(*reverseHost, side, MorphFX::ParameterId::DelayTimeAMs,
+                                     delayMs);
+                    setSideParameter(*reverseHost, side, MorphFX::ParameterId::DelayTimeBMs,
+                                     delayMs);
+                }
+            };
+            configureDelay(static_cast<float>(kRevDelayMs));
+            for (const char side : {'a', 'b'})
+            {
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::FilterCutoffHz,
+                                 20000.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::FeedbackToneA,
+                                 20000.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::FeedbackToneB,
+                                 20000.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::Envelope, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::Diffusion, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::LoopPitch, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::LoopColour, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::TapLevel, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::ReverbLevel, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::PitchLevel, 0.0f);
+                setSideParameter(*reverseHost, side, MorphFX::ParameterId::EndTrim, 0.0f);
+            }
+            const auto setPair = [&reverseHost](MorphFX::ParameterId id, float value) {
+                setGlobalParameter(*reverseHost, PluginProcessor::parameterId(id),
+                                   PluginProcessor::parameterName(id), id, value);
+            };
+            setPair(MorphFX::ParameterId::Ducking, 0.0f);
+            setPair(MorphFX::ParameterId::OutputTrim, 0.0f);
+            setPair(MorphFX::ParameterId::WetTilt, 0.0f);
+            setPair(MorphFX::ParameterId::MuteA, 0.0f);
+            setPair(MorphFX::ParameterId::MuteB, 0.0f);
+            setPair(MorphFX::ParameterId::EchoGateOn, 0.0f);
+            setPair(MorphFX::ParameterId::TapeStop, 0.0f);
+            setPair(MorphFX::ParameterId::EchoSwing, 0.0f);
+            setPair(MorphFX::ParameterId::FreezeA, 0.0f);
+            setPair(MorphFX::ParameterId::FreezeB, 0.0f);
+            setPair(MorphFX::ParameterId::ReverseA, 0.0f);
+            setPair(MorphFX::ParameterId::ReverseB, 1.0f);
+
+            const auto settleAndReset = [&reverseHost, &pumpMessages]() {
+                juce::AudioBuffer<float> settle(2, kBlockSize * 16);
+                settle.clear();
+                processAll(*reverseHost, settle);
+                pumpMessages();
+                reverseHost->reset();
+            };
+            const auto renderBurst = [&reverseHost](int totalFrames) {
+                juce::AudioBuffer<float> audio(2, totalFrames);
+                audio.clear();
+                for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+                {
+                    for (int frame = 0; frame < kBurstFrames; ++frame)
+                    {
+                        const bool second = frame >= kBurstHalf;
+                        const double t = static_cast<double>(second ? frame - kBurstHalf : frame) /
+                                         kSampleRate;
+                        const double hz = second ? kHighTone : kLowTone;
+                        audio.setSample(channel, frame,
+                                        0.3f * static_cast<float>(std::sin(
+                                                   juce::MathConstants<double>::twoPi * hz * t)));
+                    }
+                }
+                processAll(*reverseHost, audio);
+                return audio;
+            };
+            const auto tonePower =
+                [](const juce::AudioBuffer<float>& audio, int first, int length, double hz) {
+                    const double coeff =
+                        2.0 * std::cos(juce::MathConstants<double>::twoPi * hz / kSampleRate);
+                    double s1 = 0.0;
+                    double s2 = 0.0;
+                    for (int i = 0; i < length; ++i)
+                    {
+                        const double sample =
+                            static_cast<double>(audio.getSample(0, first + i));
+                        const double s0 = sample + coeff * s1 - s2;
+                        s2 = s1;
+                        s1 = s0;
+                    }
+                    return s1 * s1 + s2 * s2 - coeff * s1 * s2;
+                };
+            const auto energyOf = [](const juce::AudioBuffer<float>& audio, int first,
+                                     int length) {
+                double energy = 0.0;
+                for (int i = 0; i < length; ++i)
+                {
+                    const double sample = static_cast<double>(audio.getSample(0, first + i));
+                    energy += sample * sample;
+                }
+                return energy;
+            };
+            const auto renderAt = [&](float position) {
+                setGlobalParameter(*reverseHost, "9", "Morph Position",
+                                   MorphFX::ParameterId::MorphPosition, position);
+                settleAndReset();
+                return renderBurst(kRevFrames);
+            };
+
+            const juce::AudioBuffer<float> atA = renderAt(0.0f);
+            const juce::AudioBuffer<float> atBlend = renderAt(0.5f);
+            const juce::AudioBuffer<float> atB = renderAt(1.0f);
+
+            const double aForwardEnergy = energyOf(atA, forwardStart, kBurstFrames);
+            const double aReverseEnergy = energyOf(atA, reverseStart, kBurstFrames);
+            const double bForwardEnergy = energyOf(atB, forwardStart, kBurstFrames);
+            const double bReverseEnergy = energyOf(atB, reverseStart, kBurstFrames);
+            const double blendForwardEnergy = energyOf(atBlend, forwardStart, kBurstFrames);
+            const double blendReverseEnergy = energyOf(atBlend, reverseStart, kBurstFrames);
+            const bool aForwardOrder =
+                tonePower(atA, forwardStart, kBurstHalf, kLowTone) >
+                    5.0 * tonePower(atA, forwardStart, kBurstHalf, kHighTone) &&
+                tonePower(atA, forwardStart + kBurstHalf, kBurstHalf, kHighTone) >
+                    5.0 * tonePower(atA, forwardStart + kBurstHalf, kBurstHalf, kLowTone);
+            const bool bReverseOrder =
+                tonePower(atB, reverseStart, kBurstHalf, kHighTone) >
+                    5.0 * tonePower(atB, reverseStart, kBurstHalf, kLowTone) &&
+                tonePower(atB, reverseStart + kBurstHalf, kBurstHalf, kLowTone) >
+                    5.0 * tonePower(atB, reverseStart + kBurstHalf, kBurstHalf, kHighTone);
+            const bool aNoReverseTail = aReverseEnergy < 1.0e-3 * aForwardEnergy;
+            const bool bNoForwardTail = bForwardEnergy < 1.0e-3 * bReverseEnergy;
+            const bool blendShares =
+                blendForwardEnergy > 0.15 * aForwardEnergy &&
+                blendForwardEnergy < 0.45 * aForwardEnergy &&
+                blendReverseEnergy > 0.15 * bReverseEnergy &&
+                blendReverseEnergy < 0.45 * bReverseEnergy;
+            const bool blendBalance = blendForwardEnergy > 1.0e-3 && blendReverseEnergy > 1.0e-3 &&
+                                      blendForwardEnergy < 3.0 * blendReverseEnergy &&
+                                      blendReverseEnergy < 3.0 * blendForwardEnergy;
+
+            configureDelay(1200.0f);
+            setGlobalParameter(*reverseHost, "9", "Morph Position",
+                               MorphFX::ParameterId::MorphPosition, 1.0f);
+            settleAndReset();
+            const juce::AudioBuffer<float> aboveReverse = renderBurst(66000);
+            setPair(MorphFX::ParameterId::ReverseB, 0.0f);
+            settleAndReset();
+            const juce::AudioBuffer<float> aboveForward = renderBurst(66000);
+            const int aboveStart = static_cast<int>(kSampleRate * 1.2);  // 1200 ms
+            const bool aboveForwardOrder =
+                tonePower(aboveReverse, aboveStart, kBurstHalf, kLowTone) >
+                    5.0 * tonePower(aboveReverse, aboveStart, kBurstHalf, kHighTone) &&
+                tonePower(aboveReverse, aboveStart + kBurstHalf, kBurstHalf, kHighTone) >
+                    5.0 * tonePower(aboveReverse, aboveStart + kBurstHalf, kBurstHalf,
+                                    kLowTone);
+            float aboveDifference = 0.0f;
+            for (int channel = 0; channel < aboveReverse.getNumChannels(); ++channel)
+            {
+                for (int frame = 0; frame < aboveReverse.getNumSamples(); ++frame)
+                {
+                    const float difference =
+                        aboveReverse.getSample(channel, frame) -
+                        aboveForward.getSample(channel, frame);
+                    if (difference > aboveDifference)
+                    {
+                        aboveDifference = difference;
+                    }
+                    else if (-difference > aboveDifference)
+                    {
+                        aboveDifference = -difference;
+                    }
+                }
+            }
+            const bool aboveMatchesForward = aboveDifference < 1.0e-9f;
+            reverseAudioWorks =
+                aForwardEnergy > 0.01 && aForwardOrder && aNoReverseTail && bReverseOrder &&
+                bNoForwardTail && blendShares && blendBalance && aboveForwardOrder &&
+                aboveMatchesForward;
+            std::printf("reverse audio: forward order %s, reverse order %s, blend %s "
+                        "(fwd %.2f / rev %.2f of %.2f / %.2f), above 1000 ms order %s "
+                        "match %s (diff %.6f)%s\n",
+                        aForwardOrder ? "ok" : "no", bReverseOrder ? "ok" : "no",
+                        (blendShares && blendBalance) ? "ok" : "no", blendForwardEnergy,
+                        blendReverseEnergy, aForwardEnergy, bReverseEnergy,
+                        aboveForwardOrder ? "ok" : "no", aboveMatchesForward ? "ok" : "no",
+                        static_cast<double>(aboveDifference),
+                        reverseAudioWorks ? "" : " MISMATCH");
+            reverseHost->releaseResources();
+        }
+        else
+        {
+            std::printf("reverse audio: an instance failed to load: %s\n",
+                        reverseError.toRawUTF8());
+        }
+    }
+
     // The tap through the binary a host loads (2.2). ProgramCheck taps the processor
     // directly and the editor's button through a real clock; neither is a host. A host reaches
     // a control as a parameter, so the tap is one (id 35, the preview's reason in 1.4), and
@@ -7225,7 +7459,7 @@ int main(int argc, char** argv)
                 " gesture=%s note=%s"
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
                 " clocktransport=%s source=%s loopcolour=%s drift=%s echoSwing=%s "
-                "tapeStop=%s echoGate=%s echo=%s"
+                "tapeStop=%s echoGate=%s reverse=%s echo=%s"
                 " echochange=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
@@ -7272,6 +7506,7 @@ int main(int argc, char** argv)
                 (echoSwingEntries && echoSwingWorks) ? "ok" : "FAILED",
                 (tapeStopEntries && tapeStopWorks) ? "ok" : "FAILED",
                 (echoGateEntries && echoGateWorks) ? "ok" : "FAILED",
+                (reverseEntries && reverseWorks && reverseAudioWorks) ? "ok" : "FAILED",
                 echoRingScanWorks ? "ok" : "FAILED",
                 echoSeqChangeWorks ? "ok" : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
@@ -7295,7 +7530,8 @@ int main(int argc, char** argv)
             midiClockTempo && midiClockJitter && midiClockTransport && midiSourceSwitch &&
             loopColourStage && driftEntries && driftWorks && echoSwingEntries &&
             echoSwingWorks && tapeStopEntries && tapeStopWorks && echoGateEntries &&
-            echoGateWorks && echoRingScanWorks && echoSeqChangeWorks)
+            echoGateWorks && reverseEntries && reverseWorks && reverseAudioWorks &&
+            echoRingScanWorks && echoSeqChangeWorks)
                ? 0
                : 1;
 }

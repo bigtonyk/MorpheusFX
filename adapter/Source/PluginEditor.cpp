@@ -3566,6 +3566,38 @@ void PluginEditor::buildSequencerPage()
                 m_processor.getValueTreeState(), PluginProcessor::parameterId(id), step);
         sequence.page.addAndMakeVisible(step);
     }
+
+    // 17.1's reverse echo block sits under the gate: a heading, a hint and one dial for each
+    // physical echo path, bound to the pair controls a host automates and a project saves.
+    sequence.reverseHeading.setText(
+        "Reverse Echo - each echo path blends forward at 0 into backward at 1",
+        juce::dontSendNotification);
+    sequence.reverseHeading.setFont(juce::FontOptions(12.0f));
+    sequence.reverseHeading.setJustificationType(juce::Justification::centredLeft);
+    sequence.reverseHeading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    sequence.reverseHeading.setComponentID("reverseEchoHeading");
+    sequence.page.addAndMakeVisible(sequence.reverseHeading);
+
+    prepareControl(sequence.reverseA,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::ReverseA),
+                   PluginProcessor::parameterLabel(MorphFX::ParameterId::ReverseA));
+    sequence.page.addAndMakeVisible(sequence.reverseA.label);
+    sequence.page.addAndMakeVisible(sequence.reverseA.slider);
+    prepareControl(sequence.reverseB,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::ReverseB),
+                   PluginProcessor::parameterLabel(MorphFX::ParameterId::ReverseB));
+    sequence.page.addAndMakeVisible(sequence.reverseB.label);
+    sequence.page.addAndMakeVisible(sequence.reverseB.slider);
+
+    sequence.reverseHint.setText(
+        "0 forward, 1 backward, up to 1000 ms delay; a morph blends the two ends.",
+        juce::dontSendNotification);
+    sequence.reverseHint.setFont(juce::FontOptions(10.0f));
+    sequence.reverseHint.setJustificationType(juce::Justification::centredLeft);
+    sequence.reverseHint.setMinimumHorizontalScale(0.7f);
+    sequence.reverseHint.setColour(juce::Label::textColourId, kSecondaryText);
+    sequence.reverseHint.setComponentID("reverseEchoHint");
+    sequence.page.addAndMakeVisible(sequence.reverseHint);
 }
 
 void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
@@ -3668,6 +3700,20 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
                 : gateStepsRow.removeFromLeft(gateWidth);
         sequence.gateSteps[i].setBounds(cell);
     }
+
+    // 17.1's reverse echo block sits under the gate's steps: the heading, then the two dials
+    // on the left with the hint beside them. The Sequencer page has the spare height below the
+    // gate, so the 620x768 window does not grow.
+    page.removeFromTop(kRowGap);
+    sequence.reverseHeading.setBounds(page.removeFromTop(kPanelHeading));
+    page.removeFromTop(kRowGap);
+    auto reverseRow = page.removeFromTop(kCellHeight);
+    const int reverseDialWidth = reverseRow.getWidth() / 5;
+    placeControl(sequence.reverseA, reverseRow.removeFromLeft(reverseDialWidth));
+    placeControl(sequence.reverseB, reverseRow.removeFromLeft(reverseDialWidth));
+    reverseRow.removeFromLeft(kRowGap);
+    sequence.reverseHint.setBounds(
+        reverseRow.withSizeKeepingCentre(reverseRow.getWidth(), kButtonHeight));
 }
 
 void PluginEditor::buildModuleChooser()

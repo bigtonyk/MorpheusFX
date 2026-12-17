@@ -219,7 +219,13 @@ enum class ParameterId : std::uint32_t {
     EchoGateStep6 = 75,
     EchoGateStep7 = 76,
     EchoGateStep8 = 77,
-    Count = 78
+    // 17.1 / item 30: reverse echo per path. A pair control for each echo path, like the
+    // freeze and mute switches: one value each, from 0 forward to 1 backward. Both default to
+    // 0, so an untouched patch stays forward, and the morph does not write them because it
+    // blends the two returns rather than moving either amount.
+    ReverseA = 78,
+    ReverseB = 79,
+    Count = 80
 };
 
 /// @brief The number of Position steps the sequencer plays (3.3). The ids run from

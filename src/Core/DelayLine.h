@@ -38,6 +38,13 @@ public:
     /// @param delayMs Delay in milliseconds (clamped to 1 sample..maxDelayMs)
     float readSample(int channel, float delayMs) const;
 
+    /// @brief Read one raw sample `framesBehind` frames behind the write head.
+    /// Does not interpolate or advance any state: the reverse reader reads whole frames at
+    /// unit speed.
+    /// @param channel Channel index (clamped to the configured channel count)
+    /// @param framesBehind Whole frames behind the write head (at least 1)
+    float readFrameBehind(int channel, int framesBehind) const;
+
     /// @brief Write one interleaved frame and advance the write head.
     /// @param frame Pointer to numChannels consecutive samples
     void pushFrame(const float* frame);

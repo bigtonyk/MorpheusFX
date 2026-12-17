@@ -88,6 +88,12 @@ void test_routing_mode_morphs_whole();
 void test_random_patches_stay_bounded_on_the_engine();
 void test_randomizer_makes_no_allocations();
 
+// Defined in ReverseTest.cpp.
+void test_reverse_reader_reverses_the_repeat_and_blends();
+void test_reverse_paths_read_forward_and_backward_peaks();
+void test_reverse_above_1000_ms_stays_forward();
+void test_reverse_stress_stays_finite();
+
 // Defined in StressTest.cpp.
 void test_stress_patch_is_the_ceiling();
 void test_stress_ceiling_fits_both_budgets();
@@ -968,6 +974,10 @@ int main() {
     test_engine_echo_swing_timing_and_bounds();
     test_engine_tape_stop_gesture();
     test_engine_echo_gate_pattern();
+    test_reverse_reader_reverses_the_repeat_and_blends();
+    test_reverse_paths_read_forward_and_backward_peaks();
+    test_reverse_above_1000_ms_stays_forward();
+    test_reverse_stress_stays_finite();
     test_engine_morph_selects_path();
     test_engine_stereo_isolation();
     test_engine_feedback_is_bounded();

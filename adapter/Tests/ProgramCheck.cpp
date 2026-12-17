@@ -2572,9 +2572,10 @@ int main()
         // to 477, 8a's two labels and their two values to 483, M3's tempo source label and
         // list to 486, item 20's Near button to 487, 11a's Loop Colour labels and values
         // to 493, 12.2's Drift Depth and Drift Speed labels and values to 497, 13.1's
-        // Echo Swing label and value to 499, 14.1's Tape Stop button to 500, and 16.1's echo
-        // gate heading, switch, division, hint and eight steps to 514.
-        constexpr int kDrawnWords = 514;
+        // Echo Swing label and value to 499, 14.1's Tape Stop button to 500, 16.1's echo
+        // gate heading, switch, division, hint and eight steps to 514, and 17.1's reverse
+        // echo heading, hint and two dials to 520.
+        constexpr int kDrawnWords = 520;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -4249,6 +4250,122 @@ int main()
         check(writes, "the echo gate controls write the host parameters");
         check(survives, "the echo gate pattern survives a project save and reopen");
         check(lights, "a reopened window draws the saved echo gate pattern");
+    }
+
+    // 17.1's reverse echo block: a heading, hint and two dials under the echo gate. Each dial
+    // writes its host parameter, both values survive a project save and reopen, and a reopened
+    // window draws the saved values.
+    {
+        PluginProcessor reverseProcessor;
+        PluginEditor reverseEditor(reverseProcessor);
+        auto* const page = reverseEditor.findChildWithID("sequencerPageArea");
+        auto* const heading = page != nullptr
+                                  ? dynamic_cast<juce::Label*>(
+                                        page->findChildWithID("reverseEchoHeading"))
+                                  : nullptr;
+        auto* const hint = page != nullptr
+                               ? dynamic_cast<juce::Label*>(
+                                     page->findChildWithID("reverseEchoHint"))
+                               : nullptr;
+        const juce::String idA =
+            PluginProcessor::parameterId(MorphFX::ParameterId::ReverseA);
+        const juce::String idB =
+            PluginProcessor::parameterId(MorphFX::ParameterId::ReverseB);
+        auto* const dialA = page != nullptr
+                                ? dynamic_cast<juce::Slider*>(page->findChildWithID(idA))
+                                : nullptr;
+        auto* const dialB = page != nullptr
+                                ? dynamic_cast<juce::Slider*>(page->findChildWithID(idB))
+                                : nullptr;
+        auto* const labelA = page != nullptr
+                                 ? dynamic_cast<juce::Label*>(
+                                       page->findChildWithID(idA + "Label"))
+                                 : nullptr;
+        auto* const labelB = page != nullptr
+                                 ? dynamic_cast<juce::Label*>(
+                                       page->findChildWithID(idB + "Label"))
+                                 : nullptr;
+        auto* const gateStepEight =
+            page != nullptr
+                ? dynamic_cast<juce::ToggleButton*>(
+                      page->findChildWithID(PluginProcessor::parameterId(
+                          MorphFX::ParameterId::EchoGateStep8)))
+                : nullptr;
+        bool laidOut = page != nullptr && heading != nullptr && hint != nullptr &&
+                       dialA != nullptr && dialB != nullptr && labelA != nullptr &&
+                       labelB != nullptr && gateStepEight != nullptr;
+        if (laidOut)
+        {
+            const juce::Rectangle<int> inner = page->getLocalBounds().reduced(8);
+            laidOut = inner.contains(heading->getBounds()) &&
+                      inner.contains(hint->getBounds()) &&
+                      inner.contains(dialA->getBounds()) &&
+                      inner.contains(dialB->getBounds()) &&
+                      inner.contains(labelA->getBounds()) &&
+                      inner.contains(labelB->getBounds()) &&
+                      heading->getText().startsWith("Reverse Echo") &&
+                      hint->getText().contains("0 forward") &&
+                      hint->getText().contains("1000 ms") &&
+                      labelA->getText() == "Reverse A" &&
+                      labelB->getText() == "Reverse B" &&
+                      dialA->getBounds().getWidth() >= 80 &&
+                      dialB->getBounds().getWidth() >= 80 &&
+                      !dialA->getBounds().intersects(dialB->getBounds()) &&
+                      !dialA->getBounds().intersects(hint->getBounds()) &&
+                      !dialB->getBounds().intersects(hint->getBounds()) &&
+                      !heading->getBounds().intersects(gateStepEight->getBounds()) &&
+                      heading->getY() >= gateStepEight->getBottom() &&
+                      dialA->getY() >= gateStepEight->getBottom() &&
+                      dialB->getY() >= gateStepEight->getBottom();
+            std::printf("reverse echo: heading %d px, hint %d px, dials %d px at y %d, %d px\n",
+                        heading->getWidth(), hint->getWidth(), dialA->getWidth(),
+                        dialA->getY(), dialB->getWidth());
+        }
+        check(laidOut, "the sequencer page carries the Reverse Echo block below the echo gate");
+
+        bool writes = false;
+        bool survives = false;
+        bool lights = false;
+        if (laidOut)
+        {
+            dialA->setValue(0.35, juce::sendNotificationSync);
+            dialB->setValue(0.8, juce::sendNotificationSync);
+            const auto valueOf = [](PluginProcessor& source, MorphFX::ParameterId id) {
+                const auto* raw = source.getValueTreeState().getRawParameterValue(
+                    PluginProcessor::parameterId(id));
+                return raw != nullptr ? raw->load() : -1.0f;
+            };
+            writes = sameValue(valueOf(reverseProcessor, MorphFX::ParameterId::ReverseA),
+                               0.35f) &&
+                     sameValue(valueOf(reverseProcessor, MorphFX::ParameterId::ReverseB),
+                               0.8f);
+
+            juce::MemoryBlock saved;
+            reverseProcessor.getStateInformation(saved);
+            PluginProcessor reopened;
+            reopened.setStateInformation(saved.getData(),
+                                         static_cast<int>(saved.getSize()));
+            survives = sameValue(valueOf(reopened, MorphFX::ParameterId::ReverseA), 0.35f) &&
+                       sameValue(valueOf(reopened, MorphFX::ParameterId::ReverseB), 0.8f);
+
+            PluginEditor reopenedEditor(reopened);
+            const auto* const reopenedPage =
+                reopenedEditor.findChildWithID("sequencerPageArea");
+            auto* const reopenedA =
+                reopenedPage != nullptr
+                    ? dynamic_cast<juce::Slider*>(reopenedPage->findChildWithID(idA))
+                    : nullptr;
+            auto* const reopenedB =
+                reopenedPage != nullptr
+                    ? dynamic_cast<juce::Slider*>(reopenedPage->findChildWithID(idB))
+                    : nullptr;
+            lights = reopenedA != nullptr && reopenedB != nullptr &&
+                     sameValue(static_cast<float>(reopenedA->getValue()), 0.35f) &&
+                     sameValue(static_cast<float>(reopenedB->getValue()), 0.8f);
+        }
+        check(writes, "the reverse echo dials write the host parameters");
+        check(survives, "the reverse echo amounts survive a project save and reopen");
+        check(lights, "a reopened window draws the saved reverse amounts");
     }
 
     // 4.4's two switches on the sequencer page: the page is where a hand reaches them, and the

@@ -312,6 +312,25 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     m_echoGateGain = 1.0f;
     m_echoGateRampStep = 1.0f / (kEchoGateFadeMs * 0.001f * static_cast<float>(m_sampleRate));
 
+    // The reverse echo reader (17.2) adds no memory: its state is a per-path block index,
+    // a block length and a 20 ms gate that fades the reverse amount to 0 above the 1000 ms
+    // limit. prepare() starts both blocks fresh and closes the gate when the prepared delay
+    // is already above the limit.
+    m_reverseEdgeFrames = static_cast<int>(std::lround(
+        static_cast<double>(kReverseEdgeMs) * static_cast<double>(m_sampleRate) / 1000.0));
+    for (std::size_t path = 0; path < 2; ++path) {
+        m_reverseBlockIndex[path] = 0;
+        m_reverseBlockLength[path] = 0;
+        m_reverseGate[path].setSampleRate(m_sampleRate);
+        m_reverseGate[path].setSmoothingTimeMs(kReverseLimitFadeMs);
+    }
+    m_reverseGate[0].reset(getParameter(ParameterId::DelayTimeAMs) <= kMaxReverseBlockMs
+                               ? 1.0f
+                               : 0.0f);
+    m_reverseGate[1].reset(getParameter(ParameterId::DelayTimeBMs) <= kMaxReverseBlockMs
+                               ? 1.0f
+                               : 0.0f);
+
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
         m_lfo->setFrequency(getParameter(ParameterId::LfoFrequencyHz));
@@ -453,6 +472,42 @@ void CoreEngine::snapParameters() {
     }
     m_appliedCutoff = -1.0f;
     m_appliedResonance = -1.0f;
+    for (std::size_t path = 0; path < 2; ++path) {
+        m_reverseBlockIndex[path] = 0;
+        m_reverseBlockLength[path] = 0;
+        const ParameterId delayId =
+            path == 0 ? ParameterId::DelayTimeAMs : ParameterId::DelayTimeBMs;
+        m_reverseGate[path].reset(getParameter(delayId) <= kMaxReverseBlockMs ? 1.0f : 0.0f);
+    }
+}
+
+int CoreEngine::reverseBlockFrames(float delayMs) const {
+    const double framesPerMs = static_cast<double>(m_sampleRate) / 1000.0;
+    const int maxFrames = std::max(
+        2, static_cast<int>(std::lround(static_cast<double>(kMaxReverseBlockMs) * framesPerMs)));
+    const int requested = static_cast<int>(std::lround(static_cast<double>(delayMs) * framesPerMs));
+    return std::clamp(requested, 2, maxFrames);
+}
+
+float CoreEngine::reverseEdgeWindow(int index, int length) const {
+    if (m_reverseEdgeFrames <= 0 || length <= 0) {
+        return 1.0f;
+    }
+    const int edge = std::min(m_reverseEdgeFrames, length / 4);
+    if (edge <= 0) {
+        return 1.0f;
+    }
+    float window = 1.0f;
+    if (index < edge) {
+        window *= 0.5f * (1.0f - std::cos(kPi * static_cast<float>(index + 1) /
+                                         static_cast<float>(edge + 1)));
+    }
+    const int fromEnd = length - 1 - index;
+    if (fromEnd < edge) {
+        window *= 0.5f * (1.0f - std::cos(kPi * static_cast<float>(fromEnd + 1) /
+                                         static_cast<float>(edge + 1)));
+    }
+    return window;
 }
 
 float CoreEngine::advanceSwing(std::size_t path, float delayMs, float swing, bool frozen,
@@ -768,6 +823,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     const std::size_t slotWetTilt = slot(ParameterId::WetTilt);
     const std::size_t slotEchoSwing = slot(ParameterId::EchoSwing);
     const std::size_t slotTapeStop = slot(ParameterId::TapeStop);
+    const std::size_t slotReverseA = slot(ParameterId::ReverseA);
+    const std::size_t slotReverseB = slot(ParameterId::ReverseB);
     const float frameMs = 1000.0f / static_cast<float>(m_sampleRate);
 
     // Echo rhythm gate (16.1): the step clock follows the sequencer's law through the shared
@@ -1056,6 +1113,39 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
             }
             const float readA = freezeA ? delayA : baseDelayA + delayAMod + wobbleA;
             const float readB = freezeB ? delayB : baseDelayB + delayBMod + wobbleB;
+            // Reverse echo (17.2): the effective amount is the smoothed control times a 20 ms
+            // gate that closes while the path's delay is above the 1000 ms reverse limit.
+            // Both smoothers advance every frame so a return below the limit is continuous.
+            m_reverseGate[0].setTarget(delayA <= kMaxReverseBlockMs ? 1.0f : 0.0f);
+            m_reverseGate[1].setTarget(delayB <= kMaxReverseBlockMs ? 1.0f : 0.0f);
+            const float reverseA = m_smoothers[slotReverseA].next() * m_reverseGate[0].next();
+            const float reverseB = m_smoothers[slotReverseB].next() * m_reverseGate[1].next();
+            const bool reverseOnA = hasDelayA && !freezeA && reverseA > 0.0f;
+            const bool reverseOnB = hasDelayB && !freezeB && reverseB > 0.0f;
+            int reverseIndexA = 0;
+            int reverseIndexB = 0;
+            float reverseWindowA = 1.0f;
+            float reverseWindowB = 1.0f;
+            if (reverseOnA) {
+                if (m_reverseBlockIndex[0] == 0) {
+                    m_reverseBlockLength[0] = reverseBlockFrames(delayA);
+                }
+                reverseIndexA = m_reverseBlockIndex[0];
+                reverseWindowA = reverseEdgeWindow(reverseIndexA, m_reverseBlockLength[0]);
+            } else {
+                m_reverseBlockIndex[0] = 0;
+                m_reverseBlockLength[0] = 0;
+            }
+            if (reverseOnB) {
+                if (m_reverseBlockIndex[1] == 0) {
+                    m_reverseBlockLength[1] = reverseBlockFrames(delayB);
+                }
+                reverseIndexB = m_reverseBlockIndex[1];
+                reverseWindowB = reverseEdgeWindow(reverseIndexB, m_reverseBlockLength[1]);
+            } else {
+                m_reverseBlockIndex[1] = 0;
+                m_reverseBlockLength[1] = 0;
+            }
             const float morph = m_smoothers[slotMorph].next();
             // An end's mute (4.6): the gain its return leaves by, ramped so the switch does not
             // click. The paths keep running while an end is off - the gain is on the way out,
@@ -1109,8 +1199,21 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
 
                 // Read both paths before writing either, so the cross-feedback
                 // always uses the delayed (causal) signals.
-                const float outA = hasDelayA ? m_delayA->readSample(ch, readA) : 0.0f;
-                const float outB = hasDelayB ? m_delayB->readSample(ch, readB) : 0.0f;
+                float outA = hasDelayA ? m_delayA->readSample(ch, readA) : 0.0f;
+                float outB = hasDelayB ? m_delayB->readSample(ch, readB) : 0.0f;
+                // The backward reader reads the block the loop has just recorded in reverse
+                // order at unit speed. At reverse 0 the branch is skipped, so the forward
+                // read's arithmetic stays bit-identical.
+                if (reverseOnA) {
+                    const float back =
+                        m_delayA->readFrameBehind(ch, 2 * reverseIndexA + 1) * reverseWindowA;
+                    outA = (1.0f - reverseA) * outA + reverseA * back;
+                }
+                if (reverseOnB) {
+                    const float back =
+                        m_delayB->readFrameBehind(ch, 2 * reverseIndexB + 1) * reverseWindowB;
+                    outB = (1.0f - reverseB) * outB + reverseB * back;
+                }
 
                 // Each line's output is damped once, before the matrix reads it, so the
                 // damped signal is what feeds this line and the cross path alike. A bypassed
@@ -1164,6 +1267,16 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                     const float tapHead = m_tapDelay->readSample(ch, tapOffset);
                     tapAdd[ch] = tapLevel * 0.5f * (tapMain + tapHead);
                     tapFrame[ch] = wetIn + tapFeedback * tapMain;
+                }
+            }
+            if (reverseOnA) {
+                if (++m_reverseBlockIndex[0] >= m_reverseBlockLength[0]) {
+                    m_reverseBlockIndex[0] = 0;
+                }
+            }
+            if (reverseOnB) {
+                if (++m_reverseBlockIndex[1] >= m_reverseBlockLength[1]) {
+                    m_reverseBlockIndex[1] = 0;
                 }
             }
 

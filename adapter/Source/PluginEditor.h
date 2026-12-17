@@ -653,6 +653,11 @@ private:
         std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,
                    PluginProcessor::kEchoGateStepCount>
             gateStepAttachments;
+        /// The reverse echo block (17.1): a heading, a hint and one dial for each path.
+        juce::Label reverseHeading;
+        juce::Label reverseHint;
+        Control reverseA;
+        Control reverseB;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.
         juce::TextButton record{"Record Gesture"};

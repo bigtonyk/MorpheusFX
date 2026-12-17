@@ -50,6 +50,8 @@
 1758  Gate Step 6
 1759  Gate Step 7
 1760  Gate Step 8
+1761  Reverse A
+1762  Reverse B
 3055  A: Delay A
 3086  B: Delay A
 3056  A: Delay B

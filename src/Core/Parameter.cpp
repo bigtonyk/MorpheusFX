@@ -289,6 +289,13 @@ constexpr std::array<ParameterInfo,
      InterpolationPolicy::None, NormalisationCurve::Linear},
     {ParameterId::EchoGateStep8, "echoGateStep8", "", 0.0f, 1.0f, 0.0f, 20.0f,
      InterpolationPolicy::None, NormalisationCurve::Linear},
+    // 17.1 / item 30: reverse echo per path. 0 is the forward echo and 1 reads each repeat
+    // backward, with 20 ms smoothing between the two. Controller-owned like the gate: a pair
+    // control for each physical echo path, so a morph must not write it.
+    {ParameterId::ReverseA, "reverseA", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
+    {ParameterId::ReverseB, "reverseB", "", 0.0f, 1.0f, 0.0f, 20.0f,
+     InterpolationPolicy::None, NormalisationCurve::Linear},
 }};
 
 constexpr bool sameText(const char* a, const char* b) {
@@ -347,7 +354,7 @@ static_assert(namesAreUnique(), "parameter names must be unique");
 // Pinned to the last id, so a new parameter appended in the wrong place - or an
 // existing one inserted rather than appended - fails the build instead of quietly
 // renumbering the persisted contract.
-static_assert(kParameterTable.back().id == ParameterId::EchoGateStep8,
+static_assert(kParameterTable.back().id == ParameterId::ReverseB,
               "the table must cover every ParameterId");
 
 } // namespace

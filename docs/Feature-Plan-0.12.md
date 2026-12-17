@@ -169,3 +169,6 @@ Done on 2026-12-17.
   `RegisterCheck` reads `RESULT registers=ok audio=ok bank=ok`, `StandaloneCheck` reads
   `RESULT state=ok processed=ok latency=ok compare=ok setup=ok wiring=ok recorder=ok`, and
   `VersionCheck` reads `RESULT golden=ok projects=ok bundle=ok tag=skipped`.
+
+Row 30, left `new` above, is done as 17.1 and 17.2 from `docs/Feature-Plan-0.13.md`, leaving
+row 35 `new` and row 38 deferred.

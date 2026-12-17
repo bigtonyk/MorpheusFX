@@ -72,6 +72,16 @@ float DelayLine::readSample(int channel, float delayMs) const {
     return s0 + (s1 - s0) * fraction;
 }
 
+float DelayLine::readFrameBehind(int channel, int framesBehind) const {
+    if (m_buffer.empty() || m_bufferFrames <= 0) {
+        return 0.0f;
+    }
+
+    const int ch = std::clamp(channel, 0, m_channels - 1);
+    const int index = wrapIndex(static_cast<int>(m_writePos) - framesBehind);
+    return m_buffer[static_cast<std::size_t>(index) * m_channels + ch];
+}
+
 void DelayLine::pushFrame(const float* frame) {
     if (frame == nullptr || m_buffer.empty()) {
         return;

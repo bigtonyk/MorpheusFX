@@ -21,7 +21,7 @@ constexpr int kBlockSize = 256;
 } // namespace
 
 void test_parameter_metadata() {
-    CHECK(MorphFX::kParameterCount == 78);
+    CHECK(MorphFX::kParameterCount == 80);
 
     for (std::uint32_t i = 0; i < MorphFX::kParameterCount; ++i) {
         const MorphFX::ParameterId id = static_cast<MorphFX::ParameterId>(i);
@@ -197,6 +197,35 @@ void test_parameter_metadata() {
             CHECK(step->defaultValue == (i % 2 == 0 ? 1.0f : 0.0f));
             CHECK(step->interpolation == MorphFX::InterpolationPolicy::None);
         }
+    }
+
+    // 17.1 appends the reverse amounts at 78 and 79: 0 forward to 1 backward, zero by
+    // default, controller-owned pair controls like the gate.
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::ReverseA) == 78);
+    CHECK(static_cast<std::uint32_t>(MorphFX::ParameterId::ReverseB) == 79);
+    const MorphFX::ParameterInfo* reverseA =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::ReverseA);
+    const MorphFX::ParameterInfo* reverseB =
+        MorphFX::getParameterInfo(MorphFX::ParameterId::ReverseB);
+    CHECK(reverseA != nullptr);
+    if (reverseA != nullptr) {
+        CHECK(std::strcmp(reverseA->name, "reverseA") == 0);
+        CHECK(reverseA->minValue == 0.0f);
+        CHECK(reverseA->maxValue == 1.0f);
+        CHECK(reverseA->defaultValue == 0.0f);
+        CHECK(reverseA->smoothingMs == 20.0f);
+        CHECK(reverseA->interpolation == MorphFX::InterpolationPolicy::None);
+        CHECK(reverseA->normalisation == MorphFX::NormalisationCurve::Linear);
+    }
+    CHECK(reverseB != nullptr);
+    if (reverseB != nullptr) {
+        CHECK(std::strcmp(reverseB->name, "reverseB") == 0);
+        CHECK(reverseB->minValue == 0.0f);
+        CHECK(reverseB->maxValue == 1.0f);
+        CHECK(reverseB->defaultValue == 0.0f);
+        CHECK(reverseB->smoothingMs == 20.0f);
+        CHECK(reverseB->interpolation == MorphFX::InterpolationPolicy::None);
+        CHECK(reverseB->normalisation == MorphFX::NormalisationCurve::Linear);
     }
 
     std::cout << "[PASS] parameters: " << MorphFX::kParameterCount

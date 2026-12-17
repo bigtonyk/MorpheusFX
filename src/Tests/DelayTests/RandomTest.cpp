@@ -23,8 +23,8 @@ namespace {
 /// tempo source (M3), the sequencer's ten 3.3, the two freeze switches 4.1, the ducking depth
 /// 4.2, the two mute switches 4.6, the gesture recorder's two switches 4.4, the pair's output
 /// trim 6.2, the wet return's tone tilt 7.1, the drift autopilot's two controls 12.2, echo
-/// swing 13.1, tape stop 14.1 and the echo rhythm gate 16.1, which are global controls rather
-/// than patch values: none of
+/// swing 13.1, tape stop 14.1, the echo rhythm gate 16.1 and the reverse amounts 17.1, which
+/// are global controls rather than patch values: none of
 /// them is something a patch draws. The
 /// generator skips them through the
 /// table's policy; this list exists so the checks can name the requirement and confirm the
@@ -72,6 +72,8 @@ constexpr ParameterId kControllerOwned[] = {
     ParameterId::EchoGateStep6,
     ParameterId::EchoGateStep7,
     ParameterId::EchoGateStep8,
+    ParameterId::ReverseA,
+    ParameterId::ReverseB,
 };
 
 bool isControllerOwned(ParameterId id) {

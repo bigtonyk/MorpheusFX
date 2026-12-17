@@ -726,6 +726,42 @@ int main(int argc, char** argv)
     std::printf("echo gate: %s\n", echoGateText.toRawUTF8());
     passes("the echo gate host parameters name their defaults and ranges", echoGateHost);
 
+    // 17.1's reverse amounts: two pair controls, controller-owned, from 0 to 1 and 0.00 by
+    // default. A host lists each once.
+    bool reverseHost = false;
+    juce::String reverseText("(no parameter)");
+    {
+        const MorphFX::ParameterInfo* const infoA =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::ReverseA);
+        const MorphFX::ParameterInfo* const infoB =
+            MorphFX::getParameterInfo(MorphFX::ParameterId::ReverseB);
+        const auto valid = [](const MorphFX::ParameterInfo* info) {
+            return info != nullptr && info->minValue == 0.0f && info->maxValue == 1.0f &&
+                   info->defaultValue == 0.0f && info->smoothingMs == 20.0f &&
+                   info->interpolation == MorphFX::InterpolationPolicy::None;
+        };
+        const bool range = valid(infoA) && valid(infoB);
+        juce::AudioPluginFormatManager formats;
+        formats.addDefaultFormats();
+        juce::String reverseError;
+        auto reversePlugin =
+            MorphFXChecks::instantiate(formats, bundle, kRate, kBlock, reverseError);
+        if (reversePlugin != nullptr)
+        {
+            if (auto* const hostA = parameter(*reversePlugin, "Reverse A"))
+            {
+                if (auto* const hostB = parameter(*reversePlugin, "Reverse B"))
+                {
+                    reverseText = hostA->getText(hostA->getDefaultValue(), 32) + " / " +
+                                  hostB->getText(hostB->getDefaultValue(), 32);
+                    reverseHost = range && reverseText == "0.00 / 0.00";
+                }
+            }
+        }
+    }
+    std::printf("reverse echo: %s\n", reverseText.toRawUTF8());
+    passes("the reverse echo host parameters name their defaults and ranges", reverseHost);
+
     // 6b's diffusion: four all-pass taps a channel smear the signal before the end's line, and
     // the channels take different lengths, so a mono burst leaves them apart. The measure is
     // their correlation over the burst: 1.000 with no diffusion, below 0.90 at 0.7.
@@ -821,7 +857,7 @@ int main(int argc, char** argv)
 
     std::printf("RESULT morph=%s programs=%s fills=%s reverb=%s audible=%s duck=%s "
                 "dry=%s routing=%s source=%s colour=%s drift=%s echoSwing=%s tapeStop=%s "
-                "echoGate=%s ids=%s\n",
+                "echoGate=%s reverse=%s ids=%s\n",
                 morph ? "ok" : "failed", program ? "ok" : "failed",
                 fills ? "ok" : "failed", reverb ? "ok" : "failed",
                 audible ? "ok" : "failed", (ducked && released) ? "ok" : "failed",
@@ -830,6 +866,6 @@ int main(int argc, char** argv)
                 (loopColourStops && loopColourHost) ? "ok" : "failed",
                 driftHost ? "ok" : "failed", echoSwingHost ? "ok" : "failed",
                 tapeStopHost ? "ok" : "failed", echoGateHost ? "ok" : "failed",
-                ids ? "ok" : "failed");
+                reverseHost ? "ok" : "failed", ids ? "ok" : "failed");
     return failures == 0 ? 0 : 1;
 }

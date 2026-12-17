@@ -470,7 +470,8 @@ across the row below, labelled Step 1 to Step 8 and each set from 0 (end A) to 1
 Under the Step dials sits a row with **Drift Depth**, **Drift Speed (Hz)** and **Echo
 Swing**, with the **Tape Stop** button at its right end. Below that row is the **Echo Gate**
 block: its heading, the **Echo Gate On** switch, a **Step Division** list, a hint, and the
-eight **Step 1** to **Step 8** switches across the bottom.
+eight **Step 1** to **Step 8** switches across the bottom. Below that is the **Reverse Echo**
+block: its heading, a short hint and the **Reverse A** and **Reverse B** dials.
 The division is a list of note values - 1/16, 1/8, 1/4, 1/2, 1 bar and 2
 bars - so a step always lands on a musical length rather than a time. Every dial is a
 parameter, so a host can automate a pattern, and the switch, the division and the eight
@@ -552,6 +553,26 @@ The gate sits after **Wet Tilt** and **Tape Stop** and before the dry/wet mix, a
 the pair's wet return, not on one end. At off the sound is unchanged. Each control is a
 parameter, so a host can automate it, and the switch, step length and eight steps are saved
 with the project and in a preset.
+
+## Reverse echo
+
+The **Reverse A** and **Reverse B** dials on the Sequencer page set how much of each echo
+path plays backward. Each dial goes from 0 to 1, with 0 as the default. **Reverse A**
+belongs to path A and **Reverse B** to path B.
+
+At 0 the path is the forward echo. At 1 each repeat plays backward: the path reads the block
+it has just recorded in reverse order, at the length the delay control names. Between 0 and 1
+the path crossfades its forward read into the backward read, so one end can hold a mix of
+both tails. A morph does not write either dial: it blends the two returns, so a pair with
+path A forward and path B reversed moves from the forward tail to the reverse tail as
+Position moves.
+
+Reverse works on delays up to 1000 ms. Above that limit the path stays forward, and when the
+delay crosses the limit the reverse amount fades out over 20 ms, so the change does not
+click. A short edge fade at each end of the backward block keeps the block boundary from
+clicking. Both dials are parameters, so a host can automate them, and both are saved with
+the project and in a preset. A preset written before these controls existed loads with both
+at 0.
 
 ## Morph drift autopilot
 
@@ -934,7 +955,7 @@ is not quieter and keeps the whole patch.
   Morph Curve Type, Morph Duration, Morph Beats, Preview, Tap Tempo, Tempo Source, Sequencer
   On, Step Division, Steps 1 to 8, Freeze A and B, Mute A and B, Ducking, Wet Tilt, Output
   Trim, Record Gesture, Play Gesture, Drift Depth, Drift Speed, Echo Swing, Tape Stop, Echo
-  Gate On, Echo Gate Step and Gate Steps 1 to 8. The matrix cells and the
+  Gate On, Echo Gate Step, Gate Steps 1 to 8, Reverse A and Reverse B. The matrix cells and the
   module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
 - **Programs.** The 18 programs are the host's program list too, so the host's preset menu
@@ -965,8 +986,8 @@ is not quieter and keeps the whole patch.
   it, and the chosen source's next update takes over again. Tempo Source is saved with the
   project and a preset does not carry it.
 - **Saving.** The host's project stores the whole pair, the Modern controls, the matrix, the
-  sequencer, the echo gate, the module sets, the tempo source, the drift autopilot, Echo Swing,
-  Tape Stop and what the performance
+  sequencer, the echo gate, the reverse echo, the module sets, the tempo source, the drift
+  autopilot, Echo Swing, Tape Stop and what the performance
   switches were set to, so a reopened session is as it was. Loading a project clears the Undo
   history and the A/B slot.
 - **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch

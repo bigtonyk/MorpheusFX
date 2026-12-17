@@ -1,6 +1,6 @@
 # MorphFX Preset Schema
 
-**Version 22.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
+**Version 23.** Implemented by the plugin adapter (`adapter/Source/PresetSchema.{h,cpp}`); the
 HaloLoop side is not implemented yet and is Phase 5 work, so this document is the contract it
 will read rather than a second implementation.
 
@@ -15,7 +15,8 @@ version 13 the pair's duck depth (Feature Plan 4.2); version 14 the per-end rout
 wet tilt (Feature Plan 7.1); version 17 the matrix's drawn source (Feature Plan 8.2);
 version 18 the per-end tap division (Feature Plan 9.2), version 19 each end's diffusion
 (slice 6a), version 20 each end's loop pitch (slice 8a), version 21 each end's loop colour
-(slice 11a) and version 22 the pair's echo rhythm gate (slice 16.1). Older files still load -
+(slice 11a), version 22 the pair's echo rhythm gate (slice 16.1) and version 23 each echo
+path's reverse amount (slice 17.1). Older files still load -
 see "Versioning" - and are written no longer.
 
 ---
@@ -30,7 +31,8 @@ version 12 the sequencer's pattern: its switch, a step's length in beats and eig
 Positions; from version 13 the pair's duck depth: how far the wet is lowered while
 the input plays; from version 16 the pair's wet tilt: the tone the wet return leaves at;
 and from version 22 the pair's echo rhythm gate: its switch, a step's length in beats and
-eight on/off steps.
+eight on/off steps; from version 23 each echo path's reverse amount: **Reverse A** and
+**Reverse B**.
 An end is that
 end's twenty-three Classic and thirteen Modern values, its routing and its module set, with no
 axis, because
@@ -221,6 +223,14 @@ side's blocks and no `morph`.
   sequencer's pattern, so a one-end document carries none. A document older than version 22
   was written by a build with no gate, and reads with `on` 0, `lengthBeats` 0.5 (an eighth
   note) and the alternating pattern 1, 0, 1, 0, 1, 0, 1, 0.
+- **`reverse`** (object) - Each echo path's reverse amount, required from version 23: a numeric
+  `a` for path A and a numeric `b` for path B, each 0 to 1, where 0 is the forward echo and 1
+  reads each repeat backward. Reverse works on delays up to 1000 ms; a longer delay stays
+  forward. A pair document carries both sides, while a one-end document carries only the side
+  its `end` names, and an import leaves the other path's reverse amount alone. A version-23
+  pair without `reverse`, or missing either side, is refused by name, and a value outside 0 to
+  1 is refused; a one-end document without its own side is refused too. A document older than
+  version 23 was written by a build whose echoes were forward, and reads with both amounts 0.
 - **`parameters.a`, `parameters.b`** (object) - One program configuration per morph end. A
   one-end document carries the side its `end` names and nothing from the other.
 - **`modules.a`, `modules.b`** (array) - One end's module set, as names in `ModuleType` order:
@@ -300,7 +310,7 @@ A reader accepts a document only if all of this holds:
 
 1. it parses as JSON and its root is an object;
 2. `schema` is `morphfx-engine-preset`;
-3. `version` is the integer `22`, or `1` to `21` (not `22.0`, not a string);
+3. `version` is the integer `23`, or `1` to `22` (not `23.0`, not a string);
 4. `mode` is `classic`, and - from version 11 - `end` is `pair`, `a` or `b`;
 5. `morph` is an object with numeric `position`, `curve` and `durationMs`, each finite and
    inside its parameter's range, - from version 8 - an integer `curveFamily` of 0 or 1,
@@ -308,9 +318,11 @@ A reader accepts a document only if all of this holds:
    object with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the
    nearest division the page offers) and `steps`, an array of exactly eight numbers in 0 to
    1, - in a pair document, from version 13 - a numeric `ducking` in 0 to 1, - from
-   version 16 - a numeric `wetTilt` in -1 to 1, and - from version 22 - an `echoGate` object
+   version 16 - a numeric `wetTilt` in -1 to 1, - from version 22 - an `echoGate` object
    with an integer `on` of 0 or 1, a numeric `lengthBeats` in 0.125 to 8 (read as the nearest
-   division the page offers) and `steps`, an array of exactly eight numbers in 0 to 1;
+   division the page offers) and `steps`, an array of exactly eight numbers in 0 to 1, and -
+   from version 23 - a root `reverse` object with numeric `a` and `b` in 0 to 1, a pair
+   stating both and a one-end document stating only its own side;
 6. `parameters.a` and `parameters.b` exist - in a one-end document, only the side its `end`
    names - and each carries every `<side><id>` key listed above, numeric, finite, inside that
    parameter's range. A version-1 document is exempt from all
@@ -366,7 +378,8 @@ one bad value cannot leave a half-imported pair.
 ## Import and export in the adapter
 
 - `PluginProcessor::presetAsJson()` captures the pair: the morph's five values, the duck
-  depth, the wet tilt, the echo rhythm gate and both ends' values read from the live parameter tree (the same atomics
+  depth, the wet tilt, the echo rhythm gate, the two reverse amounts and both ends' values
+  read from the live parameter tree (the same atomics
   the host and the DSP read).
   `endAsJson('a'/'b')` captures one end as a one-end document, and `applyEnd()` is the path its
   import takes, so a set or a grid cannot travel differently from a copy.
@@ -374,7 +387,8 @@ one bad value cannot leave a half-imported pair.
   pairing: the ends now come from the document, not a slot. The program index is untouched,
   because the host still needs one. A one-end document is written to the end the importer
   chooses - the one it names unless `applyPresetJson()`'s third argument names the other - and
-  clears only that end's pairing, marking that end imported.
+  clears only that end's pairing, marking that end imported. A one-end import also writes that
+  path's reverse amount and leaves the other path's reverse alone.
 - `savePresetToFile()` / `loadPresetFromFile()` are the same document as UTF-8 text, extension
   `.mfxp`; `saveEndToFile()` writes one end. The editor's **Export** button offers the whole
   pair or one end, and **Import** takes either shape, both through an asynchronous file chooser,
@@ -472,8 +486,13 @@ written by a build with no gate, so it reads with the gate off, a half-beat (1/8
 alternating pattern 1, 0, 1, 0, 1, 0, 1, 0 - the state in which it played; the translated
 document is never written back, and the next export carries the gate.
 
-The current implementation is one reader that accepts versions 1 to 22, and one writer at
-version 22.
+**Version 22 to 23.** The only addition is each path's reverse amount in the root `reverse`
+object. A version-22 document was written by a build whose echoes were forward, so both
+amounts read as 0 - the forward sound it described. The translated document is never written
+back, and the next export carries the reverse amounts.
+
+The current implementation is one reader that accepts versions 1 to 23, and one writer at
+version 23.
 
 ## Verification
 
@@ -507,6 +526,11 @@ rather than audio:
   and alternating steps, a current document refused without its `echoGate` block or with a
   `steps` array that does not name eight values, and a one-end document carrying none and
   leaving the pair's gate alone;
+- the reverse amounts (version 23): a pair writing `reverse.a` and `reverse.b` and
+  round-tripping both, a version-22 document loading both as 0, a version-23 pair refused
+  without the object, missing a side or with a value outside 0 to 1, and a one-end document
+  carrying only its own side, writing that side on import and leaving the other path alone,
+  with a missing own side refused by name;
 - a version-1 document loading its Classic values with the damping at the bypass and the tap at
   silence, so an existing file keeps working and keeps its sound;
 - a version-2 document loading its damping with the tap at silence, so a file written before S2

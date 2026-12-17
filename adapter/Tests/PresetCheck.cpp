@@ -563,6 +563,109 @@ int main()
         writeSteps([](std::size_t i) { return i % 2 == 0 ? 1.0f : 0.0f; });
     }
 
+    // The reverse amounts (schema version 23). Each physical echo path has its own amount;
+    // a pair document writes both, a one-end document carries only its own side, and an
+    // older document translates to forward on both paths.
+    {
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 0.35f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 0.8f);
+        const float storedA = morphValue(processor, MorphFX::ParameterId::ReverseA);
+        const float storedB = morphValue(processor, MorphFX::ParameterId::ReverseB);
+        const juce::String reverseText = processor.presetAsJson();
+        const juce::var reverseDocument = documentFrom(reverseText);
+        const juce::var reverse = reverseDocument.getProperty("reverse", {});
+        check(reverse.isObject() &&
+                  sameValue(static_cast<float>(numberProperty(reverse, "a")), storedA) &&
+                  sameValue(static_cast<float>(numberProperty(reverse, "b")), storedB),
+              "a pair writes its reverse amounts");
+
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 0.0f);
+        juce::String reason;
+        check(processor.applyPresetJson(reverseText, reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::ReverseA), storedA) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::ReverseB), storedB),
+              "the reverse amounts round trip through the document");
+
+        juce::var older = documentFrom(reverseText);
+        older.getDynamicObject()->setProperty("version",
+                                              MorphFX::PresetSchema::kReverseVersion - 1);
+        older.getDynamicObject()->removeProperty(juce::Identifier("reverse"));
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 1.0f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 1.0f);
+        check(processor.applyPresetJson(textOf(older), reason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::ReverseA), 0.0f) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::ReverseB), 0.0f),
+              "a version-22 document loads both reverse amounts as 0");
+
+        juce::var missing = documentFrom(reverseText);
+        missing.getDynamicObject()->removeProperty(juce::Identifier("reverse"));
+        check(!processor.applyPresetJson(textOf(missing), reason) &&
+                  reason.contains("reverse"),
+              "a version-23 pair without a reverse object is refused by name");
+
+        juce::var missingSide = documentFrom(reverseText);
+        missingSide.getProperty("reverse", {})
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier("a"));
+        check(!processor.applyPresetJson(textOf(missingSide), reason) &&
+                  reason.contains("reverse.a"),
+              "a pair reverse object without a is refused by name");
+        missingSide = documentFrom(reverseText);
+        missingSide.getProperty("reverse", {})
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier("b"));
+        check(!processor.applyPresetJson(textOf(missingSide), reason) &&
+                  reason.contains("reverse.b"),
+              "a pair reverse object without b is refused by name");
+
+        juce::var outside = documentFrom(reverseText);
+        outside.getProperty("reverse", {})
+            .getDynamicObject()
+            ->setProperty("a", 1.25);
+        check(!processor.applyPresetJson(textOf(outside), reason) &&
+                  reason.contains("reverse.a"),
+              "a reverse amount outside 0 to 1 is refused by name");
+
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 0.65f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 0.2f);
+        const juce::String endText = processor.endAsJson('a');
+        const juce::var endDocument = documentFrom(endText);
+        const juce::var endReverse = endDocument.getProperty("reverse", {});
+        check(endReverse.isObject() &&
+                  sameValue(static_cast<float>(numberProperty(endReverse, "a")),
+                            morphValue(processor, MorphFX::ParameterId::ReverseA)) &&
+                  endReverse.getProperty("b", {}).isVoid(),
+              "a one-end document carries only its own reverse side");
+
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 0.1f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 0.9f);
+        juce::String endReason;
+        check(processor.applyPresetJson(endText, endReason) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::ReverseA), 0.65f) &&
+                  sameValue(morphValue(processor, MorphFX::ParameterId::ReverseB), 0.9f),
+              "a one-end import writes its own side and leaves the other end's reverse alone");
+
+        juce::var missingEndSide = documentFrom(endText);
+        missingEndSide.getProperty("reverse", {})
+            .getDynamicObject()
+            ->removeProperty(juce::Identifier("a"));
+        check(!processor.applyPresetJson(textOf(missingEndSide), reason) &&
+                  reason.contains("reverse.a"),
+              "a one-end document without its own reverse side is refused by name");
+
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 0.4f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 0.7f);
+        const juce::String bText = processor.endAsJson('b');
+        const juce::var bReverse = documentFrom(bText).getProperty("reverse", {});
+        check(bReverse.isObject() && bReverse.getProperty("a", {}).isVoid() &&
+                  sameValue(static_cast<float>(numberProperty(bReverse, "b")), 0.7f),
+              "a B-end document carries only the B reverse side");
+
+        writeMorph(processor, MorphFX::ParameterId::ReverseA, 0.0f);
+        writeMorph(processor, MorphFX::ParameterId::ReverseB, 0.0f);
+    }
+
     // The pair's duck depth (schema version 13). Freeze and the previews are performance
     // actions, so a preset carries neither; the duck is a depth the patch is played at, like
     // Mix, so it travels. One wet return means one value, which is why it sits beside the

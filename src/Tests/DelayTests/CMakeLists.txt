@@ -17,6 +17,7 @@ add_executable(DelayTest
     ReverbTest.cpp
     PitchShiftTest.cpp
     RandomTest.cpp
+    ReverseTest.cpp
     ResourceTest.cpp
     StressTest.cpp
     ../CeilingPatch.h

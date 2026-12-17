@@ -175,6 +175,12 @@ public:
     static_assert(kEchoGateParameters.back() == MorphFX::ParameterId::EchoGateStep8,
                   "the echo gate list ends on the last step");
 
+    /// @brief The two reverse amounts (17.1), pair controls beside the gate: one for each
+    ///        physical echo path, from 0 forward to 1 backward. They are added once and belong
+    ///        to neither end's program row.
+    static constexpr std::array<MorphFX::ParameterId, 2> kReverseParameters{
+        MorphFX::ParameterId::ReverseA, MorphFX::ParameterId::ReverseB};
+
     /// @brief The two freeze switches (4.1), pair controls like the pattern's: each holds one
     ///        end's echo path, so a patch can sustain one end while the other stays live.
     static constexpr std::array<MorphFX::ParameterId, 2> kFreezeParameters{
@@ -1197,6 +1203,10 @@ private:
     /// The echo gate's ten atomics in kEchoGateParameters order, read every block so the
     /// engine sees host automation of the pattern without a state lookup.
     std::array<std::atomic<float>*, kEchoGateParameterCount> m_echoGate{};
+
+    /// The two reverse amounts in kReverseParameters order, held for the preset reader and
+    /// writer; the engine reads them from 17.2.
+    std::array<std::atomic<float>*, kReverseParameters.size()> m_reverse{};
 
     /// The freeze switches in kFreezeParameters order, read every block so host automation
     /// reaches the engine on the block it is made.

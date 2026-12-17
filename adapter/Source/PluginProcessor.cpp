@@ -965,6 +965,12 @@ PluginProcessor::PluginProcessor()
         jassert(m_echoGate[i] != nullptr);
     }
 
+    for (std::size_t i = 0; i < kReverseParameters.size(); ++i)
+    {
+        m_reverse[i] = m_state.getRawParameterValue(parameterId(kReverseParameters[i]));
+        jassert(m_reverse[i] != nullptr);
+    }
+
     for (std::size_t i = 0; i < kFreezeParameters.size(); ++i)
     {
         m_freeze[i] = m_state.getRawParameterValue(parameterId(kFreezeParameters[i]));
@@ -1087,6 +1093,9 @@ juce::String PluginProcessor::parameterName(MorphFX::ParameterId id)
     case MorphFX::ParameterId::EchoGateStep6: return "Gate Step 6";
     case MorphFX::ParameterId::EchoGateStep7: return "Gate Step 7";
     case MorphFX::ParameterId::EchoGateStep8: return "Gate Step 8";
+    // 17.1's reverse echo: one amount for each physical echo path.
+    case MorphFX::ParameterId::ReverseA: return "Reverse A";
+    case MorphFX::ParameterId::ReverseB: return "Reverse B";
     case MorphFX::ParameterId::EnvelopeDestination: return "Envelope Destination";
     case MorphFX::ParameterId::EnvelopeAmount: return "Envelope Amount";
     // Modern: the one-pole in each line's feedback. "Damping" rather than "tone", because
@@ -1616,6 +1625,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
     // pair controls added once, so a host reaches the gate the same way it reaches the
     // sequencer's steps.
     for (const MorphFX::ParameterId id : kEchoGateParameters)
+    {
+        add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
+    }
+
+    // The reverse echo's two controls (17.1) are pair controls beside the gate: one amount for
+    // each physical echo path, so a host reaches each path once and a project saves both.
+    for (const MorphFX::ParameterId id : kReverseParameters)
     {
         add(parameterId(id), parameterName(id), id, MorphFX::getParameterInfo(id)->defaultValue);
     }
@@ -3592,6 +3608,13 @@ void PluginProcessor::publishAutomatedParameters()
         engine.setParameter(kEchoGateParameters[i],
                             m_echoGate[i]->load(std::memory_order_relaxed));
     }
+    // The two reverse amounts (17.2) travel with the block: each shapes one physical echo
+    // path, so a host's write changes the next block's repeat.
+    for (std::size_t i = 0; i < kReverseParameters.size(); ++i)
+    {
+        engine.setParameter(kReverseParameters[i],
+                            m_reverse[i]->load(std::memory_order_relaxed));
+    }
 }
 
 juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::String& id) const
@@ -4221,6 +4244,11 @@ juce::String PluginProcessor::presetAsJson() const
         preset.echoGateSteps[i] = m_echoGate[i + 2]->load(std::memory_order_relaxed);
     }
 
+    // The reverse echo (17.1) is one amount for each physical echo path. A pair document
+    // carries both; a one-end document carries only its own side.
+    preset.reverseA = m_reverse[0]->load(std::memory_order_relaxed);
+    preset.reverseB = m_reverse[1]->load(std::memory_order_relaxed);
+
     // The duck depth (4.2) is a depth the patch is played at rather than a performance
     // action, so the document carries it: one wet return means one value, not one per end.
     preset.ducking = m_ducking->load(std::memory_order_relaxed);
@@ -4313,6 +4341,17 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         snapshot.matrix = savedA ? preset->matrixA : preset->matrixB;
         snapshot.modules = savedA ? preset->modulesA : preset->modulesB;
         applyEnd(writtenA ? 'a' : 'b', snapshot);
+        // Reverse is a pair control rather than program data, but a one-end document carries
+        // its own side's amount: an import writes that amount on the destination path and
+        // leaves the other path's reverse alone.
+        const float reverse = savedA ? preset->reverseA : preset->reverseB;
+        const MorphFX::ParameterId reverseId =
+            writtenA ? MorphFX::ParameterId::ReverseA : MorphFX::ParameterId::ReverseB;
+        if (auto* parameter = m_state.getParameter(parameterId(reverseId)))
+        {
+            parameter->setValueNotifyingHost(
+                MorphFX::normaliseParameter(reverseId, reverse));
+        }
         // applyEnd clears the provenance a copy clears, and an import is not a copy: the delays
         // are the document's, so a later tempo change must not re-resolve them.
         m_importedEnd[writtenA ? 0 : 1].store(true, std::memory_order_relaxed);
@@ -4353,12 +4392,14 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // it: such a document is Power, which is what its build played. The beat length comes with
     // the millisecond duration it stands in for; a document that predates it says 0 there.
     // The pair's controls: the axis's five, the duck depth (4.2), the wet tilt (7.1), the
-    // sequencer's ten (version 12) and the echo rhythm gate's ten (version 22). A document
-    // that predates any of them has already been translated to the defaults that sound it
-    // described, so applying all of them is what makes an old file load as its build played.
+    // sequencer's ten (version 12), the echo rhythm gate's ten (version 22) and the two
+    // reverse amounts (version 23). A document that predates any of them has already been
+    // translated to the defaults that sound it described, so applying all of them is what
+    // makes an old file load as its build played.
     constexpr std::size_t kSequencerStart = 7;
     constexpr std::size_t kEchoGateStart = kSequencerStart + kSequencerParameterCount;
-    constexpr std::size_t kPairControls = kEchoGateStart + kEchoGateParameterCount;
+    constexpr std::size_t kReverseStart = kEchoGateStart + kEchoGateParameterCount;
+    constexpr std::size_t kPairControls = kReverseStart + kReverseParameters.size();
     const std::array<MorphFX::ParameterId, kPairControls> morphIds{
         MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
         MorphFX::ParameterId::MorphCurveType, MorphFX::ParameterId::MorphDurationMs,
@@ -4373,7 +4414,8 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         MorphFX::ParameterId::EchoGateStep1, MorphFX::ParameterId::EchoGateStep2,
         MorphFX::ParameterId::EchoGateStep3, MorphFX::ParameterId::EchoGateStep4,
         MorphFX::ParameterId::EchoGateStep5, MorphFX::ParameterId::EchoGateStep6,
-        MorphFX::ParameterId::EchoGateStep7, MorphFX::ParameterId::EchoGateStep8};
+        MorphFX::ParameterId::EchoGateStep7, MorphFX::ParameterId::EchoGateStep8,
+        MorphFX::ParameterId::ReverseA, MorphFX::ParameterId::ReverseB};
     std::array<float, kPairControls> morphValues{};
     morphValues[0] = preset->position;
     morphValues[1] = preset->curve;
@@ -4394,6 +4436,8 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     {
         morphValues[kEchoGateStart + 2 + i] = preset->echoGateSteps[i];
     }
+    morphValues[kReverseStart] = preset->reverseA;
+    morphValues[kReverseStart + 1] = preset->reverseB;
     for (std::size_t i = 0; i < morphIds.size(); ++i)
     {
         if (auto* parameter = m_state.getParameter(parameterId(morphIds[i])))
@@ -4504,6 +4548,8 @@ juce::String PluginProcessor::endAsJson(char side) const
 
     MorphFX::PresetSchema::Preset preset;
     preset.scope = which == 0 ? MorphFX::PresetSchema::Scope::a : MorphFX::PresetSchema::Scope::b;
+    preset.reverseA = m_reverse[0]->load(std::memory_order_relaxed);
+    preset.reverseB = m_reverse[1]->load(std::memory_order_relaxed);
     const EndSnapshot snapshot = snapshotEnd(side);
     if (which == 0)
     {

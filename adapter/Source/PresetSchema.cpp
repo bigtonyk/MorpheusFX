@@ -24,6 +24,8 @@ static_assert(PresetSchema::kRandomSourceVersion <= kVersion,
               "the drawn row arrives no later than the document version this build writes");
 static_assert(PresetSchema::kEchoGateVersion <= kVersion,
               "the echo gate arrives no later than the document version this build writes");
+static_assert(PresetSchema::kReverseVersion <= kVersion,
+              "the reverse amounts arrive no later than the document version this build writes");
 
 namespace {
 
@@ -203,6 +205,25 @@ juce::String toJson(const Preset& preset)
         writeSteps(*echoGate, preset.echoGateSteps);
         root->setProperty("echoGate", juce::var(echoGate));
     }
+
+    // The reverse amounts (version 23), at the root like the gate. A pair carries both paths,
+    // while a one-end document carries only the path it names, so importing it leaves the
+    // other path's reverse amount untouched.
+    auto* const reverse = new juce::DynamicObject();
+    if (pair)
+    {
+        reverse->setProperty("a", static_cast<double>(preset.reverseA));
+        reverse->setProperty("b", static_cast<double>(preset.reverseB));
+    }
+    else if (preset.scope == Scope::a)
+    {
+        reverse->setProperty("a", static_cast<double>(preset.reverseA));
+    }
+    else
+    {
+        reverse->setProperty("b", static_cast<double>(preset.reverseB));
+    }
+    root->setProperty("reverse", juce::var(reverse));
 
     // Floats widen to doubles exactly and are read back the same way, so a document recalls
     // the values it stored rather than a rounded copy. Every field the reader requires is
@@ -582,6 +603,31 @@ std::optional<Preset> fromJson(const juce::String& json, juce::String& error)
             {
                 return std::nullopt;
             }
+        }
+    }
+
+    // The reverse amounts (version 23). Older documents were written by a build whose echoes
+    // were forward, so both translate to 0. A pair document states both paths; a one-end
+    // document states only its own path, and a missing side is refused by name.
+    if (version >= kReverseVersion)
+    {
+        const juce::var reverse = document.getProperty("reverse", {});
+        if (!reverse.isObject())
+        {
+            error = "reverse is missing";
+            return std::nullopt;
+        }
+        if (preset.scope != Scope::b &&
+            !readRanged(reverse, "a", "reverse.a", ParameterId::ReverseA, preset.reverseA,
+                        error))
+        {
+            return std::nullopt;
+        }
+        if (preset.scope != Scope::a &&
+            !readRanged(reverse, "b", "reverse.b", ParameterId::ReverseB, preset.reverseB,
+                        error))
+        {
+            return std::nullopt;
         }
     }
 

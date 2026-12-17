@@ -39,6 +39,9 @@ public:
     static constexpr int kMaxChannels = 2;
     /// Maximum delay time for either path, in milliseconds.
     static constexpr float kMaxDelayMs = 2000.0f;
+    /// The reverse echo reader (17.2) uses the existing 2 s lines, so the block it reads
+    /// backward is capped at 1000 ms. Longer delays keep the forward path.
+    static constexpr float kMaxReverseBlockMs = 1000.0f;
     /// Maximum delay of the tap structure's line, in milliseconds. Shorter than the two main
     /// paths on purpose: the preflight's memory ceiling (D2) leaves about 2 MiB at 192 kHz
     /// stereo for everything Phase 4 adds, and a 500 ms line is 0.73 MiB of it, where a
@@ -298,6 +301,10 @@ private:
     void processChunk(const float* input, float* output, int numFrames, const float* key);
     void syncParameterTargets();
     void snapParameters();
+    /// @brief Length in frames of the next reverse block for a path's smoothed delay.
+    int reverseBlockFrames(float delayMs) const;
+    /// @brief Raised-cosine edge weight for one frame of a reverse block.
+    float reverseEdgeWindow(int index, int length) const;
     /// @brief Apply the envelope's stepped pair and every matrix cell to their destinations,
     ///        once per chunk, by offsetting the parameter targets. A cell and the pair aimed
     ///        at the same destination add before the target is clamped.
@@ -322,6 +329,16 @@ private:
     /// The swing phase per path, A then B: which route is active and how far it has run.
     bool m_swingLongPhase[2]{true, true};
     double m_swingElapsedMs[2]{0.0, 0.0};
+    /// The reverse echo reader (17.2): per path, the frame index within the current
+    /// backward block and the block's length in frames. It adds no memory; the block reads
+    /// the existing path line. The gate fades the reverse amount over 20 ms when the path's
+    /// delay crosses above kMaxReverseBlockMs.
+    int m_reverseBlockIndex[2]{0, 0};
+    int m_reverseBlockLength[2]{0, 0};
+    int m_reverseEdgeFrames{0};
+    SmoothedValue m_reverseGate[2];
+    static constexpr float kReverseLimitFadeMs = 20.0f;
+    static constexpr float kReverseEdgeMs = 2.0f;
     float advanceSwing(std::size_t path, float delayMs, float swing, bool frozen,
                        float frameMs, float& baseDelayMs, float& routeDelayMs);
     /// The pair's tape-stop line (14.1): one small line after the wet blend, read at a
