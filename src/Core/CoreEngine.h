@@ -301,6 +301,8 @@ private:
     void processChunk(const float* input, float* output, int numFrames, const float* key);
     void syncParameterTargets();
     void snapParameters();
+    /// @brief Reset the reverse block state and gate for both paths from current targets.
+    void resetReverseState();
     /// @brief Length in frames of the next reverse block for a path's smoothed delay.
     int reverseBlockFrames(float delayMs) const;
     /// @brief Raised-cosine edge weight for one frame of a reverse block.

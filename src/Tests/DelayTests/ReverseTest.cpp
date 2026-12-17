@@ -93,11 +93,9 @@ void test_reverse_reader_reverses_the_repeat_and_blends() {
         MorphFX::CoreEngine engine;
         CHECK(engine.create(kRate, kBlock, 1, pathATopology()));
         engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, kDelayMs);
-        engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, kDelayMs);
         engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.0f);
         setNeutral(engine);
         engine.setParameter(MorphFX::ParameterId::ReverseA, reverse);
-        engine.setParameter(MorphFX::ParameterId::ReverseB, reverse);
         return render(engine, input, 1);
     };
 
@@ -196,11 +194,9 @@ void test_reverse_above_1000_ms_stays_forward() {
         MorphFX::CoreEngine engine;
         CHECK(engine.create(kRate, kBlock, 1, pathATopology()));
         engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, kDelayMs);
-        engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, kDelayMs);
         engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.0f);
         setNeutral(engine);
         engine.setParameter(MorphFX::ParameterId::ReverseA, reverse);
-        engine.setParameter(MorphFX::ParameterId::ReverseB, reverse);
         return render(engine, input, 1);
     };
     const std::vector<float> forward = renderWith(0.0f);
@@ -225,12 +221,8 @@ void test_reverse_stress_stays_finite() {
         CHECK(engine.create(kRate, kBlock, 2));
         engine.setParameter(MorphFX::ParameterId::DelayTimeAMs, delayMs);
         engine.setParameter(MorphFX::ParameterId::DelayTimeBMs, delayMs);
-        engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.9f);
-        engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.9f);
-        engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.9f);
         engine.setParameter(MorphFX::ParameterId::MorphPosition, 0.5f);
         setNeutral(engine);
-        // Restore the full-feedback stress values cleared by setNeutral().
         engine.setParameter(MorphFX::ParameterId::FeedbackA, 0.9f);
         engine.setParameter(MorphFX::ParameterId::FeedbackB, 0.9f);
         engine.setParameter(MorphFX::ParameterId::CrossFeedback, 0.9f);

@@ -14,10 +14,11 @@ Forward echoes keep their full 2000 ms range; reverse applies on delays up to 10
 
 ## Where the plugin is
 
-The plugin holds 116 host parameters, 32 register slots, 18 factory programs, a 22-version
-preset document and a `.mfxb` bank file, with both a VST3 and a standalone. The Sequencer page
-holds the pattern sequencer, the drift dials, **Echo Swing**, **Tape Stop** and the **Echo
-Gate** block. The render pin is `cf6591b260cd19ed`.
+The plugin holds 118 host parameters from 80 core ids, 32 register slots, 18 factory programs,
+a 23-version preset document and a `.mfxb` bank file, with both a VST3 and a standalone. The
+Sequencer page holds the pattern sequencer, the drift dials, **Echo Swing**, **Tape Stop**,
+the **Echo Gate** block and the **Reverse Echo** block. The render pin is
+`cf6591b260cd19ed`.
 
 ## The idea, stated as a sound
 

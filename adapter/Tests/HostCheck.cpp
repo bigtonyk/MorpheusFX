@@ -4344,14 +4344,7 @@ int main(int argc, char** argv)
                     const float difference =
                         aboveReverse.getSample(channel, frame) -
                         aboveForward.getSample(channel, frame);
-                    if (difference > aboveDifference)
-                    {
-                        aboveDifference = difference;
-                    }
-                    else if (-difference > aboveDifference)
-                    {
-                        aboveDifference = -difference;
-                    }
+                    aboveDifference = std::max(aboveDifference, std::fabs(difference));
                 }
             }
             const bool aboveMatchesForward = aboveDifference < 1.0e-9f;

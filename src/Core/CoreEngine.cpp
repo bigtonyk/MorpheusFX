@@ -319,17 +319,10 @@ bool CoreEngine::prepare(int sampleRate, int blockSize, int numChannels,
     m_reverseEdgeFrames = static_cast<int>(std::lround(
         static_cast<double>(kReverseEdgeMs) * static_cast<double>(m_sampleRate) / 1000.0));
     for (std::size_t path = 0; path < 2; ++path) {
-        m_reverseBlockIndex[path] = 0;
-        m_reverseBlockLength[path] = 0;
         m_reverseGate[path].setSampleRate(m_sampleRate);
         m_reverseGate[path].setSmoothingTimeMs(kReverseLimitFadeMs);
     }
-    m_reverseGate[0].reset(getParameter(ParameterId::DelayTimeAMs) <= kMaxReverseBlockMs
-                               ? 1.0f
-                               : 0.0f);
-    m_reverseGate[1].reset(getParameter(ParameterId::DelayTimeBMs) <= kMaxReverseBlockMs
-                               ? 1.0f
-                               : 0.0f);
+    resetReverseState();
 
     if (m_topology.has(ModuleType::Lfo)) {
         m_lfo->initialize(m_sampleRate);
@@ -472,6 +465,10 @@ void CoreEngine::snapParameters() {
     }
     m_appliedCutoff = -1.0f;
     m_appliedResonance = -1.0f;
+    resetReverseState();
+}
+
+void CoreEngine::resetReverseState() {
     for (std::size_t path = 0; path < 2; ++path) {
         m_reverseBlockIndex[path] = 0;
         m_reverseBlockLength[path] = 0;
@@ -490,24 +487,19 @@ int CoreEngine::reverseBlockFrames(float delayMs) const {
 }
 
 float CoreEngine::reverseEdgeWindow(int index, int length) const {
-    if (m_reverseEdgeFrames <= 0 || length <= 0) {
+    if (length <= 0) {
         return 1.0f;
     }
     const int edge = std::min(m_reverseEdgeFrames, length / 4);
     if (edge <= 0) {
         return 1.0f;
     }
-    float window = 1.0f;
-    if (index < edge) {
-        window *= 0.5f * (1.0f - std::cos(kPi * static_cast<float>(index + 1) /
-                                         static_cast<float>(edge + 1)));
+    const int position = index < edge ? index : length - 1 - index;
+    if (position >= edge) {
+        return 1.0f;
     }
-    const int fromEnd = length - 1 - index;
-    if (fromEnd < edge) {
-        window *= 0.5f * (1.0f - std::cos(kPi * static_cast<float>(fromEnd + 1) /
-                                         static_cast<float>(edge + 1)));
-    }
-    return window;
+    return 0.5f * (1.0f - std::cos(kPi * static_cast<float>(position + 1) /
+                                  static_cast<float>(edge + 1)));
 }
 
 float CoreEngine::advanceSwing(std::size_t path, float delayMs, float swing, bool frozen,

@@ -167,7 +167,7 @@ side's blocks and no `morph`.
 
 - **`schema`** (string) - Always `morphfx-engine-preset`. A reader refuses any other name, so
   a random JSON file cannot be mistaken for a preset.
-- **`version`** (integer) - `21` for documents this build writes; `1` to `20` are read and
+- **`version`** (integer) - `23` for documents this build writes; `1` to `22` are read and
   translated. See "Versioning" below.
 - **`mode`** (string) - `classic`, the one mode this reader describes. A pair exported from the
   Modern surface has the same shape as a Classic one - every Modern id is already required -

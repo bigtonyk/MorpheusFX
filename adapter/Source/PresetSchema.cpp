@@ -210,16 +210,11 @@ juce::String toJson(const Preset& preset)
     // while a one-end document carries only the path it names, so importing it leaves the
     // other path's reverse amount untouched.
     auto* const reverse = new juce::DynamicObject();
-    if (pair)
-    {
-        reverse->setProperty("a", static_cast<double>(preset.reverseA));
-        reverse->setProperty("b", static_cast<double>(preset.reverseB));
-    }
-    else if (preset.scope == Scope::a)
+    if (pair || preset.scope == Scope::a)
     {
         reverse->setProperty("a", static_cast<double>(preset.reverseA));
     }
-    else
+    if (pair || preset.scope == Scope::b)
     {
         reverse->setProperty("b", static_cast<double>(preset.reverseB));
     }
