@@ -1,4 +1,5 @@
 #include "CoreEngine.h"
+#include "Filter.h"
 #include "Parameter.h"
 #include "TestSupport.h"
 
@@ -133,6 +134,55 @@ void test_filter_type_band_pass_rejects_both_sides() {
 
     std::cout << "[PASS] filter type: band-pass keeps its centre (" << atCentre
               << ") above 200 Hz (" << below << ") and 8 kHz (" << above << ")\n";
+}
+
+void test_filter_response_matches_type_and_cutoff() {
+    // 15.1's display law: the tone curve draws filterMagnitudeDb, so it must follow the same
+    // filter the engine runs. A low-pass keeps 200 Hz and drops 8 kHz, a high-pass does the
+    // reverse, and the member helper agrees with the free function at every query.
+    const float low200 = MorphFX::filterMagnitudeDb(1000.0f, 1.0f, 0, 200.0f, kSampleRate);
+    const float low8000 = MorphFX::filterMagnitudeDb(1000.0f, 1.0f, 0, 8000.0f, kSampleRate);
+    const float high200 = MorphFX::filterMagnitudeDb(1000.0f, 1.0f, 1, 200.0f, kSampleRate);
+    const float high8000 = MorphFX::filterMagnitudeDb(1000.0f, 1.0f, 1, 8000.0f, kSampleRate);
+    const float bandCentre = MorphFX::filterMagnitudeDb(1000.0f, 2.0f, 2, 1000.0f, kSampleRate);
+    const float bandBelow = MorphFX::filterMagnitudeDb(1000.0f, 2.0f, 2, 200.0f, kSampleRate);
+    const float bandAbove = MorphFX::filterMagnitudeDb(1000.0f, 2.0f, 2, 8000.0f, kSampleRate);
+    CHECK(low200 > low8000 + 20.0f);
+    CHECK(high8000 > high200 + 20.0f);
+    CHECK(bandCentre > bandBelow + 10.0f && bandCentre > bandAbove + 10.0f);
+
+    MorphFX::Filter filter;
+    filter.initialize(kSampleRate, 1);
+    filter.setCutoffFrequency(600.0f);
+    filter.setResonance(3.0f);
+    filter.setType(1);
+    const float member = filter.magnitudeDbAt(1500.0f);
+    const float free = MorphFX::filterMagnitudeDb(600.0f, 3.0f, 1, 1500.0f, kSampleRate);
+    CHECK(std::abs(member - free) < 1.0e-5f);
+
+    std::cout << "[PASS] filter response: low-pass 200 Hz " << low200 << " dB against 8 kHz "
+              << low8000 << " dB; high-pass " << high200 << " against " << high8000
+              << " dB; member and free law agree (" << member << " dB)\n";
+}
+
+void test_tilt_response_matches_the_wet_tilt() {
+    // 15.1's tilt law: 0 is exactly flat, +1 lifts the 8 kHz side and lowers the 1 kHz side
+    // by the engine's 6 dB each, and -1 is the mirror. The drawing reads this function.
+    const float flatLow = MorphFX::wetTiltMagnitudeDb(0.0f, 1000.0f, kSampleRate);
+    const float flatHigh = MorphFX::wetTiltMagnitudeDb(0.0f, 8000.0f, kSampleRate);
+    const float brightLow = MorphFX::wetTiltMagnitudeDb(1.0f, 1000.0f, kSampleRate);
+    const float brightHigh = MorphFX::wetTiltMagnitudeDb(1.0f, 8000.0f, kSampleRate);
+    const float darkLow = MorphFX::wetTiltMagnitudeDb(-1.0f, 1000.0f, kSampleRate);
+    const float darkHigh = MorphFX::wetTiltMagnitudeDb(-1.0f, 8000.0f, kSampleRate);
+    CHECK(flatLow == 0.0f && flatHigh == 0.0f);
+    CHECK(brightHigh > brightLow + 6.0f);
+    CHECK(brightLow < -2.0f && brightHigh > 2.0f);
+    CHECK(darkLow > darkHigh + 5.0f);
+    CHECK(darkLow > 3.0f && darkHigh < 0.0f);
+
+    std::cout << "[PASS] tilt response: flat 0.00/0.00 dB, bright " << brightLow << "/"
+              << brightHigh << " dB at 1 kHz and 8 kHz, dark " << darkLow << "/" << darkHigh
+              << " dB\n";
 }
 
 void test_filter_type_change_clears_the_state() {

@@ -13,8 +13,10 @@ Re-read 2026-12-15, after 0.3.0: rows 29-38 were new ideas from a fresh review; 
 now done as 11a and 11b. Re-read 2026-12-16: row 37 is done as 12.1 from
 `docs/Feature-Plan-0.7.md`, row 34 as 12.2 from `docs/Feature-Plan-0.8.md` and row 31 as
 13.1 from `docs/Feature-Plan-0.9.md`; rows 30, 32, 33, 35 and 36 stay `new`, and row 38 is
-deferred. Re-read 2026-12-17: row 33 is done as 14.1 from `docs/Feature-Plan-0.10.md`;
-rows 30, 32, 35 and 36 stay `new`, and row 38 is deferred.
+deferred. Re-read 2026-12-17: row 33 is done as 14.1 from `docs/Feature-Plan-0.10.md`; 
+rows 30, 32, 35 and 36 stay `new`, and row 38 is deferred. Later on 2026-12-17: row 36 is
+done as 15.1 from `docs/Feature-Plan-0.11.md`; rows 30, 32 and 35 stay `new`, and row 38 is
+deferred.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -91,7 +93,7 @@ console check can drive, which is why the preset browser uses a folder rather th
 | 24 | Master output trim | The pair as a whole can be levelled | HostCheck: the pair's level moves and both ends keep their balance | S | done 6.2 |
 | 25 | A contrast floor and a focus ring | The second half of accessibility, after the keys | ProgramCheck: each control meets the floor and draws a ring | S | done 5.1 |
 | 26 | A "what changed" line | Two lines after a program load: the new tap times, the new mix | ProgramCheck: the line names the two values that moved | S | done 9.3 |
-| 36 | Tone curve display | Draw the combined filter and tilt response so the two ends' tone shape is visible | ProgramCheck: the curve follows the filter and tilt values and draws no words | M | new |
+| 36 | Tone curve display | Draw the combined filter and tilt response so the two ends' tone shape is visible | ProgramCheck: the curve follows the filter and tilt values and draws no words | M | done 15.1 |
 
 Item 26 is an aid, not a feature: it must never take height from a page that a check measures.
 
@@ -127,5 +129,8 @@ with odd repeats off the grid and even repeats on it. Row 33 is done as 14.1 fro
 `docs/Feature-Plan-0.10.md`: the **Tape Stop** button on the Sequencer page slows the wet
 return to a stop while held, and `MorphFXHostCheck` reads the lowered pitch and level, the
 silence at the stop and the restored sound after release. Rows 1-29, 31, 33, 34 and 37 have
-no open work now. Rows 30, 32, 35 and 36 are new and unbuilt, row 38 is deferred, and signing
-still waits on the Apple certificate, as 0.3 records.
+no open work now. Row 36 is done as 15.1 from `docs/Feature-Plan-0.11.md`: the **tone curve**
+strip at the foot of the Modern page draws both ends' filter response with the pair's wet tilt,
+and `MorphFXProgramCheck` reads the curves following the filter and tilt values with no words
+painted. Rows 30, 32 and 35 are new and unbuilt, row 38 is deferred, and signing still waits on
+the Apple certificate, as 0.3 records.

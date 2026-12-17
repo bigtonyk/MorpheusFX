@@ -584,7 +584,8 @@ two bands by up to 6 dB in opposite directions: at 1 the lows leave 6 dB down an
 is one host parameter, so an automation lane can move the tone of a performance. The tilt is
 the pair's, not one end's, and a morph does not move it. A preset and a project both carry it,
 so a saved patch keeps its tone. A preset written before the control loads with the tilt at 0,
-the flat return it was saved with. **Output Trim**, beside it, is the session's alone.
+the flat return it was saved with. **Output Trim**, beside it, is the session's alone. The
+tone curve at the foot of the page draws this tilt together with both ends' filters.
 
 ## Ducking
 
@@ -872,13 +873,22 @@ Pitch) for each end, four to a row. A module switched off is not allocated at al
 that leaves the reverb and the shifter out never pays for them. Switching one is an edit:
 **Undo** puts the set back, and the switch with it.
 
-Each end's switches are followed by a figure giving the bytes its set takes and the ceiling it
-is measured against at the format in force, and the pair's own figure below does the same for
-both ends against the budget a change of set may use. A switch that would break a rule is
-refused, and its figure line says why in place of the memory: no modules at all, cross
-feedback without both delay lines, the LFO with no delay to modulate, or a set that would not
-fit the budget. Nothing changes when a press is refused, and the next
-set that is accepted clears the message.
+The switches are followed by one line holding both ends' figures, A on the left and B on the
+right, each starting with its end's letter. Each figure gives the bytes its set takes and the
+ceiling it is measured against at the format in force. The pair's own figure below does the same for both ends against the budget a
+change of set may use. A switch that would break a rule is refused, and its figure line says
+why in place of the memory: no modules at all, cross feedback without both delay lines, the
+LFO with no delay to modulate, or a set that would not fit the budget. Nothing changes when a
+press is refused, and the next set that is accepted clears the message.
+
+At the foot of the page, under the pair's figure, is the **tone curve**. It draws the tone
+each end's filter and the pair's **Wet Tilt** give together, as two curves: blue for end A and
+orange for end B. The line runs from 20 Hz to 20 kHz across and from -24 dB to +24 dB up and
+down, with a line at 0 dB and one at each 12 dB step. A low-pass at 400 Hz slopes down toward
+the right; a high-pass slopes down toward the left; and a bright tilt lifts the right side
+while it lowers the left. The curve has no words in it and no control of its own. It follows
+the filter and tilt values as they change, whether from a hand, a host's automation or a
+loaded program or preset, so it always shows the tone that is playing.
 
 The line above the switches names what the engine is running: `Playing A and B` while the two
 ends share a set, `Playing A` or `Playing B` while they differ, and `Changing to B` during the

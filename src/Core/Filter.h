@@ -43,6 +43,10 @@ public:
     /// @brief Clear filter state. Does not change coefficients.
     void reset();
 
+    /// @brief Magnitude of this filter at a frequency, in decibels (15.1).
+    /// Pure arithmetic on the current coefficients, with no state change.
+    float magnitudeDbAt(float frequencyHz) const;
+
 private:
     void updateCoefficients();
 
@@ -62,5 +66,13 @@ private:
     float m_y1[kMaxChannels]{};
     float m_y2[kMaxChannels]{};
 };
+
+/// @brief Magnitude of a filter setting at a frequency, in decibels (15.1).
+///
+/// Uses the same biquad coefficients the engine runs, so the drawn tone curve and the
+/// sound agree. Pure arithmetic: no filter state and no allocation.
+/// @param sampleRate the rate the coefficients are laid out for
+float filterMagnitudeDb(float cutoffHz, float resonance, int type, float frequencyHz,
+                        int sampleRate = 44100);
 
 } // namespace MorphFX

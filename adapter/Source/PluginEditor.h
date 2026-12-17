@@ -325,6 +325,36 @@ public:
     /// @return the rectangle the tail is drawn in, in the editor's coordinates
     juce::Rectangle<int> tailBar() const;
 
+    /// @brief The tone curve (15.1): end A's and end B's filter response with the pair's wet
+    ///        tilt added, drawn as two curves on one strip of the Modern page.
+    ///
+    /// A drawing and nothing else: no control lives inside it and it paints no words. The
+    /// response uses the engine's own filter and tilt laws, so the curve shows the tone the
+    /// two ends shape rather than a sketch of it.
+    class ToneCurve final : public juce::Component
+    {
+    public:
+        ToneCurve();
+
+        void paint(juce::Graphics& g) override;
+
+        /// @brief Take the values the curves follow: the pair's tilt and each end's filter.
+        /// @param typeA/typeB the filter type as the parameter stores it, 0 to 2
+        /// @param sampleRate the rate the response is laid out for
+        void setValues(float tilt, float cutoffA, float resonanceA, int typeA, float cutoffB,
+                       float resonanceB, int typeB, int sampleRate);
+
+        /// @return the drawn gain at a frequency, in decibels, for end A (0) or end B (1)
+        float gainDbAt(std::size_t side, float frequencyHz) const;
+
+    private:
+        float m_tilt{};
+        float m_cutoff[2]{1000.0f, 1000.0f};
+        float m_resonance[2]{1.0f, 1.0f};
+        int m_type[2]{};
+        int m_sampleRate{44100};
+    };
+
     /// @brief Draw the whole surface at `newScale` (5.2), as a host's request does: 100, 125 or
     ///        150 percent. The design does not move - the layout is always the 620 x 768 it is
     ///        written in - and one transform draws it bigger, so every cell keeps its rectangle
@@ -547,6 +577,10 @@ private:
     /// @brief Draw the lane from the three morph parameters, so a hand, a glide, the sequencer
     ///        and a host's automation all move it.
     void refreshMorphLane();
+
+    /// @brief Draw the tone curve (15.1) from the two ends' filter settings and the pair's
+    ///        wet tilt, so a hand, a host's automation and a program load all move it.
+    void refreshToneCurve();
 
     /// @brief Redraw what a copy or a swap changes outside the parameters: the routing page,
     ///        the module chooser and the panel headings, which name the slot an end plays.
@@ -1060,6 +1094,8 @@ private:
     /// The wet return's tone tilt (7.1) beside them: one wet return to shape, so one knob, from
     /// dark through flat to bright.
     Control m_wetTilt;
+    /// The two ends' combined filter and tilt response (15.1), at the foot of the Modern page.
+    ToneCurve m_toneCurve;
 
     /// The set chooser: eight toggles per end in ModuleType order, each end's figure, and the
     /// pair's. The toggles are the one control on the page that writes program data.

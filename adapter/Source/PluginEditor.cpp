@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 
+#include "Filter.h"
 #include "PresetSchema.h"
 
 #include <algorithm>
@@ -1448,6 +1449,31 @@ void PluginEditor::refreshMorphLane()
                           read(MorphFX::ParameterId::MorphCurveType));
 }
 
+void PluginEditor::refreshToneCurve()
+{
+    const auto readGlobal = [this](MorphFX::ParameterId id) {
+        const auto* value = m_processor.getValueTreeState().getRawParameterValue(
+            PluginProcessor::parameterId(id));
+        return value != nullptr ? value->load() : 0.0f;
+    };
+    const auto readSide = [this](MorphFX::ParameterId id, char side) {
+        const auto* value = m_processor.getValueTreeState().getRawParameterValue(
+            PluginProcessor::programParameterId(id, side));
+        return value != nullptr ? value->load() : 0.0f;
+    };
+    const auto typeOf = [&readSide](char side) {
+        return std::clamp(
+            static_cast<int>(std::lround(readSide(MorphFX::ParameterId::FilterType, side))),
+            0, 2);
+    };
+    m_toneCurve.setValues(
+        readGlobal(MorphFX::ParameterId::WetTilt),
+        readSide(MorphFX::ParameterId::FilterCutoffHz, 'a'),
+        readSide(MorphFX::ParameterId::FilterResonance, 'a'), typeOf('a'),
+        readSide(MorphFX::ParameterId::FilterCutoffHz, 'b'),
+        readSide(MorphFX::ParameterId::FilterResonance, 'b'), typeOf('b'), preparedRate());
+}
+
 void PluginEditor::refreshTail()
 {
     const auto read = [this](MorphFX::ParameterId id, char side) {
@@ -1526,6 +1552,8 @@ void PluginEditor::refreshProgramSurfaces()
     refreshPanelHeadings();
     // A swap, an undo and a capture write Curve and its family, and the lane draws both.
     refreshMorphLane();
+    // A copy, a swap or an undo moves the filter settings the tone curve draws.
+    refreshToneCurve();
     // A copy, a swap, an undo, a compare, a snapshot's recall, a capture and a two-file load
     // all put another sound in place (9.3), so the line that named the row's values goes.
     clearChangedLine();
@@ -1824,6 +1852,9 @@ void PluginEditor::timerCallback()
     // The lane is drawn from the three morph parameters, so a glide, the sequencer or a host's
     // lane moves it while the window is untouched.
     refreshMorphLane();
+    // The tone curve follows the two ends' filters and the pair's tilt, so a host's lane or a
+    // program load moves it too.
+    refreshToneCurve();
 
     // The block's peak, not a paint's: the meter shows the window since the last poll, and
     // the clip hold measures from now.
@@ -2186,6 +2217,12 @@ void PluginEditor::buildModernPage()
     adopt(m_wetTilt.label);
     adopt(m_wetTilt.slider);
 
+    // 15.1's tone curve: the two ends' filter response with the pair's tilt added, at the
+    // foot of the page. A drawing like the morph lane: it takes no press and draws no words.
+    m_toneCurve.setComponentID("toneCurve");
+    m_modernPage.addAndMakeVisible(m_toneCurve);
+    refreshToneCurve();
+
     buildModuleChooser();
 }
 
@@ -2376,6 +2413,87 @@ void PluginEditor::MorphLane::paint(juce::Graphics& g)
                    juce::Point<float>(marker.x, static_cast<float>(track.getBottom()))),
                1.0f);
     g.fillEllipse(marker.x - 3.0f, marker.y - 3.0f, 6.0f, 6.0f);
+}
+
+PluginEditor::ToneCurve::ToneCurve()
+{
+    setInterceptsMouseClicks(false, false);
+}
+
+void PluginEditor::ToneCurve::setValues(float tilt, float cutoffA, float resonanceA, int typeA,
+                                        float cutoffB, float resonanceB, int typeB,
+                                        int sampleRate)
+{
+    m_tilt = juce::jlimit(-1.0f, 1.0f, tilt);
+    m_cutoff[0] = cutoffA;
+    m_cutoff[1] = cutoffB;
+    m_resonance[0] = resonanceA;
+    m_resonance[1] = resonanceB;
+    m_type[0] = typeA;
+    m_type[1] = typeB;
+    m_sampleRate = sampleRate > 0 ? sampleRate : 44100;
+    repaint();
+}
+
+float PluginEditor::ToneCurve::gainDbAt(std::size_t side, float frequencyHz) const
+{
+    const std::size_t index = side == 0 ? 0 : 1;
+    return MorphFX::filterMagnitudeDb(m_cutoff[index], m_resonance[index], m_type[index],
+                                      frequencyHz, m_sampleRate) +
+           MorphFX::wetTiltMagnitudeDb(m_tilt, frequencyHz, m_sampleRate);
+}
+
+void PluginEditor::ToneCurve::paint(juce::Graphics& g)
+{
+    constexpr float kMinHz = 20.0f;
+    constexpr float kMaxHz = 20000.0f;
+    constexpr float kMinDb = -24.0f;
+    constexpr float kMaxDb = 24.0f;
+    const float logRange = std::log(kMaxHz / kMinHz);
+
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour(juce::Colour(0xff23232e));
+    g.fillRoundedRectangle(bounds, 3.0f);
+
+    const juce::Rectangle<float> plot = bounds.reduced(2.0f, 1.0f);
+    const auto levelY = [&plot](float db) {
+        const float level = (db - kMinDb) / (kMaxDb - kMinDb);
+        return plot.getBottom() - juce::jlimit(0.0f, 1.0f, level) * plot.getHeight();
+    };
+    const auto pointAt = [&plot, logRange, &levelY](float frequencyHz, float db) {
+        const float fraction = std::log(frequencyHz / kMinHz) / logRange;
+        return juce::Point<float>(plot.getX() + fraction * plot.getWidth(), levelY(db));
+    };
+
+    // A 0 dB line and the two 12 dB lines: the grid the curves are read against. No words.
+    g.setColour(juce::Colour(0xff3c3c4a));
+    for (const float db : {12.0f, 0.0f, -12.0f})
+    {
+        g.drawLine(plot.getX(), levelY(db), plot.getRight(), levelY(db), 1.0f);
+    }
+
+    const juce::Colour colours[2]{juce::Colour(0xff8fb8ff), juce::Colour(0xffe0a060)};
+    constexpr int kSegments = 128;
+    for (std::size_t side = 0; side < 2; ++side)
+    {
+        juce::Path curve;
+        for (int i = 0; i <= kSegments; ++i)
+        {
+            const float fraction = static_cast<float>(i) / static_cast<float>(kSegments);
+            const float frequencyHz = kMinHz * std::pow(kMaxHz / kMinHz, fraction);
+            const juce::Point<float> at = pointAt(frequencyHz, gainDbAt(side, frequencyHz));
+            if (i == 0)
+            {
+                curve.startNewSubPath(at);
+            }
+            else
+            {
+                curve.lineTo(at);
+            }
+        }
+        g.setColour(colours[side]);
+        g.strokePath(curve, juce::PathStrokeType(1.5f));
+    }
 }
 
 PluginEditor::PeakMeter::PeakMeter()
@@ -3512,6 +3630,8 @@ void PluginEditor::placeModuleChooser(juce::Rectangle<int> page)
     constexpr std::size_t kModulesPerRow = 4;
     constexpr int kToggleHeight = 22;
     constexpr int kLineHeight = 16;
+    constexpr int kCurveGap = 2;
+    constexpr int kCurveHeight = 18;
     const std::size_t rows = (MorphFX::kModuleCount + kModulesPerRow - 1) / kModulesPerRow;
 
     page.removeFromTop(kRowGap);
@@ -3536,12 +3656,20 @@ void PluginEditor::placeModuleChooser(juce::Rectangle<int> page)
             }
             page.removeFromTop(2);
         }
-
-        m_moduleFigures[side].setBounds(page.removeFromTop(kLineHeight));
-        page.removeFromTop(kRowGap);
     }
 
+    // The two ends' memory figures share one line, which pays for the tone curve (15.1)
+    // without a taller page. Each gets half the width and names its end, and ProgramCheck
+    // holds the text to that width.
+    auto figureRow = page.removeFromTop(kLineHeight);
+    const int figureWidth = figureRow.getWidth() / 2;
+    m_moduleFigures[0].setBounds(figureRow.removeFromLeft(figureWidth));
+    m_moduleFigures[1].setBounds(figureRow);
+    page.removeFromTop(kRowGap);
+
     m_pairFigure.setBounds(page.removeFromTop(kLineHeight));
+    page.removeFromTop(kCurveGap);
+    m_toneCurve.setBounds(page.removeFromTop(kCurveHeight));
 }
 
 void PluginEditor::refreshModuleChooser()
@@ -3576,11 +3704,14 @@ void PluginEditor::refreshModuleChooser()
 
         const std::size_t bytes = MorphFX::CoreEngine::moduleBytesFor(rate, channels, set);
         total += bytes;
+        // The two ends' figures share a line, so each starts with its end's letter rather
+        // than relying on sitting under that end's toggles.
+        const juce::String end = side == 0 ? "A: " : "B: ";
         const juce::String text =
-            m_moduleRefusals[side].isNotEmpty()
-                ? m_moduleRefusals[side]
-                : juce::String(static_cast<juce::int64>(bytes)) + " / " + ceiling +
-                      " bytes at " + format;
+            end + (m_moduleRefusals[side].isNotEmpty()
+                       ? m_moduleRefusals[side]
+                       : juce::String(static_cast<juce::int64>(bytes)) + " / " + ceiling +
+                             " bytes at " + format);
         juce::Label& figure = m_moduleFigures[side];
         if (figure.getText() != text)
         {

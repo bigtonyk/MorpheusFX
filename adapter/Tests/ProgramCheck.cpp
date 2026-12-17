@@ -3050,7 +3050,142 @@ int main()
         check(tiltKnob != nullptr &&
                   sameValue(static_cast<float>(tiltKnob->getValue()), 0.0f),
               "the Wet Tilt knob shows the parameter's value");
-
+        // 15.1's tone curve: the strip at the foot of the Modern page draws end A's and end
+        // B's filter response with the pair's wet tilt added. The values are host parameters,
+        // so the check writes them and the editor's own timer redraws the strip, then reads
+        // the drawing's law and the pixels it paints.
+        {
+            auto* const curve =
+                dynamic_cast<PluginEditor::ToneCurve*>(findOnModernPage(editor, "toneCurve"));
+            check(curve != nullptr && curve->getNumChildComponents() == 0 &&
+                      !curve->getWantsKeyboardFocus(),
+                  "the Modern page has a tone curve that is a drawing with no controls in it");
+            if (curve != nullptr)
+            {
+                juce::MessageManager& messages = *juce::MessageManager::getInstance();
+                const auto settle = [&messages] {
+                    for (int tick = 0; tick < 40; ++tick)
+                    {
+                        messages.runDispatchLoopUntil(10);
+                    }
+                };
+                // Filter first: A is a low-pass at 400 Hz and B at 6 kHz. A's 8 kHz gain must
+                // sit far below its 200 Hz gain, and below B's 8 kHz gain. Changing A to a
+                // high-pass swaps the two sides of A's curve.
+                setGlobal(processor, MorphFX::ParameterId::WetTilt, 0.0f);
+                setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'a', 400.0f);
+                setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'b', 6000.0f);
+                setSide(processor, MorphFX::ParameterId::FilterResonance, 'a', 1.0f);
+                setSide(processor, MorphFX::ParameterId::FilterResonance, 'b', 1.0f);
+                setSide(processor, MorphFX::ParameterId::FilterType, 'a', 0.0f);
+                setSide(processor, MorphFX::ParameterId::FilterType, 'b', 0.0f);
+                settle();
+                const float aLow = curve->gainDbAt(0, 200.0f);
+                const float aHigh = curve->gainDbAt(0, 8000.0f);
+                const float bHigh = curve->gainDbAt(1, 8000.0f);
+                check(aLow > aHigh + 10.0f && bHigh > aHigh + 10.0f,
+                      "the tone curve follows each end's filter cutoff");
+                setSide(processor, MorphFX::ParameterId::FilterType, 'a', 1.0f);
+                settle();
+                const float aLowHighPass = curve->gainDbAt(0, 200.0f);
+                const float aHighHighPass = curve->gainDbAt(0, 8000.0f);
+                check(aHighHighPass > aLowHighPass + 10.0f,
+                      "the tone curve follows each end's filter type");
+                // Tilt: with both filters open, flat is near 0 dB at both probes and +1 lifts
+                // 8 kHz above 1 kHz by the pair's tilt; -1 mirrors it.
+                setSide(processor, MorphFX::ParameterId::FilterType, 'a', 0.0f);
+                setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'a', 20000.0f);
+                setSide(processor, MorphFX::ParameterId::FilterCutoffHz, 'b', 20000.0f);
+                setSide(processor, MorphFX::ParameterId::FilterResonance, 'a', 0.707f);
+                setSide(processor, MorphFX::ParameterId::FilterResonance, 'b', 0.707f);
+                setGlobal(processor, MorphFX::ParameterId::WetTilt, 0.0f);
+                settle();
+                const float flatLow = curve->gainDbAt(0, 1000.0f);
+                const float flatHigh = curve->gainDbAt(0, 8000.0f);
+                check(std::abs(flatLow) < 1.0f && std::abs(flatHigh) < 1.0f,
+                      "the tone curve is flat at 0 dB with an open filter and no tilt");
+                setGlobal(processor, MorphFX::ParameterId::WetTilt, 1.0f);
+                settle();
+                const float brightLow = curve->gainDbAt(0, 1000.0f);
+                const float brightHigh = curve->gainDbAt(0, 8000.0f);
+                check(brightHigh > brightLow + 6.0f && brightLow < -2.0f && brightHigh > 2.0f,
+                      "the tone curve follows the pair's wet tilt");
+                setGlobal(processor, MorphFX::ParameterId::WetTilt, -1.0f);
+                settle();
+                const float darkLow = curve->gainDbAt(1, 1000.0f);
+                const float darkHigh = curve->gainDbAt(1, 8000.0f);
+                check(darkLow > darkHigh + 5.0f && darkLow > 3.0f && darkHigh < 0.0f,
+                      "the tone curve follows the tilt's dark end on the other curve");
+                std::printf("tone curve: A 200 Hz %.2f dB, A 8 kHz %.2f dB, B 8 kHz %.2f dB; "
+                            "tilt +1 1 kHz %.2f dB, 8 kHz %.2f dB\n",
+                            static_cast<double>(aLow), static_cast<double>(aHigh),
+                            static_cast<double>(bHigh), static_cast<double>(brightLow),
+                            static_cast<double>(brightHigh));
+                // The pixels: the same strip drawn offscreen with A dark and B open. The
+                // blue A curve must sit below the orange B curve at the right-hand side, and
+                // the drawing must contain no bright neutral pixels - the wordless rule.
+                PluginEditor::ToneCurve drawn;
+                drawn.setSize(400, 80);
+                drawn.setValues(0.0f, 500.0f, 1.0f, 0, 8000.0f, 1.0f, 0, 48000);
+                juce::Image canvas(juce::Image::ARGB, drawn.getWidth(), drawn.getHeight(), true,
+                                   juce::SoftwareImageType());
+                {
+                    juce::Graphics g(canvas);
+                    drawn.paint(g);
+                }
+                const auto isBlue = [](juce::Colour at) {
+                    return at.getBlue() > 120 && at.getBlue() > at.getRed() + 40;
+                };
+                const auto isOrange = [](juce::Colour at) {
+                    return at.getRed() > 120 && at.getRed() > at.getBlue() + 40;
+                };
+                const auto curveRow = [&canvas](int x, auto test) {
+                    float weight = 0.0f;
+                    float sum = 0.0f;
+                    for (int y = 0; y < canvas.getHeight(); ++y)
+                    {
+                        const juce::Colour at = canvas.getPixelAt(x, y);
+                        if (test(at))
+                        {
+                            const float level = static_cast<float>(
+                                std::max(at.getRed(), std::max(at.getGreen(), at.getBlue())));
+                            weight += level;
+                            sum += level * (static_cast<float>(y) + 0.5f);
+                        }
+                    }
+                    return weight > 0.0f ? sum / weight : -1.0f;
+                };
+                // Three quarters along the log axis, about 3.6 kHz: A's 500 Hz low-pass is
+                // already clamped at the bottom and B's 8 kHz low-pass is near the top.
+                const int xProbe = 2 + (canvas.getWidth() - 4) * 3 / 4;
+                const float blueRow = curveRow(xProbe, isBlue);
+                const float orangeRow = curveRow(xProbe, isOrange);
+                check(blueRow >= 0.0f && orangeRow >= 0.0f && blueRow > orangeRow,
+                      "the tone curve draws end A below end B when A is the darker filter");
+                // A word would paint a run of bright neutral pixels. The two curves cross
+                // once, where their antialiased strokes blend through a neutral shade; that
+                // crossing is a handful of pixels, not a line of words.
+                int neutralBright = 0;
+                for (int y = 0; y < canvas.getHeight(); ++y)
+                {
+                    for (int x = 0; x < canvas.getWidth(); ++x)
+                    {
+                        const juce::Colour at = canvas.getPixelAt(x, y);
+                        const int high = std::max(at.getRed(), std::max(at.getGreen(), at.getBlue()));
+                        const int low = std::min(at.getRed(), std::min(at.getGreen(), at.getBlue()));
+                        if (high > 140 && high - low < 30)
+                        {
+                            ++neutralBright;
+                        }
+                    }
+                }
+                std::printf("tone curve pixels: A row %.1f, B row %.1f at x %d, neutral %d\n",
+                            static_cast<double>(blueRow), static_cast<double>(orangeRow),
+                            xProbe, neutralBright);
+                check(neutralBright <= 12,
+                      "the tone curve paints curves and a grid, with no words");
+            }
+        }
         // The knob is new room, not a taller page. The module chooser is the page's last
         // block, so every toggle, both figures and the pair's must sit inside the page's
         // content box with a height of their own: a row added without one being reclaimed
@@ -3085,18 +3220,42 @@ int main()
         }
         auto* const pair =
             dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigurePair"));
+        auto* const toneCurve =
+            dynamic_cast<PluginEditor::ToneCurve*>(findOnModernPage(editor, "toneCurve"));
         chooserOnPage = chooserOnPage && drawn(pair);
         const int spare = pair != nullptr ? content.getBottom() - pair->getBottom() : 0;
         std::printf("modern page: %d px below the pair figure, content %d px tall\n", spare,
                     modernPage != nullptr ? modernPage->getHeight() - 16 : 0);
         check(chooserOnPage,
-              "the module chooser and the Ducking knob stay inside the Modern page");
+              "the module chooser and the pair knobs stay inside the Modern page");
+        check(toneCurve != nullptr && drawn(toneCurve) && toneCurve->getHeight() == 18 &&
+                  pair != nullptr && toneCurve->getY() == pair->getBottom() + 2,
+              "the tone curve is an 18 px strip 2 px under the pair figure inside the page");
         auto* const figureA =
             dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigureA"));
+        auto* const figureB =
+            dynamic_cast<juce::Label*>(findOnModernPage(editor, "moduleFigureB"));
         check(figureA != nullptr && pair != nullptr && pair->getHeight() > 0 &&
                   figureA->getHeight() == pair->getHeight(),
               "the pair figure gets the line the end figures do");
-
+        const auto figureTextWidth = [](juce::Label* label) {
+            return label != nullptr
+                       ? juce::GlyphArrangement::getStringWidth(label->getFont(), label->getText())
+                       : 0.0f;
+        };
+        const float widthA = figureTextWidth(figureA);
+        const float widthB = figureTextWidth(figureB);
+        std::printf("module figures: A %.1f/%d px, B %.1f/%d px\n",
+                    static_cast<double>(widthA), figureA != nullptr ? figureA->getWidth() : 0,
+                    static_cast<double>(widthB), figureB != nullptr ? figureB->getWidth() : 0);
+        check(figureA != nullptr && figureB != nullptr &&
+                  figureA->getY() == figureB->getY() &&
+                  figureA->getRight() <= figureB->getX() &&
+                  figureA->getText().startsWith("A: ") &&
+                  figureB->getText().startsWith("B: ") &&
+                  widthA <= static_cast<float>(figureA->getWidth()) &&
+                  widthB <= static_cast<float>(figureB->getWidth()),
+              "the two end figures share one line, name their ends and fit their halves");
         // The separation is the lists, not the layout: a Modern id must never also be a
         // Classic program parameter, or it would appear in the panel, a program row, a
         // register slot and the preset document as well as its own strip.

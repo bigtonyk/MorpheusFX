@@ -55,6 +55,10 @@ public:
     static constexpr float kTapeStopRampMs = 120.0f;
     /// Frames between coefficient refreshes inside process().
     static constexpr int kControlBlockFrames = 32;
+    /// The wet tilt's split frequency and the dB each band moves at full travel (7.1).
+    /// Shared with the tone curve display (15.1) so the drawing and the sound agree.
+    static constexpr float kWetTiltPivotHz = 3000.0f;
+    static constexpr float kWetTiltRangeDb = 6.0f;
 
     /// The engine's ceiling for module buffers, from Phase 4's preflight (D2): 8 MiB, which the
     /// module set comes close to spending at 192 kHz stereo, the largest format one engine
@@ -466,5 +470,13 @@ private:
     // without assuming input and output are different buffers.
     std::vector<float> m_dryBuffer;
 };
+
+/// @brief Magnitude of the wet return's tone tilt at a frequency, in decibels (15.1).
+///
+/// The same one-pole split the engine runs at the pivot: the low band and the high band
+/// leave at gains that move in opposite directions by `tilt * range` decibels, so 0 is
+/// flat. Pure arithmetic, no allocation.
+/// @param sampleRate the rate the one-pole split is laid out for
+float wetTiltMagnitudeDb(float tilt, float frequencyHz, int sampleRate = 44100);
 
 } // namespace MorphFX

@@ -47,11 +47,9 @@ constexpr float kEnvelopeDepthSpanMs = 2000.0f;
 // 20 kHz still colours the loop, and the default has to leave the sound it had before the
 // control existed.
 constexpr float kFeedbackToneOpenHz = 20000.0f;
-// The wet tilt (7.1) splits the return at this frequency and moves the two bands by this much
-// at full travel. 3 kHz leaves a 1 kHz tone on the low side and an 8 kHz tone on the high side,
-// which is the pair HostCheck measures.
-constexpr float kWetTiltPivotHz = 3000.0f;
-constexpr float kWetTiltRangeDb = 6.0f;
+// The wet tilt (7.1) splits the return at CoreEngine::kWetTiltPivotHz and moves the two bands
+// by CoreEngine::kWetTiltRangeDb at full travel. 3 kHz leaves a 1 kHz tone on the low side and
+// an 8 kHz tone on the high side, which is the pair HostCheck measures.
 // Loop colour (11b): the drive's curve gain and the wobble's fixed oscillators. The two rates
 // and weights are fixed wear, not controls: 0.47 Hz at 0.75 and 0.13 Hz at 0.25 move the read
 // by up to +/- 1.0 ms at colour 1, as the plan states.
@@ -98,6 +96,34 @@ void dropModule(std::unique_ptr<Module>& module) {
 }
 
 } // namespace
+
+float wetTiltMagnitudeDb(float tilt, float frequencyHz, int sampleRate) {
+    if (tilt == 0.0f) {
+        return 0.0f;
+    }
+    const float rate = static_cast<float>(std::max(1, sampleRate));
+    const float split = onePoleCoefficient(CoreEngine::kWetTiltPivotHz, std::max(1, sampleRate));
+    const float f = std::clamp(frequencyHz, 1.0f, 0.49f * rate);
+    const float omega = 2.0f * kPi * f / rate;
+    const float cosw = std::cos(omega);
+    const float sinw = std::sin(omega);
+    const float pole = 1.0f - split;
+    const float denRe = 1.0f - pole * cosw;
+    const float denIm = pole * sinw;
+    const float den = denRe * denRe + denIm * denIm;
+    if (den <= 0.0f) {
+        return 0.0f;
+    }
+    // H_low = split / (1 - pole e^-jw), and the tilt is highGain + (lowGain - highGain) H_low.
+    const float hRe = split * denRe / den;
+    const float hIm = -split * denIm / den;
+    const float lowGain =
+        std::pow(10.0f, -tilt * CoreEngine::kWetTiltRangeDb / 20.0f);
+    const float highGain = std::pow(10.0f, tilt * CoreEngine::kWetTiltRangeDb / 20.0f);
+    const float re = highGain + (lowGain - highGain) * hRe;
+    const float im = (lowGain - highGain) * hIm;
+    return 10.0f * std::log10(std::max(re * re + im * im, 1.0e-12f));
+}
 
 CoreEngine::CoreEngine()
     : m_delayA(std::make_unique<DelayLine>())

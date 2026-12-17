@@ -134,7 +134,8 @@ render stays bit-identical.
 
 ## Not in this plan
 
-Rows 30, 32, 35 and 36 of `docs/Feature-Brainstorm.md` stay `new` and unbuilt. Row 38 (CLAP
+Rows 30, 32, 35 and 36 of `docs/Feature-Brainstorm.md` stay `new` and unbuilt in this plan.
+Row 36 (tone curve display) is done as 15.1 in `docs/Feature-Plan-0.11.md`. Row 38 (CLAP
 build) stays deferred, and signing and the DAW render follow-up keep their existing status.
 
 ## Progress
