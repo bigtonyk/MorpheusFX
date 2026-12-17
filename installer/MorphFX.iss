@@ -1,4 +1,4 @@
-; MorphFX on Windows: one setup that puts the plug-in where a host searches and the
+; MorphFX on Windows: one setup that puts the plug-ins where hosts search and the
 ; standalone where a player finds it, so a download needs no hand copy.
 ;
 ; tools/make_installer.py supplies the four values and compiles this script. It names the
@@ -32,7 +32,7 @@ AppSupportURL=https://github.com/bigtonyk/MorpheusFX
 AppUpdatesURL=https://github.com/bigtonyk/MorpheusFX/releases
 DefaultDirName={autopf}\MorphFX
 DisableProgramGroupPage=yes
-; The plug-in goes in the common VST3 folder, which every all-users host searches, so the
+; The plug-ins go in the common VST3 and CLAP folders, which all-users hosts search, so the
 ; install is for the machine and needs the rights to write there.
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -52,9 +52,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-; The bundle is a directory, not a file: the host reads Contents\x86_64-win\MorphFX.vst3
-; inside it, so the whole tree has to land under the name a host scans.
+; The VST3 bundle is a directory, not a file: the host reads Contents\x86_64-win\MorphFX.vst3
+; inside it, so the whole tree has to land under the name a host scans. The CLAP plug-in is
+; one file and goes in the common CLAP folder beside it.
 Source: "{#SourceDir}\VST3\MorphFX.vst3\*"; DestDir: "{commoncf}\VST3\MorphFX.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\CLAP\MorphFX.clap"; DestDir: "{commoncf}\CLAP"; Flags: ignoreversion
 Source: "{#SourceDir}\Standalone\MorphFX.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#DocsDir}\User-Guide.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#DocsDir}\LICENSE-AGPL-3.0.txt"; DestDir: "{app}"; Flags: ignoreversion

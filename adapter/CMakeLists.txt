@@ -30,6 +30,13 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
+# Row 38: JUCE 8 has no built-in CLAP target. The community extension is fetched at a
+# pinned commit, with its CLAP headers, so the build stays reproducible.
+FetchContent_Declare(clap_juce_extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
+FetchContent_MakeAvailable(clap_juce_extensions)
+
 # The core is a separate CMake project on purpose: it builds and tests without
 # JUCE, and the adapter is the only target that knows JUCE exists.
 add_subdirectory(../src/Core ${CMAKE_BINARY_DIR}/morphfx-core)
@@ -55,6 +62,10 @@ juce_add_plugin(MorphFX
     IS_MIDI_EFFECT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     FORMATS VST3 Standalone)
+
+clap_juce_extensions_plugin(TARGET MorphFX
+    CLAP_ID "com.bigtonyk.morphfx"
+    CLAP_FEATURES audio-effect stereo)
 
 target_sources(MorphFX PRIVATE
     Source/PluginProcessor.cpp
@@ -100,11 +111,14 @@ juce_add_console_app(MorphFXHostCheck PRODUCT_NAME "MorphFXHostCheck")
 # kProgramParameters and parameterName() the writer uses rather than a repeated list.
 target_sources(MorphFXHostCheck PRIVATE
     Tests/HostCheck.cpp
+    Tests/ClapHost.h
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/PresetSchema.cpp)
 
 target_include_directories(MorphFXHostCheck PRIVATE Source)
+
+target_link_libraries(MorphFXHostCheck PRIVATE clap)
 
 target_compile_definitions(MorphFXHostCheck PRIVATE
     # The sixteen numbers the ends block measures, committed: the audibility bar alone cannot

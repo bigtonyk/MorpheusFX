@@ -11,6 +11,7 @@
 #include <juce_events/juce_events.h>
 
 #include "CheckSupport.h"
+#include "ClapHost.h"
 #include "Parameter.h"
 #include "PluginProcessor.h"
 #include "Randomizer.h"
@@ -21,6 +22,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -338,6 +340,148 @@ void addImpulse(juce::AudioBuffer<float>& audio, int frame)
     }
 }
 
+/// Row 38: loads the built CLAP in the small host, takes a fresh VST3 instance's state into
+/// it, and requires the parsed state XML and stereo render to match.
+bool checkClapHost(const juce::File& vst3Bundle, const juce::File& clapFile,
+                   juce::AudioPluginFormatManager& formats)
+{
+    MorphFXClap::Instance clap;
+    juce::String error;
+    if (!clap.open(clapFile, error))
+    {
+        std::printf("clap: load failed: %s\n", error.toRawUTF8());
+        return false;
+    }
+
+    const clap_plugin_descriptor_t* const descriptor = clap.descriptor();
+    const bool identity = descriptor != nullptr &&
+                          juce::String(descriptor->id) == "com.bigtonyk.morphfx" &&
+                          juce::String(descriptor->name) == "MorphFX" &&
+                          clap.hasFeature("audio-effect") && clap.hasFeature("stereo");
+    const uint32_t clapParameterCount = clap.parameterCount();
+
+    std::unique_ptr<juce::AudioPluginInstance> vst = instantiate(formats, vst3Bundle, error);
+    if (vst == nullptr)
+    {
+        std::printf("clap: VST3 reference failed to load: %s\n", error.toRawUTF8());
+        return false;
+    }
+    MorphFXChecks::enableMainBuses(*vst);
+    vst->prepareToPlay(kSampleRate, kBlockSize);
+    prepareWetPatch(*vst);
+    setSideParameter(*vst, 'a', MorphFX::ParameterId::DelayTimeAMs, 120.0f);
+    setSideParameter(*vst, 'a', MorphFX::ParameterId::DelayTimeBMs, 180.0f);
+    setSideParameter(*vst, 'b', MorphFX::ParameterId::DelayTimeAMs, 90.0f);
+    setGlobalParameter(*vst, PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
+                       "Morph Position", MorphFX::ParameterId::MorphPosition, 0.35f);
+
+    juce::MemoryBlock hostState;
+    vst->getStateInformation(hostState);
+    const juce::MemoryBlock rawState = componentStateBytes(hostState);
+    const bool loaded = rawState.getSize() > 0 && clap.loadState(rawState);
+    juce::MemoryBlock clapState;
+    const bool saved = clap.saveState(clapState);
+    // The VST3 wrapper appends its own private bytes (Bypass) after the processor's XML
+    // state; the plugin's state is the XML, so compare the parsed documents.
+    auto rawXml = juce::AudioProcessor::getXmlFromBinary(rawState.getData(),
+                                                         static_cast<int>(rawState.getSize()));
+    auto clapXml = juce::AudioProcessor::getXmlFromBinary(clapState.getData(),
+                                                          static_cast<int>(clapState.getSize()));
+    const bool sameState = loaded && saved && rawXml != nullptr && clapXml != nullptr &&
+                           rawXml->isEquivalentTo(clapXml.get(), true);
+
+    constexpr int kClapBlocks = 32;
+    constexpr int kClapFrames = kClapBlocks * kBlockSize;
+    juce::AudioBuffer<float> input(2, kClapFrames);
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        const double frequency = channel == 0 ? 1000.0 : 1500.0;
+        for (int frame = 0; frame < kClapFrames; ++frame)
+        {
+            const double phase = 2.0 * juce::MathConstants<double>::pi * frequency *
+                                 static_cast<double>(frame) / kSampleRate;
+            input.setSample(channel, frame, 0.1f * static_cast<float>(std::sin(phase)));
+        }
+    }
+    addImpulse(input, 0);
+
+    juce::AudioBuffer<float> vstOutput(2, kClapFrames);
+    juce::AudioBuffer<float> vstBlock(2, kBlockSize);
+    for (int block = 0; block < kClapBlocks; ++block)
+    {
+        const int offset = block * kBlockSize;
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            std::copy_n(input.getReadPointer(channel, offset), kBlockSize,
+                        vstBlock.getWritePointer(channel));
+        }
+        juce::MidiBuffer midi;
+        vst->processBlock(vstBlock, midi);
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            std::copy_n(vstBlock.getReadPointer(channel), kBlockSize,
+                        vstOutput.getWritePointer(channel, offset));
+        }
+    }
+
+    const bool activated = clap.activate(kSampleRate, kBlockSize);
+    juce::AudioBuffer<float> clapOutput(2, kClapFrames);
+    juce::AudioBuffer<float> clapInput(2, kBlockSize);
+    juce::AudioBuffer<float> clapBlock;
+    bool rendered = activated;
+    for (int block = 0; block < kClapBlocks && rendered; ++block)
+    {
+        const int offset = block * kBlockSize;
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            std::copy_n(input.getReadPointer(channel, offset), kBlockSize,
+                        clapInput.getWritePointer(channel));
+        }
+        rendered = clap.renderBlock(clapInput, clapBlock);
+        if (rendered)
+        {
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                std::copy_n(clapBlock.getReadPointer(channel), kBlockSize,
+                            clapOutput.getWritePointer(channel, offset));
+            }
+        }
+    }
+
+    float maxDifference = 0.0f;
+    double vstEnergy = 0.0;
+    double clapEnergy = 0.0;
+    if (rendered)
+    {
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            for (int frame = 0; frame < kClapFrames; ++frame)
+            {
+                const float a = vstOutput.getSample(channel, frame);
+                const float b = clapOutput.getSample(channel, frame);
+                maxDifference = juce::jmax(maxDifference, std::abs(a - b));
+                vstEnergy += static_cast<double>(a) * a;
+                clapEnergy += static_cast<double>(b) * b;
+            }
+        }
+    }
+    const bool sameRender = rendered && maxDifference == 0.0f && vstEnergy > 0.0 &&
+                            clapEnergy > 0.0;
+
+    // The VST3 wrapper adds Bypass and Program to the processor's 116 parameters; the CLAP
+    // wrapper exposes the processor's own list.
+    std::printf("clap: id=\"%s\" name=\"%s\" identity=%d params=%u state=%s (%d/%d bytes) "
+                "render=%s maxdiff=%.9f energy %.6f/%.6f\n",
+                descriptor != nullptr ? descriptor->id : "",
+                descriptor != nullptr ? descriptor->name : "", identity ? 1 : 0,
+                clapParameterCount, sameState ? "equal" : "FAILED",
+                static_cast<int>(rawState.getSize()), static_cast<int>(clapState.getSize()),
+                sameRender ? "match" : "FAILED", static_cast<double>(maxDifference), vstEnergy,
+                clapEnergy);
+    vst->releaseResources();
+    return identity && clapParameterCount == 116 && sameState && sameRender;
+}
+
 /// The echo's arrival: the 4 ms window with the most energy between `earliestMs` and
 /// `latestMs` after `impulseFrame`, reported at its centre. A delay that is falling is heard
 /// at the moment its read pointer sweeps past the impulse, not at the delay it started from.
@@ -468,11 +612,13 @@ int main(int argc, char** argv)
 
     if (argc < 2)
     {
-        std::printf("usage: MorphFXHostCheck <path to MorphFX.vst3>\n");
+        std::printf("usage: MorphFXHostCheck <path to MorphFX.vst3> [path to MorphFX.clap]\n");
         return 2;
     }
 
     const juce::File bundle{juce::String::fromUTF8(argv[1])};
+    const juce::File clapFile = argc >= 3 ? juce::File{juce::String::fromUTF8(argv[2])}
+                                         : juce::File{};
     if (!bundle.exists())
     {
         std::printf("bundle not found: %s\n", bundle.getFullPathName().toRawUTF8());
@@ -7441,6 +7587,26 @@ int main(int argc, char** argv)
 
     plugin->releaseResources();
 
+    bool clapChecked = false;
+    bool clapWorks = true;
+    if (clapFile.getFullPathName().isNotEmpty())
+    {
+        clapChecked = true;
+        if (!clapFile.exists())
+        {
+            std::printf("clap: file not found: %s\n", clapFile.getFullPathName().toRawUTF8());
+            clapWorks = false;
+        }
+        else
+        {
+            clapWorks = checkClapHost(bundle, clapFile, formats);
+        }
+    }
+    else
+    {
+        std::printf("clap: skipped (no path)\n");
+    }
+
     std::printf("RESULT load=ok params=%s newparams=%s process=%s sound=%s mix=%s mixmorph=%s"
                 " levels=%s lfo2=%s env=%s reset=%s programs=%s bank=%s progglide=%s progenv=%s"
                 " ends=%s rates=%s mono=%s rows=%s layer=%s state=%s progindex=%s"
@@ -7453,7 +7619,7 @@ int main(int argc, char** argv)
                 " position=%s random=%s key=%s looppitch=%s clock=%s clockjitter=%s"
                 " clocktransport=%s source=%s loopcolour=%s drift=%s echoSwing=%s "
                 "tapeStop=%s echoGate=%s reverse=%s echo=%s"
-                " echochange=%s\n",
+                " echochange=%s clap=%s\n",
                 parameterCountMatches ? "ok" : "FAILED",
                 newParametersComplete ? "ok" : "FAILED", processes ? "ok" : "FAILED",
                 soundUnchanged ? "ok" : "FAILED", mixPathWorks ? "ok" : "FAILED",
@@ -7501,7 +7667,8 @@ int main(int argc, char** argv)
                 (echoGateEntries && echoGateWorks) ? "ok" : "FAILED",
                 (reverseEntries && reverseWorks && reverseAudioWorks) ? "ok" : "FAILED",
                 echoRingScanWorks ? "ok" : "FAILED",
-                echoSeqChangeWorks ? "ok" : "FAILED");
+                echoSeqChangeWorks ? "ok" : "FAILED",
+                clapWorks ? (clapChecked ? "ok" : "skipped") : "FAILED");
     return (parameterCountMatches && newParametersComplete && processes && soundUnchanged &&
             mixPathWorks && mixMorphWorks && pathLevelsWork && secondLfoWorks &&
             envelopeWorks && resetClearsTail && programsAffectAudio && programsLoad &&
@@ -7524,7 +7691,7 @@ int main(int argc, char** argv)
             loopColourStage && driftEntries && driftWorks && echoSwingEntries &&
             echoSwingWorks && tapeStopEntries && tapeStopWorks && echoGateEntries &&
             echoGateWorks && reverseEntries && reverseWorks && reverseAudioWorks &&
-            echoRingScanWorks && echoSeqChangeWorks)
+            echoRingScanWorks && echoSeqChangeWorks && clapWorks)
                ? 0
                : 1;
 }

@@ -12,8 +12,9 @@ the archive's digest, and the notes carry both digests. Nothing is typed by hand
 what stops the download, the offer and the notes describing different trees.
 
 The Mac package is built on a Mac, where ditto keeps the bundles' symlinks and executable
-bits: `--platform macos` stages MorphFX.vst3, MorphFX.app and the docs and zips them. The
-source archive holds the same tracked tree either way, though its compressed bytes can
+bits: `--platform macos` stages MorphFX.vst3, MorphFX.clap, MorphFX.app and the docs and zips
+them. The Windows zip carries MorphFX.vst3, MorphFX.clap and MorphFX.exe. The source archive
+holds the same tracked tree either way, though its compressed bytes can
 differ between runners, so `--source-archive` offers an existing archive and names its
 digest. `--from-assets DIR` writes the notes from files already on a release, naming the
 Windows zip and installer, the macOS zip and package, and the source archive that is
@@ -46,12 +47,40 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def offer(version, tag, commit, archive, digest, url, valid_until, standalone):
+def declares_clap(root):
+    """Whether this tag's adapter CMakeLists has the CLAP target."""
+    return "clap_juce_extensions_plugin" in (root / "adapter" / "CMakeLists.txt").read_text(
+        encoding="utf-8")
+
+
+def without_clap(text):
+    return "\n".join(line for line in text.splitlines() if "CLAP" not in line)
+
+
+def offer(version, tag, commit, archive, digest, url, valid_until, standalone, has_clap):
+    plug_ins = ("the VST3 plug-in in MorphFX.vst3, the CLAP plug-in in MorphFX.clap"
+                if has_clap else "the VST3 plug-in in MorphFX.vst3")
+    if has_clap:
+        dependencies = (
+            "The two dependencies the archive does not carry are JUCE 8.0.9 and\n"
+            "clap-juce-extensions, which adapter/CMakeLists.txt fetches at configure time.\n"
+            "Upstream is the source of those dependencies:\n\n"
+            "    git clone --depth 1 --branch 8.0.9 https://github.com/juce-framework/JUCE.git\n"
+            "    git clone https://github.com/free-audio/clap-juce-extensions.git\n"
+            "    cd clap-juce-extensions\n"
+            "    git checkout cacbc07d54a86f35c2c4430ab37cdb57b6b746da\n"
+            "    git submodule update --init --recursive\n")
+    else:
+        dependencies = (
+            "The one dependency the archive does not carry is JUCE 8.0.9, which\n"
+            "adapter/CMakeLists.txt fetches at configure time. Upstream is the source of\n"
+            "that dependency:\n\n"
+            "    git clone --depth 1 --branch 8.0.9 https://github.com/juce-framework/JUCE.git\n")
     return f"""MorphFX {version} - source offer
 
-This download conveys MorphFX {version} as object code: the VST3 plug-in in
-MorphFX.vst3 and the standalone application {standalone}. MorphFX is licensed
-under the GNU Affero General Public License, version 3; the licence text is
+This download conveys MorphFX {version} as object code: {plug_ins}
+and the standalone application {standalone}. MorphFX is licensed under the GNU
+Affero General Public License, version 3; the licence text is
 LICENSE-AGPL-3.0.txt beside this file.
 
 Complete corresponding source
@@ -70,12 +99,7 @@ with CMake to build the same binaries.
 This offer is valid for three years from the release date, that is until
 {valid_until}.
 
-The one dependency the archive does not carry is JUCE 8.0.9, which
-adapter/CMakeLists.txt fetches at configure time. Upstream is the source of
-that dependency:
-
-    git clone --depth 1 --branch 8.0.9 https://github.com/juce-framework/JUCE.git
-
+{dependencies}
 Third-party notices travel beside this file as Distribution-Credits.txt.
 """
 
@@ -83,6 +107,8 @@ Third-party notices travel beside this file as Distribution-Credits.txt.
 def windows_downloads():
     return """- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
   Files\\VST3` (or your own VST3 folder) and rescan in your host.
+- `MorphFX.clap` - the CLAP plug-in. Copy it into `C:\\Program Files\\Common\\CLAP`
+  (or your own CLAP folder) and rescan in your host.
 - `MorphFX.exe` - the standalone application.
 - `User-Guide.md` - installing, every control and its range, programs and registers,
   presets, the matrix, and what to check when there is no sound.
@@ -93,6 +119,9 @@ def macos_downloads(signed):
     return f"""- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into
   `/Library/Audio/Plug-Ins/VST3` (or `~/Library/Audio/Plug-Ins/VST3` for one user), then
   rescan in your host.
+- `MorphFX.clap` - the CLAP plug-in. Copy the bundle into
+  `/Library/Audio/Plug-Ins/CLAP` (or `~/Library/Audio/Plug-Ins/CLAP` for one user), then
+  rescan in your host.
 - `MorphFX.app` - the standalone application. Drag it into `Applications`.
 - `User-Guide.md` - installing, every control and its range, programs and registers,
   presets, the matrix, and what to check when there is no sound.
@@ -100,42 +129,57 @@ def macos_downloads(signed):
 {macos_signing(signed)}"""
 
 
-def macos_pkg_note(signed):
+def macos_pkg_note(signed, has_clap):
+    clap = "the CLAP plug-in in\n`/Library/Audio/Plug-Ins/CLAP`, " if has_clap else ""
     opening = ("The macOS package: it places the VST3 plug-in in `/Library/Audio/Plug-Ins/VST3`, "
-               "the app in\n`Applications`, and the docs in `/Library/Application Support/MorphFX`.")
+               + clap + "the app in `Applications`, "
+               "and the docs in `/Library/Application Support/MorphFX`.")
     if signed:
         return opening + " It is signed and\nnotarised, so it opens without a Gatekeeper warning."
     return opening + " It is unsigned, so\nthe same first-launch approval applies."
 
 
-def notes(version, tag, commit, archive, archive_digest, windows=None, macos=None):
+def notes(version, tag, commit, archive, archive_digest, windows=None, macos=None, has_clap=True):
     downloads = []
     rows = []
     if windows is not None:
         if windows.get("zip_name") is not None:
-            downloads.append(f"**`{windows['zip_name']}`**\n\n{windows_downloads()}\n")
+            text = windows_downloads()
+            downloads.append(f"**`{windows['zip_name']}`**\n\n{text if has_clap else without_clap(text)}\n")
             rows.append(f"| `{windows['zip_name']}` | `{windows['zip_digest']}` |")
         if windows.get("setup_name") is not None:
             downloads.append(
                 f"**`{windows['setup_name']}`**\n\n"
                 "The Windows installer: it places the VST3 plug-in in\n"
-                "`C:\\Program Files\\Common Files\\VST3` and the standalone under\n"
+                "`C:\\Program Files\\Common Files\\VST3`, the CLAP plug-in in\n"
+                "`C:\\Program Files\\Common Files\\CLAP`, and the standalone under\n"
                 "`Program Files`, with a Start menu entry and an uninstaller.\n")
+            if not has_clap:
+                cut = downloads[-1].find(", the CLAP plug-in in\n")
+                end = downloads[-1].find("`, and the standalone", cut)
+                if cut != -1 and end != -1:
+                    downloads[-1] = (downloads[-1][:cut] + " and the standalone"
+                                     + downloads[-1][end + len("`, and the standalone"):])
             rows.append(f"| `{windows['setup_name']}` | `{windows['setup_digest']}` |")
     if macos is not None:
         if macos.get("zip_name") is not None:
+            text = macos_downloads(macos['signed'])
             downloads.append(
-                f"**`{macos['zip_name']}`**\n\n{macos_downloads(macos['signed'])}\n")
+                f"**`{macos['zip_name']}`**\n\n{text if has_clap else without_clap(text)}\n")
             rows.append(f"| `{macos['zip_name']}` | `{macos['zip_digest']}` |")
         if macos.get("pkg_name") is not None:
             downloads.append(
-                f"**`{macos['pkg_name']}`**\n\n{macos_pkg_note(macos['signed'])}\n")
+                f"**`{macos['pkg_name']}`**\n\n{macos_pkg_note(macos['signed'], has_clap)}\n")
             rows.append(f"| `{macos['pkg_name']}` | `{macos['pkg_digest']}` |")
-    downloads.append(
-        f"**`{archive}`**\n\n"
+    source_note = (
+        "The complete corresponding source of this build, as AGPLv3 section 6 requires: the tracked\n"
+        "tree at the tag. JUCE 8.0.9 and clap-juce-extensions are not vendored - they are\n"
+        "fetched at configure time, and the source offer names the exact clone and commit.\n"
+        if has_clap else
         "The complete corresponding source of this build, as AGPLv3 section 6 requires: the tracked\n"
         "tree at the tag. JUCE 8.0.9 is not vendored - it is fetched at configure time, and the\n"
         "source offer names the exact clone.\n")
+    downloads.append(f"**`{archive}`**\n\n{source_note}")
     rows.append(f"| `{archive}` | `{archive_digest}` |")
     download_text = "\n".join(downloads)
     row_text = "\n".join(rows)
@@ -189,6 +233,7 @@ def main():
     args = parser.parse_args()
 
     root = pathlib.Path.cwd()
+    has_clap = declares_clap(root)
     tag = args.tag
     version = tag[1:] if tag.startswith("v") else tag
     commit = git("rev-list", "-n1", tag, cwd=root)
@@ -240,7 +285,8 @@ def main():
             "signed": args.signed,
         }
         (args.out / "RELEASE-NOTES.md").write_text(
-            notes(version, tag, commit, archive_name, archive_digest, windows, macos),
+            notes(version, tag, commit, archive_name, archive_digest, windows, macos,
+                  has_clap=has_clap),
             encoding="utf-8")
         print(f"tag      {tag} -> {commit}")
         for name in (windows_zip_name, setup_name, macos_zip_name, macos_pkg_name, archive_name):
@@ -249,6 +295,9 @@ def main():
 
     if args.artefacts is None:
         sys.exit("--artefacts is required unless --from-assets is given")
+    clap = args.artefacts / "CLAP" / "MorphFX.clap"
+    if has_clap and not clap.exists():
+        sys.exit(f"{clap} is missing: build Release with MorphFX_CLAP before packaging")
     archive = args.out / archive_name
     if args.source_archive is not None:
         if not args.source_archive.is_file():
@@ -265,7 +314,7 @@ def main():
 
     standalone = "MorphFX.app" if args.platform == "macos" else "MorphFX.exe"
     offer_text = offer(version, tag, commit, archive_name, archive_digest, download,
-                       valid_until, standalone)
+                       valid_until, standalone, has_clap)
     if args.platform == "macos":
         zip_name = f"MorphFX-{version}-macos.zip"
     else:
@@ -282,6 +331,8 @@ def main():
         stage.mkdir(parents=True)
         shutil.copytree(args.artefacts / "VST3" / "MorphFX.vst3",
                         stage / "MorphFX.vst3", symlinks=True)
+        if has_clap:
+            shutil.copytree(clap, stage / "MorphFX.clap", symlinks=True)
         shutil.copytree(args.artefacts / "Standalone" / "MorphFX.app",
                         stage / "MorphFX.app", symlinks=True)
         for name in DOCS:
@@ -305,6 +356,8 @@ def main():
             for relative in sorted(_tree(args.artefacts / "VST3" / "MorphFX.vst3")):
                 add(str(pathlib.PurePosixPath("MorphFX.vst3") / relative),
                     (args.artefacts / "VST3" / "MorphFX.vst3" / relative).read_bytes())
+            if has_clap:
+                add("MorphFX.clap", clap.read_bytes(), executable=True)
             add("MorphFX.exe", (args.artefacts / "Standalone" / "MorphFX.exe").read_bytes(),
                 executable=True)
             for name in DOCS:
@@ -351,7 +404,8 @@ def main():
             }
 
     (args.out / "RELEASE-NOTES.md").write_text(
-        notes(version, tag, commit, archive_name, archive_digest, windows, macos),
+        notes(version, tag, commit, archive_name, archive_digest, windows, macos,
+              has_clap=has_clap),
         encoding="utf-8")
     (args.out / "Source-Offer.txt").write_text(offer_text, encoding="utf-8")
 

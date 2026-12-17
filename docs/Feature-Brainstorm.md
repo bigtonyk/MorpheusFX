@@ -18,8 +18,8 @@ rows 30, 32, 35 and 36 stay `new`, and row 38 is deferred. Later on 2026-12-17: 
 done as 15.1 from `docs/Feature-Plan-0.11.md` and row 32 as 16.1 from
 `docs/Feature-Plan-0.12.md`; rows 30 and 35 stay `new`, and row 38 is deferred. Row 30 then
 landed as 17.1 and 17.2 from `docs/Feature-Plan-0.13.md`; row 35 stayed `new`, and row 38 is
-deferred. Row 35 then landed as 18.1 from `docs/Feature-Plan-0.14.md`; no open row remains,
-and row 38 is deferred.
+deferred. Row 35 then landed as 18.1 from `docs/Feature-Plan-0.14.md`, and row 38 as 19.1
+from `docs/Feature-Plan-0.15.md`; no open row remains.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -107,7 +107,7 @@ Item 26 is an aid, not a feature: it must never take height from a page that a c
 | 27 | An AU on macOS | Many Mac hosts open AU before VST3 | a load through the AU wrapper restores the same state | M | done 1.2 |
 | 28 | An installer | A fresh machine installs and a host finds the plugin | a fresh install finds the plugin with no hand copy | M | done 1.4 |
 | 37 | Standalone WAV recorder | Record the standalone's live output to a WAV file | MorphFXStandaloneCheck: a recorded file matches the live output sample for sample | M | done 12.1 |
-| 38 | CLAP plugin build | A third plugin format for newer hosts, beside VST3 and AU | HostCheck: the CLAP build loads in a CLAP host and restores the same state and render | M | deferred |
+| 38 | CLAP plugin build | A third plugin format for newer hosts, beside VST3 and the standalone | HostCheck: the CLAP build loads in a CLAP host and restores the same state and render | M | done 19.1 |
 
 Signing is the one slice of 0.3 still open, and it waits on the Apple certificate rather than on
 this file. `docs/Mac-Signing.md` holds the six secrets and the run that proves them.
@@ -144,5 +144,8 @@ open at the steps the pattern names, and `MorphFXProgramCheck` reads the pattern
 and reopen. Row 35 is done as 18.1 from `docs/Feature-Plan-0.14.md`: the **Live** page puts a
 large Position dial, Freeze A/B, Mute A/B, the four snapshots and four assignable knobs on one
 surface, `MorphFXProgramCheck` reads every control inside the page and reaching its target,
-and the selector and contrast still fit at 620x768. Rows 1-37 have no open work now. Row 38
-is deferred, and signing still waits on the Apple certificate, as 0.3 records.
+and the selector and contrast still fit at 620x768. Row 38 is done as 19.1 from
+`docs/Feature-Plan-0.15.md`: the CLAP build loads in the new `ClapHost` check with the same
+XML state and render as VST3, exposes the 116 processor parameters, and ships in the Windows
+and Mac downloads. Rows 1-38 have no open work now; signing still waits on the Apple
+certificate, as 0.3 records.

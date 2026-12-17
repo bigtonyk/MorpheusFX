@@ -7,8 +7,9 @@ made and the source offer that names its tag:
         --artefacts build/adapter/MorphFX_artefacts/Release --out build/dist
 
 The installer is Inno Setup's, which the Windows runner has: `installer/MorphFX.iss` places
-MorphFX.vst3 in the common VST3 folder a host searches, MorphFX.exe under Program Files,
-the guide and the licence texts beside it, and writes an uninstaller. The version comes from
+MorphFX.vst3 in the common VST3 folder a host searches, MorphFX.clap in the common CLAP
+folder, MorphFX.exe under Program Files, the guide and the licence texts beside it, and
+writes an uninstaller. The version comes from
 `adapter/CMakeLists.txt`, the number the version check holds against the tag, so the setup's
 name and the build cannot disagree.
 
@@ -57,7 +58,7 @@ def compiler(explicit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artefacts", required=True, type=pathlib.Path,
-                        help="the Release folder holding VST3/ and Standalone/")
+                        help="the Release folder holding VST3/, CLAP/ and Standalone/")
     parser.add_argument("--out", required=True, type=pathlib.Path,
                         help="where the setup is written, beside the source offer")
     parser.add_argument("--docs", type=pathlib.Path, default=pathlib.Path("docs"))
@@ -67,9 +68,10 @@ def main():
     root = pathlib.Path.cwd()
     version = project_version(root)
     bundle = args.artefacts / "VST3" / "MorphFX.vst3"
+    clap = args.artefacts / "CLAP" / "MorphFX.clap"
     standalone = args.artefacts / "Standalone" / "MorphFX.exe"
     offer = args.out / "Source-Offer.txt"
-    for path in (bundle, standalone, offer):
+    for path in (bundle, clap, standalone, offer):
         if not path.exists():
             sys.exit(f"{path} is missing: build Release and package before the installer")
 

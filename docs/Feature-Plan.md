@@ -15,10 +15,10 @@ per end that can be left out of the engine, presets versioned at 23, a morph dri
 an echo swing control, an echo rhythm gate, reverse echo on each path with a 1000 ms reverse
 limit, a tape-stop gesture, a tone curve display on the Modern page, a five-surface working
 area with the Live performance page (large Position, Freeze A/B, Mute A/B, snapshots and four
-assignable knobs whose targets travel in project state), and both a VST3
-and a standalone whose live output can be recorded to a 32-bit float WAV. The gate runs
-the core's `DelayTest` and benchmark, the version, register, program, preset, host, parameter,
-render and standalone checks, and pluginval.
+assignable knobs whose targets travel in project state), a VST3 plug-in, a CLAP plug-in and a
+standalone whose live output can be recorded to a 32-bit float WAV. The gate runs
+the core's `DelayTest` and benchmark, the version, register, program, preset, host (VST3 and
+CLAP), parameter, render and standalone checks, and pluginval.
 
 The order below is by what a player notices first, then by what the tree can measure cheaply.
 

@@ -5,8 +5,9 @@ The download it changes is the one `docs/Mac-Build.md` describes.
 
 ## What is wrong today
 
-`MorphFX-<version>-macos.zip` carries an unsigned `MorphFX.vst3` and `MorphFX.app`. A Mac that
-downloads it quarantines it, and the first launch is refused until the player finds
+`MorphFX-<version>-macos.zip` carries an unsigned `MorphFX.vst3`, `MorphFX.clap` and
+`MorphFX.app`. A Mac that downloads it quarantines it, and the first launch is refused until the
+player finds
 Control-click > Open, or System Settings > Privacy & Security > Open Anyway. The release notes
 say so, which is honest and is not a product: a player who does not know that rule reads the
 refusal as a broken download.
@@ -32,21 +33,21 @@ make one, so the slice is written and unproven until the six secrets exist.
 ## The flow the job runs
 
 1. **Sign** - `tools/sign_macos.sh` imports the certificate into a throwaway keychain, signs
-   `MorphFX.vst3` and `MorphFX.app` with the hardened runtime and a secure timestamp, and runs
-   `codesign --verify --strict` on each.
+   `MorphFX.vst3`, `MorphFX.clap` and `MorphFX.app` with the hardened runtime and a secure
+   timestamp, and runs `codesign --verify --strict` on each.
 2. **Package** - `tools/make_release.py --platform macos` stages the bundles and zips them with
    `ditto`.
 3. **Notarise** - `tools/notarise_macos.sh` submits that zip with `notarytool --wait`, so a
    refusal fails the job with Apple's own reason in the log.
-4. **Staple** - the same script staples the ticket to both bundles and validates it.
+4. **Staple** - the same script staples the ticket to all three bundles and validates it.
 5. **Package again** - the zip is made a second time, because the one the service read has no
    ticket in it. This is the zip that is published.
 
 ## What the job proves
 
-- `codesign --verify --strict` on both bundles: the signature covers what is in them.
+- `codesign --verify --strict` on all three bundles: the signature covers what is in them.
 - `notarytool submit --wait`: Apple accepted the build, and the log carries the submission id.
-- `stapler validate` on both bundles: the ticket is in the bundle, not only in the zip.
+- `stapler validate` on all three bundles: the ticket is in the bundle, not only in the zip.
 - `spctl --assess --type execute` on the app: the gate a player's Mac applies says accepted.
 
 ## What it does not do
@@ -106,7 +107,7 @@ is the cheapest proof of the six secrets.
 | Step | What a good run prints |
 | --- | --- |
 | Refuse a release without a signature | skipped: the event is not a tag push |
-| Sign the bundles | `signed and verified: .../MorphFX.vst3`, then the same for `MorphFX.app` |
+| Sign the bundles | `signed and verified: .../MorphFX.vst3`, then the same for `MorphFX.clap` and `MorphFX.app` |
 | Notarise and staple | `Processing complete`, `status: Accepted`, `The validate action worked!`, then `accepted` and `source=Notarized Developer ID` from `spctl` |
 | Package again with the ticket | the zip is written a second time, with the ticket in the bundles |
 | Publish | skipped |
@@ -149,7 +150,8 @@ restore the refusal for accidental unsigned tags.
 1. Download `MorphFX-0.2.2-macos.zip` from the release and unzip it.
 2. `spctl --assess --type execute --verbose=4 MorphFX.app` prints `accepted` and
    `source=Notarized Developer ID`.
-3. `xcrun stapler validate MorphFX.app` prints `The validate action worked!`.
+3. `xcrun stapler validate MorphFX.app` and `xcrun stapler validate MorphFX.clap` print
+   `The validate action worked!`.
 4. `codesign -dv --verbose=4 MorphFX.app` prints `Authority=Developer ID Application: ...`.
 5. Open the app from Finder. No warning is the proof a player needs.
 

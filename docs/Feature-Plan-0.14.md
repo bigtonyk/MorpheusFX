@@ -174,5 +174,6 @@ DSP code, engine size or render pin changes.
 
 ## Not in this plan
 
-Row 38 (CLAP build) stays deferred. No new host parameter, preset version, bank change or DSP
-work is part of 18.1.
+Row 38 (CLAP build) stays deferred in 0.14; it is done as 19.1 from
+`docs/Feature-Plan-0.15.md`. No new host parameter, preset version, bank change or DSP work is
+part of 18.1.

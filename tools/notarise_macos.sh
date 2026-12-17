@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Submit the download to Apple's notary service, wait for the verdict, staple the ticket to
-# both bundles and prove the ticket is there. Run on a Mac, after sign_macos.sh and after the
+# all three bundles and prove the ticket is there. Run on a Mac, after sign_macos.sh and after the
 # zip is made: the service reads the zip, the ticket goes on the bundles, and the zip is made
 # again afterwards.
 #
@@ -20,7 +20,8 @@ team=${APPLE_TEAM_ID:?APPLE_TEAM_ID is not set}
 xcrun notarytool submit "$zip" --apple-id "$apple_id" --password "$password" \
     --team-id "$team" --wait
 
-for bundle in "$artefacts/VST3/MorphFX.vst3" "$artefacts/Standalone/MorphFX.app"; do
+for bundle in "$artefacts/VST3/MorphFX.vst3" "$artefacts/CLAP/MorphFX.clap" \
+    "$artefacts/Standalone/MorphFX.app"; do
     xcrun stapler staple "$bundle"
     xcrun stapler validate "$bundle"
 done

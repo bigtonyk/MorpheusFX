@@ -18,8 +18,9 @@ twice changes nothing.
 
 ## `make_release.py`
 
-Builds everything a release publishes from one tag: the source archive, the Windows zip,
-the source offer and the notes with the checksums. `.github/workflows/release.yml` runs it
+Builds everything a release publishes from one tag: the source archive, the Windows zip with
+the VST3 and CLAP plug-ins and the standalone, the source offer and the notes with the
+checksums. `.github/workflows/release.yml` runs it
 after the Release build, so the published files cannot name different commits. The notes
 name the Windows zip and installer, the macOS zip and package, and the source archive.
 

@@ -3,14 +3,14 @@
 MorpheusFX (the CMake project is `MorphFX`) is a morphing delay: a delay graph that travels
 between two configurations instead of switching between fixed effects. A program carries a
 complete A/B pair - the two delays and feedbacks, cross feedback, both LFOs, the filter and the
-Modern modules - and the engine morphs across it. It builds as a VST3 plug-in and as a
-standalone application.
+Modern modules - and the engine morphs across it. It builds as a VST3 and CLAP plug-in and as
+a standalone application.
 
 The [user guide](docs/User-Guide.md) covers installing it, the morph row, every control with its
 range, programs and registers, presets, and what to check when there is no sound.
 
-The DSP is this project's own code: nothing is vendored, and JUCE is fetched for the adapter
-alone, so the core builds and tests without an audio framework.
+The DSP is this project's own code: nothing is vendored, and JUCE and clap-juce-extensions
+are fetched for the adapter alone, so the core builds and tests without an audio framework.
 
 ## Requirements
 
@@ -20,8 +20,8 @@ alone, so the core builds and tests without an audio framework.
   `<BuildTools>\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` on PATH the way
   `build/all_build.bat` does; the copy there is CMake 4.2.3 and drives the default Visual
   Studio generator.
-- Network access on the first adapter configure: JUCE 8.0.9 is fetched at a pinned tag, not
-  vendored.
+- Network access on the first adapter configure: JUCE 8.0.9 and clap-juce-extensions are
+  fetched at pinned revisions, not vendored.
 
 ## Build
 
@@ -45,7 +45,7 @@ The plug-in, the standalone application and the console checks (fetches JUCE):
 | --- | --- |
 | `src/Core` | Engine: delays, filters, LFOs, the morph matrix, presets. No JUCE. |
 | `src/Tests` | Core tests and the CPU and allocation benchmarks. |
-| `adapter` | JUCE wrapper and editor for VST3 and standalone, plus the console checks. |
+| `adapter` | JUCE wrapper and editor for VST3, CLAP and standalone, plus the console checks. |
 | `listening` | Material for the listening comparisons the checks ask a person to make. |
 | `tools` | Small scripts, such as the preset-candidate generator. |
 | `docs` | Phase records, preflights, the preset schema, the artwork and the licence texts. |
@@ -56,4 +56,4 @@ and what is still open; `docs/Phase-5-Preflight.md` is the current one.
 ## Licence
 
 The project is AGPLv3 - see `docs/LICENSE-AGPL-3.0.txt`. The notices a binary has to carry,
-covering JUCE and the VST 3 SDK, are in `docs/Distribution-Credits.txt`.
+covering JUCE, the VST 3 SDK and the CLAP libraries, are in `docs/Distribution-Credits.txt`.

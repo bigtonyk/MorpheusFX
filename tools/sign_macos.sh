@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sign the two bundles a Mac download carries with a Developer ID certificate, and prove the
+# Sign the three bundles a Mac download carries with a Developer ID certificate, and prove the
 # signature. Run on a Mac. The certificate arrives in the environment and is never in the tree:
 #
 #   MACOS_CERTIFICATE           the .p12, base64 encoded
@@ -31,7 +31,8 @@ security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" \
 security list-keychains -d user -s "$keychain" \
     $(security list-keychains -d user | tr -d '"')
 
-for bundle in "$artefacts/VST3/MorphFX.vst3" "$artefacts/Standalone/MorphFX.app"; do
+for bundle in "$artefacts/VST3/MorphFX.vst3" "$artefacts/CLAP/MorphFX.clap" \
+    "$artefacts/Standalone/MorphFX.app"; do
     # --deep signs the bundle's own nested code as well. A JUCE bundle carries one binary, and
     # the app's is the one the notary service reads.
     codesign --force --deep --options runtime --timestamp --sign "$identity" "$bundle"

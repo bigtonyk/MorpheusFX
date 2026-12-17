@@ -4,7 +4,7 @@ MorphFX is a delay that morphs. Each patch holds two complete settings - end A a
 a single Morph Position control moves the sound between them: delay times, feedback, filters,
 modulation and the Modern modules all travel together instead of switching in steps.
 
-It installs as a VST3 plug-in and also runs as a standalone application.
+It installs as a VST3 and CLAP plug-in and also runs as a standalone application.
 
 ## Installing and opening
 
@@ -12,24 +12,27 @@ Download the installer for your system from the releases page at
 <https://github.com/bigtonyk/MorpheusFX/releases>.
 
 On Windows, run `MorphFX-<version>-windows-x64-setup.exe`. It installs for all users, so every
-host on the machine finds the plug-in:
+host on the machine finds its plug-in:
 
-- **Plug-in.** The setup places `MorphFX.vst3` in `C:\Program Files\Common Files\VST3`, the
-  folder every VST3 host searches, so the host finds it after its next scan.
+- **Plug-ins.** The setup places `MorphFX.vst3` in `C:\Program Files\Common Files\VST3`, the
+  folder every VST3 host searches, and `MorphFX.clap` in `C:\Program Files\Common Files\CLAP`
+  for CLAP hosts. Each host finds its plug-in after its next scan.
 - **Standalone.** `MorphFX.exe` is installed under `Program Files\MorphFX`, with an entry in
   the Start menu and one on the desktop if you ask for it.
 - **Guide and licence.** `User-Guide.md`, the licence texts and the source offer sit beside the
   standalone.
-- **Uninstall.** Windows Settings > Apps > Installed apps > MorphFX removes the plug-in and the
-  standalone.
+- **Uninstall.** Windows Settings > Apps > Installed apps > MorphFX removes the plug-ins and
+  the standalone.
 
 The release also carries `MorphFX-<version>-windows-x64.zip` for a machine where the setup
-cannot run: it holds the same files, and the plug-in is a hand copy into your VST3 folder.
+cannot run: it holds the same files, and the plug-ins are a hand copy into your VST3 and CLAP
+folders.
 
-On a Mac, run `MorphFX-<version>-macos.pkg`. It places the plug-in in
-`/Library/Audio/Plug-Ins/VST3` and the standalone in `Applications`; the zip is there for a
-hand copy as well. Neither Mac download is signed yet, so the first launch asks for
-Control-click > Open, or System Settings > Privacy & Security > Open Anyway.
+On a Mac, run `MorphFX-<version>-macos.pkg`. It places the VST3 plug-in in
+`/Library/Audio/Plug-Ins/VST3`, the CLAP plug-in in `/Library/Audio/Plug-Ins/CLAP` and the
+standalone in `Applications`; the zip is there for a hand copy as well. Neither Mac download
+is signed yet, so the first launch asks for Control-click > Open, or System Settings >
+Privacy & Security > Open Anyway.
 
 - **Standalone.** Run `MorphFX.exe` (Windows) or `MorphFX.app` (Mac). It opens the saved
   audio device, or the system default on first run, and remembers the device and the last
@@ -970,9 +973,9 @@ short crossfade a set change makes. It is a readout; the switches are where a se
 
 ## Using it in a host
 
-The plug-in is a VST3 effect with one main bus in and one out, mono or stereo with the two
-matching, a second input bus for the duck's key (described under Ducking, with the steps to
-set it up), and a MIDI input for a learned CC, a program change and a note-on that starts the
+The plug-in is a VST3 or CLAP effect with one main bus in and one out, mono or stereo with
+the two matching, a second input bus for the duck's key (described under Ducking, with the
+steps to set it up), and a MIDI input for a learned CC, a program change and a note-on that starts the
 pair's glide (see Morph). The sound itself is driven by the audio, the host's transport and
 its parameters; a note-off does nothing. It reports no latency while the pitch shifter is idle
 and 50 ms once a **Pitch Level** above 0 engages it, so a host's delay compensation stays in
@@ -993,11 +996,13 @@ is not quieter and keeps the whole patch.
   Gate On, Echo Gate Step, Gate Steps 1 to 8, Reverse A and Reverse B. The matrix cells and the
   module sets
   are the exceptions: the preset and the project carry them, a host lane cannot.
-- **Programs.** The 18 programs are the host's program list too, so the host's preset menu
-  and this window's program box change the same thing. A program can be renamed, and the row
-  keeps the name: the new name shows in the program box and travels with the project, and the
-  sound behind it does not move. An empty name gives the row back the name MorphFX ships. A
-  pair saved as a document adds one more row, named after the file - see the next section.
+- **Programs.** In a VST3 host, the 18 programs are the host's program list too, so the
+  host's preset menu and this window's program box change the same thing. CLAP has no host
+  program list; in a CLAP host, use the window's program box or the preset browser. A program
+  can be renamed, and the row keeps the name: the new name shows in the program box and
+  travels with the project, and the sound behind it does not move. An empty name gives the
+  row back the name MorphFX ships. A pair saved as a document adds one more row, named after
+  the file - see the next section.
 - **Renaming a program.** Press the program box a second time. A name box opens over the
   program box with the row's name in it, all selected. Type a new name and press Return, or
   press Escape to leave the name as it was. The name of the row that plays changes, not the
@@ -1025,7 +1030,7 @@ is not quieter and keeps the whole patch.
   autopilot, Echo Swing, Tape Stop and what the performance
   switches were set to, so a reopened session is as it was. Loading a project clears the Undo
   history and the A/B slot.
-- **Bypass.** The host's bypass takes the plug-in out of the chain; the **Effect** switch
+- **Bypass.** A VST3 host's bypass takes the plug-in out of the chain; the **Effect** switch
   inside the window is the softer version that keeps the delay lines running.
 
 ## MIDI learn

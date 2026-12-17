@@ -84,9 +84,9 @@ jobs:
       - name: Build the plugin and the checks
         run: >-
           cmake --build build/adapter --config Debug
-          --target MorphFX_VST3 MorphFXStandaloneCheck MorphFXHostCheck MorphFXParamCheck
-          MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck MorphFXRenderCheck
-          MorphFXVersionCheck
+          --target MorphFX_VST3 MorphFX_CLAP MorphFXStandaloneCheck MorphFXHostCheck
+          MorphFXParamCheck MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck
+          MorphFXRenderCheck MorphFXVersionCheck
 
       # The tag's number and the binary's own resource are two statements of one fact, and
       # v0.2.0 nearly published a download that said 0.1.0, because an incremental build reused
@@ -116,7 +116,8 @@ jobs:
         shell: bash
         run: |
           bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
-          "build/adapter/MorphFXHostCheck_artefacts/Debug/MorphFXHostCheck.exe" "$bundle"
+          clap="build/adapter/MorphFX_artefacts/Debug/CLAP/MorphFX.clap"
+          "build/adapter/MorphFXHostCheck_artefacts/Debug/MorphFXHostCheck.exe" "$bundle" "$clap"
 
       - name: Check the hosted parameters drive the sound
         shell: bash

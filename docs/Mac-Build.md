@@ -10,7 +10,7 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | The standalone's device | `preferredSetup()` looks for the `Windows Audio` type and names a microphone, because the DirectSound default is a loopback | macOS offers `CoreAudio` and no WASAPI name, so the lookup finds nothing and the saved setup, or the system default, opens. It works, but the code does not say so |
 | The close tooltip | "Close the window (Ctrl+W)" | The key is Cmd on a Mac: `keyPressed()` already tests `commandModifier`, which is Cmd there |
 | The version check | Reads the PE FileVersion of `MorphFX.vst3/Contents/x86_64-win/MorphFX.vst3` | A Mac bundle states its version in `Contents/Info.plist`, as `CFBundleShortVersionString`, and `juce::File::getVersion()` reads it from the bundle directory |
-| Packaging | `tools/make_release.py` writes `MorphFX-<v>-windows-x64.zip` with `MorphFX.vst3` and `MorphFX.exe` | A Mac download ships `MorphFX.vst3` and `MorphFX.app`, and a bundle holds symlinks and executable bits that Python's `zipfile` drops. `ditto` keeps them |
+| Packaging | `tools/make_release.py` writes `MorphFX-<v>-windows-x64.zip` with `MorphFX.vst3`, `MorphFX.clap` and `MorphFX.exe` | A Mac download ships `MorphFX.vst3`, `MorphFX.clap` and `MorphFX.app`, and a bundle holds symlinks and executable bits that Python's `zipfile` drops. `ditto` keeps them |
 | The offer and the notes | Name `MorphFX.exe` and `C:\Program Files\Common Files\VST3` | Name `MorphFX.app` and `/Library/Audio/Plug-Ins/VST3`, and say whether the build is signed |
 | The checks that pin audio | `MorphFXRenderCheck` pins one hash, and the CPU benchmark prints one machine's figures | Both are a fingerprint of a toolchain and a machine, so they stay Windows-only measurements |
 | CI | `checks.yml` and `release.yml` run on `windows-2022` | A Mac job on `macos-latest`, building a universal binary |
@@ -21,10 +21,10 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | --- | --- | --- | --- |
 | M1 | The standalone on a Mac | Say what happens where there is no WASAPI: the saved setup or the system default opens. Say Cmd where the close is Cmd | the Mac job builds `MorphFX_Standalone`, and the tooltip reads Cmd+W |
 | M2 | The version check | Read `CFBundleShortVersionString` from the bundle directory and name `Contents/MacOS/MorphFX` as the binary | `MorphFXVersionCheck` prints the same number on both systems, tag included |
-| M3 | The package | `tools/make_release.py --platform macos` stages `MorphFX.vst3`, `MorphFX.app`, the docs and the offer, and zips them with `ditto` | the zip lists `MorphFX.app/Contents/MacOS/MorphFX` with its executable bit |
+| M3 | The package | `tools/make_release.py --platform macos` stages `MorphFX.vst3`, `MorphFX.clap`, `MorphFX.app`, the docs and the offer, and zips them with `ditto` | the zip lists `MorphFX.app/Contents/MacOS/MorphFX` with its executable bit |
 | M4 | Continuous integration | `.github/workflows/mac.yml`: a Release build on `macos-14`, the checks that do not pin audio, the package as an artefact, and on a tag the zip attached to that tag's release | the workflow run |
 | M5 | One download for both Macs | `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` and a deployment floor of 11.0 | `lipo -info` on the built binary lists two architectures |
-| M6 | The package as an installer | `tools/make_pkg_macos.sh` builds one `.pkg` from three `pkgbuild` components that `productbuild` combines: the plug-in in `/Library/Audio/Plug-Ins/VST3`, the app in `Applications`, the guide, the licence texts and the offer in `/Library/Application Support/MorphFX`; `installer/MacAppComponent.plist` stops the Installer from moving the app to a copy it finds elsewhere | the Mac job installs it with `installer -pkg` and finds those paths, then removes them |
+| M6 | The package as an installer | `tools/make_pkg_macos.sh` builds one `.pkg` from four `pkgbuild` components that `productbuild` combines: the VST3 plug-in in `/Library/Audio/Plug-Ins/VST3`, the CLAP plug-in in `/Library/Audio/Plug-Ins/CLAP`, the app in `Applications`, the guide, the licence texts and the offer in `/Library/Application Support/MorphFX`; `installer/MacAppComponent.plist` stops the Installer from moving the app to a copy it finds elsewhere | the Mac job installs it with `installer -pkg` and finds those paths, then removes them |
 
 M1 to M3 are what makes the build correct. M4 is what makes it repeatable. M5 is what makes
 one file right for an Apple silicon Mac and an Intel one. M6 is slice 1.4's Mac half: the
@@ -56,7 +56,7 @@ quarantine it the same way; a host that checks signatures may still refuse it.
 On a Mac, by hand:
 
     cmake -S adapter -B build/mac -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-    cmake --build build/mac --config Release --target MorphFX_VST3 MorphFX_Standalone
+    cmake --build build/mac --config Release --target MorphFX_VST3 MorphFX_CLAP MorphFX_Standalone
     python3 tools/make_release.py --tag v0.2.0 --platform macos \
         --artefacts build/mac/MorphFX_artefacts/Release --out build/dist
     tools/make_pkg_macos.sh 0.2.0 build/mac/MorphFX_artefacts/Release build/dist
@@ -94,8 +94,12 @@ the release itself, and the two cannot overwrite each other's notes.
 
 - No Apple silicon-only build: both architectures ship in one binary.
 - No signed package: the `.pkg` is built like the zip, unsigned and unnotarised, until the
-  certificate of slice 1.3 exists. It carries the same two bundles and the same docs, so a
+  certificate of slice 1.3 exists. It carries the same bundles and the same docs, so a
   player who runs it meets the same first-launch warning the zip gives.
 - No Mac-specific look and feel work, and no Mac UI review. The editor is the same one.
 - No change to the audio path or to any parameter, so a preset written on Windows opens on
   a Mac unchanged.
+
+Updated 2026-12-17: row 38 adds the `MorphFX_CLAP` target to the Mac build, the Mac zip and
+the Mac package (`/Library/Audio/Plug-Ins/CLAP`), with the CLAP bundle in the signing and
+notarising path. `docs/Feature-Plan-0.15.md` carries that slice.

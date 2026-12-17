@@ -91,10 +91,16 @@ jobs:
           -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build Release
-        run: >
-          cmake --build build/adapter --config Release
-          --target MorphFX_VST3 MorphFX_Standalone MorphFXProgramCheck
-          MorphFXRegisterCheck MorphFXPresetCheck MorphFXVersionCheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Older tags rebuilt by dispatch may predate the CLAP target.
+          targets=(MorphFX_VST3 MorphFX_Standalone MorphFXProgramCheck
+            MorphFXRegisterCheck MorphFXPresetCheck MorphFXVersionCheck)
+          if grep -q 'clap_juce_extensions_plugin' adapter/CMakeLists.txt; then
+            targets+=(MorphFX_CLAP)
+          fi
+          cmake --build build/adapter --config Release --target "${targets[@]}"
 
       - name: Check the bundle's version against the project
         shell: bash
@@ -254,11 +260,15 @@ jobs:
           sudo installer -pkg "$pkg" -target /
           placed=1
           [ -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX" ] || placed=0
+          if grep -q 'clap_juce_extensions_plugin' adapter/CMakeLists.txt; then
+            [ -f "/Library/Audio/Plug-Ins/CLAP/MorphFX.clap/Contents/MacOS/MorphFX" ] || placed=0
+          fi
           [ -d "/Applications/MorphFX.app" ] || placed=0
           [ -f "/Library/Application Support/MorphFX/Source-Offer.txt" ] || placed=0
           if [ "$placed" -ne 1 ]; then
             echo "the package did not place a file it names; where each one went:"
             ls -la "/Library/Audio/Plug-Ins/VST3" || true
+            ls -la "/Library/Audio/Plug-Ins/CLAP" || true
             ls -la "/Library/Application Support/MorphFX" || true
             # -maxdepth is an option of find, so it precedes the paths; after them BSD
             # find reports an unknown primary and the silence looked like an absent app.
@@ -267,9 +277,11 @@ jobs:
             exit 1
           fi
           sudo rm -rf "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3" \
+            "/Library/Audio/Plug-Ins/CLAP/MorphFX.clap" \
             "/Applications/MorphFX.app" "/Library/Application Support/MorphFX"
-          for id in com.bigtonyk.morphfx.vst3 com.bigtonyk.morphfx.app \
-            com.bigtonyk.morphfx.docs com.bigtonyk.morphfx; do
+          for id in com.bigtonyk.morphfx.vst3 com.bigtonyk.morphfx.clap \
+            com.bigtonyk.morphfx.app com.bigtonyk.morphfx.docs \
+            com.bigtonyk.morphfx; do
             sudo pkgutil --forget "$id" || true
           done
 
