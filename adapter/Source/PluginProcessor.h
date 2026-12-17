@@ -947,6 +947,29 @@ public:
     /// @return false when the slot is empty; the pair is unchanged then.
     bool recallSnapshot(int slot);
 
+    /// @brief The four assignable knobs on the Live page: each holds either the id of a host
+    ///        parameter or an empty string for None. The assignment is a session preference,
+    ///        not a parameter or program value, so it travels in a `LIVEKNOBS` element of the
+    ///        project state and no preset carries it.
+    static constexpr int kLiveKnobCount = 4;
+
+    /// @brief The curated host parameters a Live knob may drive, in list order: continuous
+    ///        pair controls first, then each end's Classic and Modern dials. The editor, the
+    ///        setter and the state reader share this one list, so a knob target has one rule.
+    static const std::vector<juce::String>& liveKnobTargets();
+
+    /// @return whether `parameterId` is one of the curated Live knob targets.
+    static bool isLiveKnobTarget(const juce::String& parameterId);
+
+    /// @return the host parameter id a knob drives, or empty for None. A slot outside 0 to 3
+    ///         reads as None.
+    juce::String liveKnobTarget(int slot) const;
+
+    /// @brief Point one knob at a curated host parameter, or None with an empty id. An id
+    ///        outside the curated list is stored as None rather than leaving a knob bound to
+    ///        nothing. A real change tells the host its non-parameter state moved.
+    void setLiveKnobTarget(int slot, const juce::String& parameterId);
+
     /// @brief The end `ParameterId::Preview` names: 'a', 'b', or 0 for the pair.
     ///
     /// A preview is an audition rather than a setting the processor keeps: the value lives in
@@ -1365,6 +1388,10 @@ private:
     /// project's state.
     std::array<std::optional<PairSnapshot>, static_cast<std::size_t>(kSnapshotCount)>
         m_snapshots;
+    /// The Live page's four assignable knob targets: a host parameter id or empty for None.
+    /// Message thread only, like the snapshots' store and recall and the state hooks that
+    /// carry them.
+    std::array<juce::String, static_cast<std::size_t>(kLiveKnobCount)> m_liveKnobTargets{};
     /// The seed of the last scramble and the one the next press takes (4.3): a counter,
     /// so a session's sequence is reproducible and a bad draw can be reported as a seed.
     std::uint32_t m_scrambleCounter{0};

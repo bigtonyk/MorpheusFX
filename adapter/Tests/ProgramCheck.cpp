@@ -1418,7 +1418,9 @@ int main()
                     keyHint != nullptr ? keyHint->getText().toRawUTF8() : "<none>",
                     keyHint != nullptr ? keyHint->getTooltip().toRawUTF8() : "<none>");
         check(keyHint != nullptr && keyHint->isVisible() &&
-                  keyHint->getText().contains("Tab") && keyHint->getText().contains("Alt+1"),
+                  keyHint->getText().contains("Tab") &&
+                  keyHint->getText().contains("Alt+1") &&
+                  keyHint->getText().contains("Alt+5"),
               "the window opens with the keyboard's one line");
         check(keyHint != nullptr && keyHint->getTooltip().containsIgnoreCase("keyboard") &&
                   keyHint->getTooltip().containsIgnoreCase("user guide"),
@@ -1426,7 +1428,7 @@ int main()
 
         // The line's clearance: nothing in the window may sit under it, and the nearest thing
         // is the Modern page's bottom row. Every leaf is one number - the lowest bottom - so
-        // the four pages are read in the one measurement, and a page cannot quietly grow into
+        // the five pages are read in the one measurement, and a page cannot quietly grow into
         // the line, whether it is showing or not. Equality is not enough: the first version
         // sat flush on that row.
         const juce::Rectangle<int> lineArea =
@@ -1680,33 +1682,36 @@ int main()
         const bool routingKey = pageReport('2', "matrixPageArea", true);
         const bool modernKey = pageReport('3', "modernPageArea", true);
         const bool sequencerKey = pageReport('4', "sequencerPageArea", true);
+        const bool liveKey = pageReport('5', "livePageArea", true);
         const bool classicKey = pageReport('1', "matrixPageArea", false);
         std::printf("page keys: %s\n", pageLands.toRawUTF8());
         check(routingKey, "Alt and 2 show the routing page and land inside it");
         check(modernKey, "Alt and 3 show the Modern page and land inside it");
         check(sequencerKey, "Alt and 4 show the sequencer page and land inside it");
+        check(liveKey, "Alt and 5 show the Live page and land inside it");
         check(classicKey, "Alt and 1 show the Classic panels and land inside them");
 
         // A Mac types another character with Option and a digit - an inverted exclamation mark
-        // for 1, and one each for 2 to 4 - so a check cannot assume a page key hands over a
-        // digit. Those characters name the four pages too, and the checks after this one start
-        // where the digits left the window: on Classic.
+        // for 1, one each for 2 to 4, and an infinity sign for 5 - so a check cannot assume a
+        // page key hands over a digit. Those characters name the five pages too, and the checks
+        // after this one start where the digits left the window: on Classic.
         const auto optionPress = [&editor](juce::juce_wchar typed) {
             const juce::KeyPress press(static_cast<int>(typed),
                                        juce::ModifierKeys::altModifier, typed);
             return editor.keyPressed(press);
         };
-        const juce::juce_wchar optionForms[] = {0x00a1, 0x2122, 0x00a3, 0x00a2};
+        const juce::juce_wchar optionForms[] = {0x00a1, 0x2122, 0x00a3, 0x00a2, 0x221e};
         const char* const optionAreas[] = {nullptr, "matrixPageArea", "modernPageArea",
-                                           "sequencerPageArea"};
+                                           "sequencerPageArea", "livePageArea"};
         bool optionPages = true;
         juce::String optionLands;
-        for (int page = 0; page < 4; ++page)
+        for (int page = 0; page < 5; ++page)
         {
             const bool pressed = optionPress(optionForms[page]);
             const bool on = page == 0 ? !areaShown("matrixPageArea") &&
                                             !areaShown("modernPageArea") &&
-                                            !areaShown("sequencerPageArea")
+                                            !areaShown("sequencerPageArea") &&
+                                            !areaShown("livePageArea")
                                       : areaShown(optionAreas[page]);
             optionLands << (page == 0 ? "" : ", ") << page << " -> "
                         << editor.focusedControlId();
@@ -1779,6 +1784,7 @@ int main()
         check(walkPage('2', "routing"), "Tab reaches every control on the routing page");
         check(walkPage('3', "Modern"), "Tab reaches every control on the Modern page");
         check(walkPage('4', "sequencer"), "Tab reaches every control on the sequencer page");
+        check(walkPage('5', "Live"), "Tab reaches every control on the Live page");
 
         // A hidden page holds no stops: with the panels up, every control on the Modern page is
         // refused, which is the same list the Tab walk reads.
@@ -2180,7 +2186,7 @@ int main()
         }
 
         // The shortcut policy (K8). A host owns Ctrl, Command, the function keys and Alt beyond
-        // the four page digits, so no key that carries one is consumed, and plain space stays
+        // the five page digits, so no key that carries one is consumed, and plain space stays
         // the host's while the keys are on anything other than a button.
         const auto hostKeys = {
             juce::KeyPress('z', juce::ModifierKeys::ctrlModifier, 0),
@@ -2192,7 +2198,7 @@ int main()
             juce::KeyPress(juce::KeyPress::F12Key),
             juce::KeyPress(juce::KeyPress::F35Key),
             juce::KeyPress(juce::KeyPress::F4Key, juce::ModifierKeys::altModifier, 0),
-            juce::KeyPress('5', juce::ModifierKeys::altModifier, 0),
+            juce::KeyPress('6', juce::ModifierKeys::altModifier, 0),
             // Alt with Shift is the host's too: only a lone Alt and a digit shows a page.
             juce::KeyPress('1',
                            juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier,
@@ -2496,7 +2502,8 @@ int main()
         };
         const Page pages[] = {{"modernPage", "Modern"},
                               {"matrixPage", "routing"},
-                              {"sequencerPage", "sequencer"}};
+                              {"sequencerPage", "sequencer"},
+                              {"livePage", "Live"}};
         for (const auto& page : pages)
         {
             if (auto* const button =
@@ -2565,7 +2572,8 @@ int main()
         const Surface surfaces[] = {{"classicPage", "Classic"},
                                     {"matrixPage", "routing"},
                                     {"modernPage", "Modern"},
-                                    {"sequencerPage", "sequencer"}};
+                                    {"sequencerPage", "sequencer"},
+                                    {"livePage", "Live"}};
         // The count is a fact of the window, so it is pinned: a word that appears or disappears
         // has to be looked at, and not only a word that falls below the floor. 9.1's two presses
         // took it from 464 to 466, 9.1b's bank name to 467, 9.2's two lists to 473, 6a's dial
@@ -2573,9 +2581,11 @@ int main()
         // list to 486, item 20's Near button to 487, 11a's Loop Colour labels and values
         // to 493, 12.2's Drift Depth and Drift Speed labels and values to 497, 13.1's
         // Echo Swing label and value to 499, 14.1's Tape Stop button to 500, 16.1's echo
-        // gate heading, switch, division, hint and eight steps to 514, and 17.1's reverse
-        // echo heading, hint and two dials to 520.
-        constexpr int kDrawnWords = 520;
+        // gate heading, switch, division, hint and eight steps to 514, 17.1's reverse
+        // echo heading, hint and two dials to 520, and 18.1's Live selector button plus the
+        // Live page's heading, block labels, switches, snapshots, target lists and dials to
+        // 601.
+        constexpr int kDrawnWords = 601;
         int words = 0;
         int below = 0;
         float lowest = 100.0f;
@@ -2650,7 +2660,7 @@ int main()
             };
             visit(*editor);
         }
-        std::printf("contrast: %d words on four surfaces, lowest %.2f:1 (%s)%s\n", words,
+        std::printf("contrast: %d words on five surfaces, lowest %.2f:1 (%s)%s\n", words,
                     static_cast<double>(lowest), lowestWord.toRawUTF8(),
                     below == 0 && words == kDrawnWords ? "" : " MISMATCH");
         if (words != kDrawnWords)
@@ -3746,7 +3756,7 @@ int main()
         // The check holds the guide to it rather than leaving the difference to be discovered.
         bool pagesKeepTheMaster = true;
         bool panelsTakeTheEnds = true;
-        for (const char* pageId : {"matrixPage", "modernPage", "sequencerPage"})
+        for (const char* pageId : {"matrixPage", "modernPage", "sequencerPage", "livePage"})
         {
             if (auto* page = dynamic_cast<juce::Button*>(
                     muteEditor.findChildWithID(pageId)))
@@ -6443,6 +6453,581 @@ int main()
                   sameValue(parameterValue(untouched, MorphFX::ParameterId::DelayTimeAMs, 'a'),
                             60.0f),
               "an empty slot holds nothing and a press on it changes nothing");
+    }
+
+    // 18.1: the Live performance page. Every control fits the page, each reaches the host
+    // parameter or pair target it names, the four assignable knobs bind and persist with the
+    // project, and the contrast run below pins its words on the fifth surface.
+    {
+        auto liveProcessor = std::make_unique<PluginProcessor>();
+        auto liveEditor = std::make_unique<PluginEditor>(*liveProcessor);
+        PluginEditor& editor = *liveEditor;
+        PluginProcessor& processor = *liveProcessor;
+        const auto pump = [] {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(250);
+        };
+        const auto rawValue = [&processor](const juce::String& id) {
+            const auto* const value =
+                processor.getValueTreeState().getRawParameterValue(id);
+            return value != nullptr ? value->load() : -1.0f;
+        };
+        const auto parameterNamed = [&processor](const juce::String& id) {
+            return processor.getValueTreeState().getParameter(id);
+        };
+        const auto parameterText = [&parameterNamed](const juce::String& id) {
+            const auto* const parameter = parameterNamed(id);
+            return parameter != nullptr ? parameter->getName(48) : juce::String();
+        };
+        struct LiveDirtyWatcher final : juce::AudioProcessorListener
+        {
+            void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
+            void audioProcessorChanged(juce::AudioProcessor*,
+                                       const ChangeDetails& details) override
+            {
+                if (details.nonParameterStateChanged)
+                {
+                    ++changes;
+                }
+            }
+            int changes = 0;
+        };
+        const auto rightPressOn = [&editor](juce::Component* target) {
+            if (target == nullptr)
+            {
+                return false;
+            }
+            const juce::Point<float> centre = target->getLocalBounds().toFloat().getCentre();
+            const juce::MouseEvent rightPress(
+                juce::Desktop::getInstance().getMainMouseSource(), centre,
+                juce::ModifierKeys::rightButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, target,
+                target, juce::Time::getCurrentTime(), centre, juce::Time::getCurrentTime(), 1,
+                false);
+            editor.pressListenerForCheck().mouseDown(rightPress);
+            return true;
+        };
+        const auto targetIndex = [](juce::ComboBox& box, const juce::String& text) {
+            for (int i = 0; i < box.getNumItems(); ++i)
+            {
+                if (box.getItemText(i) == text)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        const auto orangePixels = [&editor](juce::Rectangle<int> area) {
+            juce::Image image(juce::Image::ARGB, editor.getWidth(), editor.getHeight(), true,
+                              juce::SoftwareImageType());
+            juce::Graphics g(image);
+            editor.paintEntireComponent(g, true);
+            int count = 0;
+            for (int y = area.getY(); y < area.getBottom(); ++y)
+            {
+                for (int x = area.getX(); x < area.getRight(); ++x)
+                {
+                    if (!image.getBounds().contains(x, y))
+                    {
+                        continue;
+                    }
+                    const juce::Colour colour = image.getPixelAt(x, y);
+                    if (colour.getRed() > 200 && colour.getGreen() > 150 &&
+                        colour.getBlue() < 120)
+                    {
+                        ++count;
+                    }
+                }
+            }
+            return count;
+        };
+
+        auto* const liveButton =
+            dynamic_cast<juce::Button*>(editor.findChildWithID("livePage"));
+        check(liveButton != nullptr && liveButton->getButtonText() == "Live",
+              "the page selector has a Live button");
+        if (liveButton != nullptr)
+        {
+            liveButton->setToggleState(true, juce::sendNotification);
+        }
+        auto* const liveArea = editor.findChildWithID("livePageArea");
+        const auto findLive = [liveArea](const juce::String& id) -> juce::Component* {
+            return liveArea != nullptr ? liveArea->findChildWithID(id) : nullptr;
+        };
+        check(liveArea != nullptr && liveArea->isVisible(),
+              "the Live button shows the Live page");
+
+        // The page selector still fits each word after the narrower five-button row.
+        const char* const selectorIds[] = {"classicPage", "matrixPage", "modernPage",
+                                           "sequencerPage", "livePage"};
+        bool selectorWordsFit = true;
+        float leastSelectorRoom = 1000.0f;
+        for (const char* id : selectorIds)
+        {
+            auto* const button =
+                dynamic_cast<juce::TextButton*>(editor.findChildWithID(id));
+            if (button == nullptr)
+            {
+                selectorWordsFit = false;
+                continue;
+            }
+            const float needed = juce::GlyphArrangement::getStringWidth(
+                button->getLookAndFeel().getTextButtonFont(*button, button->getHeight()),
+                button->getButtonText());
+            const float room = static_cast<float>(button->getWidth()) - needed;
+            leastSelectorRoom = std::min(leastSelectorRoom, room);
+            selectorWordsFit = selectorWordsFit && room >= 4.0f;
+        }
+        std::printf("live selector: least room %.1f px%s\n",
+                    static_cast<double>(leastSelectorRoom),
+                    selectorWordsFit ? "" : " MISMATCH");
+        check(selectorWordsFit, "all five page buttons hold their words at the narrower width");
+
+        // Every direct child of the page is inside it and clear of every other direct child.
+        std::vector<juce::Component*> liveControls;
+        bool liveInside = liveArea != nullptr;
+        if (liveArea != nullptr)
+        {
+            const juce::Rectangle<int> inner = liveArea->getLocalBounds();
+            for (juce::Component* const child : liveArea->getChildren())
+            {
+                if (child == nullptr)
+                {
+                    continue;
+                }
+                liveControls.push_back(child);
+                liveInside = liveInside && !child->getBounds().isEmpty() &&
+                             inner.contains(child->getBounds());
+            }
+        }
+        bool liveClear = true;
+        for (std::size_t i = 0; i < liveControls.size(); ++i)
+        {
+            for (std::size_t j = i + 1; j < liveControls.size(); ++j)
+            {
+                liveClear = liveClear &&
+                            !liveControls[i]->getBounds().intersects(
+                                liveControls[j]->getBounds());
+            }
+        }
+        std::printf("live page: %d direct controls, inside=%d clear=%d\n",
+                    static_cast<int>(liveControls.size()), liveInside ? 1 : 0,
+                    liveClear ? 1 : 0);
+        check(liveInside, "every Live page control fits inside the page");
+        check(liveClear && liveControls.size() == 31,
+              "the Live page lays out all 31 controls without overlap");
+
+        // Large Position: the same host parameter as the morph row's dial, in a larger dial.
+        auto* const livePosition = dynamic_cast<juce::Slider*>(findLive("livePosition"));
+        auto* const topPosition = dynamic_cast<juce::Slider*>(editor.findChildWithID(
+            PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition)));
+        const bool largePosition = livePosition != nullptr && livePosition->getWidth() >= 160 &&
+                                   livePosition->getHeight() >= 150 &&
+                                   topPosition != nullptr &&
+                                   livePosition->getHeight() >= topPosition->getHeight() + 64;
+        std::printf("live position: %dx%d against the top dial's %dx%d%s\n",
+                    livePosition != nullptr ? livePosition->getWidth() : 0,
+                    livePosition != nullptr ? livePosition->getHeight() : 0,
+                    topPosition != nullptr ? topPosition->getWidth() : 0,
+                    topPosition != nullptr ? topPosition->getHeight() : 0,
+                    largePosition ? "" : " MISMATCH");
+        check(largePosition, "the Live Position dial is large and larger than the top dial");
+        if (livePosition != nullptr)
+        {
+            livePosition->setValue(0.7, juce::sendNotificationSync);
+            pump();
+            const bool writes = std::abs(rawValue(PluginProcessor::parameterId(
+                                                       MorphFX::ParameterId::MorphPosition)) -
+                                         0.7f) < 1.0e-3f;
+            setGlobal(processor, MorphFX::ParameterId::MorphPosition, 0.25f);
+            pump();
+            const bool follows = std::abs(livePosition->getValue() - 0.25) < 1.0e-3;
+            check(writes && follows,
+                  "the Live Position dial writes Morph Position and follows it back");
+            setGlobal(processor, MorphFX::ParameterId::MorphPosition, 0.5f);
+            pump();
+        }
+        else
+        {
+            check(false, "the Live Position dial writes Morph Position and follows it back");
+        }
+
+        // Freeze and Mute: each Live switch reaches its own end's host parameter and leaves the
+        // other end alone. The switch latches through the attachment as the top-row switch does.
+        struct LiveSwitch
+        {
+            const char* id;
+            MorphFX::ParameterId parameter;
+        };
+        const std::pair<LiveSwitch, LiveSwitch> livePairs[] = {
+            {{"liveFreezeA", MorphFX::ParameterId::FreezeA},
+             {"liveFreezeB", MorphFX::ParameterId::FreezeB}},
+            {{"liveMuteA", MorphFX::ParameterId::MuteA},
+             {"liveMuteB", MorphFX::ParameterId::MuteB}}};
+        bool switchesReach = true;
+        bool switchesIsolated = true;
+        for (const auto& pair : livePairs)
+        {
+            auto* const first = dynamic_cast<juce::Button*>(findLive(pair.first.id));
+            auto* const second = dynamic_cast<juce::Button*>(findLive(pair.second.id));
+            if (first == nullptr || second == nullptr)
+            {
+                switchesReach = false;
+                switchesIsolated = false;
+                continue;
+            }
+            first->setToggleState(true, juce::sendNotification);
+            pump();
+            switchesReach = switchesReach &&
+                            rawValue(PluginProcessor::parameterId(pair.first.parameter)) >=
+                                0.5f &&
+                            rawValue(PluginProcessor::parameterId(pair.second.parameter)) < 0.5f;
+            switchesIsolated = switchesIsolated && first->getToggleState();
+            first->setToggleState(false, juce::sendNotification);
+            pump();
+            switchesReach = switchesReach &&
+                            rawValue(PluginProcessor::parameterId(pair.first.parameter)) < 0.5f;
+            second->setToggleState(true, juce::sendNotification);
+            pump();
+            switchesReach = switchesReach &&
+                            rawValue(PluginProcessor::parameterId(pair.second.parameter)) >=
+                                0.5f &&
+                            rawValue(PluginProcessor::parameterId(pair.first.parameter)) < 0.5f;
+            second->setToggleState(false, juce::sendNotification);
+            pump();
+            switchesReach = switchesReach &&
+                            rawValue(PluginProcessor::parameterId(pair.second.parameter)) < 0.5f;
+        }
+        check(switchesReach && switchesIsolated,
+              "each Live Freeze and Mute switch reaches its own end alone");
+
+        // Snapshots: the Live page's four slots store and recall the same pairs as the
+        // Sequencer page's, light both pages, and take a right press to store over.
+        juce::TextButton* liveSlots[PluginProcessor::kSnapshotCount]{};
+        juce::TextButton* seqSlots[PluginProcessor::kSnapshotCount]{};
+        auto* const seqArea = editor.findChildWithID("sequencerPageArea");
+        bool liveSlotsThere = true;
+        for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+        {
+            const juce::String letter = juce::String::charToString(
+                static_cast<juce::juce_wchar>('A' + i));
+            liveSlots[i] = dynamic_cast<juce::TextButton*>(
+                findLive("liveSnapshot" + letter));
+            seqSlots[i] = dynamic_cast<juce::TextButton*>(
+                seqArea != nullptr ? seqArea->findChildWithID("snapshot" + letter) : nullptr);
+            liveSlotsThere = liveSlotsThere && liveSlots[i] != nullptr &&
+                             seqSlots[i] != nullptr;
+        }
+        check(liveSlotsThere, "the Live page carries four snapshot buttons matching the Seq page");
+        if (liveSlotsThere)
+        {
+            const float delays[] = {80.0f, 110.0f, 140.0f, 170.0f};
+            const float places[] = {0.1f, 0.25f, 0.4f, 0.65f};
+            bool stored = true;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', delays[i]);
+                setGlobal(processor, MorphFX::ParameterId::MorphPosition, places[i]);
+                liveSlots[i]->onClick();
+                stored = stored && liveSlots[i]->getToggleState() &&
+                         seqSlots[i]->getToggleState() && processor.hasSnapshot(i);
+            }
+            std::printf("live snapshots: stored and mirrored=%d\n", stored ? 1 : 0);
+            check(stored, "the Live snapshots store and light the same slots as the Seq page");
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 300.0f);
+            setGlobal(processor, MorphFX::ParameterId::MorphPosition, 0.9f);
+            bool recalled = true;
+            for (int i = 0; i < PluginProcessor::kSnapshotCount; ++i)
+            {
+                liveSlots[i]->onClick();
+                recalled =
+                    recalled &&
+                    sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs,
+                                             'a'),
+                              delays[i]) &&
+                    sameValue(globalValue(processor, MorphFX::ParameterId::MorphPosition),
+                              places[i]);
+            }
+            check(recalled, "each Live snapshot recalls the pair it stored");
+
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 235.0f);
+            rightPressOn(liveSlots[0]);
+            setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 65.0f);
+            liveSlots[0]->onClick();
+            check(sameValue(parameterValue(processor, MorphFX::ParameterId::DelayTimeAMs,
+                                           'a'),
+                            235.0f),
+                  "a right press stores over a Live snapshot");
+        }
+
+        // Four assignable knobs: None by default, then each bound to a different kind of host
+        // parameter. Moving the dial writes the target; the target's host write moves the dial.
+        struct KnobTarget
+        {
+            int slot;
+            juce::String id;
+        };
+        const KnobTarget knobTargets[] = {
+            {0, PluginProcessor::programParameterId(MorphFX::ParameterId::Mix, 'a')},
+            {1, PluginProcessor::parameterId(MorphFX::ParameterId::WetTilt)},
+            {2, PluginProcessor::programParameterId(MorphFX::ParameterId::FilterCutoffHz, 'a')},
+            {3, PluginProcessor::parameterId(MorphFX::ParameterId::ReverseB)}};
+        juce::ComboBox* knobCombos[PluginProcessor::kLiveKnobCount]{};
+        juce::Slider* knobSliders[PluginProcessor::kLiveKnobCount]{};
+        juce::Label* knobLabels[PluginProcessor::kLiveKnobCount]{};
+        bool knobsPresent = true;
+        bool defaultNone = true;
+        for (int i = 0; i < PluginProcessor::kLiveKnobCount; ++i)
+        {
+            const juce::String number = juce::String(i + 1);
+            knobCombos[i] = dynamic_cast<juce::ComboBox*>(
+                findLive("liveKnob" + number + "Target"));
+            knobSliders[i] = dynamic_cast<juce::Slider*>(
+                findLive("liveKnob" + number));
+            knobLabels[i] = dynamic_cast<juce::Label*>(
+                findLive("liveKnob" + number + "Label"));
+            const bool present = knobCombos[i] != nullptr && knobSliders[i] != nullptr &&
+                                 knobLabels[i] != nullptr;
+            knobsPresent = knobsPresent && present;
+            if (present)
+            {
+                defaultNone = defaultNone && knobCombos[i]->getSelectedItemIndex() == 0 &&
+                              knobCombos[i]->getText() == "None" &&
+                              !knobSliders[i]->isEnabled() &&
+                              knobLabels[i]->getText() == "None";
+            }
+        }
+        check(knobsPresent, "the Live page has four assignable target lists and dials");
+        check(defaultNone, "all four assignable knobs start on None and disabled");
+
+        // The full curated contract: None plus 11 pair targets and 31 targets for each end.
+        constexpr int kLiveTargetItems = 1 + 11 + 2 * (19 + 12);
+        bool targetListsComplete = knobsPresent;
+        for (int i = 0; i < PluginProcessor::kLiveKnobCount && knobsPresent; ++i)
+        {
+            juce::ComboBox& target = *knobCombos[i];
+            std::map<juce::String, int> names;
+            for (int item = 0; item < target.getNumItems(); ++item)
+            {
+                ++names[target.getItemText(item)];
+            }
+            const auto has = [&target](const juce::String& text) {
+                for (int item = 0; item < target.getNumItems(); ++item)
+                {
+                    if (target.getItemText(item) == text)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            targetListsComplete =
+                targetListsComplete && target.getNumItems() == kLiveTargetItems &&
+                static_cast<int>(names.size()) == kLiveTargetItems &&
+                target.getItemText(0) == "None" && has("A: Damping A") &&
+                has("A: Tap Head") && has("B: Pitch Level") && has("A: Mix") &&
+                has("Wet Tilt");
+        }
+        check(targetListsComplete,
+              "each Live knob list offers None and all 73 curated targets");
+
+        bool knobBindings = knobsPresent;
+        bool knobWrites = knobsPresent;
+        bool knobFollows = knobsPresent;
+        for (const auto& slotTarget : knobTargets)
+        {
+            if (!knobsPresent)
+            {
+                break;
+            }
+            juce::ComboBox& target = *knobCombos[slotTarget.slot];
+            juce::Slider& dial = *knobSliders[slotTarget.slot];
+            juce::Label& label = *knobLabels[slotTarget.slot];
+            auto* const parameter = parameterNamed(slotTarget.id);
+            const juce::String name = parameterText(slotTarget.id);
+            const int item = targetIndex(target, name);
+            if (parameter == nullptr || item < 0)
+            {
+                knobBindings = false;
+                knobWrites = false;
+                knobFollows = false;
+                continue;
+            }
+            target.setSelectedItemIndex(item, juce::sendNotificationSync);
+            pump();
+            const auto range = parameter->getNormalisableRange();
+            knobBindings = knobBindings && dial.isEnabled() &&
+                            dial.getWantsKeyboardFocus() && label.getText() == name &&
+                            processor.liveKnobTarget(slotTarget.slot) == slotTarget.id &&
+                            std::abs(dial.getMinimum() - static_cast<double>(range.start)) <
+                                1.0e-3 &&
+                            std::abs(dial.getMaximum() - static_cast<double>(range.end)) <
+                                1.0e-3;
+            const float desired = static_cast<float>(
+                range.start + 0.6 * (range.end - range.start));
+            dial.setValue(desired, juce::sendNotificationSync);
+            pump();
+            const float written = rawValue(slotTarget.id);
+            knobWrites = knobWrites &&
+                         std::abs(written - desired) <=
+                             std::max(1.0e-3f, std::abs(desired) * 1.0e-4f);
+            const float moved = static_cast<float>(
+                range.start + 0.35 * (range.end - range.start));
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(moved));
+            pump();
+            knobFollows = knobFollows &&
+                          std::abs(static_cast<float>(dial.getValue()) - moved) <=
+                              std::max(1.0e-3f, std::abs(moved) * 1.0e-4f);
+        }
+        check(knobBindings, "each assignable knob binds the chosen host parameter");
+        check(knobWrites, "each assignable knob writes the host parameter it drives");
+        check(knobFollows, "each assignable knob follows a host write to its parameter");
+
+        // Reassigning a knob replaces its old binding rather than driving both parameters.
+        if (knobsPresent)
+        {
+            auto* const mixBParameter = parameterNamed(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::Mix, 'b'));
+            const juce::String mixBName = parameterText(
+                PluginProcessor::programParameterId(MorphFX::ParameterId::Mix, 'b'));
+            const int item = targetIndex(*knobCombos[0], mixBName);
+            const float mixABefore = rawValue(PluginProcessor::programParameterId(
+                MorphFX::ParameterId::Mix, 'a'));
+            knobCombos[0]->setSelectedItemIndex(item, juce::sendNotificationSync);
+            pump();
+            knobSliders[0]->setValue(0.8, juce::sendNotificationSync);
+            pump();
+            check(mixBParameter != nullptr && item >= 0 &&
+                      std::abs(rawValue(PluginProcessor::programParameterId(
+                                   MorphFX::ParameterId::Mix, 'b')) -
+                               0.8f) < 1.0e-3f &&
+                      sameValue(rawValue(PluginProcessor::programParameterId(
+                                    MorphFX::ParameterId::Mix, 'a')),
+                                mixABefore) &&
+                      processor.liveKnobTarget(0) ==
+                          PluginProcessor::programParameterId(MorphFX::ParameterId::Mix, 'b'),
+                  "reassigning a knob drops its old target and drives the new one");
+
+            // A right press on the assigned knob teaches its current target, and the ring is
+            // drawn on the Live knob itself rather than on a hidden parameter control.
+            const juce::String mixBId = PluginProcessor::programParameterId(
+                MorphFX::ParameterId::Mix, 'b');
+            const bool knobArmed =
+                rightPressOn(knobSliders[0]) && processor.learnTarget() == mixBId;
+            const int knobRing = orangePixels(
+                editor.getLocalArea(knobSliders[0], knobSliders[0]->getLocalBounds())
+                    .expanded(3));
+            std::printf("live CC learn: knob target %s, ring %d px\n",
+                        processor.learnTarget().toRawUTF8(), knobRing);
+            check(knobArmed && knobRing > 100,
+                  "a right press on an assigned Live knob arms its target and rings the knob");
+        }
+        if (livePosition != nullptr)
+        {
+            const juce::String positionId = PluginProcessor::parameterId(
+                MorphFX::ParameterId::MorphPosition);
+            const bool positionArmed =
+                rightPressOn(livePosition) && processor.learnTarget() == positionId;
+            const int positionRing = orangePixels(
+                editor.getLocalArea(livePosition, livePosition->getLocalBounds()).expanded(3));
+            check(positionArmed && positionRing > 100,
+                  "a right press on Live Position arms Morph Position and rings the Live dial");
+        }
+
+        // The assignments travel in the project state, not in a preset: a reopened project
+        // brings back every target and binds a fresh editor to it.
+        juce::MemoryBlock liveState;
+        processor.getStateInformation(liveState);
+        PluginProcessor reopened;
+        reopened.setStateInformation(liveState.getData(),
+                                     static_cast<int>(liveState.getSize()));
+        bool targetsKept = true;
+        for (const auto& slotTarget : knobTargets)
+        {
+            const juce::String expected =
+                slotTarget.slot == 0
+                    ? PluginProcessor::programParameterId(MorphFX::ParameterId::Mix, 'b')
+                    : slotTarget.id;
+            targetsKept = targetsKept &&
+                          reopened.liveKnobTarget(slotTarget.slot) == expected;
+        }
+        auto reopenedEditor = std::make_unique<PluginEditor>(reopened);
+        if (auto* const reopenedButton =
+                dynamic_cast<juce::Button*>(reopenedEditor->findChildWithID("livePage")))
+        {
+            reopenedButton->setToggleState(true, juce::sendNotification);
+        }
+        auto* const reopenedArea = reopenedEditor->findChildWithID("livePageArea");
+        bool reopenedBound = targetsKept && reopenedArea != nullptr;
+        for (int i = 0; i < PluginProcessor::kLiveKnobCount; ++i)
+        {
+            const juce::String number = juce::String(i + 1);
+            auto* const combo = dynamic_cast<juce::ComboBox*>(
+                reopenedArea != nullptr ? reopenedArea->findChildWithID(
+                                              "liveKnob" + number + "Target")
+                                        : nullptr);
+            auto* const dial = dynamic_cast<juce::Slider*>(
+                reopenedArea != nullptr
+                    ? reopenedArea->findChildWithID("liveKnob" + number)
+                    : nullptr);
+            const juce::String expected =
+                i == 0 ? PluginProcessor::programParameterId(MorphFX::ParameterId::Mix, 'b')
+                       : knobTargets[i].id;
+            reopenedBound = reopenedBound && combo != nullptr && dial != nullptr &&
+                            combo->isEnabled() && dial->isEnabled() &&
+                            combo->getText() == parameterText(expected);
+        }
+        std::printf("live knob state: %d bytes, reopened bound=%d\n",
+                    static_cast<int>(liveState.getSize()), reopenedBound ? 1 : 0);
+        check(reopenedBound, "a saved project brings back and rebinds the four knob targets");
+
+        // A target change or snapshot store changes project state outside the parameters, so
+        // the host has to hear about it; an unchanged target or an uncurated id does not.
+        PluginProcessor dirty;
+        LiveDirtyWatcher watcher;
+        dirty.addListener(&watcher);
+        const juce::String mixA = PluginProcessor::programParameterId(
+            MorphFX::ParameterId::Mix, 'a');
+        dirty.setLiveKnobTarget(0, mixA);
+        const int afterAssign = watcher.changes;
+        dirty.setLiveKnobTarget(0, mixA);
+        const bool noRepeat = watcher.changes == afterAssign;
+        dirty.setLiveKnobTarget(0, {});
+        const bool afterClear = watcher.changes == afterAssign + 1;
+        dirty.storeSnapshot(0);
+        const bool afterSnapshot = watcher.changes == afterAssign + 2;
+        dirty.setLiveKnobTarget(1, PluginProcessor::programParameterId(
+                                      MorphFX::ParameterId::FilterType, 'a'));
+        const bool rejectsUncurated = dirty.liveKnobTarget(1).isEmpty() &&
+                                      watcher.changes == afterAssign + 2;
+        dirty.removeListener(&watcher);
+        std::printf("live dirty: assign %d, same=%d, clear=%d, snapshot=%d, curated=%d\n",
+                    afterAssign, noRepeat ? 1 : 0, afterClear ? 1 : 0,
+                    afterSnapshot ? 1 : 0, rejectsUncurated ? 1 : 0);
+        check(afterAssign == 1 && noRepeat && afterClear && afterSnapshot &&
+                  rejectsUncurated,
+              "a Live knob assignment or snapshot store tells the host its state changed");
+
+        // A project saved with every knob on None carries no assignments, so loading it into an
+        // open window returns all four to None and disables them on the next poll.
+        PluginProcessor fresh;
+        juce::MemoryBlock noneState;
+        fresh.getStateInformation(noneState);
+        processor.setStateInformation(noneState.getData(),
+                                      static_cast<int>(noneState.getSize()));
+        pump();
+        bool cleared = true;
+        for (int i = 0; i < PluginProcessor::kLiveKnobCount; ++i)
+        {
+            const juce::String number = juce::String(i + 1);
+            cleared = cleared && processor.liveKnobTarget(i).isEmpty();
+            if (knobsPresent)
+            {
+                cleared = cleared && knobCombos[i]->getSelectedItemIndex() == 0 &&
+                          knobCombos[i]->getText() == "None" &&
+                          !knobSliders[i]->isEnabled() &&
+                          knobLabels[i]->getText() == "None";
+            }
+        }
+        check(cleared, "a project with no assignments clears all four Live knobs to None");
     }
 
     // The strip's pieces (5.3's arrows and name, 5.4's Undo and A/B) are placed by arithmetic,

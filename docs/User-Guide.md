@@ -68,8 +68,8 @@ From the top down:
 1. **Title row** - the **Effect** switch at the left, and at the right the output meter with
    its CLIP lamp, then Swap, B to A, A to B, Capture and Tap, with the LFO Division list
    beside Tap.
-2. **Program row** - the program box, Import and Export, and the four page buttons
-   (Classic, Matrix, Modern, Seq).
+2. **Program row** - the program box, Import and Export, and the five page buttons
+   (Classic, Matrix, Modern, Seq, Live).
 3. **Preset strip** - the preset browser's two arrows and the name between them, with Undo
    and A/B at its right end.
 4. **Morph row** - Position, Curve, Curve Type, Duration and Beats, with a column of six
@@ -78,8 +78,8 @@ From the top down:
 5. **Morph lane** - the strip under the morph row showing where the pair sits between A and B,
    and the shape the curve gives the move.
 6. **The working area** - either the two Classic panels (A end on the left, B end on the right),
-   or the Matrix, Modern or Seq page. One of the four is up at a time; the page buttons switch
-   between them, and pressing the button for the page already up returns to Classic.
+   or the Matrix, Modern, Seq or Live page. One of the five is up at a time; the page buttons
+   switch between them, and pressing the button for the page already up returns to Classic.
 
 At the title row's right end sits the **output meter**: one bar per channel, the louder
 channel's peak in dBFS, and a CLIP lamp. The lamp lights when a sample reaches full scale,
@@ -101,7 +101,8 @@ The dials, lists and switches share one set of gestures.
   to leave it as it was. A unit, where the control has one, is in the name above the dial, so
   the box holds the number alone.
 - **Lists.** Curve Type, Filter Type, Routing Mode, the envelope's destination, Step Division,
-  Tempo Source, and the program and register boxes all open on a click and take one choice.
+  Tempo Source, the Live page's knob targets, and the program and register boxes all open on a
+  click and take one choice.
 - **Switches.** A press latches it and the lit state is the state, so a host automating the
   same parameter moves the button. **Freeze** and **Mute** also hold: the switch is on for as
   long as the button is down, a press held for a quarter second lets go when you lift your
@@ -285,17 +286,17 @@ goes as soon as one of those keys works, so the rest of this section is the part
 | Space | Press the focused button |
 | Arrow on a list | Pick the next or the previous item; Return opens the list |
 | Delete on the program box | End the row a saved document added |
-| Alt+1, Alt+2, Alt+3, Alt+4 | Classic, Routing, Modern and Seq |
+| Alt+1, Alt+2, Alt+3, Alt+4, Alt+5 | Classic, Routing, Modern, Seq and Live |
 
 A rename is a press and not a key: a second press on the program box opens the name over it,
 Return commits and Escape cancels, as for a typed value. The keys do not take it, because a
 function key belongs to the host.
 
-The four pages also have their buttons, so the Alt keys are a shortcut and not the only way. On
-a Mac the same keys are Option+1 to Option+4.
+The five pages also have their buttons, so the Alt keys are a shortcut and not the only way. On
+a Mac the same keys are Option+1 to Option+5.
 Everything else - Undo, Swap, B to A, A to B, Capture, the morph buttons and the copies - is a
 button reached by Tab and has no key of its own. A key that carries Ctrl or Command, a
-function key, or Alt with anything other than 1 to 4 is left to the host, so the window never
+function key, or Alt with anything other than 1 to 5 is left to the host, so the window never
 takes a key your host uses for its own Undo, its own save or its own menus.
 
 In the standalone, Ctrl+, opens the audio settings, Ctrl+W closes the window, and the
@@ -480,7 +481,8 @@ part of the patch.
 
 ## Snapshots A to D
 
-Beside the sequencer's switches are four snapshot buttons, A to D. Each holds a whole pair:
+The snapshot buttons are on the Sequencer page and in the Live page's **Snapshots** row,
+A to D. Each holds a whole pair:
 both ends' values, their routing and module sets, and Position, Curve and Curve Type. A press
 on an empty button stores the pair that is playing and lights the button; a press on a lit
 button puts its pair back, so four ideas can be tried in turn without losing any of them. A
@@ -490,6 +492,39 @@ The four slots travel in the project, so a reopened project brings its pairs bac
 button is lit again. A preset, a program row and a bank do not carry them, and a project that
 never stored one opens with all four dark. Putting a pair back is an edit, so **Undo** returns
 to the pair it replaced.
+
+## Live page
+
+The **Live** page puts the controls used while playing on one surface: a large Position dial,
+Freeze A and B, Mute A and B, the four snapshots and four assignable knobs. Press **Live** in
+the program row or press Alt+5 (Option+5 on a Mac).
+
+The large **Position** dial on the left moves the same **Morph Position** parameter as the
+top-row dial, from 0 (end A) to 1 (end B), so a sweep on the Live page and a host's automation
+move the same value. On the right, **Freeze A** and **Freeze B** sit in a **Freeze** row, and
+**Mute A** and **Mute B** sit in a **Mute** row. They are the same switches as the top row's:
+a short press latches, a press held for a quarter second lets go when lifted, and each end's
+switch leaves the other end alone. The **Snapshots** row holds buttons A to D, the same four
+stored pairs as the Sequencer page's slots: a press on an empty slot stores, a press on a lit
+slot recalls, and a right press stores over it.
+
+The four assignable knobs sit below in a two-by-two grid. Each knob has a target list and a
+dial. All four start on **None**, with the dial disabled. Open a knob's list and choose a
+continuous host parameter; the dial then shows that target's name, writes the host parameter
+when turned, and follows a host write back. The list offers **None**, the pair controls
+(Morph Position, Morph Curve, Morph Duration, Ducking, Output Trim, Wet Tilt, Drift Depth,
+Drift Speed, Echo Swing, Reverse A and Reverse B), and each end's continuous Classic and
+Modern controls: delay times, feedback and cross feedback, both LFO rates and depths, filter
+cutoff and resonance, mix, Mod FX and Echo FX, envelope and amount, end trim, diffusion, loop
+colour, feedback damping A and B, tap delay, tap head, tap feedback and level, reverb decay,
+damping, width and level, and pitch and pitch level. Switch and list parameters are not in the
+knob list, so a knob is always a dial. Choosing **None** disables the dial again.
+
+A knob target is saved with the project, not with a preset, a program or a bank, so loading a
+sound does not replace the four knobs. A project that saved no targets opens with all four on
+**None**. A right press on the Live Position dial or a Freeze or Mute switch teaches the same
+host parameter as its top-row copy; a right press on an assigned knob teaches that knob's
+current target, and the learn ring sits on the Live control.
 
 ## Recording a gesture
 

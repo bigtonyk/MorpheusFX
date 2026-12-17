@@ -171,4 +171,5 @@ Done on 2026-12-17.
   `VersionCheck` reads `RESULT golden=ok projects=ok bundle=ok tag=skipped`.
 
 Row 30, left `new` above, is done as 17.1 and 17.2 from `docs/Feature-Plan-0.13.md`, leaving
-row 35 `new` and row 38 deferred.
+row 35 `new` and row 38 deferred. Row 35 is now done as 18.1 from `docs/Feature-Plan-0.14.md`;
+row 38 stays deferred.

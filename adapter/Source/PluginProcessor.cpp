@@ -3265,6 +3265,8 @@ void PluginProcessor::storeSnapshot(int slot)
     }
 
     m_snapshots[static_cast<std::size_t>(slot)] = snapshotPair();
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 bool PluginProcessor::recallSnapshot(int slot)
@@ -3280,6 +3282,93 @@ bool PluginProcessor::recallSnapshot(int slot)
              juce::String::charToString(static_cast<juce::juce_wchar>('A' + slot)));
     applyPair(*m_snapshots[static_cast<std::size_t>(slot)]);
     return true;
+}
+
+const std::vector<juce::String>& PluginProcessor::liveKnobTargets()
+{
+    static const std::vector<juce::String> targets = [] {
+        std::vector<juce::String> ids;
+        const auto add = [&ids](const juce::String& id) {
+            if (std::find(ids.begin(), ids.end(), id) == ids.end())
+            {
+                ids.push_back(id);
+            }
+        };
+        const MorphFX::ParameterId pairTargets[] = {
+            MorphFX::ParameterId::MorphPosition, MorphFX::ParameterId::MorphCurve,
+            MorphFX::ParameterId::MorphDurationMs, MorphFX::ParameterId::Ducking,
+            MorphFX::ParameterId::OutputTrim, MorphFX::ParameterId::WetTilt,
+            MorphFX::ParameterId::DriftDepth, MorphFX::ParameterId::DriftSpeed,
+            MorphFX::ParameterId::EchoSwing, MorphFX::ParameterId::ReverseA,
+            MorphFX::ParameterId::ReverseB};
+        for (const MorphFX::ParameterId id : pairTargets)
+        {
+            add(parameterId(id));
+        }
+        const MorphFX::ParameterId programTargets[] = {
+            MorphFX::ParameterId::DelayTimeAMs, MorphFX::ParameterId::DelayTimeBMs,
+            MorphFX::ParameterId::FeedbackA, MorphFX::ParameterId::FeedbackB,
+            MorphFX::ParameterId::CrossFeedback, MorphFX::ParameterId::LfoFrequencyHz,
+            MorphFX::ParameterId::LfoDepthMs, MorphFX::ParameterId::FilterCutoffHz,
+            MorphFX::ParameterId::FilterResonance, MorphFX::ParameterId::Mix,
+            MorphFX::ParameterId::ModFxLevel, MorphFX::ParameterId::EchoFxLevel,
+            MorphFX::ParameterId::Envelope, MorphFX::ParameterId::Lfo2FrequencyHz,
+            MorphFX::ParameterId::Lfo2DepthMs, MorphFX::ParameterId::EnvelopeAmount,
+            MorphFX::ParameterId::EndTrim, MorphFX::ParameterId::Diffusion,
+            MorphFX::ParameterId::LoopColour};
+        const MorphFX::ParameterId modernTargets[] = {
+            MorphFX::ParameterId::FeedbackToneA, MorphFX::ParameterId::FeedbackToneB,
+            MorphFX::ParameterId::TapDelayMs, MorphFX::ParameterId::TapOffsetMs,
+            MorphFX::ParameterId::TapFeedback, MorphFX::ParameterId::TapLevel,
+            MorphFX::ParameterId::ReverbDecayS, MorphFX::ParameterId::ReverbDampingHz,
+            MorphFX::ParameterId::ReverbWidth, MorphFX::ParameterId::ReverbLevel,
+            MorphFX::ParameterId::PitchSemitones, MorphFX::ParameterId::PitchLevel};
+        for (const char side : {'a', 'b'})
+        {
+            for (const MorphFX::ParameterId id : programTargets)
+            {
+                add(programParameterId(id, side));
+            }
+            for (const MorphFX::ParameterId id : modernTargets)
+            {
+                add(programParameterId(id, side));
+            }
+        }
+        return ids;
+    }();
+    return targets;
+}
+
+bool PluginProcessor::isLiveKnobTarget(const juce::String& parameterId)
+{
+    const auto& targets = liveKnobTargets();
+    return std::find(targets.begin(), targets.end(), parameterId) != targets.end();
+}
+
+juce::String PluginProcessor::liveKnobTarget(int slot) const
+{
+    if (!juce::isPositiveAndBelow(slot, kLiveKnobCount))
+    {
+        return {};
+    }
+    return m_liveKnobTargets[static_cast<std::size_t>(slot)];
+}
+
+void PluginProcessor::setLiveKnobTarget(int slot, const juce::String& parameterId)
+{
+    if (!juce::isPositiveAndBelow(slot, kLiveKnobCount))
+    {
+        return;
+    }
+    const juce::String next = isLiveKnobTarget(parameterId) ? parameterId : juce::String();
+    juce::String& current = m_liveKnobTargets[static_cast<std::size_t>(slot)];
+    if (current == next)
+    {
+        return;
+    }
+    current = next;
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 void PluginProcessor::syncProgramsFromParameters()
@@ -5344,6 +5433,29 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
             }
         }
 
+        // The Live page's assignable knob targets are neither host parameters nor program
+        // values, so they sit in an element of their own. A project with every knob on None
+        // writes nothing, so an untouched state keeps the size it had.
+        {
+            juce::XmlElement* knobs = nullptr;
+            for (int slot = 0; slot < kLiveKnobCount; ++slot)
+            {
+                const juce::String& target = m_liveKnobTargets[static_cast<std::size_t>(slot)];
+                if (target.isEmpty())
+                {
+                    continue;
+                }
+                if (knobs == nullptr)
+                {
+                    knobs = xml->createNewChildElement("LIVEKNOBS");
+                    knobs->setAttribute("version", 1);
+                }
+                auto* const entry = knobs->createNewChildElement("KNOB");
+                entry->setAttribute("index", slot);
+                entry->setAttribute("parameter", target);
+            }
+        }
+
         copyXmlToBinary(*xml, destData);
     }
 }
@@ -5704,6 +5816,30 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         xml->removeChildElement(gesture, true);
     }
 
+    // The Live page's knob targets (18.1): a state read clears them first, so a project
+    // carries the assignments it was saved with rather than adding to this instance's, and a
+    // project that saved none opens with four knobs on None. An id with no parameter behind it
+    // is dropped to None once the tree is in place.
+    std::array<juce::String, static_cast<std::size_t>(kLiveKnobCount)> loadedLiveKnobs{};
+    if (auto* const liveKnobs = xml->getChildByName("LIVEKNOBS"))
+    {
+        if (liveKnobs->getIntAttribute("version", 0) == 1)
+        {
+            for (auto* entry = liveKnobs->getFirstChildElement(); entry != nullptr;
+                 entry = entry->getNextElement())
+            {
+                const int slot = entry->getIntAttribute("index", -1);
+                if (entry->hasTagName("KNOB") &&
+                    juce::isPositiveAndBelow(slot, kLiveKnobCount))
+                {
+                    loadedLiveKnobs[static_cast<std::size_t>(slot)] =
+                        entry->getStringAttribute("parameter");
+                }
+            }
+        }
+        xml->removeChildElement(liveKnobs, true);
+    }
+
     // A state written by the removed saved-pair bank still carries a USERPROGRAMS child.
     // The tree below is the APVTS's own, and a child it does not know would be carried
     // through every copyState() from then on, so it is lifted out and dropped: the rows
@@ -5723,6 +5859,12 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // from them rather than read from anywhere else.
     m_state.replaceState(state);
     syncProgramsFromParameters();
+    for (int slot = 0; slot < kLiveKnobCount; ++slot)
+    {
+        const juce::String& target = loadedLiveKnobs[static_cast<std::size_t>(slot)];
+        m_liveKnobTargets[static_cast<std::size_t>(slot)] =
+            isLiveKnobTarget(target) ? target : juce::String();
+    }
 
     // The index travels with the state, and is the only way to name it exactly: ten of the
     // eighteen programs store the same all-default values, so comparing the parameters

@@ -29,9 +29,9 @@ constexpr int kColumns = 3;
 constexpr int kButtonWidth = 52;
 /// The browser's two arrows: one glyph each, so a step is not the widest thing on the strip.
 constexpr int kPresetStepWidth = 30;
-// The page selector's buttons: four of them share the program row now, so each is the width
-// of the file pair rather than the wider one three buttons could afford. "Classic" still fits.
-constexpr int kPageButtonWidth = 52;
+// The page selector's buttons: five share the program row now, so each is a little narrower
+// and the program box gives 10 px back. "Classic" still fits at the row's text size.
+constexpr int kPageButtonWidth = 48;
 // Every small button is 20 px tall: the register row's store, the title row's, the page
 // selector's, the edit pair's and the six morph buttons'. The morph buttons are three to a
 // column beside the row's five cells, so 3 x 20 + 2 x 2 has to fit the cell's 64.
@@ -40,7 +40,7 @@ constexpr int kMorphButtonGap = 2;
 constexpr int kTextPadding = 6;
 constexpr int kProgramRowHeight = 24;
 constexpr int kProgramLabelWidth = 64;
-constexpr int kProgramChoiceWidth = 180;
+constexpr int kProgramChoiceWidth = 170;
 constexpr int kChoiceHeight = 26;
 constexpr int kChoiceInset = 4;
 constexpr int kRegisterRowHeight = 24;
@@ -740,6 +740,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     buildModernPage();
     buildMatrixPage();
     buildSequencerPage();
+    buildLivePage();
     buildPageSelector();
 
     // The recall's line (9.3): the echo time and the mix of the row that now plays. It takes
@@ -757,7 +758,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     // leaves at the working area's foot. Added last, so it draws over a page's blank bottom
     // rather than under it, and placed in resized().
     const juce::String keysLine =
-        "Tab moves, arrows change a value, Return presses, Alt+1 to Alt+4 show a page";
+        "Tab moves, arrows change a value, Return presses, Alt+1 to Alt+5 show a page";
     m_keyHint.setText(keysLine, juce::dontSendNotification);
     m_keyHint.setFont(juce::FontOptions(10.0f));
     m_keyHint.setJustificationType(juce::Justification::centredLeft);
@@ -1363,16 +1364,20 @@ void PluginEditor::storeSnapshotButton(int slot)
 
 void PluginEditor::refreshSnapshotButtons()
 {
-    if (m_sequencerPage == nullptr)
+    const auto light = [this](auto& buttons) {
+        for (std::size_t i = 0; i < buttons.size(); ++i)
+        {
+            buttons[i].setToggleState(m_processor.hasSnapshot(static_cast<int>(i)),
+                                      juce::dontSendNotification);
+        }
+    };
+    if (m_sequencerPage != nullptr)
     {
-        return;
+        light(m_sequencerPage->snapshots);
     }
-
-    SequencerPage& sequence = *m_sequencerPage;
-    for (std::size_t i = 0; i < sequence.snapshots.size(); ++i)
+    if (m_livePage != nullptr)
     {
-        sequence.snapshots[i].setToggleState(m_processor.hasSnapshot(static_cast<int>(i)),
-                                             juce::dontSendNotification);
+        light(m_livePage->snapshots);
     }
 }
 
@@ -1633,10 +1638,12 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
     const juce::String id = pressed != nullptr ? pressed->getComponentID() : juce::String();
 
     // A right press on a stored pair's slot (3.4) stores the live pair over it, so a pair that
-    // moved can be kept where it was. The slot is not a parameter, so it is not a learn target.
-    if (id.startsWith("snapshot") && id.length() == 9)
+    // moved can be kept where it was. The Live page has its own four buttons with the same
+    // behaviour. The slot is not a parameter, so it is not a learn target.
+    const bool liveSnapshot = id.startsWith("liveSnapshot") && id.length() == 13;
+    if (liveSnapshot || (id.startsWith("snapshot") && id.length() == 9))
     {
-        const int slot = id[8] - 'A';
+        const int slot = id[liveSnapshot ? 12 : 8] - 'A';
         if (slot >= 0 && slot < PluginProcessor::kSnapshotCount)
         {
             storeSnapshotButton(slot);
@@ -1644,13 +1651,43 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
         }
     }
 
-    if (id.isEmpty() || m_processor.getValueTreeState().getParameter(id) == nullptr)
+    // The Live page has its own copies of controls the top row also shows, and its assignable
+    // knobs stand in for whichever host parameter they hold. A right press on either teaches
+    // the host parameter behind it, exactly as the top-row control does.
+    static constexpr struct
+    {
+        const char* id;
+        MorphFX::ParameterId parameter;
+    } kLiveControls[] = {{"livePosition", MorphFX::ParameterId::MorphPosition},
+                         {"liveFreezeA", MorphFX::ParameterId::FreezeA},
+                         {"liveFreezeB", MorphFX::ParameterId::FreezeB},
+                         {"liveMuteA", MorphFX::ParameterId::MuteA},
+                         {"liveMuteB", MorphFX::ParameterId::MuteB}};
+    juce::String learnId = id;
+    for (const auto& control : kLiveControls)
+    {
+        if (id == control.id)
+        {
+            learnId = PluginProcessor::parameterId(control.parameter);
+            break;
+        }
+    }
+    if (id.startsWith("liveKnob") && id.length() == 9)
+    {
+        const int slot = id[8] - '1';
+        learnId = juce::isPositiveAndBelow(slot, PluginProcessor::kLiveKnobCount)
+                      ? m_processor.liveKnobTarget(slot)
+                      : juce::String();
+    }
+
+    if (learnId.isEmpty() ||
+        m_processor.getValueTreeState().getParameter(learnId) == nullptr)
     {
         return;
     }
-    if (m_processor.ccForParameter(id) >= 0)
+    if (m_processor.ccForParameter(learnId) >= 0)
     {
-        m_processor.clearCcFor(id);
+        m_processor.clearCcFor(learnId);
         // A CC that is gone says nothing: the line goes with it rather than standing for
         // the three seconds a taken CC does.
         m_learnWaitingId.clear();
@@ -1658,7 +1695,7 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
         m_learnStatus->setText({}, juce::dontSendNotification);
         return;
     }
-    m_processor.armLearn(id);
+    m_processor.armLearn(learnId);
     refreshLearnStatus();
 }
 
@@ -1817,6 +1854,7 @@ void PluginEditor::timerCallback()
     }
 
     refreshEditButtons();
+    refreshLiveKnobs();
 
     // Each end's register box follows the processor the same way, for the same reason: a
     // factory program clears the pairing and a restored state brings one back, while a pick
@@ -2667,10 +2705,11 @@ void PluginEditor::paint(juce::Graphics& g)
     // standalone's strip names the application, so neither reads this editor for a name.
 
     // The panel backdrops belong to the Classic page: while a page is up, two empty rounded
-    // rectangles behind it would read as panels that failed to draw. The sequencer page is a
-    // page like the others, even though it draws no surface of its own.
+    // rectangles behind it would read as panels that failed to draw. Every other page is a
+    // page like the others, even when it draws no surface of its own.
     if (!m_matrixPage.isVisible() && !m_modernPage.isVisible() &&
-        !m_sequencerPage->page.isVisible())
+        !m_sequencerPage->page.isVisible() &&
+        (m_livePage == nullptr || !m_livePage->page.isVisible()))
     {
         g.setColour(juce::Colour(0xff23232e));
         g.fillRoundedRectangle(m_panelA.expanded(2).toFloat(), 4.0f);
@@ -2752,7 +2791,7 @@ void PluginEditor::resized()
                                  .withSizeKeepingCentre(kButtonWidth, kButtonHeight));
     programRow.removeFromRight(kRegisterGap);
 
-    // The page selector takes the row's right end: three equal buttons, so which surface is up
+    // The page selector takes the row's right end: five equal buttons, so which surface is up
     // is one glance and swapping is one press.
     auto selector = programRow.removeFromRight(
         static_cast<int>(m_pageButtons.size()) * kPageButtonWidth +
@@ -2856,6 +2895,7 @@ void PluginEditor::resized()
     placeMatrixPage(area);
     placeModernPage(area);
     placeSequencerPage(area);
+    placeLivePage(area);
     auto hintStrip =
         area.withHeight(kKeyHintHeight).withY(area.getBottom() - kKeyHintHeight);
     // The strip is placed by resized(), which can run before the constructor has made the
@@ -2978,18 +3018,19 @@ void PluginEditor::resized()
 void PluginEditor::buildPageSelector()
 {
     // Not a radio group: turning the other members of a group off dispatches their clicks, and
-    // each of those clicks would swap the page straight back. showPage sets all three states,
-    // so the buttons are exclusive by what was last shown rather than by JUCE's grouping.
-    static constexpr const char* kNames[] = {"Classic", "Matrix", "Modern", "Seq"};
+    // each of those clicks would swap the page straight back. showPage sets every button's
+    // state, so the buttons are exclusive by what was last shown rather than by JUCE's grouping.
+    static constexpr const char* kNames[] = {"Classic", "Matrix", "Modern", "Seq", "Live"};
     static constexpr const char* kIds[] = {"classicPage", "matrixPage", "modernPage",
-                                           "sequencerPage"};
+                                           "sequencerPage", "livePage"};
     static constexpr const char* kTitles[] = {"Classic panels", "Matrix page", "Modern page",
-                                              "Sequencer page"};
+                                              "Sequencer page", "Live performance page"};
     static constexpr const char* kTooltips[] = {
         "The two ends' program controls and registers",
         "Edit the modulation matrix's routing",
         "Damping, tap, filter, reverb, pitch and the module sets",
-        "Eight Position steps played at the tempo in force"};
+        "Eight Position steps played at the tempo in force",
+        "Large Position, Freeze, Mute, snapshots and four assignable knobs"};
     for (std::size_t i = 0; i < m_pageButtons.size(); ++i)
     {
         juce::TextButton& button = m_pageButtons[i];
@@ -3716,6 +3757,356 @@ void PluginEditor::placeSequencerPage(juce::Rectangle<int> area)
         reverseRow.withSizeKeepingCentre(reverseRow.getWidth(), kButtonHeight));
 }
 
+void PluginEditor::buildLivePage()
+{
+    m_livePage = std::make_unique<LivePage>();
+    LivePage& live = *m_livePage;
+    live.page.setComponentID("livePageArea");
+    addChildComponent(live.page);
+
+    live.heading.setText(
+        "Live - large Position, Freeze, Mute, snapshots and four assignable knobs",
+        juce::dontSendNotification);
+    live.heading.setFont(juce::FontOptions(12.0f));
+    live.heading.setJustificationType(juce::Justification::centredLeft);
+    live.heading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    live.heading.setComponentID("liveHeading");
+    live.page.addAndMakeVisible(live.heading);
+
+    // The large Position control is the same host parameter as the morph row's dial, so a hand
+    // on either moves the sound and the lane together. It takes its own id so a check can find
+    // it without the top-row control answering the same name.
+    prepareControl(live.position,
+                   PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
+                   "Position");
+    live.position.label.setComponentID("livePositionLabel");
+    live.position.label.setFont(juce::FontOptions(14.0f));
+    live.position.slider.setComponentID("livePosition");
+    live.position.slider.setTitle("Live Position");
+    live.page.addAndMakeVisible(live.position.label);
+    live.page.addAndMakeVisible(live.position.slider);
+
+    const auto setUpLiveSwitch = [this, &live](HoldSwitch& button, const char* id,
+                                               const juce::String& tip,
+                                               juce::Colour onColour) {
+        button.setComponentID(id);
+        button.setColour(juce::TextButton::buttonOnColourId, onColour);
+        button.setTooltip(tip);
+        live.page.addAndMakeVisible(button);
+    };
+    setUpLiveSwitch(live.freezeA, "liveFreezeA",
+                    "Hold end A's echo loop; end B keeps running", juce::Colour(0xff2f6f4f));
+    setUpLiveSwitch(live.freezeB, "liveFreezeB",
+                    "Hold end B's echo loop; end A keeps running", juce::Colour(0xff2f6f4f));
+    setUpLiveSwitch(live.muteA, "liveMuteA",
+                    "Turn end A's return off; end B keeps playing", juce::Colour(0xff6f2f2f));
+    setUpLiveSwitch(live.muteB, "liveMuteB",
+                    "Turn end B's return off; end A keeps playing", juce::Colour(0xff6f2f2f));
+    live.freezeAttachmentA =
+        std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(),
+            PluginProcessor::parameterId(MorphFX::ParameterId::FreezeA), live.freezeA);
+    live.freezeAttachmentB =
+        std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(),
+            PluginProcessor::parameterId(MorphFX::ParameterId::FreezeB), live.freezeB);
+    live.muteAttachmentA =
+        std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(),
+            PluginProcessor::parameterId(MorphFX::ParameterId::MuteA), live.muteA);
+    live.muteAttachmentB =
+        std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+            m_processor.getValueTreeState(),
+            PluginProcessor::parameterId(MorphFX::ParameterId::MuteB), live.muteB);
+
+    const auto setUpLiveLabel = [&live](juce::Label& label, const char* text,
+                                        const char* id) {
+        label.setText(text, juce::dontSendNotification);
+        label.setFont(juce::FontOptions(12.0f));
+        label.setJustificationType(juce::Justification::centredLeft);
+        label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        label.setComponentID(id);
+        live.page.addAndMakeVisible(label);
+    };
+    setUpLiveLabel(live.freezeLabel, "Freeze", "liveFreezeLabel");
+    setUpLiveLabel(live.muteLabel, "Mute", "liveMuteLabel");
+    setUpLiveLabel(live.snapshotsLabel, "Snapshots", "liveSnapshotsLabel");
+
+    // The Live page's snapshots are the same four stored pairs as the Sequencer page's, so a
+    // press on either page stores or recalls the same slot and both light together.
+    for (std::size_t i = 0; i < live.snapshots.size(); ++i)
+    {
+        juce::TextButton& slot = live.snapshots[i];
+        const juce::String letter = juce::String::charToString(
+            static_cast<juce::juce_wchar>('A' + static_cast<int>(i)));
+        slot.setButtonText(letter);
+        slot.setComponentID("liveSnapshot" + letter);
+        slot.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3a3a55));
+        slot.setTooltip("Snapshot " + letter +
+                        ": press to store this pair, press again to recall it; a right press "
+                        "stores over it");
+        slot.onClick = [this, i] { pressSnapshot(static_cast<int>(i)); };
+        live.page.addAndMakeVisible(slot);
+    }
+
+    live.knobsHeading.setText("Assignable knobs - pick a host parameter for each knob",
+                              juce::dontSendNotification);
+    live.knobsHeading.setFont(juce::FontOptions(12.0f));
+    live.knobsHeading.setJustificationType(juce::Justification::centredLeft);
+    live.knobsHeading.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    live.knobsHeading.setComponentID("liveKnobsHeading");
+    live.page.addAndMakeVisible(live.knobsHeading);
+
+    // The curated target list comes from the processor, so the editor, the setter and the
+    // state reader share one rule. Item 0 is None; the rest are the continuous host targets.
+    live.targetIds.push_back({});
+    for (const juce::String& id : PluginProcessor::liveKnobTargets())
+    {
+        live.targetIds.push_back(id);
+    }
+
+    for (std::size_t slot = 0; slot < live.knobs.size(); ++slot)
+    {
+        LivePage::AssignableKnob& knob = live.knobs[slot];
+        const juce::String number = juce::String(static_cast<int>(slot) + 1);
+        knob.caption.setText("Knob " + number, juce::dontSendNotification);
+        knob.caption.setJustificationType(juce::Justification::centredLeft);
+        knob.caption.setFont(juce::FontOptions(11.0f));
+        knob.caption.setColour(juce::Label::textColourId, kSecondaryText);
+        knob.caption.setComponentID("liveKnob" + number + "Caption");
+        live.page.addAndMakeVisible(knob.caption);
+
+        knob.target.setComponentID("liveKnob" + number + "Target");
+        knob.target.setTitle("Knob " + number + " target");
+        knob.target.setTooltip("Choose the host parameter Knob " + number + " moves");
+        knob.target.addItem("None", 1);
+        for (std::size_t i = 1; i < live.targetIds.size(); ++i)
+        {
+            auto* const parameter =
+                m_processor.getValueTreeState().getParameter(live.targetIds[i]);
+            knob.target.addItem(parameter != nullptr ? parameter->getName(48)
+                                                     : live.targetIds[i],
+                                static_cast<int>(i) + 1);
+        }
+        knob.target.setSelectedItemIndex(0, juce::dontSendNotification);
+        knob.target.onChange = [this, slot] {
+            if (m_livePage == nullptr)
+            {
+                return;
+            }
+            LivePage& lp = *m_livePage;
+            LivePage::AssignableKnob& target = lp.knobs[slot];
+            const int index = target.target.getSelectedItemIndex();
+            const juce::String id = index > 0 &&
+                                            index < static_cast<int>(lp.targetIds.size())
+                                        ? lp.targetIds[static_cast<std::size_t>(index)]
+                                        : juce::String();
+            m_processor.setLiveKnobTarget(static_cast<int>(slot), id);
+            assignLiveKnob(
+                slot, m_processor.liveKnobTarget(static_cast<int>(slot)));
+            nameList(target.target);
+        };
+        nameList(knob.target);
+        live.page.addAndMakeVisible(knob.target);
+
+        knob.label.setJustificationType(juce::Justification::centred);
+        knob.label.setFont(juce::FontOptions(10.0f));
+        knob.label.setMinimumHorizontalScale(0.7f);
+        knob.label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        knob.label.setComponentID("liveKnob" + number + "Label");
+        live.page.addAndMakeVisible(knob.label);
+
+        knob.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        knob.slider.setLookAndFeel(&rotaryLookAndFeel());
+        knob.slider.setComponentID("liveKnob" + number);
+        knob.slider.setWantsKeyboardFocus(true);
+        knob.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 44, kTextBoxHeight);
+        knob.slider.onDragStart = [this, slot] {
+            if (m_livePage == nullptr)
+            {
+                return;
+            }
+            const juce::String id = m_livePage->knobs[slot].targetId;
+            if (id.isNotEmpty())
+            {
+                m_processor.beginUndoEdit(controlNameFor(id));
+            }
+        };
+        knob.slider.onValueChange = [this, slot] {
+            if (m_livePage == nullptr)
+            {
+                return;
+            }
+            juce::Slider& control = m_livePage->knobs[slot].slider;
+            control.setDescription(describeSlider(control));
+        };
+        live.page.addAndMakeVisible(knob.slider);
+        assignLiveKnob(slot, {});
+    }
+
+    // A project opened with targets already stored binds them before the first tick.
+    refreshLiveKnobs();
+    refreshSnapshotButtons();
+}
+
+void PluginEditor::placeLivePage(juce::Rectangle<int> area)
+{
+    if (m_livePage == nullptr)
+    {
+        return;
+    }
+    LivePage& live = *m_livePage;
+    live.page.setBounds(area);
+    // Leave the bottom 4 px empty: the key hint line sits 2 px below the page area's bottom
+    // edge, so a grid that filled the page would put its last row into that line.
+    auto page = live.page.getLocalBounds().reduced(8);
+    page.removeFromBottom(4);
+
+    live.heading.setBounds(page.removeFromTop(kPanelHeading));
+    page.removeFromTop(kRowGap);
+
+    // The performance block: Position takes a large square on the left; the right stacks two
+    // wide switch rows and one row of four snapshot buttons. The buttons are taller than the
+    // other pages' small buttons because this page is the one played with the hands.
+    constexpr int kLiveButtonHeight = 36;
+    constexpr int kLiveRowGap = 12;
+    auto performance = page.removeFromTop(190);
+    auto positionCell = performance.removeFromLeft(206);
+    live.position.label.setBounds(positionCell.removeFromTop(18));
+    live.position.slider.setBounds(positionCell);
+    performance.removeFromLeft(kRowGap);
+    auto switches = performance.withSizeKeepingCentre(
+        performance.getWidth(), 3 * kLiveButtonHeight + 2 * kLiveRowGap);
+    const auto placeSwitchPair = [](juce::Rectangle<int>& row, juce::Label& label,
+                                    juce::TextButton& first, juce::TextButton& second) {
+        label.setBounds(row.removeFromLeft(76));
+        const int buttonWidth = (row.getWidth() - kRegisterGap) / 2;
+        first.setBounds(row.removeFromLeft(buttonWidth));
+        row.removeFromLeft(kRegisterGap);
+        second.setBounds(row);
+    };
+    auto freezeRow = switches.removeFromTop(kLiveButtonHeight);
+    placeSwitchPair(freezeRow, live.freezeLabel, live.freezeA, live.freezeB);
+    switches.removeFromTop(kLiveRowGap);
+    auto muteRow = switches.removeFromTop(kLiveButtonHeight);
+    placeSwitchPair(muteRow, live.muteLabel, live.muteA, live.muteB);
+    switches.removeFromTop(kLiveRowGap);
+    auto snapshotRow = switches.removeFromTop(kLiveButtonHeight);
+    live.snapshotsLabel.setBounds(snapshotRow.removeFromLeft(76));
+    for (std::size_t i = 0; i < live.snapshots.size(); ++i)
+    {
+        const bool last = i + 1 == live.snapshots.size();
+        const int slotWidth =
+            (snapshotRow.getWidth() - 3 * kRegisterGap) /
+            static_cast<int>(live.snapshots.size());
+        const juce::Rectangle<int> cell = last ? snapshotRow
+                                               : snapshotRow.removeFromLeft(slotWidth);
+        live.snapshots[i].setBounds(cell);
+        if (!last)
+        {
+            snapshotRow.removeFromLeft(kRegisterGap);
+        }
+    }
+
+    page.removeFromTop(kRowGap);
+    live.knobsHeading.setBounds(page.removeFromTop(kPanelHeading));
+    page.removeFromTop(kRowGap);
+    const int rowHeight = (page.getHeight() - kRowGap) / 2;
+    for (std::size_t row = 0; row < 2; ++row)
+    {
+        auto gridRow = page.removeFromTop(rowHeight);
+        if (row == 0)
+        {
+            page.removeFromTop(kRowGap);
+        }
+        const int cellWidth = (gridRow.getWidth() - kRowGap) / 2;
+        for (std::size_t column = 0; column < 2; ++column)
+        {
+            const std::size_t slot = row * 2 + column;
+            auto cell = column == 0 ? gridRow.removeFromLeft(cellWidth) : gridRow;
+            LivePage::AssignableKnob& knob = live.knobs[slot];
+            auto top = cell.removeFromTop(26);
+            knob.caption.setBounds(top.removeFromLeft(50));
+            knob.target.setBounds(top.withSizeKeepingCentre(top.getWidth(), 24));
+            cell.removeFromTop(2);
+            knob.label.setBounds(cell.removeFromTop(kLabelHeight));
+            knob.slider.setBounds(cell);
+        }
+    }
+}
+
+void PluginEditor::assignLiveKnob(std::size_t slot, const juce::String& parameterId)
+{
+    if (m_livePage == nullptr || slot >= m_livePage->knobs.size())
+    {
+        return;
+    }
+    LivePage::AssignableKnob& knob = m_livePage->knobs[slot];
+    knob.attachment.reset();
+    knob.targetId.clear();
+
+    auto* const parameter = parameterId.isNotEmpty()
+                                ? m_processor.getValueTreeState().getParameter(parameterId)
+                                : nullptr;
+    if (parameter == nullptr)
+    {
+        knob.label.setText("None", juce::dontSendNotification);
+        knob.slider.setEnabled(false);
+        knob.slider.setRange(0.0, 1.0, 0.0);
+        knob.slider.setValue(0.0, juce::dontSendNotification);
+        knob.slider.setTitle(knob.caption.getText() + ": None");
+        knob.slider.setDescription("No target");
+    }
+    else
+    {
+        knob.targetId = parameterId;
+        knob.attachment = std::make_unique<juce::SliderParameterAttachment>(*parameter,
+                                                                            knob.slider);
+        knob.slider.setEnabled(true);
+        const juce::String name = parameter->getName(48);
+        knob.label.setText(name, juce::dontSendNotification);
+        knob.slider.setTitle(knob.caption.getText() + ": " + name);
+        knob.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false,
+                                    textBoxWidthFor(knob.slider), kTextBoxHeight);
+        for (juce::Component* const child : knob.slider.getChildren())
+        {
+            child->setWantsKeyboardFocus(false);
+        }
+        knob.slider.setDescription(describeSlider(knob.slider));
+    }
+}
+
+void PluginEditor::refreshLiveKnobs()
+{
+    if (m_livePage == nullptr)
+    {
+        return;
+    }
+    LivePage& live = *m_livePage;
+    for (std::size_t slot = 0; slot < live.knobs.size(); ++slot)
+    {
+        LivePage::AssignableKnob& knob = live.knobs[slot];
+        const juce::String wanted =
+            m_processor.liveKnobTarget(static_cast<int>(slot));
+        if (wanted == knob.targetId)
+        {
+            continue;
+        }
+        int index = 0;
+        for (std::size_t i = 1; i < live.targetIds.size(); ++i)
+        {
+            if (live.targetIds[i] == wanted)
+            {
+                index = static_cast<int>(i);
+                break;
+            }
+        }
+        knob.target.setSelectedItemIndex(index, juce::dontSendNotification);
+        assignLiveKnob(slot, index > 0 ? wanted : juce::String());
+        nameList(knob.target);
+    }
+}
+
 void PluginEditor::buildModuleChooser()
 {
     for (std::size_t side = 0; side < 2; ++side)
@@ -4030,6 +4421,7 @@ void PluginEditor::showPage(Page page)
     m_matrixPage.setVisible(page == Page::matrix);
     m_modernPage.setVisible(page == Page::modern);
     m_sequencerPage->page.setVisible(page == Page::sequencer);
+    m_livePage->page.setVisible(page == Page::live);
     if (page == Page::modern)
     {
         refreshModuleChooser();
@@ -4075,7 +4467,7 @@ bool PluginEditor::isOnPage(Page page, const juce::Component* control) const
     }
 
     // The Classic panels are the editor's own members rather than a container, so they are
-    // named by the list showPage() hides; the other three pages own their controls.
+    // named by the list showPage() hides; the other four pages own their controls.
     if (page == Page::classic)
     {
         return std::find(m_classicControls.begin(), m_classicControls.end(), control) !=
@@ -4084,6 +4476,7 @@ bool PluginEditor::isOnPage(Page page, const juce::Component* control) const
 
     const juce::Component* const area = page == Page::matrix   ? &m_matrixPage
                                         : page == Page::modern ? &m_modernPage
+                                        : page == Page::live   ? &m_livePage->page
                                                                : &m_sequencerPage->page;
     for (const juce::Component* c = control; c != nullptr; c = c->getParentComponent())
     {
@@ -4114,13 +4507,13 @@ bool PluginEditor::keyPressed(const juce::KeyPress& key)
 static int pageFromKey(const juce::KeyPress& key)
 {
     const int code = key.getKeyCode();
-    if (code >= '1' && code <= '4')
+    if (code >= '1' && code <= '5')
     {
         return code - '1';
     }
 
     // A Mac types another character with Option and a digit, so a key that carries one of the
-    // four names the same page. JUCE asks the Mac for the character without the modifiers and
+    // five names the same page. JUCE asks the Mac for the character without the modifiers and
     // so already hands over the digit, but the page must not depend on which one arrives.
     const auto typed = static_cast<juce::juce_wchar>(
         key.getTextCharacter() != 0 ? key.getTextCharacter() : code);
@@ -4130,6 +4523,7 @@ static int pageFromKey(const juce::KeyPress& key)
         case 0x2122: return 1;  // Option+2 types a trade mark sign
         case 0x00a3: return 2;  // Option+3 types a pound sign
         case 0x00a2: return 3;  // Option+4 types a cent sign
+        case 0x221e: return 4;  // Option+5 types an infinity sign
         default: break;
     }
     return -1;
@@ -4148,11 +4542,11 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
         return false;
     }
 
-    // Alt is the host's for every key but the four page digits (K4): Alt+1 Classic, Alt+2
-    // Routing, Alt+3 Modern, Alt+4 Sequencer, which is the selector's order. This block is the
-    // whole of what the editor does with Alt, so no branch below tests it, and a Ctrl+Alt digit
-    // never arrives here because the gate above refused it. A plain digit stays free for a
-    // value box.
+    // Alt is the host's for every key but the five page digits (K4): Alt+1 Classic, Alt+2
+    // Routing, Alt+3 Modern, Alt+4 Sequencer, Alt+5 Live, which is the selector's order.
+    // This block is the whole of what the editor does with Alt, so no branch below tests it,
+    // and a Ctrl+Alt digit never arrives here because the gate above refused it. A plain digit
+    // stays free for a value box.
     if (modifiers.isAltDown())
     {
         const int page = modifiers.isShiftDown() ? -1 : pageFromKey(key);
@@ -4308,15 +4702,54 @@ void PluginEditor::paintOverChildren(juce::Graphics& g)
     const juce::String waiting = m_processor.learnTarget();
     if (waiting.isNotEmpty())
     {
-        if (auto* const armed = findChildWithID(waiting))
+        juce::Component* armed = nullptr;
+        if (m_livePage != nullptr && m_livePage->page.isVisible())
         {
-            if (isOnShownSurface(armed))
+            const auto isParameter = [&waiting](MorphFX::ParameterId id) {
+                return waiting == PluginProcessor::parameterId(id);
+            };
+            if (isParameter(MorphFX::ParameterId::MorphPosition))
             {
-                const juce::Rectangle<int> ring =
-                    getLocalArea(armed, armed->getLocalBounds());
-                g.setColour(juce::Colour(0xffe0a030));
-                g.drawRoundedRectangle(ring.toFloat().expanded(2.0f), 4.0f, 2.0f);
+                armed = &m_livePage->position.slider;
             }
+            else if (isParameter(MorphFX::ParameterId::FreezeA))
+            {
+                armed = &m_livePage->freezeA;
+            }
+            else if (isParameter(MorphFX::ParameterId::FreezeB))
+            {
+                armed = &m_livePage->freezeB;
+            }
+            else if (isParameter(MorphFX::ParameterId::MuteA))
+            {
+                armed = &m_livePage->muteA;
+            }
+            else if (isParameter(MorphFX::ParameterId::MuteB))
+            {
+                armed = &m_livePage->muteB;
+            }
+            else
+            {
+                for (auto& knob : m_livePage->knobs)
+                {
+                    if (knob.targetId == waiting)
+                    {
+                        armed = &knob.slider;
+                        break;
+                    }
+                }
+            }
+        }
+        if (armed == nullptr)
+        {
+            armed = findChildWithID(waiting);
+        }
+        if (armed != nullptr && isOnShownSurface(armed))
+        {
+            const juce::Rectangle<int> ring =
+                getLocalArea(armed, armed->getLocalBounds());
+            g.setColour(juce::Colour(0xffe0a030));
+            g.drawRoundedRectangle(ring.toFloat().expanded(2.0f), 4.0f, 2.0f);
         }
     }
 

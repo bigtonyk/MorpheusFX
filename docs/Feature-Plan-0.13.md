@@ -266,6 +266,6 @@ Freeze wins over reverse and releases on a fresh block.
 
 ## Not in this plan
 
-Row 35 of `docs/Feature-Brainstorm.md` stays `new` and unbuilt. Row 38 (CLAP build) stays
-deferred, and signing and the DAW render follow-up keep their existing status. The next code
-slice is 17.1; 17.2 starts only after 17.1's checks pass.
+Row 35 of `docs/Feature-Brainstorm.md` stayed `new` through this plan; it later landed as 18.1
+from `docs/Feature-Plan-0.14.md`. Row 38 (CLAP build) stays deferred, and signing and the DAW
+render follow-up keep their existing status.

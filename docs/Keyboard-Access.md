@@ -28,12 +28,12 @@ reading focus back from the window.
 | K1 | A focus model | Every control takes focus; Tab and Shift-Tab walk the surface in reading order and wrap; opening the window puts the keyboard on the first control; a mouse press moves the stop there too | ProgramCheck: a six-stop walk starts in the top rows and never goes up or left, a backward step returns, both wraps hold, Tab alone visits every control on the page showing, a press moves the stop, and a press on a label moves it to the named control | M | done |
 | K2 | A ring that shows where the keyboard is | A 2 px high-contrast outline over the focused control, drawn after the children so nothing covers it | ProgramCheck: 600 ring pixels inside the focused control, 0 after the keyboard moves on | S | done |
 | K3 | Steps a keyboard can use | Plain arrows keep the parameter's own step; Shift+arrow takes ten of them, Page Up and Page Down a tenth of the range, Home and End the ends | ProgramCheck: an arrow up one step, Shift ten steps, Home and End the ends, Page Down a tenth, and Ctrl+arrow refused | S | done |
-| K4 | Page keys | Alt+1 to Alt+4 show Classic, Routing, Modern and Sequencer and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+1 back on `52`, and the four characters a Mac types for Option+1 to Option+4 showing the same four pages | S | done |
+| K4 | Page keys | Alt+1 to Alt+5 show Classic, Routing, Modern, Sequencer and Live and put the keyboard on the page's first control | ProgramCheck: each key shows its page and lands inside it - Alt+2 on `matrixA_0_1`, Alt+3 on `scramble`, Alt+4 on `37`, Alt+5 on `livePosition`, Alt+1 back on `52`, and the five characters a Mac types for Option+1 to Option+5 showing the same five pages | S | done |
 | K5 | Buttons, lists and the browser from the keyboard | Return and space press a focused button, a list takes the arrows, and the browser's name loads the document under it | ProgramCheck: Return and space press the page button, an arrow walks the program list both ways, and a preset the check wrote loads from Return on the browser's name | S | done |
 | K6 | Type a value | A digit or a letter on a focused rotary opens its value box with that character in it; Return commits and Escape abandons, which the box already does | ProgramCheck: a digit opens the box holding that digit, and the typed delay is the value the parameter holds | M | done |
 | K7 | Names for a screen reader | Each control answers with a title and a description that name the end and the value, through JUCE's accessibility handler | ProgramCheck: the handler's title for four rotaries, a button, four lists and a matrix cell, each list's description naming its item and following a pick, and a rotary's and the cell's description carrying the value and range and following it | M | done |
 | K8 | Shortcut policy | Only keys a host does not own: no Ctrl+Z, no space, no F-keys. Undo, A/B and the copies stay buttons, reached by Tab | ProgramCheck: eleven host keys and plain space, on a rotary and on a button, none consumed and nothing moved; the guide's key table | S | done |
-| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | ProgramCheck: the line is up when the window opens and names Tab and Alt+1, its tooltip names the guide's Keyboard section, the first key that works takes the line away, the line clears every control in the window by 2 px (read as one lowest bottom, so all four pages are covered), and its height holds its font; the guide's Keyboard section | S | done |
+| K9 | Discoverability | A one-line hint on the first run and a keyboard section in the guide, so the keys can be found without this file | ProgramCheck: the line is up when the window opens and names Tab, Alt+1 and Alt+5, its tooltip names the guide's Keyboard section, the first key that works takes the line away, the line clears every control in the window by 2 px (read as one lowest bottom, so all five pages are covered), and its height holds its font; the guide's Keyboard section | S | done |
 
 K1 to K3 land together because a focus the player cannot see, or cannot move a value from, is
 not reach (K2 and K3 are cheap once K1 exists). K4 to K6 are the rest of the surface. K7 is the
@@ -218,7 +218,7 @@ Three things, each one a check that failed first:
   was the shape of the code rather than a rule. A key that carries Ctrl, Command or a function
   code is now refused once, at the top, and a branch below can only run for a key no host owns.
 - **Alt was still a clause in three branches.** Alt is refused in the same place as Ctrl,
-  Command and the function keys now, save for the four page digits, which is a block of its own
+  Command and the function keys now, save for the five page digits, which is a block of its own
   above that refusal. No branch below tests a key a host owns, so a new branch cannot forget to.
 - **Space is not a shortcut.** It presses a button that has the keys and is left to the host
   everywhere else, which is why the check presses it on a rotary and on a button with different
@@ -253,6 +253,6 @@ Three things, each one a check that failed first:
 | Shift+arrow | Ten steps, for a long parameter (a 30 s duration, a 1500 ms delay). |
 | Page Up, Page Down | A tenth of the range, for the parameters with no useful step size. |
 | Home, End | The ends, in one press. |
-| Alt+1 to Alt+4 | A host does not use Alt with digits, and it leaves the plain digits for a value box. |
+| Alt+1 to Alt+5 | A host does not use Alt with digits, and it leaves the plain digits for a value box. |
 | Return, space | A press on the control under the keyboard. Return is JUCE's own button and list key; space is the editor's, and only while a button has the stop. |
 | Digits, letters | A value typed into the box of the rotary under the keyboard. The box belongs to the slider, so the keys stay with the rotary and the box is not a stop. |

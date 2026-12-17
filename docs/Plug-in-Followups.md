@@ -200,7 +200,7 @@ history belongs to the instance rather than to the project or a preset.
 
 Done as K1-K9 of `docs/Keyboard-Access.md`: every control takes keyboard focus, Tab and
 Shift-Tab walk the surface in reading order, a 2 px ring shows the focused control, the arrows,
-Shift+arrow, Page Up, Page Down, Home and End move a value, Alt+1 to Alt+4 show the four pages,
+Shift+arrow, Page Up, Page Down, Home and End move a value, Alt+1 to Alt+5 show the five pages,
 Return and space press a focused button, a digit opens a rotary's value box, and every control
 answers a screen reader with a title and a description. The keys avoid the ones a host owns, and
 the guide has a Keyboard section.

@@ -13,7 +13,9 @@ Two complete ends per patch, 118 host parameters from 80 core parameter ids, 32 
 18 programs, a per-end matrix of four modulation sources over nine destinations, eight modules
 per end that can be left out of the engine, presets versioned at 23, a morph drift autopilot,
 an echo swing control, an echo rhythm gate, reverse echo on each path with a 1000 ms reverse
-limit, a tape-stop gesture, a tone curve display on the Modern page, and both a VST3
+limit, a tape-stop gesture, a tone curve display on the Modern page, a five-surface working
+area with the Live performance page (large Position, Freeze A/B, Mute A/B, snapshots and four
+assignable knobs whose targets travel in project state), and both a VST3
 and a standalone whose live output can be recorded to a 32-bit float WAV. The gate runs
 the core's `DelayTest` and benchmark, the version, register, program, preset, host, parameter,
 render and standalone checks, and pluginval.
@@ -748,7 +750,7 @@ unchanged: the five morph cells against the text they draw, every Modern label a
 cell, the routing cells inside their page, the lane between the morph row and the panels.
 
 The size was then looked at rather than only measured: the editor is painted offscreen at
-620x768 into a software image, and the four pages were read from the picture. Three things
+620x768 into a software image, and the four pages that existed then were read from the picture. Three things
 were wrong. The name painted across the title row sat behind that row's buttons, with only the
 letters that fell in the two 4 px gaps showing through, so it is no longer painted; the
 window's own title bar names the plugin. The sequencer page left the two Classic panel beds

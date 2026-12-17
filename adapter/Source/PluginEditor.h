@@ -427,8 +427,8 @@ public:
     };
 
 private:
-    /// Which surface the panels' area shows: one of the four at a time (S13, 3.3).
-    enum class Page { classic, matrix, modern, sequencer };
+    /// Which surface the panels' area shows: one of the five at a time (S13, 3.3, 18.1).
+    enum class Page { classic, matrix, modern, sequencer, live };
 
     /// Keeps the program box in step with a program change made anywhere else, such as
     /// the host's program parameter.
@@ -672,6 +672,45 @@ private:
             snapshots;
     };
 
+    /// @brief The Live page's four assignable knobs (18.1): each is a target list and a dial
+    ///        bound to the chosen host parameter. One struct on the heap, for the reason the
+    ///        sequencer page is.
+    struct LivePage
+    {
+        juce::Component page;
+        juce::Label heading;
+        Control position;
+        juce::Label freezeLabel;
+        HoldSwitch freezeA{"Freeze A"};
+        HoldSwitch freezeB{"Freeze B"};
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>
+            freezeAttachmentA;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>
+            freezeAttachmentB;
+        juce::Label muteLabel;
+        HoldSwitch muteA{"Mute A"};
+        HoldSwitch muteB{"Mute B"};
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAttachmentA;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAttachmentB;
+        juce::Label snapshotsLabel;
+        std::array<juce::TextButton, static_cast<std::size_t>(PluginProcessor::kSnapshotCount)>
+            snapshots;
+        juce::Label knobsHeading;
+        struct AssignableKnob
+        {
+            juce::Label caption;
+            juce::ComboBox target;
+            juce::Label label;
+            juce::Slider slider;
+            std::unique_ptr<juce::SliderParameterAttachment> attachment;
+            juce::String targetId;
+        };
+        std::array<AssignableKnob, static_cast<std::size_t>(PluginProcessor::kLiveKnobCount)>
+            knobs;
+        /// The host parameter id behind each target list item; item 0 is None.
+        std::vector<juce::String> targetIds;
+    };
+
     /// A fixed-size array of controls held on the heap, indexed exactly like the std::array it
     /// replaces. The rotaries are the editor's weight - a Control is 1.3 KB - and with them in
     /// line a PluginEditor is 166 KB, which a console check cannot put on its 1 MB stack beside
@@ -815,6 +854,22 @@ private:
     /// @brief Lay the sequencer page out in the panels' space: a heading, a row holding the
     ///        switch and the step length, then the eight steps.
     void placeSequencerPage(juce::Rectangle<int> area);
+
+    /// @brief Build the Live page (18.1): large Position, Freeze and Mute switches, the four
+    ///        snapshots beside them, and four assignable knobs under them.
+    void buildLivePage();
+
+    /// @brief Lay the Live page out in the panels' space: heading, the performance block,
+    ///        the assignable heading and a 2x2 grid of target lists and dials.
+    void placeLivePage(juce::Rectangle<int> area);
+
+    /// @brief Bind one assignable knob to a curated host parameter id, or None with an empty
+    ///        id. A new target removes the old attachment and makes a fresh one for its range.
+    void assignLiveKnob(std::size_t slot, const juce::String& parameterId);
+
+    /// @brief Put the Live knobs in step with the processor's stored targets, so a restored
+    ///        project rebinds them without rebuilding the page.
+    void refreshLiveKnobs();
 
     /// @brief Lay the chooser out in the rest of the Modern page: two rows of four toggles per
     ///        end (one row of eight gives each toggle too little width for "Cross feedback"),
@@ -1129,13 +1184,16 @@ private:
     /// The page selector and the two pages that replace the panels. Each page is one child so
     /// showing it is one call, and m_classicControls is what the pages hide: the panels are
     /// drawn from the editor's own members rather than from a container of their own.
-    std::array<juce::TextButton, 4> m_pageButtons;
+    std::array<juce::TextButton, 5> m_pageButtons;
     juce::Component m_matrixPage;
     juce::Component m_modernPage;
     /// The sequencer page (3.3): the pattern's own surface, so eight steps and their switch do
     /// not crowd the morph row the position controls share. One heap allocation, for the reason
     /// the struct beside Control gives.
     std::unique_ptr<SequencerPage> m_sequencerPage;
+    /// The Live performance page (18.1): large Position, the four playing switches, the
+    /// snapshots and four assignable knobs. One heap allocation, for the same reason.
+    std::unique_ptr<LivePage> m_livePage;
     std::array<juce::Label, 2> m_matrixHeadings;
     /// Per end: the three source names, then the eight destination names.
     std::array<juce::Label,

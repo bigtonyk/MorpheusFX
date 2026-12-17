@@ -17,8 +17,9 @@ deferred. Re-read 2026-12-17: row 33 is done as 14.1 from `docs/Feature-Plan-0.1
 rows 30, 32, 35 and 36 stay `new`, and row 38 is deferred. Later on 2026-12-17: row 36 is
 done as 15.1 from `docs/Feature-Plan-0.11.md` and row 32 as 16.1 from
 `docs/Feature-Plan-0.12.md`; rows 30 and 35 stay `new`, and row 38 is deferred. Row 30 then
-landed as 17.1 and 17.2 from `docs/Feature-Plan-0.13.md`; row 35 stays `new`, and row 38 is
-deferred.
+landed as 17.1 and 17.2 from `docs/Feature-Plan-0.13.md`; row 35 stayed `new`, and row 38 is
+deferred. Row 35 then landed as 18.1 from `docs/Feature-Plan-0.14.md`; no open row remains,
+and row 38 is deferred.
 
 Each row says what the player gets, what proves it, what it costs, and whether it is already
 planned. `planned` names the slice in `docs/Feature-Plan-0.3.md`. `new` means this file is the
@@ -67,7 +68,7 @@ switch moves the render less than the decay it stops, and the line is pinned the
 | 17 | An undo list you can see | The sixteen steps exist; the window names them | ProgramCheck: the history names each step and restores any of them | S | done 5.4 |
 | 33 | Tape-stop gesture | A momentary press slows the loop to a stop and a release lets it spin back up | HostCheck: the press lowers the repeat pitch and level, and release restores them | M | done 14.1 |
 | 34 | Morph drift autopilot | A slow automatic move around Position so a held patch breathes; depth and speed set it | HostCheck: Position moves around the centre at the set speed and stops at zero depth | S | done 12.2 |
-| 35 | Live performance page | One page for playing: large Position, Freeze, Mute, snapshots and four assignable knobs | ProgramCheck: each control fits the page, reaches its target and keeps the contrast floor | M | new |
+| 35 | Live performance page | One page for playing: large Position, Freeze, Mute, snapshots and four assignable knobs | ProgramCheck: each control fits the page, reaches its target and keeps the contrast floor | M | done 18.1 |
 
 Item 14 depends on the glide path 3.2 of the 0.2.0 work left in place. Item 15 changes what a
 latch does, so it has to keep the latch too: a press that holds and a press that stays are two
@@ -134,11 +135,14 @@ silence at the stop and the restored sound after release. Row 30 is done as 17.1
 `docs/Feature-Plan-0.13.md`: the **Reverse A** and **Reverse B** dials on the Sequencer page
 read each path's repeats backward up to a 1000 ms delay, `MorphFXHostCheck` reads the forward
 and reverse tone order and the blend between them, and `DelayTest` reads the reversed repeat
-order and the finite stress render. Rows 1-34, 36 and 37 have no open work now. Row 36 is done as 15.1 from `docs/Feature-Plan-0.11.md`: the **tone curve**
+order and the finite stress render. Row 36 is done as 15.1 from `docs/Feature-Plan-0.11.md`: the **tone curve**
 strip at the foot of the Modern page draws both ends' filter response with the pair's wet tilt,
 and `MorphFXProgramCheck` reads the curves following the filter and tilt values with no words
 painted. Row 32 is done as 16.1 from `docs/Feature-Plan-0.12.md`: the **Echo Gate** on the
 Sequencer page gates the wet return with eight on/off steps, `MorphFXHostCheck` reads the tail
 open at the steps the pattern names, and `MorphFXProgramCheck` reads the pattern surviving save
-and reopen. Row 35 is new and unbuilt, row 38 is deferred, and signing still waits on the Apple
-certificate, as 0.3 records.
+and reopen. Row 35 is done as 18.1 from `docs/Feature-Plan-0.14.md`: the **Live** page puts a
+large Position dial, Freeze A/B, Mute A/B, the four snapshots and four assignable knobs on one
+surface, `MorphFXProgramCheck` reads every control inside the page and reaching its target,
+and the selector and contrast still fit at 620x768. Rows 1-37 have no open work now. Row 38
+is deferred, and signing still waits on the Apple certificate, as 0.3 records.
