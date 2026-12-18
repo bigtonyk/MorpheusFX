@@ -13,11 +13,16 @@ the ranking points only at what is still open.
 Re-read 2026-12-15: item 9 is done as K1-K9 of `docs/Keyboard-Access.md`, and item 10's gate is
 closed while a DAW project render and the editor inside a host stay open.
 
+Re-read 2026-12-18, after `v0.4.1`: item 10 is done as slice 7.2, with the DAW project render
+and the hosted-editor check in both CI workflows. Item 1 is the only open item: its rows are
+seeded, and what remains is a listening check of each pair against the reference, recorded in
+the sheet; it is not a code change.
+
 ## Ranking
 
 | # | Item | Value | Effort | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Fill the sixteen pair programs | high | data | seeded; dumps unverified |
+| 1 | Fill the sixteen pair programs | high | data | open: listening check remains |
 | 2 | Tracked parameter-driven check | high | small | done |
 | 3 | Parameter identity in a host | high | small | done |
 | 4 | Output meter and clip indicator | medium | small | done |
@@ -26,7 +31,7 @@ closed while a DAW project render and the editor inside a host stay open.
 | 7 | Preset browsing | medium | medium | done |
 | 8 | Undo and A/B compare | medium | medium | done |
 | 9 | Accessibility and keyboard control | medium | audit first | done (K1-K9) |
-| 10 | A DAW render in the release gate | medium | licence/beta | gate closed; DAW project render and editor-in-host open |
+| 10 | A DAW render in the release gate | medium | licence/beta | done (slice 7.2) |
 | 12 | Cover 44.1 and 96 kHz | high | medium | done |
 | 13 | The LFO division never reaches the engine | high | small | done |
 
@@ -56,10 +61,10 @@ and their entries are middling on purpose. Pair 1's echo times are the values it
 resolve to at 65 bpm, because that row carries the tempo path and overwrites anything the
 table says.
 
-Still blocked for accuracy: the dumps the values would come from have not been verified, so
-inventing a finer setting would put fiction behind a name that claims to be a specific
-producer's sound. The unblocking step is a small listening pass per pair against the
-reference, recorded in the sheet, not a code change.
+Open for accuracy: the dumps the values would come from have not been verified, so inventing
+a finer setting would put fiction behind a name that claims to be a specific producer's sound.
+The only remaining step is a listening check of each pair against the reference, recorded in
+the sheet; this is not a code change.
 
 ### Why the bank's slots are not the program rows
 
@@ -250,18 +255,19 @@ fails the gate. The beta is the known cost, and the plan records the lifted gate
 config (2.4) adds a Modern page with the reverb on and the second LFO moving, so the host's
 evidence covers a sound the first config leaves out. A third (2.5) pins that patch at 44.1 kHz,
 the rate most projects run at, and a fourth (2.6) at 96 kHz, since a reference from one rate
-cannot check another. What stays open is a DAW rendering a project, and the editor inside a
-host, since the gate skips GUI tests.
+cannot check another. At that point a DAW rendering a project and the editor inside a host
+were still open, since the gate skipped GUI tests; slice 7.2 closed both below.
 
 **Decision, 2026-12-08: no DAW render in the `v0.2.0` gate.** The release ships on
 pluginval's evidence: a host this project does not own loads the bundle, walks its programs
 and state, automates its parameters, and exercises bus layouts and block sizes, while the
-render check pins this build's own audio against a committed WAV. What stays unproven is a
-third-party graph rendering a project, and the editor inside a host, since the gate skips
-GUI tests. The REAPER-licence and pluginval-2.0.0 routes above stay recorded for whoever
-wants that proof; neither is needed to publish this tag.
+render check pins this build's own audio against a committed WAV. What was unproven at that
+decision was a third-party graph rendering a project, and the editor inside a host, since the
+gate skipped GUI tests; slice 7.2 closed both below. The REAPER-licence and pluginval-2.0.0
+routes above stay recorded for whoever wants that proof; neither is needed to publish this
+tag.
 
-**Closed in the gate, 2026-12-18 (slice 7.2).** Both remaining halves are now measured in
+**Done, 2026-12-18 (slice 7.2).** Both remaining halves are now measured in
 `checks.yml` (Debug, every push) and `release.yml` (Release). `adapter/Tests/daw/` holds a
 REAPER 7.48 project with full MorphFX state and an item, its input, a REAPER reference WAV
 and the portable `reaper.ini`. `RenderProject.ps1` downloads the pinned x64 installer (SHA-256
@@ -271,9 +277,9 @@ install, scans the built VST3 and runs `reaper.exe -nosplash -newinst -renderpro
 from the dry input, and that the samples match the reference within the render tolerance
 (peak 1e-5, RMS 1e-6). On this tree the REAPER render is 144384 frames at 48 kHz stereo, peak
 0.104849, rms 0.015768, with peak and RMS difference 0 against the reference; the dry input
-as the render fails `processed` and `compare`. REAPER is run from the official installer in
-60-day evaluation mode - no licence key is committed, so the $60/$225 licence decision stays
-open if the project needs licensed use beyond evaluation.
+as the render fails `processed` and `compare`. REAPER runs from the official installer in
+60-day evaluation mode; no licence key is committed. That is a licensing choice if the
+project later needs licensed use beyond evaluation, not an open code item.
 
 `MorphFXHostedEditorCheck` loads the built VST3 through JUCE's host code and calls
 `createEditor()` on the hosted instance; it reads the hosted name and 620x768 size. The
