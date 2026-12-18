@@ -7,7 +7,8 @@ Modern modules - and the engine morphs across it. It builds as a VST3 and CLAP p
 a standalone application.
 
 The [user guide](docs/User-Guide.md) covers installing it, the morph row, every control with its
-range, programs and registers, presets, and what to check when there is no sound.
+range, programs and registers, presets, and what to check when there is no sound. Step-by-step
+lessons for each feature group are in the [tutorials](docs/tutorials/README.md).
 
 The DSP is this project's own code: nothing is vendored, and JUCE and clap-juce-extensions
 are fetched for the adapter alone, so the core builds and tests without an audio framework.

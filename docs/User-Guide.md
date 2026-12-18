@@ -6,6 +6,9 @@ modulation and the Modern modules all travel together instead of switching in st
 
 It installs as a VST3 and CLAP plug-in and also runs as a standalone application.
 
+Step-by-step tutorials for each feature group are in
+[tutorials/README.md](tutorials/README.md).
+
 ## Installing and opening
 
 Download the installer for your system from the releases page at
