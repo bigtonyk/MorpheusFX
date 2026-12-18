@@ -9,6 +9,226 @@
 
 #include "PluginProcessor.h"
 
+/// @brief A button whose normal click ignores a right press.
+///
+/// JUCE's Button treats a right press as a click, so a right press that opens the
+/// browser's mark or arms a CC would also load the preset or store a snapshot. A popup
+/// press belongs to the editor's press listener; this button takes no state from it.
+class PopupSafeButton : public juce::TextButton
+{
+public:
+    PopupSafeButton() = default;
+    explicit PopupSafeButton(const juce::String& text) : juce::TextButton(text) {}
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        juce::TextButton::mouseDown(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        juce::TextButton::mouseUp(event);
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        juce::TextButton::mouseDrag(event);
+    }
+};
+
+/// @brief A toggle button whose normal click ignores a right press.
+class PopupSafeToggleButton : public juce::ToggleButton
+{
+public:
+    PopupSafeToggleButton() = default;
+    explicit PopupSafeToggleButton(const juce::String& text) : juce::ToggleButton(text) {}
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        juce::ToggleButton::mouseDown(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        juce::ToggleButton::mouseUp(event);
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        juce::ToggleButton::mouseDrag(event);
+    }
+};
+
+/// @brief A slider whose right press is left to the editor's press listener.
+///
+/// A right press must not drag the value. A rotary's edit is opened on the first
+/// movement of a drag rather than on the press, so a plain click pushes no undo step;
+/// a key that changes the value opens one first, as a drag does.
+class PopupSafeSlider : public juce::Slider
+{
+public:
+    PopupSafeSlider() = default;
+
+    // juce::Slider::onDragStart opens the undo step for a drag or a key change.
+    /// Called when a press pushed an undo step but released at the value it started on.
+    std::function<void()> onUndoUnused;
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        const bool rotary = getSliderStyle() == RotaryHorizontalVerticalDrag ||
+                            getSliderStyle() == RotaryVerticalDrag ||
+                            getSliderStyle() == RotaryHorizontalDrag;
+        if (rotary)
+        {
+            m_pendingDragUndo = onDragStart;
+            onDragStart = {};
+        }
+        else
+        {
+            m_valueAtPress = getValue();
+            m_undoPushedOnPress = static_cast<bool>(onDragStart);
+        }
+        juce::Slider::mouseDown(event);
+        if (rotary)
+        {
+            onDragStart = m_pendingDragUndo;
+            m_undoDeferred = true;
+        }
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        if (m_undoDeferred && event.mouseWasDraggedSinceMouseDown())
+        {
+            m_undoDeferred = false;
+            if (onDragStart)
+            {
+                onDragStart();
+            }
+        }
+        juce::Slider::mouseDrag(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        m_undoDeferred = false;
+        const bool unusedUndo = m_undoPushedOnPress && getValue() == m_valueAtPress;
+        m_undoPushedOnPress = false;
+        juce::Slider::mouseUp(event);
+        if (unusedUndo && onUndoUnused)
+        {
+            onUndoUnused();
+        }
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        const bool plain = !key.getModifiers().isAnyModifierKeyDown();
+        const bool up = key.isKeyCode(juce::KeyPress::rightKey) ||
+                        key.isKeyCode(juce::KeyPress::upKey);
+        const bool down = key.isKeyCode(juce::KeyPress::leftKey) ||
+                          key.isKeyCode(juce::KeyPress::downKey);
+        if (plain && isEnabled() &&
+            ((up && getValue() < getMaximum()) || (down && getValue() > getMinimum())) &&
+            onDragStart)
+        {
+            onDragStart();
+        }
+        return juce::Slider::keyPressed(key);
+    }
+
+private:
+    std::function<void()> m_pendingDragUndo;
+    bool m_undoDeferred{};
+    double m_valueAtPress{};
+    bool m_undoPushedOnPress{};
+};
+
+/// @brief The program list: a single press opens its menu after the double-click window,
+///        so a double press opens the rename over the box instead of leaving the menu up.
+class ProgramChoiceBox final : public juce::ComboBox
+{
+public:
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
+        if (event.getNumberOfClicks() > 1)
+        {
+            cancelPendingPopup();
+        }
+        // The menu opens on the release below, after the double-click window has passed.
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        juce::ignoreUnused(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu() || event.getNumberOfClicks() > 1 || !isEnabled())
+        {
+            return;
+        }
+        const int serial = ++m_serial;
+        const juce::Component::SafePointer<ProgramChoiceBox> safe(this);
+        juce::Timer::callAfterDelay(250, [safe, serial] {
+            if (safe != nullptr && serial == safe->m_serial && safe->isShowing())
+            {
+                safe->showPopup();
+            }
+        });
+    }
+
+    void cancelPendingPopup()
+    {
+        ++m_serial;
+        hidePopup();
+    }
+
+private:
+    int m_serial{};
+};
+
 /// @brief A switch a footswitch can hold (8.3).
 ///
 /// A press closes the switch at once, so the hand that presses hears it. A release before
@@ -16,7 +236,7 @@
 /// has always done. A longer press is a hold: the switch opens when the button is let go, and a
 /// press the pointer leaves without lifting ends there too. The length comes from the mouse
 /// events' own times, so a hold is the events' own figure and not a clock of the switch's.
-class HoldSwitch final : public juce::TextButton
+class HoldSwitch final : public PopupSafeButton
 {
 public:
     /// A press at least this long is a hold rather than a tap.
@@ -26,22 +246,30 @@ public:
     /// click that toggles, so the switch is made toggleable by hand: that is what gives a
     /// screen reader a checkable switch, the checked state while the lamp is lit, and an On or
     /// Off value. A click still does not flip it, because clickTogglesState stays off.
-    explicit HoldSwitch(const juce::String& text) : juce::TextButton(text)
+    explicit HoldSwitch(const juce::String& text) : PopupSafeButton(text)
     {
         setToggleable(true);
     }
 
     void mouseDown(const juce::MouseEvent& event) override
     {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
         m_held = true;
         m_pressedAt = event.eventTime;
         m_pressedState = getToggleState();
         setToggleState(true, juce::sendNotificationSync);
-        juce::TextButton::mouseDown(event);
+        PopupSafeButton::mouseDown(event);
     }
 
     void mouseUp(const juce::MouseEvent& event) override
     {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
         if (m_held)
         {
             m_held = false;
@@ -50,7 +278,7 @@ public:
             // A tap toggles the latch; a hold ends off, because the hand let go.
             setToggleState(longPress ? false : !m_pressedState, juce::sendNotificationSync);
         }
-        juce::TextButton::mouseUp(event);
+        PopupSafeButton::mouseUp(event);
     }
 
     void mouseExit(const juce::MouseEvent& event) override
@@ -60,18 +288,20 @@ public:
             m_held = false;
             setToggleState(false, juce::sendNotificationSync);
         }
-        juce::TextButton::mouseExit(event);
+        PopupSafeButton::mouseExit(event);
     }
 
-    /// Return is a press that lifts at once (K2), so the switch latches as a click does.
+    /// Return and space are presses that lift at once (K2), so the switch latches as a click
+    /// does.
     bool keyPressed(const juce::KeyPress& key) override
     {
-        if (key.isKeyCode(juce::KeyPress::returnKey))
+        if (key.isKeyCode(juce::KeyPress::returnKey) ||
+            key.isKeyCode(juce::KeyPress::spaceKey))
         {
             setToggleState(!getToggleState(), juce::sendNotificationSync);
             return true;
         }
-        return juce::TextButton::keyPressed(key);
+        return PopupSafeButton::keyPressed(key);
     }
 
 private:
@@ -87,36 +317,41 @@ private:
 /// it back up. Losing the pointer ends the hold, as a footswitch being let go does. Return
 /// and space hold it from the keyboard while either key is down, and the key's release ends
 /// the hold. The light is bound to the parameter, so it cannot change without the write.
-class MomentaryButton final : public juce::TextButton
+class MomentaryButton final : public PopupSafeButton
 {
 public:
-    explicit MomentaryButton(const juce::String& text) : juce::TextButton(text)
+    explicit MomentaryButton(const juce::String& text) : PopupSafeButton(text)
     {
         setToggleable(true);
     }
 
     void mouseDown(const juce::MouseEvent& event) override
     {
-        if (! event.mods.isPopupMenu())
+        if (event.mods.isPopupMenu())
         {
-            m_pointerHeld = true;
-            updateHeld();
+            return;
         }
-        juce::TextButton::mouseDown(event);
+        m_pointerHeld = true;
+        updateHeld();
+        PopupSafeButton::mouseDown(event);
     }
 
     void mouseUp(const juce::MouseEvent& event) override
     {
+        if (event.mods.isPopupMenu())
+        {
+            return;
+        }
         m_pointerHeld = false;
         updateHeld();
-        juce::TextButton::mouseUp(event);
+        PopupSafeButton::mouseUp(event);
     }
 
     void mouseExit(const juce::MouseEvent& event) override
     {
         m_pointerHeld = false;
         updateHeld();
-        juce::TextButton::mouseExit(event);
+        PopupSafeButton::mouseExit(event);
     }
 
     /// Return and space hold the gesture while the key is down (K5). The base button's click
@@ -160,7 +395,7 @@ public:
         m_pointerHeld = false;
         m_keyHeld = false;
         updateHeld();
-        juce::TextButton::focusLost(cause);
+        PopupSafeButton::focusLost(cause);
     }
 
     /// Called with true when the press starts and false when it ends.
@@ -590,7 +825,7 @@ private:
     struct Control
     {
         juce::Label label;
-        juce::Slider slider;
+        PopupSafeSlider slider;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
@@ -626,7 +861,7 @@ private:
         juce::Component page;
         juce::Label heading;
         juce::Label hint;
-        juce::ToggleButton on;
+        PopupSafeToggleButton on;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
         DivisionChoice length;
         /// The tempo source (M3): a session choice bound to the parameter, beside the
@@ -645,11 +880,11 @@ private:
         /// The echo rhythm gate (16.1): a heading, an On switch, a division picker, a hint
         /// and eight on/off step toggles under the drift row.
         juce::Label gateHeading;
-        juce::ToggleButton gateOn;
+        PopupSafeToggleButton gateOn;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateOnAttachment;
         DivisionChoice gateLength;
         juce::Label gateHint;
-        std::array<juce::ToggleButton, PluginProcessor::kEchoGateStepCount> gateSteps;
+        std::array<PopupSafeToggleButton, PluginProcessor::kEchoGateStepCount> gateSteps;
         std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,
                    PluginProcessor::kEchoGateStepCount>
             gateStepAttachments;
@@ -660,15 +895,15 @@ private:
         Control reverseB;
         /// The gesture's two switches (4.4): latches like the freeze switches, so a press here
         /// and a host's write of the same parameter are one value.
-        juce::TextButton record{"Record Gesture"};
-        juce::TextButton play{"Play Gesture"};
+        PopupSafeButton record{"Record Gesture"};
+        PopupSafeButton play{"Play Gesture"};
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> recordAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playAttachment;
         /// The four stored pairs (3.4): a press stores the live pair in an empty slot and
         /// recalls it after that, and a right press stores over a slot that already holds one.
         /// The light is the slot, so a window that never stored here shows four dark buttons.
         juce::Label snapshotsLabel;
-        std::array<juce::TextButton, static_cast<std::size_t>(PluginProcessor::kSnapshotCount)>
+        std::array<PopupSafeButton, static_cast<std::size_t>(PluginProcessor::kSnapshotCount)>
             snapshots;
     };
 
@@ -693,7 +928,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAttachmentA;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAttachmentB;
         juce::Label snapshotsLabel;
-        std::array<juce::TextButton, static_cast<std::size_t>(PluginProcessor::kSnapshotCount)>
+        std::array<PopupSafeButton, static_cast<std::size_t>(PluginProcessor::kSnapshotCount)>
             snapshots;
         juce::Label knobsHeading;
         struct AssignableKnob
@@ -701,7 +936,7 @@ private:
             juce::Label caption;
             juce::ComboBox target;
             juce::Label label;
-            juce::Slider slider;
+            PopupSafeSlider slider;
             std::unique_ptr<juce::SliderParameterAttachment> attachment;
             juce::String targetId;
         };
@@ -748,7 +983,7 @@ private:
     {
         juce::Label label;
         RegisterBox box;
-        juce::TextButton store{"Store"};
+        PopupSafeButton store{"Store"};
         /// The slot the box last showed or committed; -1 when the end is not from the bank.
         int shown{-1};
     };
@@ -971,7 +1206,7 @@ private:
     PluginProcessor& m_processor;
 
     juce::Label m_programLabel;
-    juce::ComboBox m_programChoice;
+    ProgramChoiceBox m_programChoice;
     /// The meter sits at the title row's right end: the window has no spare row, and a meter
     /// belongs where it is glanced at rather than scrolled to.
     PeakMeter m_meter;
@@ -982,16 +1217,16 @@ private:
     /// One chooser at a time: the asynchronous callback owns the dialog, so the editor keeps
     /// it alive until the user has answered it.
     std::unique_ptr<juce::FileChooser> m_presetChooser;
-    juce::TextButton m_exportPreset{"Export"};
-    juce::TextButton m_importPreset{"Import"};
+    PopupSafeButton m_exportPreset{"Export"};
+    PopupSafeButton m_importPreset{"Import"};
     /// The two-file pair (3.3): the first chosen file becomes A and the second B. No program
     /// row names that pair, so the program list names the pair while it is loaded.
-    juce::TextButton m_twoFilesPreset{"Two files"};
+    PopupSafeButton m_twoFilesPreset{"Two files"};
     /// The browser's two arrows and the name it shows: the name is a button so one press
     /// loads what the strip says, and the arrows step without loading anything.
-    juce::TextButton m_presetPrevious{"<"};
-    juce::TextButton m_presetNext{">"};
-    juce::TextButton m_presetName;
+    PopupSafeButton m_presetPrevious{"<"};
+    PopupSafeButton m_presetNext{">"};
+    PopupSafeButton m_presetName;
     /// The folder the browser reads: the player's presets unless a check points the strip at
     /// one it wrote (3.2).
     juce::File m_presetFolder{PluginProcessor::presetFolder()};
@@ -1000,7 +1235,7 @@ private:
     juce::TextEditor m_presetFilter;
     juce::String m_presetFilterText;
     void commitPresetFilter();
-    void cancelPresetFilter();
+    void cancelPresetFilter(bool returnFocus = true);
     /// Mark or unmark the shown preset as a favourite (3.2), from a right press on the name.
     void toggleBrowsedFavourite();
     void popupFromPress(juce::Component* pressed);
@@ -1009,21 +1244,21 @@ private:
     juce::File m_browsedPreset;
     /// Undo and A/B compare (5.4), at the strip's right end: that row is where a recall and
     /// an edit are reached, and it is the only row with width left.
-    juce::TextButton m_undo{"Undo"};
-    juce::TextButton m_compareSlot{"A/B"};
+    PopupSafeButton m_undo{"Undo"};
+    PopupSafeButton m_compareSlot{"A/B"};
     /// The shortest way to a second end: the whole setting, routing and module set included.
-    juce::TextButton m_copyAToB{"A to B"};
-    juce::TextButton m_copyBToA{"B to A"};
+    PopupSafeButton m_copyAToB{"A to B"};
+    PopupSafeButton m_copyBToA{"B to A"};
     /// Both ends exchanged: the same two copies, through one snapshot.
-    juce::TextButton m_swapEnds{"Swap"};
+    PopupSafeButton m_swapEnds{"Swap"};
     /// The blend at the current Position becomes both ends: the pair keeps playing it.
-    juce::TextButton m_captureBlend{"Capture"};
+    PopupSafeButton m_captureBlend{"Capture"};
     /// The pair's random source made visible (4.3): one press draws a patch from the seed
     /// the processor hands out, so the Modern page is where a scramble is reached.
-    juce::TextButton m_scramble{"Scramble"};
+    PopupSafeButton m_scramble{"Scramble"};
     /// The near draw (item 20), beside Scramble: a variation that stays a quarter of the way
     /// from the patch that is playing toward a fresh draw.
-    juce::TextButton m_nearDraw{"Near"};
+    PopupSafeButton m_nearDraw{"Near"};
     /// The program the box last showed or committed. The processor tells the box when the
     /// host moves it; until then, a difference between the two is a choice on its way.
     int m_shownProgram{-1};
@@ -1042,7 +1277,7 @@ private:
     juce::TextEditor m_programRename;
     bool m_renaming{false};
     void commitProgramRename();
-    void cancelProgramRename();
+    void cancelProgramRename(bool returnFocus = true);
 
     Control m_position;
     Control m_curve;
@@ -1052,12 +1287,12 @@ private:
     /// duration, so a gesture on this control is the only thing that makes a glide musical.
     Control m_durationBeats;
 
-    juce::TextButton m_morphToA{"A"};
-    juce::TextButton m_morphToB{"B"};
+    PopupSafeButton m_morphToA{"A"};
+    PopupSafeButton m_morphToB{"B"};
     /// Hearing either end on its own: the pair's Position is untouched, so an edit made at one
     /// end can be heard without giving up the blend in between.
-    juce::TextButton m_hearA{"Hear A"};
-    juce::TextButton m_hearB{"Hear B"};
+    PopupSafeButton m_hearA{"Hear A"};
+    PopupSafeButton m_hearB{"Hear B"};
     /// Freezing either end (4.1): a latch that holds that end's echo loop while the other
     /// stays live, and a hold (8.3) for as long as the button is down. The attachments make the
     /// switches and the host parameters one value.
@@ -1075,7 +1310,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_muteAttachmentB;
     /// The whole effect on and off (4.6): both ends' switches at once, so it is on while either
     /// end is live and there is no third state to keep in step with the pair.
-    juce::TextButton m_effect{"Effect"};
+    PopupSafeButton m_effect{"Effect"};
     /// The title row's leftover width, filled in by resized(); getTitleRowGap() reads it.
     juce::Rectangle<int> m_titleRowGap;
     /// The keyboard's one line (K9), in the strip every surface leaves at the working area's
@@ -1088,7 +1323,7 @@ private:
     /// so the box is the one place a session says the modulation follows the beat.
     juce::ComboBox m_lfoDivision;
     std::unique_ptr<juce::ParameterAttachment> m_lfoDivisionAttachment;
-    juce::TextButton m_tap{"Tap"};
+    PopupSafeButton m_tap{"Tap"};
     /// The words a learn says (4.1): "Waiting for a CC: Delay A" while a control waits, then
     /// the CC it took for a few seconds. A ring on the control itself is drawn over it, so
     /// the state is on the control and in one line of words beside the keyboard's.
@@ -1124,14 +1359,14 @@ private:
     /// The name is the file a press writes, the list is the folder's other banks, **Save bank**
     /// writes all 32 slots and **Load bank** reads one back, and the words beside them name the
     /// file a press wrote or say why a read was refused.
-    juce::TextButton m_bankName{PluginProcessor::kStandingBankName};
+    PopupSafeButton m_bankName{PluginProcessor::kStandingBankName};
     /// The box the name is typed in, over the name it replaces while it is open.
     juce::TextEditor m_bankNameEdit;
     /// The banks the row's folder holds (9.1b): a library made last week is a row here rather
     /// than a name a player has to remember.
     juce::ComboBox m_bankList;
-    juce::TextButton m_bankSave{"Save bank"};
-    juce::TextButton m_bankLoad{"Load bank"};
+    PopupSafeButton m_bankSave{"Save bank"};
+    PopupSafeButton m_bankLoad{"Load bank"};
     juce::Label m_bankStatus;
 
     /// The recall's line (9.3): the echo time and the mix of the row that now plays. It takes
@@ -1170,7 +1405,7 @@ private:
 
     /// The set chooser: eight toggles per end in ModuleType order, each end's figure, and the
     /// pair's. The toggles are the one control on the page that writes program data.
-    std::array<std::array<juce::ToggleButton, MorphFX::kModuleCount>, 2> m_moduleToggles;
+    std::array<std::array<PopupSafeToggleButton, MorphFX::kModuleCount>, 2> m_moduleToggles;
     std::array<juce::Label, 2> m_moduleFigures;
     juce::Label m_pairFigure;
     /// The end the position plays, or the end a change is heading for: the mark that a set
@@ -1184,7 +1419,7 @@ private:
     /// The page selector and the two pages that replace the panels. Each page is one child so
     /// showing it is one call, and m_classicControls is what the pages hide: the panels are
     /// drawn from the editor's own members rather than from a container of their own.
-    std::array<juce::TextButton, 5> m_pageButtons;
+    std::array<PopupSafeButton, 5> m_pageButtons;
     juce::Component m_matrixPage;
     juce::Component m_modernPage;
     /// The sequencer page (3.3): the pattern's own surface, so eight steps and their switch do
@@ -1200,7 +1435,7 @@ private:
                2 * (MorphFX::kMatrixSourceCount + MorphFX::kMatrixDestinationCount)>
         m_matrixLabels;
     /// Per end: 3 sources by 8 destinations, indexed by MatrixGrid::index().
-    ControlArray<juce::Slider, 2 * MorphFX::kMatrixCellCount> m_matrixCells;
+    ControlArray<PopupSafeSlider, 2 * MorphFX::kMatrixCellCount> m_matrixCells;
     juce::Label m_matrixHint;
     std::vector<juce::Component*> m_classicControls;
 

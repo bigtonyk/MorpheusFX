@@ -4,6 +4,7 @@
 #include "Parameter.h"
 
 #include <cmath>
+#include <limits>
 
 namespace MorphFX::PresetSchema
 {
@@ -71,8 +72,21 @@ bool readWhole(const juce::var& object, const juce::String& name, const juce::St
         error = path + " is missing or not an integer";
         return false;
     }
-    out = value.isInt() ? static_cast<int>(value)
-                        : static_cast<int>(static_cast<juce::int64>(value));
+    if (value.isInt())
+    {
+        out = static_cast<int>(value);
+        return true;
+    }
+    // A JSON integer larger than an int is held as int64: refuse it rather than narrow it,
+    // because narrowing 4294967297 would make it read as version 1 or slot 0.
+    const juce::int64 wide = static_cast<juce::int64>(value);
+    if (wide < static_cast<juce::int64>(std::numeric_limits<int>::min()) ||
+        wide > static_cast<juce::int64>(std::numeric_limits<int>::max()))
+    {
+        error = path + " is outside the integer range";
+        return false;
+    }
+    out = static_cast<int>(wide);
     return true;
 }
 

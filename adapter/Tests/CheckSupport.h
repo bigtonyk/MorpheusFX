@@ -64,7 +64,6 @@ inline juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& proces
                                                     const juce::String& id,
                                                     const juce::String& name)
 {
-    juce::AudioProcessorParameter* byName = nullptr;
     for (auto* parameter : processor.getParameters())
     {
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
@@ -73,17 +72,13 @@ inline juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& proces
             {
                 return parameter;
             }
-            if (byName == nullptr && withId->paramID.endsWith(id))
-            {
-                byName = parameter;
-            }
         }
-        if (byName == nullptr && parameter->getName(64) == name)
+        if (name.isNotEmpty() && parameter->getName(64) == name)
         {
-            byName = parameter;
+            return parameter;
         }
     }
-    return byName;
+    return nullptr;
 }
 
 #endif
@@ -157,7 +152,11 @@ inline bool readWav(const juce::File& file, WavData& data, juce::String& error,
     const auto frames = static_cast<int>(juce::jmin(
         data.frames, maxFrames, static_cast<juce::int64>(std::numeric_limits<int>::max())));
     data.audio.setSize(juce::jlimit(1, 2, data.channels), frames);
-    reader->read(&data.audio, 0, frames, 0, true, true);
+    if (!reader->read(&data.audio, 0, frames, 0, true, true))
+    {
+        error = "cannot read samples from " + file.getFullPathName();
+        return false;
+    }
     return true;
 }
 

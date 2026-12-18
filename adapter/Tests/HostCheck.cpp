@@ -85,7 +85,6 @@ juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& processor,
                                              const juce::String& id,
                                              const juce::String& name)
 {
-    juce::AudioProcessorParameter* byName = nullptr;
     for (auto* parameter : processor.getParameters())
     {
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter))
@@ -94,17 +93,13 @@ juce::AudioProcessorParameter* findParameter(juce::AudioProcessor& processor,
             {
                 return parameter;
             }
-            if (byName == nullptr && withId->paramID.endsWith(id))
-            {
-                byName = parameter;
-            }
         }
-        if (byName == nullptr && parameter->getName(64) == name)
+        if (name.isNotEmpty() && parameter->getName(64) == name)
         {
-            byName = parameter;
+            return parameter;
         }
     }
-    return byName;
+    return nullptr;
 }
 
 void dumpParameters(juce::AudioProcessor& processor)
@@ -368,6 +363,104 @@ bool checkClapHost(const juce::File& vst3Bundle, const juce::File& clapFile,
     }
     MorphFXChecks::enableMainBuses(*vst);
     vst->prepareToPlay(kSampleRate, kBlockSize);
+
+    // Parameter metadata: every CLAP parameter must name exactly one VST3 parameter and report
+    // the same range, default and automation flag, with a unique, usable id. The count alone
+    // cannot see a wrapper that exposes the right number of wrong controls.
+    std::vector<juce::AudioProcessorParameter*> vstParameters;
+    std::vector<juce::String> vstNames;
+    for (auto* parameter : vst->getParameters())
+    {
+        vstParameters.push_back(parameter);
+        vstNames.push_back(parameter->getName(64));
+    }
+
+    int metadataMismatches = 0;
+    std::vector<clap_id> clapIds;
+    const auto metadataFailure = [&metadataMismatches](const juce::String& message) {
+        ++metadataMismatches;
+        std::printf("clap: metadata mismatch: %s\n", message.toRawUTF8());
+    };
+    for (uint32_t index = 0; index < clapParameterCount; ++index)
+    {
+        clap_param_info_t info{};
+        if (!clap.parameterInfo(index, info))
+        {
+            metadataFailure("parameter " + juce::String(index) + " has no info");
+            continue;
+        }
+        if (std::find(clapIds.begin(), clapIds.end(), info.id) != clapIds.end())
+        {
+            metadataFailure("parameter " + juce::String(index) + " repeats id " +
+                            juce::String(static_cast<juce::uint32>(info.id)));
+        }
+        clapIds.push_back(info.id);
+
+        const juce::String clapName(info.name);
+        int match = -1;
+        int matches = 0;
+        for (std::size_t candidate = 0; candidate < vstNames.size(); ++candidate)
+        {
+            if (vstNames[candidate] == clapName)
+            {
+                match = static_cast<int>(candidate);
+                ++matches;
+            }
+        }
+        if (matches != 1)
+        {
+            metadataFailure("parameter \"" + clapName + "\" matches " + juce::String(matches) +
+                            " VST3 parameters by name");
+            continue;
+        }
+        juce::AudioProcessorParameter* const vstParameter =
+            vstParameters[static_cast<std::size_t>(match)];
+        if (!(info.max_value > info.min_value))
+        {
+            metadataFailure("parameter \"" + clapName + "\" has an empty range");
+            continue;
+        }
+        const double span = info.max_value - info.min_value;
+        const double defaultNormalised = (info.default_value - info.min_value) / span;
+        if (std::abs(defaultNormalised - vstParameter->getDefaultValue()) > 1.0e-4)
+        {
+            metadataFailure("parameter \"" + clapName + "\" default differs from VST3");
+        }
+        for (const double normalised : {0.0, 0.5, 1.0})
+        {
+            const double clapValue = info.min_value + normalised * span;
+            juce::String clapText;
+            if (!clap.parameterText(info.id, clapValue, clapText))
+            {
+                metadataFailure("parameter \"" + clapName + "\" has no text at " +
+                                juce::String(normalised, 2));
+                continue;
+            }
+            const juce::String vstText =
+                vstParameter->getText(static_cast<float>(normalised), 64).trim();
+            if (clapText.trim() != vstText)
+            {
+                metadataFailure("parameter \"" + clapName + "\" text at " +
+                                juce::String(normalised, 2) + " is \"" + clapText.trim() +
+                                "\", VST3 says \"" + vstText + "\"");
+            }
+        }
+        const bool clapAutomatable = (info.flags & CLAP_PARAM_IS_AUTOMATABLE) != 0;
+        if (clapAutomatable != vstParameter->isAutomatable())
+        {
+            metadataFailure("parameter \"" + clapName + "\" automation flag differs from VST3");
+        }
+        double current = 0.0;
+        if (!clap.parameterValue(info.id, current) || current < info.min_value ||
+            current > info.max_value)
+        {
+            metadataFailure("parameter \"" + clapName + "\" id does not read a value in range");
+        }
+    }
+    const bool metadataMatches = metadataMismatches == 0;
+    std::printf("clap: metadata=%s (%u params: ids, names, ranges, defaults, automation)\n",
+                metadataMatches ? "ok" : "FAILED", clapParameterCount);
+
     prepareWetPatch(*vst);
     setSideParameter(*vst, 'a', MorphFX::ParameterId::DelayTimeAMs, 120.0f);
     setSideParameter(*vst, 'a', MorphFX::ParameterId::DelayTimeBMs, 180.0f);
@@ -479,7 +572,7 @@ bool checkClapHost(const juce::File& vst3Bundle, const juce::File& clapFile,
                 sameRender ? "match" : "FAILED", static_cast<double>(maxDifference), vstEnergy,
                 clapEnergy);
     vst->releaseResources();
-    return identity && clapParameterCount == 116 && sameState && sameRender;
+    return identity && clapParameterCount == 116 && metadataMatches && sameState && sameRender;
 }
 
 /// The echo's arrival: the 4 ms window with the most energy between `earliestMs` and

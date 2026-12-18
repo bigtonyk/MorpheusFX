@@ -172,7 +172,12 @@ public:
     {
         if (event.mods.isPopupMenu())
         {
-            openOptionsMenu (event.getScreenPosition());
+            // A right press on a control belongs to the editor (learn, favourite, or nothing),
+            // not to the window's settings menu.
+            if (! isOverControl (event.eventComponent))
+            {
+                openOptionsMenu (event.getScreenPosition());
+            }
             return;
         }
 
@@ -182,6 +187,23 @@ public:
             m_dragging = true;
             m_dragOffset = event.getScreenPosition() - getScreenPosition();
         }
+    }
+
+    bool isOverControl (const juce::Component* component) const
+    {
+        for (const juce::Component* at = component; at != nullptr && at != m_editor;
+             at = at->getParentComponent())
+        {
+            if (dynamic_cast<const juce::Button*> (at) != nullptr ||
+                dynamic_cast<const juce::Slider*> (at) != nullptr ||
+                dynamic_cast<const juce::ComboBox*> (at) != nullptr ||
+                dynamic_cast<const juce::Label*> (at) != nullptr ||
+                dynamic_cast<const juce::TextEditor*> (at) != nullptr)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     void mouseDrag (const juce::MouseEvent& event) override
@@ -287,12 +309,16 @@ private:
         return nullptr;
     }
 
-    /// Writes what was opened next to the application, so a silent input has an answer: the
-    /// device, its two names, and the channels that are actually live.
+    /// Writes what was opened to the user's application data folder, so a silent input has
+    /// an answer: the device, its two names, and the channels that are actually live. The
+    /// application folder under Program Files is not writable for an installed user.
     void logDevice()
     {
-        const auto file = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
-                              .getSiblingFile ("MorphFX-standalone.log");
+        const auto folder =
+            juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                .getChildFile ("MorphFX")
+                .getChildFile ("logs");
+        const auto file = folder.getChildFile ("MorphFX-standalone.log");
 
         juce::String text;
         text << "--- " << juce::Time::getCurrentTime().toString (true, true) << "\n";
@@ -316,7 +342,10 @@ private:
             text << "device: none open\n";
         }
 
-        file.appendText (text);
+        if (folder.createDirectory().failed() || !file.appendText (text))
+        {
+            juce::Logger::writeToLog ("cannot write " + file.getFullPathName());
+        }
     }
 
     /// Opens at a point when a click asked for it, and against the window when Ctrl+, did.

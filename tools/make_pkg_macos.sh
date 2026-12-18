@@ -10,8 +10,9 @@
 # the documents and left the application out, so each path is its own component and the
 # installer has no bundle to infer a home for.
 #
-# The package is not signed or notarised - that is slice 1.3, and it waits on the Apple
-# certificate - so a downloaded copy asks for the same one-time approval the zip does.
+# The package file itself is not signed or notarised: it carries the signed, notarised
+# bundles when the release is signed, but signing the package needs productsign and a
+# Developer ID Installer certificate. Opening it asks for the same one-time approval.
 set -euo pipefail
 
 version=$1

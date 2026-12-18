@@ -143,7 +143,7 @@ private:
 bool shapeOf(const MorphFXChecks::WavData& data, const char* what, juce::int64 frames,
              juce::String& error)
 {
-    if (data.audio.getNumChannels() != kChannels)
+    if (data.channels != kChannels)
     {
         error = juce::String(what) + " has " + juce::String(data.channels) +
                 " channels, the path has " + juce::String(kChannels);

@@ -390,11 +390,11 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
         // A glide is the pair's move, not an audition: it ends a preview first, so the two
         // controls cannot be fighting over what sounds.
         setPreview(0);
-        m_processor.getMorphController().morphToA(m_processor.getEngine());
+        m_processor.requestMorphTo('a');
     };
     m_morphToB.onClick = [this] {
         setPreview(0);
-        m_processor.getMorphController().morphToB(m_processor.getEngine());
+        m_processor.requestMorphTo('b');
     };
     addAndMakeVisible(m_morphToA);
     addAndMakeVisible(m_morphToB);
@@ -572,7 +572,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_programRename.setVisible(false);
     m_programRename.onReturnKey = [this] { commitProgramRename(); };
     m_programRename.onEscapeKey = [this] { cancelProgramRename(); };
-    m_programRename.onFocusLost = [this] { cancelProgramRename(); };
+    m_programRename.onFocusLost = [this] { cancelProgramRename(false); };
     addChildComponent(m_programRename);
 
     // The portable pair: Export writes the two ends and the morph controls as one document,
@@ -621,7 +621,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_presetFilter.setVisible(false);
     m_presetFilter.onReturnKey = [this] { commitPresetFilter(); };
     m_presetFilter.onEscapeKey = [this] { cancelPresetFilter(); };
-    m_presetFilter.onFocusLost = [this] { cancelPresetFilter(); };
+    m_presetFilter.onFocusLost = [this] { cancelPresetFilter(false); };
     addChildComponent(m_presetFilter);
     refreshPresetBrowser();
 
@@ -718,6 +718,7 @@ PluginEditor::PluginEditor(PluginProcessor& processor)
     m_bankNameEdit.onFocusLost = [this] { cancelBankName(); };
     addChildComponent(m_bankNameEdit);
     m_bankList.setComponentID("bankList");
+    m_bankList.setTitle("Bank");
     m_bankList.setTooltip("The banks in the folder: pick one to name it");
     m_bankList.onChange = [this] { setBankName(m_bankList.getText()); };
     addAndMakeVisible(m_bankList);
@@ -1054,6 +1055,8 @@ void PluginEditor::refreshPresetBrowser(int step)
                   ". Press the name twice to change the words";
     }
     m_presetName.setTooltip(tooltip);
+    m_presetName.setTitle(words + shown);
+    m_presetName.setDescription(tooltip);
     m_presetName.setEnabled(any);
     m_presetPrevious.setEnabled(any);
     m_presetNext.setEnabled(any);
@@ -1082,6 +1085,8 @@ void PluginEditor::refreshChangedLine()
                                 read(MorphFX::ParameterId::DelayTimeAMs, 'a'),
                                 read(MorphFX::ParameterId::Mix, 'a')),
         juce::dontSendNotification);
+    m_programChanged.setTitle(m_programChanged.getText());
+    m_programChanged.setDescription(m_programChanged.getText());
     refreshFootLine();
 }
 
@@ -1100,6 +1105,8 @@ void PluginEditor::clearChangedLine()
     // longer play: a register, a preset, a bank's read, an undo or a compare puts another pair
     // where the row's was, so the line goes with the row's sound.
     m_programChanged.setText({}, juce::dontSendNotification);
+    m_programChanged.setTitle({});
+    m_programChanged.setDescription({});
     refreshFootLine();
 }
 
@@ -1107,8 +1114,10 @@ void PluginEditor::setBankFile(const juce::File& file)
 {
     m_bankFile = file;
     m_bankName.setButtonText(file.getFileNameWithoutExtension());
+    m_bankName.setTitle(m_bankName.getButtonText());
     // The words described the file the row held, so a row pointed at another one starts blank.
     m_bankStatus.setText({}, juce::dontSendNotification);
+    m_bankStatus.setTitle({});
     refreshBankList();
 }
 
@@ -1118,10 +1127,12 @@ void PluginEditor::setBankName(const juce::String& name)
     // The row shows the name the file took rather than the words that were typed: a name with
     // no letter left is the standing bank's, and the row says which file a press will use.
     m_bankName.setButtonText(m_bankFile.getFileNameWithoutExtension());
+    m_bankName.setTitle(m_bankName.getButtonText());
     // The words described the file the row held, so another name starts blank. The list is left
     // as it is: a pick from it arrives in its own callback, and rebuilding the rows there would
     // clear the list the press came from. A save refills it, where a new file can appear.
     m_bankStatus.setText({}, juce::dontSendNotification);
+    m_bankStatus.setTitle({});
 }
 
 void PluginEditor::beginBankName()
@@ -1155,6 +1166,7 @@ void PluginEditor::refreshBankList()
     {
         m_bankList.addItem(name, itemId++);
     }
+    nameList(m_bankList);
     // Nothing is selected: the name is the button's, and a pick here is a change of name rather
     // than a second way of showing the one the row already holds.
 }
@@ -1168,16 +1180,19 @@ bool PluginEditor::saveBank()
     if (made.failed())
     {
         m_bankStatus.setText(made.getErrorMessage(), juce::dontSendNotification);
+        m_bankStatus.setTitle(made.getErrorMessage());
         return false;
     }
     juce::String error;
     if (!m_processor.saveBankToFile(m_bankFile, error))
     {
         m_bankStatus.setText(error, juce::dontSendNotification);
+        m_bankStatus.setTitle(error);
         return false;
     }
     m_bankStatus.setText((replaced ? "Replaced " : "Saved ") + m_bankFile.getFileName(),
                          juce::dontSendNotification);
+    m_bankStatus.setTitle(m_bankStatus.getText());
     // The folder now holds a file it may not have had, so the list offers the name it wrote.
     refreshBankList();
     return true;
@@ -1189,6 +1204,7 @@ bool PluginEditor::loadBank()
     if (!m_processor.loadBankToFile(m_bankFile, error))
     {
         m_bankStatus.setText(error, juce::dontSendNotification);
+        m_bankStatus.setTitle(error);
         return false;
     }
     // A read replaces every slot and clears both pairings, so the choosers and the headings
@@ -1200,6 +1216,7 @@ bool PluginEditor::loadBank()
     // line may no longer say what plays.
     clearChangedLine();
     m_bankStatus.setText("Loaded " + m_bankFile.getFileName(), juce::dontSendNotification);
+    m_bankStatus.setTitle(m_bankStatus.getText());
     return true;
 }
 
@@ -1228,14 +1245,17 @@ void PluginEditor::commitPresetFilter()
     m_presetName.grabKeyboardFocus();
 }
 
-void PluginEditor::cancelPresetFilter()
+void PluginEditor::cancelPresetFilter(bool returnFocus)
 {
     if (!m_presetFilter.isVisible())
     {
         return;
     }
     m_presetFilter.setVisible(false);
-    m_presetName.grabKeyboardFocus();
+    if (returnFocus)
+    {
+        m_presetName.grabKeyboardFocus();
+    }
 }
 
 void PluginEditor::toggleBrowsedFavourite()
@@ -1318,12 +1338,14 @@ void PluginEditor::showUndoHistory()
     }
     // The item's number is its line, so the callback needs no list of its own: a step added or
     // gone between the press and the choice cannot make the number mean another edit.
+    const juce::Component::SafePointer<PluginEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&m_undo),
-                       [this](int chosen) {
-                           if (chosen > 0)
+                       [safe](int chosen) {
+                           if (safe == nullptr || chosen <= 0)
                            {
-                               restoreUndoStep(chosen - 1);
+                               return;
                            }
+                           safe->restoreUndoStep(chosen - 1);
                        });
 }
 
@@ -1606,8 +1628,13 @@ void PluginEditor::rebuildProgramList()
 
 void PluginEditor::doubleClickFromPress(juce::Component* pressed)
 {
-    if (pressed == &m_programChoice)
+    // A press on the box's text lands on its child label, which the box listens to; the
+    // rename belongs to the box, so the label counts as the box.
+    if (pressed == &m_programChoice ||
+        (pressed != nullptr && pressed->getParentComponent() == &m_programChoice))
     {
+        // A second press belongs to the rename, not to the list's menu.
+        m_programChoice.cancelPendingPopup();
         beginProgramRename();
     }
     else if (pressed == &m_presetName)
@@ -1685,7 +1712,7 @@ void PluginEditor::popupFromPress(juce::Component* pressed)
     {
         return;
     }
-    if (m_processor.ccForParameter(learnId) >= 0)
+    if (m_processor.ccForParameter(learnId) >= 0 || m_processor.learnTarget() == learnId)
     {
         m_processor.clearCcFor(learnId);
         // A CC that is gone says nothing: the line goes with it rather than standing for
@@ -1805,7 +1832,7 @@ void PluginEditor::commitProgramRename()
     m_programChoice.grabKeyboardFocus();
 }
 
-void PluginEditor::cancelProgramRename()
+void PluginEditor::cancelProgramRename(bool returnFocus)
 {
     if (!m_renaming)
     {
@@ -1813,7 +1840,10 @@ void PluginEditor::cancelProgramRename()
     }
     m_renaming = false;
     m_programRename.setVisible(false);
-    m_programChoice.grabKeyboardFocus();
+    if (returnFocus)
+    {
+        m_programChoice.grabKeyboardFocus();
+    }
 }
 
 void PluginEditor::timerCallback()
@@ -1934,6 +1964,7 @@ void PluginEditor::refreshPanelHeadings()
         if (m_panelHeadings[side].getText() != heading)
         {
             m_panelHeadings[side].setText(heading, juce::dontSendNotification);
+            m_panelHeadings[side].setTitle(heading);
         }
     }
 }
@@ -2649,8 +2680,12 @@ void PluginEditor::PeakMeter::setTail(float seconds)
     repaint();
 }
 
-void PluginEditor::PeakMeter::mouseDown(const juce::MouseEvent&)
+void PluginEditor::PeakMeter::mouseDown(const juce::MouseEvent& event)
 {
+    if (event.mods.isPopupMenu())
+    {
+        return;
+    }
     m_clipped = false;
     m_clipHoldUntilMs = 0.0;
     repaint();
@@ -3101,7 +3136,7 @@ void PluginEditor::buildMatrixPage()
                  destination <= MorphFX::kMatrixDestinationCount; ++destination)
             {
                 const std::size_t at = matrixCellIndex(side, source, destination);
-                juce::Slider& cell = m_matrixCells[at];
+                PopupSafeSlider& cell = m_matrixCells[at];
                 // A bar rather than a dial: a cell is 66 pixels wide, and the value is the
                 // thing to read back, not a pointer's angle.
                 cell.setSliderStyle(juce::Slider::LinearBar);
@@ -3140,6 +3175,12 @@ void PluginEditor::buildMatrixPage()
                 // Undo puts back.
                 cell.onDragStart = [this, letter] {
                     m_processor.beginUndoEdit(
+                        "Routing " +
+                        juce::String::charToString(static_cast<juce::juce_wchar>(letter))
+                            .toUpperCase());
+                };
+                cell.onUndoUnused = [this, letter] {
+                    m_processor.dropUndoEdit(
                         "Routing " +
                         juce::String::charToString(static_cast<juce::juce_wchar>(letter))
                             .toUpperCase());
@@ -4240,6 +4281,7 @@ void PluginEditor::refreshModuleChooser()
         if (figure.getText() != text)
         {
             figure.setText(text, juce::dontSendNotification);
+            figure.setTitle(text);
         }
     }
 
@@ -4252,6 +4294,7 @@ void PluginEditor::refreshModuleChooser()
     if (m_pairFigure.getText() != pair)
     {
         m_pairFigure.setText(pair, juce::dontSendNotification);
+        m_pairFigure.setTitle(pair);
     }
 
     refreshLiveEnd();
@@ -4284,6 +4327,7 @@ void PluginEditor::refreshLiveEnd()
     if (m_liveEnd.getText() != text)
     {
         m_liveEnd.setText(text, juce::dontSendNotification);
+        m_liveEnd.setTitle(text);
     }
 }
 
@@ -4591,10 +4635,15 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
             if (activate && button->isEnabled())
             {
                 // A momentary button holds on the key itself (14.1), so the key's release can
-                // end the hold; the base click path would only flash the light.
+                // end the hold; the base click path would only flash the light. A hold switch
+                // toggles its latch through its own key handler, as its click does not toggle.
                 if (auto* const momentary = dynamic_cast<MomentaryButton*>(button))
                 {
                     momentary->keyPressed(key);
+                }
+                else if (auto* const hold = dynamic_cast<HoldSwitch*>(button))
+                {
+                    hold->keyPressed(key);
                 }
                 else
                 {
@@ -4677,21 +4726,30 @@ bool PluginEditor::takeKey(const juce::KeyPress& key)
     }
     else if (key.isKeyCode(juce::KeyPress::homeKey))
     {
-        slider->setValue(slider->getMinimum());
-        return true;
+        delta = slider->getMinimum() - slider->getValue();
     }
     else if (key.isKeyCode(juce::KeyPress::endKey))
     {
-        slider->setValue(slider->getMaximum());
-        return true;
+        delta = slider->getMaximum() - slider->getValue();
     }
     else
     {
         return false;
     }
 
-    slider->setValue(juce::jlimit(slider->getMinimum(), slider->getMaximum(),
-                                  slider->getValue() + delta));
+    const double target =
+        juce::jlimit(slider->getMinimum(), slider->getMaximum(), slider->getValue() + delta);
+    if (std::abs(target - slider->getValue()) > 1.0e-9)
+    {
+        if (auto* const safe = dynamic_cast<PopupSafeSlider*>(slider))
+        {
+            if (safe->onDragStart)
+            {
+                safe->onDragStart();
+            }
+        }
+        slider->setValue(target);
+    }
     return true;
 }
 

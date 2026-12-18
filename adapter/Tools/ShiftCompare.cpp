@@ -335,8 +335,13 @@ int main(int argc, char* argv[])
     if (blind)
     {
         keyLines.insert(0, "pair,semitones,key");
-        blindDirectory.getChildFile("key.csv")
-            .replaceWithText(keyLines.joinIntoString("\n") + "\n");
+        if (!blindDirectory.getChildFile("key.csv")
+                 .replaceWithText(keyLines.joinIntoString("\n") + "\n"))
+        {
+            std::printf("cannot write %s\n",
+                        blindDirectory.getChildFile("key.csv").getFullPathName().toRawUTF8());
+            return 1;
+        }
         std::printf("\nblind: %d pairs in %s, key in key.csv - listen on the pair names only\n", pair,
                     blindDirectory.getFullPathName().toRawUTF8());
     }

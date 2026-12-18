@@ -135,7 +135,9 @@ def macos_pkg_note(signed, has_clap):
                + clap + "the app in `Applications`, "
                "and the docs in `/Library/Application Support/MorphFX`.")
     if signed:
-        return opening + " It is signed and\nnotarised, so it opens without a Gatekeeper warning."
+        return (opening + " The plug-ins and app inside it are signed and\nnotarised, "
+                "but the package file itself is not signed, so opening it asks for\n"
+                "Control-click > Open, or System Settings > Privacy & Security > Open Anyway.")
     return opening + " It is unsigned, so\nthe same first-launch approval applies."
 
 
@@ -241,7 +243,11 @@ def main():
     if commit != head:
         sys.exit(f"tag {tag} is {commit}, the checkout is {head}: build what the tag names")
     date = datetime.date.fromisoformat(git("log", "-1", "--format=%cs", tag, cwd=root))
-    until = date.replace(year=date.year + 3)
+    try:
+        until = date.replace(year=date.year + 3)
+    except ValueError:
+        # 29 February has no date three years later; the offer ends on 28 February.
+        until = datetime.date(date.year + 3, 2, 28)
     valid_until = f"{until.day} {until.strftime('%B %Y')}"
 
     repository = git("remote", "get-url", "origin", cwd=root)

@@ -2242,14 +2242,17 @@ int main()
         check(PluginProcessor::stepPresetEntry(entries, none, 1) == 0 &&
                   PluginProcessor::stepPresetEntry(entries, none, -1) == 2,
               "the first press opens the first preset going on and the last going back");
-        check(PluginProcessor::stepPresetEntry(entries, entries[1].file, 1) == 2 &&
+        check(entries.size() == 3 &&
+                  PluginProcessor::stepPresetEntry(entries, entries[1].file, 1) == 2 &&
                   PluginProcessor::stepPresetEntry(entries, entries[1].file, -1) == 0,
               "the arrows walk the listing one row at a time");
-        check(PluginProcessor::stepPresetEntry(entries, entries[2].file, 1) == 0 &&
+        check(entries.size() == 3 &&
+                  PluginProcessor::stepPresetEntry(entries, entries[2].file, 1) == 0 &&
                   PluginProcessor::stepPresetEntry(entries, entries[0].file, -1) == 2,
               "a step past either end wraps to the other");
         const juce::File gone = folder.getChildFile("Gone.mfxp");
-        check(PluginProcessor::stepPresetEntry(entries, gone, 1) == 0 &&
+        check(entries.size() == 3 &&
+                  PluginProcessor::stepPresetEntry(entries, gone, 1) == 0 &&
                   PluginProcessor::stepPresetEntry(entries, gone, -1) == 2,
               "a preset that disappeared starts the walk at the end the press points from");
 
@@ -2282,7 +2285,8 @@ int main()
 
         // A search finds a row the arrows would not show first: the whole folder steps from
         // Alpha to mid, and the word zet opens Zeta, the row two steps away.
-        check(PluginProcessor::stepPresetEntry(filed, filed[0].file, 1) == 1,
+        check(filed.size() == 3 &&
+                  PluginProcessor::stepPresetEntry(filed, filed[0].file, 1) == 1,
               "the arrows reach the next row of the whole folder");
         const std::vector<PluginProcessor::PresetEntry> found =
             PluginProcessor::filterPresetEntries(filed, "zet");
@@ -2297,7 +2301,7 @@ int main()
         PluginProcessor::setPresetFavourite(folder, folder.getChildFile("mid.mfxp"), true);
         const std::vector<PluginProcessor::PresetEntry> both =
             PluginProcessor::listPresetsIn(folder);
-        check(both[1].tag == "space" && both[1].favourite,
+        check(both.size() == 3 && both[1].tag == "space" && both[1].favourite,
               "a tag and a favourite sit on the same row");
         PluginProcessor::setPresetFavourite(folder, folder.getChildFile("mid.mfxp"), false);
         PluginProcessor::setPresetFavourite(folder, folder.getChildFile("Zeta.mfxp"), false);

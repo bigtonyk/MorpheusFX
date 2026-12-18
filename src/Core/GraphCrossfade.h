@@ -321,6 +321,7 @@ private:
 
     std::vector<float> m_scratchA;
     std::vector<float> m_scratchB;
+    int m_sampleRate{44100};
     int m_blockSize{0};
     int m_numChannels{0};
     bool m_prepared{false};

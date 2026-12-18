@@ -4,8 +4,11 @@
 #include "MorphConfiguration.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <thread>
 
 namespace MorphFX {
 
@@ -55,6 +58,13 @@ float applyMorphCurve(float t, float curve, MorphCurveFamily family);
 /// and MorphCurveType parameters, so host automation of those controls works without a second
 /// copy of the state.
 ///
+/// Threads: the configuration, topology and gesture setters, the getters and the gesture copy
+/// are for the message thread. The configuration, topology and recorded gesture data are
+/// published through a small mailbox that the audio thread adopts at the start of a block, so
+/// the audio thread never reads a field the message thread is writing. Position, target and
+/// preview are atomics. The running-configuration accessors and adoptPublishedState() are for
+/// the audio thread.
+///
 /// While the controller drives, the program parameters belong to it: every
 /// advance() rewrites them from A, B and the position, so a direct host write to
 /// one of them is replaced on the next block. Position, curve, curve family and duration are
@@ -72,19 +82,31 @@ public:
         // The gesture's two arrays are on the heap: a console check builds a processor on its
         // own stack, and six more kilobytes of buffer took that frame past what it has.
         : m_gesturePositions(std::make_unique<GesturePositions>()),
-          m_gestureOffsets(std::make_unique<GestureOffsets>()) {}
+          m_gestureOffsets(std::make_unique<GestureOffsets>()),
+          m_publishedPositions(std::make_unique<GesturePositions>()),
+          m_publishedOffsets(std::make_unique<GestureOffsets>()),
+          m_snapshotPositions(std::make_unique<GesturePositions>()),
+          m_snapshotOffsets(std::make_unique<GestureOffsets>()) {
+        m_audioThreadHash.store(std::hash<std::thread::id>{}(std::this_thread::get_id()),
+                                std::memory_order_relaxed);
+    }
 
+    MorphController(const MorphController&) = delete;
+    MorphController& operator=(const MorphController&) = delete;
+
+    // Message thread: the configurations the editor, a preset export and prepareToPlay read.
+    // The audio thread reads its own copy, published by these setters through the mailbox.
     const MorphConfiguration& getConfigA() const { return m_configA; }
     const MorphConfiguration& getConfigB() const { return m_configB; }
-    void setConfigA(const MorphConfiguration& config) { m_configA = config; }
-    void setConfigB(const MorphConfiguration& config) { m_configB = config; }
+    void setConfigA(const MorphConfiguration& config);
+    void setConfigB(const MorphConfiguration& config);
 
     // The module set each end builds (S12a). It is a property of the end, like its values, so it
     // lives here rather than in the engine, which can only hold the set it was built with.
     const GraphTopology& getTopologyA() const { return m_topologyA; }
     const GraphTopology& getTopologyB() const { return m_topologyB; }
-    void setTopologyA(const GraphTopology& topology) { m_topologyA = topology; }
-    void setTopologyB(const GraphTopology& topology) { m_topologyB = topology; }
+    void setTopologyA(const GraphTopology& topology);
+    void setTopologyB(const GraphTopology& topology);
 
     /// @brief The set the position names: the nearer end's, the rule the transition uses.
     GraphTopology topologyAt(float position) const {
@@ -97,6 +119,27 @@ public:
         return position < 0.5f ? m_configA : m_configB;
     }
 
+    // Audio thread: the adopted copies the block publishes from and builds graphs with.
+    MorphConfiguration& runningConfigA() { return m_audioConfigA; }
+    MorphConfiguration& runningConfigB() { return m_audioConfigB; }
+    const MorphConfiguration& runningConfigA() const { return m_audioConfigA; }
+    const MorphConfiguration& runningConfigB() const { return m_audioConfigB; }
+    const GraphTopology& runningTopologyA() const { return m_audioTopologyA; }
+    const GraphTopology& runningTopologyB() const { return m_audioTopologyB; }
+    GraphTopology runningTopologyAt(float position) const {
+        return position < 0.5f ? m_audioTopologyA : m_audioTopologyB;
+    }
+    const MorphConfiguration& runningConfigurationAt(float position) const {
+        return position < 0.5f ? m_audioConfigA : m_audioConfigB;
+    }
+
+    /// @brief Adopt the configurations, topologies and gesture the message thread published.
+    ///
+    /// Called by the audio-thread entry points and at the start of processBlock(). It never
+    /// blocks: if the message thread is in the middle of publishing, the block keeps the last
+    /// adopted copy and the next block picks the new one up.
+    void adoptPublishedState();
+
     /// @brief Hold one end's sound while the pair's own position keeps its value (Phase 1.4).
     ///
     /// @param position 0 for end A, 1 for end B, or -1 to stop the preview.
@@ -106,16 +149,19 @@ public:
     /// reports that end as the position the sound is at. Nothing is remembered, because the
     /// pair's position was never overwritten - stopping the preview puts the sound back.
     void setPreviewPosition(float position);
-    bool isPreviewing() const { return m_previewPosition >= 0.0f; }
+    bool isPreviewing() const { return m_previewPosition.load(std::memory_order_relaxed) >= 0.0f; }
     /// @brief The position the sound is at: the previewed end's while one is held, else the
     ///        pair's own position.
-    float soundingPosition() const { return isPreviewing() ? m_previewPosition : m_position; }
+    float soundingPosition() const {
+        const float preview = m_previewPosition.load(std::memory_order_relaxed);
+        return preview >= 0.0f ? preview : m_position.load(std::memory_order_relaxed);
+    }
 
     /// Current position in 0..1 (0 = A, 1 = B).
-    float getPosition() const { return m_position; }
+    float getPosition() const { return m_position.load(std::memory_order_relaxed); }
     /// Position the controller is heading for; equals getPosition() when idle.
-    float getTarget() const { return m_target; }
-    bool isMorphing() const { return m_morphing; }
+    float getTarget() const { return m_target.load(std::memory_order_relaxed); }
+    bool isMorphing() const { return m_morphing.load(std::memory_order_relaxed); }
 
     /// @brief Publish the parameters for the current position.
     ///
@@ -192,23 +238,36 @@ public:
     static constexpr int kGesturePointCount = 512;
 
     /// @brief Whether a gesture has enough points to replay (a press and a release).
-    bool hasGesture() const { return m_gesturePointCount >= 2; }
+    bool hasGesture() const { return getGesturePointCount() >= 2; }
 
-    int getGesturePointCount() const { return m_gesturePointCount; }
-    double getGestureSpanSamples() const { return m_gestureSpanSamples; }
+    int getGesturePointCount() const;
+    double getGestureSpanSamples() const;
     const std::array<float, kGesturePointCount>& getGesturePositions() const {
-        return *m_gesturePositions;
+        return *m_snapshotPositions;
     }
     const std::array<double, kGesturePointCount>& getGestureOffsets() const {
-        return *m_gestureOffsets;
+        return *m_snapshotOffsets;
     }
+
+    /// @brief Copy a consistent view of the gesture for the message thread.
+    ///
+    /// The audio thread records into its own buffers; the copy reads either the not-yet-
+    /// adopted pending gesture or the audio thread's last published snapshot, never a buffer
+    /// the audio thread is writing.
+    void copyGesture(int& count, double& spanSamples, float* positions,
+                     double* offsets) const;
 
     /// @brief Give the controller a gesture to play, the call a state load makes.
     ///
     /// A count under two, or a span of no samples, leaves the buffer empty: a load that names
-    /// no sweep is a session with nothing recorded, not a gesture of one point.
+    /// no sweep is a session with nothing recorded, not a gesture of one point. The audio
+    /// thread adopts it on its next entry point.
     void setGesture(int count, double spanSamples, const float* positions,
                     const double* offsets);
+
+    /// @brief Scale the pending gesture's span and offsets, for a saved rate that differs
+    ///        from the rate the session opened at.
+    void rescaleGesture(double factor);
 
 private:
     void publish(CoreEngine& engine);
@@ -238,18 +297,30 @@ private:
     /// @return true while the pattern owns Position.
     bool advanceSequencer(CoreEngine& engine, int frames);
 
+    // Message-thread publication into the mailbox the audio thread adopts.
+    void lockPublished() const;
+    void unlockPublished(bool publish) const;
+    void publishGestureSnapshot();
+    /// @brief Whether the caller is the thread that last entered an audio entry point.
+    ///        A message-thread publish then reads the message configurations rather than the
+    ///        audio thread's running copies.
+    bool isAudioThread() const {
+        return m_audioThreadHash.load(std::memory_order_relaxed) ==
+               std::hash<std::thread::id>{}(std::this_thread::get_id());
+    }
+
     MorphConfiguration m_configA;
     MorphConfiguration m_configB;
     GraphTopology m_topologyA{GraphTopology::full()};
     GraphTopology m_topologyB{GraphTopology::full()};
-    float m_position{0.0f};
-    float m_target{0.0f};
-    bool m_morphing{false};
+    std::atomic<float> m_position{0.0f};
+    std::atomic<float> m_target{0.0f};
+    std::atomic<bool> m_morphing{false};
     // Last position written to the engine, so an external write can be told
     // apart from our own publishing.
-    float m_publishedPosition{0.0f};
+    std::atomic<float> m_publishedPosition{0.0f};
     // The end a preview holds, or -1 when the pair's own position is what sounds.
-    float m_previewPosition{-1.0f};
+    std::atomic<float> m_previewPosition{-1.0f};
     // A program glide's source pair and how far along it is. The configurations above are the
     // destination; progress 1 with m_pairGliding false is the idle state.
     MorphConfiguration m_glideFromA;
@@ -277,6 +348,41 @@ private:
     bool m_gesturePlayArmed{false};
     bool m_gesturePlaying{false};
     double m_gesturePlayed{0.0};
+
+    // Audio-thread copies the processing paths read and write.
+    MorphConfiguration m_audioConfigA;
+    MorphConfiguration m_audioConfigB;
+    GraphTopology m_audioTopologyA{GraphTopology::full()};
+    GraphTopology m_audioTopologyB{GraphTopology::full()};
+
+    // Message-to-audio mailbox: written by the setters under m_publishFlag, adopted by the
+    // audio thread with a try-acquire so the block never waits for the message thread.
+    MorphConfiguration m_publishedConfigA;
+    MorphConfiguration m_publishedConfigB;
+    GraphTopology m_publishedTopologyA{GraphTopology::full()};
+    GraphTopology m_publishedTopologyB{GraphTopology::full()};
+    int m_publishedGestureCount{0};
+    double m_publishedGestureSpan{0.0};
+    std::unique_ptr<GesturePositions> m_publishedPositions;
+    std::unique_ptr<GestureOffsets> m_publishedOffsets;
+    std::atomic<std::uint64_t> m_publishedGestureSerial{0};
+    mutable std::atomic<std::uint64_t> m_publishedGeneration{0};
+    mutable std::atomic_flag m_publishFlag = ATOMIC_FLAG_INIT;
+    std::uint64_t m_adoptedGeneration{0};
+    std::uint64_t m_audioGestureSerial{0};
+    std::atomic<std::size_t> m_audioThreadHash{0};
+    std::atomic<std::uint64_t> m_adoptedGestureSerial{0};
+    std::atomic<int> m_pendingCount{0};
+    std::atomic<double> m_pendingSpan{0.0};
+
+    // Audio-to-message gesture snapshot: written by the audio thread only when the gesture
+    // changes, read by copyGesture() under m_snapshotFlag.
+    std::unique_ptr<GesturePositions> m_snapshotPositions;
+    std::unique_ptr<GestureOffsets> m_snapshotOffsets;
+    std::atomic<int> m_snapshotCount{0};
+    std::atomic<double> m_snapshotSpan{0.0};
+    bool m_gestureSnapshotDirty{false};
+    mutable std::atomic_flag m_snapshotFlag = ATOMIC_FLAG_INIT;
 
     /// @brief The drift autopilot (12.2): a slow sine around the held Position while Depth
     ///        is above 0. The centre is the position the hand, host or another Position

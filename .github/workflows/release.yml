@@ -40,13 +40,21 @@ jobs:
       - name: Decide the tag
         if: github.event_name == 'push' || inputs.dry_run == false
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ -z "${{ inputs.version }}" ]; then
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -z "$INPUT_VERSION" ]; then
               echo "::error::Publishing from a dispatch needs a version"
               exit 1
             fi
-            tag="v${{ inputs.version }}"
+            if ! [[ "$INPUT_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+              echo "::error::version must contain only digits and dots, for example 0.2.2"
+              exit 1
+            fi
+            tag="v$INPUT_VERSION"
           else
             tag="${GITHUB_REF_NAME}"
           fi
@@ -64,11 +72,23 @@ jobs:
             # identity, so git refuses to write one until this is set. The actor who
             # dispatched is credited, at the noreply address GitHub derives from the id; the
             # first real dispatch failed here, because the dry run never creates a tag.
-            git config user.name "${{ github.actor }}"
-            git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+            git config user.name "${GITHUB_ACTOR}"
+            git config user.email "${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
             git tag -a "$TAG" -m "MorphFX ${TAG#v}"
             git push origin "$TAG"
           fi
+
+      # A tag pushed with GITHUB_TOKEN does not start a tag workflow, so a publishing
+      # dispatch starts the Mac workflow explicitly. A workflow_dispatch event made with
+      # GITHUB_TOKEN does create a run. A tag push starts mac.yml on its own.
+      - name: Start the Mac build
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run mac.yml --repo "$GITHUB_REPOSITORY" -f tag="$TAG"
 
       - name: Configure
         run: cmake -S adapter -B build/adapter -G "Visual Studio 17 2022" -A x64
@@ -153,6 +173,7 @@ jobs:
           url=https://github.com/Tracktion/pluginval/releases/download/$tag
           mkdir -p "$dst/logs"
           curl -fsSL "$url/pluginval_Windows.zip" -o "$zip"
+          echo "c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab  $zip" | sha256sum -c -
           powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
           "$dst/pluginval.exe" --strictness-level 5 --skip-gui-tests \
             --output-dir "$dst/logs" \
@@ -164,6 +185,9 @@ jobs:
       # tag is not pushed, so the releases page does not change. Publish stays gated below.
       - name: Package from the tag
         shell: bash
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
         run: |
           set -euo pipefail
           tag="${TAG:-}"
@@ -171,9 +195,8 @@ jobs:
             version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
               adapter/CMakeLists.txt)
             tag="v${version}-installercheck"
-            git config user.name "${{ github.actor }}"
-            git config user.email \
-              "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+            git config user.name "$ACTOR"
+            git config user.email "${ACTOR_ID}+${ACTOR}@users.noreply.github.com"
             git tag -f "$tag"
           fi
           echo "PACKAGE_TAG=$tag" >> "$GITHUB_ENV"

@@ -1919,11 +1919,14 @@ int main()
               "the other arrow walks the list back");
 
         // The browser's name loads the document under it, from the keys alone, and the arrows
-        // walk the folder to it. The check writes one document of its own into the preset
-        // folder and removes it again: the browser reads the folder a player keeps presets in,
-        // so that folder is the only place this can be measured.
-        const juce::File folder = PluginProcessor::presetFolder();
+        // walk the folder to it. The check writes one document of its own into a temporary
+        // folder and points the browser at it, so a check never writes into the player's own
+        // library; the player's folder is restored afterwards.
+        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getChildFile("MorphFX-keyboard-check");
+        folder.deleteRecursively();
         folder.createDirectory();
+        editor.setPresetFolder(folder);
         const juce::File document = folder.getChildFile("keyboard-check.mfxp");
         setSide(processor, MorphFX::ParameterId::DelayTimeAMs, 'a', 432.1f);
         const float savedDelay =
@@ -1958,7 +1961,8 @@ int main()
                             savedDelay),
               "a preset loads with the keys alone");
         document.deleteFile();
-        editor.refreshPresetBrowser();
+        folder.deleteRecursively();
+        editor.setPresetFolder(PluginProcessor::presetFolder());
 
         // A typed value (K6). A digit on the focused rotary opens its value box with that digit
         // in it, and the number the box holds becomes the parameter. The box is the slider's
@@ -7519,7 +7523,9 @@ int main()
     // that says what plays. The button's place is measured, because the preset row was full
     // before it and a squeezed name would be the first thing to give.
     {
-        const juce::File folder = PluginProcessor::presetFolder();
+        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getChildFile("MorphFXProgramCheckPair");
+        folder.deleteRecursively();
         folder.createDirectory();
 
         const auto writePreset = [&folder](const juce::String& name, float delay) {
@@ -7673,8 +7679,7 @@ int main()
             editor->setSize(620, 768);
         }
 
-        aFile.deleteFile();
-        bFile.deleteFile();
+        folder.deleteRecursively();
     }
 
     std::printf("program box: %d rows, \"Init\" -> \"Slapback\" -> \"Init\", A delay %.2f / "

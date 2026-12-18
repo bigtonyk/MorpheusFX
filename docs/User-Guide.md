@@ -30,9 +30,11 @@ folders.
 
 On a Mac, run `MorphFX-<version>-macos.pkg`. It places the VST3 plug-in in
 `/Library/Audio/Plug-Ins/VST3`, the CLAP plug-in in `/Library/Audio/Plug-Ins/CLAP` and the
-standalone in `Applications`; the zip is there for a hand copy as well. Neither Mac download
-is signed yet, so the first launch asks for Control-click > Open, or System Settings >
-Privacy & Security > Open Anyway.
+standalone in `Applications`; the zip is there for a hand copy as well. In a signed release
+the plug-ins and app are signed and notarised, so the app opens without a warning. The package
+file itself is not signed, so opening the package asks for Control-click > Open, or System
+Settings > Privacy & Security > Open Anyway. An unsigned release asks for the same approval
+for every Mac download.
 
 - **Standalone.** Run `MorphFX.exe` (Windows) or `MorphFX.app` (Mac). It opens the saved
   audio device, or the system default on first run, and remembers the device and the last
@@ -60,8 +62,9 @@ it with Ctrl+W, Alt+F4 or the cross beside the Effect switch. The strip also
 carries the name, which is the one thing a title bar said that the window itself still has to.
 On Windows it opens a named input over WASAPI rather
 than DirectSound's `Primary Sound Capture Driver`, whose name stands for whatever the default
-recording device happens to be. It writes what it opened to `MorphFX-standalone.log` next to
-`MorphFX.exe` - the device type, the input and output names and the channels that are live -
+recording device happens to be. It writes what it opened to `MorphFX-standalone.log` in the
+user's application data folder (`%APPDATA%\MorphFX\logs` on Windows, `~/Library/MorphFX/logs`
+on macOS) - the device type, the input and output names and the channels that are live -
 which answers an input that is not the microphone.
 
 ## The window at a glance

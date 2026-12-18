@@ -21,12 +21,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # JUCE is fetched at a pinned release, not a moving branch: the adapter has to be
-# reproducible, and the licence file that ships with the tag is the one that
-# applies. See docs/Phase-2-Preflight.md.
+# reproducible, and the licence file that ships with tag 8.0.9 is the one that
+# applies. The tag's commit is used because a tag can be moved. See
+# docs/Phase-2-Preflight.md.
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.9
+    GIT_TAG f72bad64d29715216226685810c5196bd0d79d77
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
@@ -50,6 +51,7 @@ juce_add_binary_data(MorphFXPresetSeeds SOURCES
 
 juce_add_plugin(MorphFX
     COMPANY_NAME "MorphFX"
+    BUNDLE_ID com.bigtonyk.morphfx
     PLUGIN_MANUFACTURER_CODE Mfx1
     PLUGIN_CODE Mfx2
     PRODUCT_NAME "MorphFX"

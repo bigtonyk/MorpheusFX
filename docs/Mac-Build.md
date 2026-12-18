@@ -22,7 +22,7 @@ This is what it takes to build, check and publish the same plug-in for macOS.
 | M1 | The standalone on a Mac | Say what happens where there is no WASAPI: the saved setup or the system default opens. Say Cmd where the close is Cmd | the Mac job builds `MorphFX_Standalone`, and the tooltip reads Cmd+W |
 | M2 | The version check | Read `CFBundleShortVersionString` from the bundle directory and name `Contents/MacOS/MorphFX` as the binary | `MorphFXVersionCheck` prints the same number on both systems, tag included |
 | M3 | The package | `tools/make_release.py --platform macos` stages `MorphFX.vst3`, `MorphFX.clap`, `MorphFX.app`, the docs and the offer, and zips them with `ditto` | the zip lists `MorphFX.app/Contents/MacOS/MorphFX` with its executable bit |
-| M4 | Continuous integration | `.github/workflows/mac.yml`: a Release build on `macos-14`, the checks that do not pin audio, the package as an artefact, and on a tag the zip attached to that tag's release | the workflow run |
+| M4 | Continuous integration | `.github/workflows/mac.yml`: a Release build on `macos-latest`, the checks that do not pin audio, the package as an artefact, and on a tag the zip and `.pkg` attached to that tag's release | the workflow run |
 | M5 | One download for both Macs | `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` and a deployment floor of 11.0 | `lipo -info` on the built binary lists two architectures |
 | M6 | The package as an installer | `tools/make_pkg_macos.sh` builds one `.pkg` from four `pkgbuild` components that `productbuild` combines: the VST3 plug-in in `/Library/Audio/Plug-Ins/VST3`, the CLAP plug-in in `/Library/Audio/Plug-Ins/CLAP`, the app in `Applications`, the guide, the licence texts and the offer in `/Library/Application Support/MorphFX`; `installer/MacAppComponent.plist` stops the Installer from moving the app to a copy it finds elsewhere | the Mac job installs it with `installer -pkg` and finds those paths, then removes them |
 
@@ -42,11 +42,17 @@ is worth adding, but it is a separate slice with its own failure modes.
 
 ## Signing, and the first launch
 
-The download is not code-signed and not notarised yet. Gatekeeper therefore refuses the first
-launch of `MorphFX.app` until the user chooses Control-click > Open, or allows it in System
-Settings > Privacy & Security. The release notes say that. Signing needs an Apple Developer
-account, a certificate and a notary credential in the repository's secrets: the job for it is
-written and waits on those six secrets, and `docs/Mac-Signing.md` is the plan and the list.
+When the repository has the six signing secrets, a tag build signs and notarises
+`MorphFX.vst3`, `MorphFX.clap` and `MorphFX.app`, so the app opens without a Gatekeeper
+warning. Without those secrets an unsigned release is refused unless the repository variable
+`MACOS_ALLOW_UNSIGNED` is `true`; then Gatekeeper asks the user to choose Control-click > Open,
+or allows it in System Settings > Privacy & Security. The release notes say which case
+applies. `docs/Mac-Signing.md` is the plan and the secret list. Pull-request builds never
+receive the secrets, and the build job has read-only permissions.
+
+The `.pkg` file itself is built unsigned even in a signed release: it carries the signed,
+notarised bundles, but opening the package asks for the same one-time approval. Signing the
+package needs a Developer ID Installer certificate and `productsign`, which is a later slice.
 
 The VST3 bundle is loaded by a host rather than opened by the Finder, so Gatekeeper does not
 quarantine it the same way; a host that checks signatures may still refuse it.
@@ -86,16 +92,17 @@ A dispatch that names a tag builds that tag's commit, not the branch, so a relea
 hold what the tag points at. The job proves the checkout is the tag's commit before it builds,
 and `tools/make_release.py` refuses again if `HEAD` is not the tag.
 
-A tag push builds the Mac package and attaches it to that tag's release. The Windows job
-creates the release and writes the notes, so the Mac job only adds its zip; it never creates
-the release itself, and the two cannot overwrite each other's notes.
+A tag push builds the Mac package and attaches its zip and `.pkg` to that tag's release in a
+separate publish job with write permission; the build job is read-only. The Windows job
+creates the release. The Mac publish job never creates the release itself: it waits for the
+Windows job, uploads its files, and rewrites the notes from every asset on the release.
 
 ## What this plan does not do
 
 - No Apple silicon-only build: both architectures ship in one binary.
-- No signed package: the `.pkg` is built like the zip, unsigned and unnotarised, until the
-  certificate of slice 1.3 exists. It carries the same bundles and the same docs, so a
-  player who runs it meets the same first-launch warning the zip gives.
+- No signed package: the `.pkg` file is built unsigned even when its bundles are signed.
+  It carries the same bundles and the same docs; opening the package still asks for the
+  one-time approval, while the app inside a signed build opens without a warning.
 - No Mac-specific look and feel work, and no Mac UI review. The editor is the same one.
 - No change to the audio path or to any parameter, so a preset written on Windows opens on
   a Mac unchanged.

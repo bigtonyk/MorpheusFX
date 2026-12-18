@@ -1016,7 +1016,7 @@ PluginProcessor::PluginProcessor()
     // The parameters are the source of truth for both ends: fold their values into
     // the controller's configurations once, so the plugin starts from the state it
     // reports.
-    syncProgramsFromParameters();
+    publishConfigurationsFromParameters();
 }
 
 PluginProcessor::~PluginProcessor()
@@ -1658,6 +1658,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginProcessor::createParam
 
 void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    // A gesture saved at a known rate and loaded before the device rate was known is scaled
+    // once, here, at the rate the session actually runs.
+    if (m_gestureRatePending > 0.0 && sampleRate > 0.0)
+    {
+        m_morph.rescaleGesture(sampleRate / m_gestureRatePending);
+        m_gestureRatePending = 0.0;
+    }
+    // The engine is about to be built from the configurations, so bring the message copy up
+    // to the parameters the host holds now.
+    publishConfigurationsFromParameters();
     m_numChannels = juce::jmax(1, getTotalNumOutputChannels());
     m_interleaved.assign(static_cast<std::size_t>(juce::jmax(1, samplesPerBlock)) *
                              static_cast<std::size_t>(m_numChannels),
@@ -1773,7 +1783,7 @@ void PluginProcessor::adoptGraphFor(float position)
     {
         return;
     }
-    const MorphFX::GraphTopology wanted = m_morph.topologyAt(position);
+    const MorphFX::GraphTopology wanted = m_morph.runningTopologyAt(position);
     if (running->topology() == wanted)
     {
         return;
@@ -1796,7 +1806,10 @@ void PluginProcessor::adoptGraphFor(float position)
         }
         return;
     }
-    if (!m_graphs.beginChange(wanted, m_morph.configurationAt(position), endOf(wanted)))
+    const MorphFX::DiffusionTable table =
+        wanted == m_morph.runningTopologyA() ? MorphFX::DiffusionTable::A
+                                             : MorphFX::DiffusionTable::B;
+    if (!m_graphs.beginChange(wanted, m_morph.runningConfigurationAt(position), table))
     {
         return;
     }
@@ -1924,6 +1937,17 @@ void PluginProcessor::setCurrentProgram(int index)
 {
     if (!juce::isPositiveAndBelow(index, getNumPrograms()))
     {
+        return;
+    }
+
+    // A host can deliver a program change from its audio thread when it automates the Program
+    // parameter. Writing parameters, strings and host notifications belongs to the message
+    // thread, so record the request here and let handleAsyncUpdate() apply it.
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr &&
+        !juce::MessageManager::existsAndIsCurrentThread())
+    {
+        m_pendingProgram.store(index, std::memory_order_relaxed);
+        triggerAsyncUpdate();
         return;
     }
 
@@ -2311,7 +2335,8 @@ void PluginProcessor::resolveBlockTempo(double bpm)
             continue;
         }
 
-        auto& configuration = side == 0 ? m_configA : m_configB;
+        auto& configuration =
+            side == 0 ? m_morph.runningConfigA() : m_morph.runningConfigB();
         const auto& parameters = side == 0 ? m_programA : m_programB;
         // The pick's one division replaces the row's two, so a tempo change keeps the choice.
         const int picked = pickedDivision(side);
@@ -2336,9 +2361,23 @@ void PluginProcessor::resolveBlockTempo(double bpm)
             configuration.set(lines[line], MorphFX::delayMsForDivision(division, bpm));
         }
     }
+}
 
-    m_morph.setConfigA(m_configA);
-    m_morph.setConfigB(m_configB);
+void PluginProcessor::requestMorphTo(char side)
+{
+    if (!m_engine.isPrepared() && !m_graphs.isPrepared())
+    {
+        if (side == 'b')
+        {
+            m_morph.morphToB(m_engine);
+        }
+        else
+        {
+            m_morph.morphToA(m_engine);
+        }
+        return;
+    }
+    m_morphRequested.store(side == 'b' ? 1 : 0, std::memory_order_relaxed);
 }
 
 void PluginProcessor::startNoteGlide()
@@ -2356,7 +2395,15 @@ void PluginProcessor::startNoteGlide()
                 MorphFX::normaliseParameter(MorphFX::ParameterId::Preview, 0.0f));
         }
     }
-    m_morph.reverse(getEngine());
+    if (!m_engine.isPrepared() && !m_graphs.isPrepared())
+    {
+        // No block can run yet, so the message thread is the only user of the controller.
+        m_morph.reverse(getEngine());
+    }
+    else
+    {
+        m_reverseRequested.store(true, std::memory_order_relaxed);
+    }
 }
 
 void PluginProcessor::rememberPositionEcho(float replaced, float written)
@@ -2885,6 +2932,8 @@ bool PluginProcessor::storeRegister(char side, int index)
     // The store is the record, not the values: a slot stored back unchanged is still the
     // user's, and has to survive a save that way or it would read as provisional again.
     m_registerStored[static_cast<std::size_t>(index)] = true;
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     return true;
 }
 
@@ -2928,6 +2977,8 @@ bool PluginProcessor::moveRegister(int from, int to)
             pairing.store(-1, std::memory_order_relaxed);
         }
     }
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     return true;
 }
 
@@ -3186,6 +3237,14 @@ void PluginProcessor::beginUndoEdit(const juce::String& step)
     pushUndo(step);
 }
 
+void PluginProcessor::dropUndoEdit(const juce::String& step)
+{
+    if (!m_undoStack.empty() && m_undoStack.back().step == step)
+    {
+        m_undoStack.pop_back();
+    }
+}
+
 int PluginProcessor::undoStepCount() const
 {
     return static_cast<int>(m_undoStack.size());
@@ -3371,43 +3430,66 @@ void PluginProcessor::setLiveKnobTarget(int slot, const juce::String& parameterI
         juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
-void PluginProcessor::syncProgramsFromParameters()
+void PluginProcessor::refreshConfigurationsFromParameters()
 {
     for (std::size_t i = 0; i < kProgramParameterCount; ++i)
     {
         const MorphFX::ParameterId id = kProgramParameters[i];
-        const float a = m_programA[i]->load(std::memory_order_relaxed);
-        if (a != m_configA.get(id))
-        {
-            m_configA.set(id, a);
-        }
-        const float b = m_programB[i]->load(std::memory_order_relaxed);
-        if (b != m_configB.get(id))
-        {
-            m_configB.set(id, b);
-        }
+        m_configA.set(id, m_programA[i]->load(std::memory_order_relaxed));
+        m_configB.set(id, m_programB[i]->load(std::memory_order_relaxed));
     }
-
     // The Modern ids are morph parameters too: the controller publishes every interpolated
     // id each block, so leaving them out here would overwrite the editor's damping with the
     // configuration defaults.
     for (std::size_t i = 0; i < kModernParameterCount; ++i)
     {
         const MorphFX::ParameterId id = kModernParameters[i];
-        const float a = m_modernA[i]->load(std::memory_order_relaxed);
-        if (a != m_configA.get(id))
-        {
-            m_configA.set(id, a);
-        }
-        const float b = m_modernB[i]->load(std::memory_order_relaxed);
-        if (b != m_configB.get(id))
-        {
-            m_configB.set(id, b);
-        }
+        m_configA.set(id, m_modernA[i]->load(std::memory_order_relaxed));
+        m_configB.set(id, m_modernB[i]->load(std::memory_order_relaxed));
     }
-    // Copies of two complete configurations: no allocation, once per block.
+}
+
+void PluginProcessor::publishConfigurationsFromParameters()
+{
+    refreshConfigurationsFromParameters();
     m_morph.setConfigA(m_configA);
     m_morph.setConfigB(m_configB);
+}
+
+void PluginProcessor::syncRunningConfigurationsFromParameters()
+{
+    // The audio thread updates the controller's running copies only: the message-thread
+    // copies are never read here, and the matrix and module sets the block adopted stay.
+    MorphFX::MorphConfiguration& configA = m_morph.runningConfigA();
+    MorphFX::MorphConfiguration& configB = m_morph.runningConfigB();
+    for (std::size_t i = 0; i < kProgramParameterCount; ++i)
+    {
+        const MorphFX::ParameterId id = kProgramParameters[i];
+        const float a = m_programA[i]->load(std::memory_order_relaxed);
+        if (a != configA.get(id))
+        {
+            configA.set(id, a);
+        }
+        const float b = m_programB[i]->load(std::memory_order_relaxed);
+        if (b != configB.get(id))
+        {
+            configB.set(id, b);
+        }
+    }
+    for (std::size_t i = 0; i < kModernParameterCount; ++i)
+    {
+        const MorphFX::ParameterId id = kModernParameters[i];
+        const float a = m_modernA[i]->load(std::memory_order_relaxed);
+        if (a != configA.get(id))
+        {
+            configA.set(id, a);
+        }
+        const float b = m_modernB[i]->load(std::memory_order_relaxed);
+        if (b != configB.get(id))
+        {
+            configB.set(id, b);
+        }
+    }
 }
 
 bool PluginProcessor::setMatrixCell(char side, std::uint32_t source,
@@ -3586,6 +3668,7 @@ void PluginProcessor::nearDraw(std::uint32_t seed)
 
 void PluginProcessor::pushMatrixIntoConfigurations()
 {
+    refreshConfigurationsFromParameters();
     m_configA.matrix = m_matrixA;
     m_configB.matrix = m_matrixB;
     m_morph.setConfigA(m_configA);
@@ -3721,7 +3804,54 @@ juce::AudioProcessorParameter* PluginProcessor::parameterForId(const juce::Strin
     return nullptr;
 }
 
-bool PluginProcessor::bindCc(int cc, const juce::String& parameterId)
+int PluginProcessor::learnSlotFor(juce::AudioProcessorParameter* parameter)
+{
+    if (parameter == nullptr)
+    {
+        return 0;
+    }
+    // One slot per parameter: rebinding the same parameter reuses its slot, and a slot is
+    // freed once no CC and no pending learn uses it, so the table cannot run out from rebinds.
+    for (int slot = 1; slot <= kLearnSlots; ++slot)
+    {
+        if (m_learnSlots[slot] == parameter)
+        {
+            return slot;
+        }
+    }
+    for (int slot = 1; slot <= kLearnSlots; ++slot)
+    {
+        if (m_learnSlots[slot] == nullptr)
+        {
+            m_learnSlots[slot] = parameter;
+            return slot;
+        }
+    }
+    return 0;
+}
+
+void PluginProcessor::releaseUnusedLearnSlots()
+{
+    const int target = m_learnTarget.load(std::memory_order_relaxed);
+    for (int slot = 1; slot <= kLearnSlots; ++slot)
+    {
+        if (m_learnSlots[slot] == nullptr || slot == target)
+        {
+            continue;
+        }
+        bool used = false;
+        for (int cc = 0; cc < kCcCount && !used; ++cc)
+        {
+            used = m_ccSlot[cc].load(std::memory_order_relaxed) == slot;
+        }
+        if (!used)
+        {
+            m_learnSlots[slot] = nullptr;
+        }
+    }
+}
+
+bool PluginProcessor::bindCc(int cc, const juce::String& parameterId, bool notifyHost)
 {
     if (!juce::isPositiveAndBelow(cc, kCcCount))
     {
@@ -3733,17 +3863,21 @@ bool PluginProcessor::bindCc(int cc, const juce::String& parameterId)
         return false;
     }
 
-    const int slot = m_nextLearnSlot.fetch_add(1);
-    if (slot > kLearnSlots)
+    const int slot = learnSlotFor(parameter);
+    if (slot == 0)
     {
         // A fixed table: a session that taught every slot has no room for another, and says so
         // by refusing rather than by overwriting a binding the player made earlier.
-        m_nextLearnSlot.store(kLearnSlots + 1);
         return false;
     }
-    m_learnSlots[slot] = parameter;
     m_ccSlot[cc].store(slot, std::memory_order_relaxed);
     m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
+    releaseUnusedLearnSlots();
+    if (notifyHost)
+    {
+        updateHostDisplay(
+            juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+    }
     return true;
 }
 
@@ -3780,10 +3914,15 @@ int PluginProcessor::ccForParameter(const juce::String& parameterId) const
 
 void PluginProcessor::clearCcFor(const juce::String& parameterId)
 {
+    bool changed = false;
     for (int cc = 0; cc < kCcCount; ++cc)
     {
         if (parameterForCc(cc) == parameterId)
         {
+            if (m_ccSlot[cc].load(std::memory_order_relaxed) != 0)
+            {
+                changed = true;
+            }
             m_ccSlot[cc].store(0, std::memory_order_relaxed);
             m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
         }
@@ -3791,6 +3930,13 @@ void PluginProcessor::clearCcFor(const juce::String& parameterId)
     if (learnTarget() == parameterId)
     {
         m_learnTarget.store(0, std::memory_order_relaxed);
+        changed = true;
+    }
+    if (changed)
+    {
+        releaseUnusedLearnSlots();
+        updateHostDisplay(
+            juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     }
 }
 
@@ -3801,14 +3947,13 @@ void PluginProcessor::armLearn(const juce::String& parameterId)
     {
         return;
     }
-    const int slot = m_nextLearnSlot.fetch_add(1);
-    if (slot > kLearnSlots)
+    const int slot = learnSlotFor(parameter);
+    if (slot == 0)
     {
-        m_nextLearnSlot.store(kLearnSlots + 1);
         return;
     }
-    m_learnSlots[slot] = parameter;
     m_learnTarget.store(slot, std::memory_order_relaxed);
+    releaseUnusedLearnSlots();
 }
 
 juce::String PluginProcessor::learnTarget() const
@@ -4108,6 +4253,20 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         }
     }
 
+    // Adopt what the message thread published (matrix, module sets, a preset or a gesture)
+    // before this block reads the controller, and run a reversal the message thread asked for
+    // here rather than there.
+    m_morph.adoptPublishedState();
+    if (m_reverseRequested.exchange(false, std::memory_order_relaxed))
+    {
+        m_morph.reverse(renderEngine());
+    }
+    if (const int target = m_morphRequested.exchange(-1, std::memory_order_relaxed);
+        target >= 0)
+    {
+        m_morph.morphTo(renderEngine(), target == 1 ? 1.0f : 0.0f);
+    }
+
     // The glide a program change asked for begins here, before the new row is folded in: the
     // controller still holds the pair that was playing, which is what the glide starts from.
     // A selection made before anything has played is the patch the instance starts with, not
@@ -4124,10 +4283,10 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     case ProgramGlide::none: break;
     }
 
-    // Host automation of a program parameter lands in the configuration it belongs
+    // Host automation of a program parameter lands in the running configuration it belongs
     // to; advance() then publishes the pair for the current morph position, so an
     // edited program is audible without the position moving.
-    syncProgramsFromParameters();
+    syncRunningConfigurationsFromParameters();
     // The lines the tempo in force divides are resolved here, before the morph publishes them:
     // the message thread writes the same values to the parameters, one block later. The figure
     // is the one this block handed over - a host's change or a tap - not the playhead's, which
@@ -4392,6 +4551,17 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
         return false;
     }
 
+    // An import is an edit: the pair before it is what undo puts back. Pushed after the
+    // refusal above, because a refused document changes nothing, and before the provenance
+    // below is cleared, so undo restores the two-file origin as well as the sound. The step
+    // names the document the way the press that brought it did: a whole pair is a load, one
+    // end is an import.
+    const juce::String importedEnd =
+        preset->scope == MorphFX::PresetSchema::Scope::a ? "A" : "B";
+    pushUndo(preset->scope == MorphFX::PresetSchema::Scope::pair
+                 ? juce::String("Load preset")
+                 : "Import end " + importedEnd);
+
     // The pair is a document now, not two files: the window's program list may name its row
     // again.
     m_pairFromFiles = false;
@@ -4401,15 +4571,6 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     // line can fail, so the row moves with the document that is about to land.
     setUserRowName(preset->scope == MorphFX::PresetSchema::Scope::pair ? documentName
                                                                      : juce::String());
-
-    // An import is an edit: the pair before it is what undo puts back. Pushed after the
-    // refusal above, because a refused document changes nothing. The step names the document
-    // the way the press that brought it did: a whole pair is a load, one end is an import.
-    const juce::String importedEnd =
-        preset->scope == MorphFX::PresetSchema::Scope::a ? "A" : "B";
-    pushUndo(preset->scope == MorphFX::PresetSchema::Scope::pair
-                 ? juce::String("Load preset")
-                 : "Import end " + importedEnd);
 
     // A document is an explicit write, so it lands at once even while a program change's glide
     // is still travelling; a refused document changes nothing, glide included.
@@ -4554,6 +4715,9 @@ bool PluginProcessor::applyPresetJson(const juce::String& json, juce::String& er
     clearRegisterPairing();
     m_importedEnd[0].store(true, std::memory_order_relaxed);
     m_importedEnd[1].store(true, std::memory_order_relaxed);
+    // The matrix and the two module sets are program data the host has no parameter for.
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     return true;
 }
 
@@ -5030,10 +5194,16 @@ bool PluginProcessor::applyBankJson(const juce::String& text, juce::String& erro
         error = "not a MorpheusFX user bank";
         return false;
     }
-    const int version = static_cast<int>(root->getProperty("version"));
-    if (version != 1)
+    const juce::var versionVar = root->getProperty("version");
+    if (!versionVar.isInt() && !versionVar.isInt64())
     {
-        error = "bank version " + juce::String(version) + " is not one this build reads";
+        error = "bank version is not an integer";
+        return false;
+    }
+    const juce::int64 versionWide = static_cast<juce::int64>(versionVar);
+    if (versionWide != 1)
+    {
+        error = "bank version " + juce::String(versionWide) + " is not one this build reads";
         return false;
     }
     const juce::var slots = root->getProperty("slots");
@@ -5055,11 +5225,17 @@ bool PluginProcessor::applyBankJson(const juce::String& text, juce::String& erro
             continue;
         }
 
-        const int index = static_cast<int>(row->getProperty("index"));
-        if (!juce::isPositiveAndBelow(index, static_cast<int>(kNumRegisters)))
+        const juce::var indexVar = row->getProperty("index");
+        if (!indexVar.isInt() && !indexVar.isInt64())
         {
             continue;
         }
+        const juce::int64 indexWide = static_cast<juce::int64>(indexVar);
+        if (indexWide < 0 || indexWide >= static_cast<juce::int64>(kNumRegisters))
+        {
+            continue;
+        }
+        const int index = static_cast<int>(indexWide);
 
         const auto slotIndex = static_cast<std::size_t>(index);
         Register& slot = m_registers[slotIndex];
@@ -5074,10 +5250,21 @@ bool PluginProcessor::applyBankJson(const juce::String& text, juce::String& erro
                 slot[i] = static_cast<float>(static_cast<double>(row->getProperty(key)));
             }
         }
-        slot[kRegisterRateIndex] =
-            static_cast<float>(static_cast<int>(row->getProperty("morphRate")));
+        const juce::var rateVar = row->getProperty("morphRate");
+        int rate = 0;
+        if (rateVar.isInt() || rateVar.isInt64())
+        {
+            const juce::int64 rateWide = static_cast<juce::int64>(rateVar);
+            if (rateWide >= -32768 && rateWide <= 32767)
+            {
+                rate = static_cast<int>(rateWide);
+            }
+        }
+        slot[kRegisterRateIndex] = static_cast<float>(rate);
         m_registerStored[slotIndex] = true;
     }
+    updateHostDisplay(
+        juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     return true;
 }
 
@@ -5313,17 +5500,21 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         // id for it, and a project that reopens has to play the sweep it captured. One element
         // with the points as two lists, and none when nothing was recorded, so a project that
         // never swept keeps the size it had.
-        if (m_morph.hasGesture())
+        int gestureCount = 0;
+        double gestureSpan = 0.0;
+        std::array<float, MorphFX::MorphController::kGesturePointCount> gesturePositions{};
+        std::array<double, MorphFX::MorphController::kGesturePointCount> gestureOffsets{};
+        m_morph.copyGesture(gestureCount, gestureSpan, gesturePositions.data(),
+                            gestureOffsets.data());
+        if (gestureCount >= 2)
         {
             auto* gesture = xml->createNewChildElement("GESTURE");
             gesture->setAttribute("version", 1);
-            gesture->setAttribute("count", m_morph.getGesturePointCount());
-            gesture->setAttribute("span", m_morph.getGestureSpanSamples());
-            const auto& points = m_morph.getGesturePositions();
-            const auto& offsets = m_morph.getGestureOffsets();
+            gesture->setAttribute("count", gestureCount);
+            gesture->setAttribute("span", gestureSpan);
             juce::String positions;
             juce::String times;
-            for (int i = 0; i < m_morph.getGesturePointCount(); ++i)
+            for (int i = 0; i < gestureCount; ++i)
             {
                 if (i > 0)
                 {
@@ -5332,19 +5523,25 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
                 }
                 // A position is a fraction, so six places carry it; an offset is a count of
                 // frames, which the capture adds as whole blocks and reads back as one.
-                positions << juce::String(points[static_cast<std::size_t>(i)], 6);
+                positions << juce::String(gesturePositions[static_cast<std::size_t>(i)], 6);
                 times << juce::String(
-                    juce::roundToInt(offsets[static_cast<std::size_t>(i)]));
+                    juce::roundToInt(gestureOffsets[static_cast<std::size_t>(i)]));
             }
             gesture->setAttribute("positions", positions);
             gesture->setAttribute("offsets", times);
 
             // The capture's own sample rate is what the span counts in, so a project reopened
-            // at another rate still plays the sweep over the time it took.
-            gesture->setAttribute("rate",
-                                  static_cast<double>(m_engine.getSampleRate() > 0.0
-                                                          ? m_engine.getSampleRate()
-                                                          : 0.0));
+            // at another rate still plays the sweep over the time it took. The active graph's
+            // rate is the one that recorded it, in both the one-set and the two-set case; the
+            // saved rate stands in before the first prepare.
+            const bool prepared = m_engine.isPrepared() || m_graphs.isPrepared();
+            double gestureRate =
+                prepared ? static_cast<double>(renderEngine().getSampleRate()) : 0.0;
+            if (gestureRate <= 0.0)
+            {
+                gestureRate = m_gestureRatePending;
+            }
+            gesture->setAttribute("rate", gestureRate);
         }
 
         // The four stored pairs (3.4) are program data the host has no id for, like the matrix
@@ -5524,6 +5721,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         m_ccSlot[cc].store(0, std::memory_order_relaxed);
         m_ccPendingValue[cc].store(-1, std::memory_order_relaxed);
     }
+    for (int slot = 0; slot <= kLearnSlots; ++slot)
+    {
+        m_learnSlots[slot] = nullptr;
+    }
     m_learnTarget.store(0, std::memory_order_relaxed);
     if (auto* const learned = xml->getChildByName("MIDILEARN"))
     {
@@ -5535,7 +5736,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
                 if (entry->hasTagName("CC"))
                 {
                     bindCc(entry->getIntAttribute("cc", -1),
-                           entry->getStringAttribute("parameter"));
+                           entry->getStringAttribute("parameter"), false);
                 }
             }
         }
@@ -5773,6 +5974,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // it is a buffer the host has no id for. A state that names none clears the one this
     // instance holds, so a project reopens with the sweep it saved or with none.
     m_morph.setGesture(0, 0.0, nullptr, nullptr);
+    m_gestureRatePending = 0.0;
     if (auto* gesture = xml->getChildByName("GESTURE"))
     {
         if (gesture->getIntAttribute("version", 0) == 1)
@@ -5788,13 +5990,24 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
             if (count >= 2 && count <= limit && positions.size() >= count &&
                 offsets.size() >= count)
             {
-                // A span is in the saved instance's samples; a project opened at another rate
-                // scales it, so the sweep plays over the time it took rather than over more
-                // or fewer seconds.
-                const double openedAt = m_engine.getSampleRate();
-                if (rate > 0.0 && openedAt > 0.0)
+                // A span is in the saved instance's samples. When a device is already prepared
+                // the active graph's rate scales it now; before prepare the saved rate is kept
+                // and prepareToPlay() scales the span once the real rate is known.
+                const bool prepared = m_engine.isPrepared() || m_graphs.isPrepared();
+                const double openedAt = prepared
+                                            ? static_cast<double>(renderEngine().getSampleRate())
+                                            : 0.0;
+                double scale = 1.0;
+                if (rate > 0.0)
                 {
-                    span *= openedAt / rate;
+                    if (openedAt > 0.0)
+                    {
+                        scale = openedAt / rate;
+                    }
+                    else
+                    {
+                        m_gestureRatePending = rate;
+                    }
                 }
                 std::array<float, MorphFX::MorphController::kGesturePointCount> points{};
                 std::array<double, MorphFX::MorphController::kGesturePointCount> times{};
@@ -5805,11 +6018,11 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
                     // A list that is not ascending cannot be interpolated between its own
                     // points, so the read holds each offset at the one before it.
                     last = std::max(last, offsets[i].getDoubleValue());
-                    times[static_cast<std::size_t>(i)] = last;
+                    times[static_cast<std::size_t>(i)] = last * scale;
                 }
                 // The span covers the last point, so a replay reaches the position the capture
                 // ended on rather than stopping before it.
-                span = std::max(span, last);
+                span = std::max(span, last) * scale;
                 m_morph.setGesture(count, span, points.data(), times.data());
             }
         }
@@ -5858,7 +6071,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // The restored parameters are the only record, so the configurations are derived
     // from them rather than read from anywhere else.
     m_state.replaceState(state);
-    syncProgramsFromParameters();
+    publishConfigurationsFromParameters();
     for (int slot = 0; slot < kLiveKnobCount; ++slot)
     {
         const juce::String& target = loadedLiveKnobs[static_cast<std::size_t>(slot)];
@@ -5890,8 +6103,11 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // first block would read this instance's default as a tap and lose the baseline.
     recordTempoInForce(xml->getDoubleAttribute("resolvedBpm", 0.0));
 
-    if (m_engine.isPrepared() || m_graphs.isPrepared())
+    if (!m_engine.isPrepared() && !m_graphs.isPrepared())
     {
+        // No block is running: publish the restored state directly. A prepared engine adopts
+        // the published configurations and gesture at the start of its next block, so the
+        // message thread never writes the controller's running state.
         m_morph.apply(renderEngine());
     }
 }

@@ -190,6 +190,7 @@ jobs:
           url=https://github.com/Tracktion/pluginval/releases/download/$tag
           mkdir -p "$dst/logs"
           curl -fsSL "$url/pluginval_Windows.zip" -o "$zip"
+          echo "c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab  $zip" | sha256sum -c -
           # Git Bash ships no unzip; Expand-Archive is what the Windows runner has.
           powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
           # Output goes under build/, which the repository does not carry.
@@ -221,6 +222,7 @@ jobs:
           url=https://github.com/Tracktion/pluginval/releases/download/$tag
           mkdir -p "$dst"
           curl -fsSL "$url/pluginval_Windows.zip" -o "$zip"
+          echo "da158e918b60430c6a5223cd99cc2e746bda604e583258c400898caf4e95c523  $zip" | sha256sum -c -
           powershell -Command "Expand-Archive -Force $zip -DestinationPath $dst"
           # The plugin path is a command-line argument, not part of the config, so the config's
           # hash - and the reference it is checked against - is the same on every machine.

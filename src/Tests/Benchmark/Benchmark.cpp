@@ -109,7 +109,10 @@ double checksum(const std::vector<float>& buffer) {
 
 Result runCase(const BenchmarkCase& testCase) {
     MorphFX::CoreEngine engine;
-    engine.create(testCase.sampleRate, kBlockSize, testCase.channels);
+    if (!engine.create(testCase.sampleRate, kBlockSize, testCase.channels)) {
+        std::fprintf(stderr, "core engine create failed: %s\n", testCase.name);
+        std::exit(1);
+    }
     configureEngine(engine);
     engine.setParameter(MorphFX::ParameterId::FeedbackToneA, testCase.feedbackToneHz);
     engine.setParameter(MorphFX::ParameterId::FeedbackToneB, testCase.feedbackToneHz);
@@ -145,20 +148,16 @@ Result runCase(const BenchmarkCase& testCase) {
 Result runProbe(const BenchmarkCase& testCase) {
     std::vector<double> nanoseconds;
     nanoseconds.reserve(kReps);
-    double framesPerSecond = 0.0;
-    double realtimeFactor = 0.0;
     for (int rep = 0; rep < kReps; ++rep) {
-        const Result pass = runCase(testCase);
-        nanoseconds.push_back(pass.nanosecondsPerFrame);
-        framesPerSecond = pass.framesPerSecond;
-        realtimeFactor = pass.realtimeFactor;
+        nanoseconds.push_back(runCase(testCase).nanosecondsPerFrame);
     }
     std::sort(nanoseconds.begin(), nanoseconds.end());
 
+    // Every figure is derived from the same median, not mixed with the last pass.
     Result result{};
     result.nanosecondsPerFrame = nanoseconds[nanoseconds.size() / 2];
-    result.framesPerSecond = framesPerSecond;
-    result.realtimeFactor = realtimeFactor;
+    result.framesPerSecond = 1e9 / result.nanosecondsPerFrame;
+    result.realtimeFactor = 1e9 / (result.nanosecondsPerFrame * testCase.sampleRate);
     return result;
 }
 
@@ -248,6 +247,15 @@ int main(int argc, char** argv) {
 
     // The damping cases are not in this table: one timed pass per case is context, not a
     // measurement on this host. The paired block below is what compares them.
+    const auto createEngine = [](MorphFX::CoreEngine& engine, int sampleRate, int channels,
+                                 const char* name) {
+        if (engine.create(sampleRate, kBlockSize, channels)) {
+            return true;
+        }
+        std::fprintf(stderr, "core engine create failed: %s\n", name);
+        return false;
+    };
+
     const BenchmarkCase cases[] = {
         {"mono 44.1 kHz", 44100, 1, 20000.0f, 0.0f},
         {"stereo 48 kHz", 48000, 2, 20000.0f, 0.0f},
@@ -274,11 +282,15 @@ int main(int argc, char** argv) {
     // interleaved passes with medians: one pass per case above is context, not a ratio this
     // host can resolve.
     MorphFX::CoreEngine lightAt192;
-    lightAt192.create(192000, kBlockSize, 2);
+    if (!createEngine(lightAt192, 192000, 2, "ceiling patch light")) {
+        return 1;
+    }
     configureEngine(lightAt192);
 
     MorphFX::CoreEngine ceilingAt192;
-    ceilingAt192.create(192000, kBlockSize, 2);
+    if (!createEngine(ceilingAt192, 192000, 2, "ceiling patch ceiling")) {
+        return 1;
+    }
     MorphFX::testkit::ceilingConfiguration().applyTo(ceilingAt192);
 
     std::vector<float> input192 = makeInput(2);
@@ -322,13 +334,17 @@ int main(int argc, char** argv) {
     std::vector<float> outB(input.size(), 0.0f);
 
     MorphFX::CoreEngine single;
-    single.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    if (!createEngine(single, kTransitionSampleRate, kTransitionChannels, "single graph")) {
+        return 1;
+    }
     configureEngine(single);
 
     MorphFX::CoreEngine graphA;
     MorphFX::CoreEngine graphB;
-    graphA.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
-    graphB.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    if (!createEngine(graphA, kTransitionSampleRate, kTransitionChannels, "graph A") ||
+        !createEngine(graphB, kTransitionSampleRate, kTransitionChannels, "graph B")) {
+        return 1;
+    }
     configureEngine(graphA);
     configureEngine(graphB);
 
@@ -356,13 +372,17 @@ int main(int argc, char** argv) {
     // difference is a few compares plus the one-pole - because between-process drift is
     // larger than the effect.
     MorphFX::CoreEngine bypassed;
-    bypassed.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    if (!createEngine(bypassed, kTransitionSampleRate, kTransitionChannels, "feedback bypass")) {
+        return 1;
+    }
     configureEngine(bypassed);
     bypassed.setParameter(MorphFX::ParameterId::FeedbackToneA, 20000.0f);
     bypassed.setParameter(MorphFX::ParameterId::FeedbackToneB, 20000.0f);
 
     MorphFX::CoreEngine dampedLoop;
-    dampedLoop.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    if (!createEngine(dampedLoop, kTransitionSampleRate, kTransitionChannels, "feedback damped")) {
+        return 1;
+    }
     configureEngine(dampedLoop);
     dampedLoop.setParameter(MorphFX::ParameterId::FeedbackToneA, 800.0f);
     dampedLoop.setParameter(MorphFX::ParameterId::FeedbackToneB, 800.0f);
@@ -481,12 +501,16 @@ int main(int argc, char** argv) {
     // engine configuration, differing only in the level parameter, which is the gate on both
     // the reads and the output mix.
     MorphFX::CoreEngine tapIdle;
-    tapIdle.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    if (!createEngine(tapIdle, kTransitionSampleRate, kTransitionChannels, "tap idle")) {
+        return 1;
+    }
     configureEngine(tapIdle);
     tapIdle.setParameter(MorphFX::ParameterId::TapLevel, 0.0f);
 
     MorphFX::CoreEngine tapOn;
-    tapOn.create(kTransitionSampleRate, kBlockSize, kTransitionChannels);
+    if (!createEngine(tapOn, kTransitionSampleRate, kTransitionChannels, "tap on")) {
+        return 1;
+    }
     configureEngine(tapOn);
     tapOn.setParameter(MorphFX::ParameterId::TapLevel, 1.0f);
 
@@ -527,17 +551,23 @@ int main(int argc, char** argv) {
                 "-12 - 0", "x 0");
     for (const int rate : {44100, 96000}) {
         MorphFX::CoreEngine off;
-        off.create(rate, kBlockSize, 2);
+        if (!createEngine(off, rate, 2, "loop pitch off")) {
+            return 1;
+        }
         configureEngine(off);
         off.setParameter(MorphFX::ParameterId::LoopPitch, 0.0f);
 
         MorphFX::CoreEngine up;
-        up.create(rate, kBlockSize, 2);
+        if (!createEngine(up, rate, 2, "loop pitch up")) {
+            return 1;
+        }
         configureEngine(up);
         up.setParameter(MorphFX::ParameterId::LoopPitch, 12.0f);
 
         MorphFX::CoreEngine down;
-        down.create(rate, kBlockSize, 2);
+        if (!createEngine(down, rate, 2, "loop pitch down")) {
+            return 1;
+        }
         configureEngine(down);
         down.setParameter(MorphFX::ParameterId::LoopPitch, -12.0f);
 

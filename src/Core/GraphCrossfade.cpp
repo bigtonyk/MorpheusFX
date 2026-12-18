@@ -44,6 +44,7 @@ bool GraphCrossfade::prepare(int sampleRate, int blockSize, int numChannels,
     }
 
     const int channels = std::min(numChannels, CoreEngine::kMaxChannels);
+    m_sampleRate = sampleRate;
     m_blockSize = blockSize;
     m_numChannels = channels;
     m_scratchA.assign(static_cast<std::size_t>(blockSize) * channels, 0.0f);
@@ -96,6 +97,7 @@ void GraphCrossfade::release() {
     m_warmupFrames = 0;
     m_ringOwner = nullptr;
     m_ringFrames = 0;
+    m_sampleRate = 0;
     m_blockSize = 0;
     m_numChannels = 0;
     m_prepared = false;
@@ -342,9 +344,13 @@ void GraphCrossfade::startTransition(float target, float durationMs) {
     // A claim that finds the mix already at the target still jumps, so this cannot start a
     // zero-travel move.
     if (durationMs > 0.0f) {
-        PreparedGraph* const incoming = m_pool.active();
-        const int sampleRate =
-            (incoming != nullptr) ? incoming->engine().getSampleRate() : 44100;
+        // The running graph, or the first one published before its first block is
+        // adopted, carries the prepared rate; the stored rate is the fallback when
+        // neither exists yet.
+        const PreparedGraph* const incoming = incomingGraph();
+        const int graphRate = (incoming != nullptr) ? incoming->engine().getSampleRate() : 0;
+        const int sampleRate = (graphRate > 0) ? graphRate
+                               : (m_sampleRate > 0 ? m_sampleRate : 44100);
         const double durationSamples =
             std::max(1.0, static_cast<double>(durationMs) * 0.001 * sampleRate);
         step = static_cast<float>(1.0 / durationSamples);
@@ -369,6 +375,21 @@ void GraphCrossfade::applyPendingRequest() {
     const float target = std::clamp(targetOf(claimed), 0.0f, 1.0f);
     const float step = stepOf(claimed);
     const float mix = m_mix.load(std::memory_order_relaxed);
+
+    // A fade back below 1 with an outgoing graph still present needs the delayed
+    // side's own history in the ring. While the pair sat at 1 the ring may have been
+    // refilled by the incoming graph, so check ownership before moving: an unprimed
+    // ring would mix one graph's history into the other, so the pair runs unaligned.
+    PreparedGraph* const outgoing = m_out.load(std::memory_order_acquire);
+    if (outgoing != nullptr && target < 1.0f && m_alignFrames > 0) {
+        const PreparedGraph* const delayed =
+            m_alignOutgoing ? outgoing : m_pool.active();
+        if (delayed == nullptr || m_ringOwner != delayed ||
+            m_ringFrames < static_cast<std::size_t>(m_alignFrames)) {
+            m_alignFrames = 0;
+            m_warmupFrames = 0;
+        }
+    }
 
     m_target = target;
     if (target != mix && step > 0.0f) {
@@ -551,6 +572,11 @@ void GraphCrossfade::process(const float* input, float* output, int numSamples,
                 float aligned[CoreEngine::kMaxChannels] = {0.0f, 0.0f};
                 if (aligning) {
                     const std::vector<float>& side = delayOutgoing ? m_scratchA : m_scratchB;
+                    const PreparedGraph* const delayed = delayOutgoing ? outgoing : incoming;
+                    if (m_ringOwner != delayed) {
+                        m_ringOwner = delayed;
+                        m_ringFrames = 0;
+                    }
                     // One conditional subtract rather than a modulo per sample: both terms
                     // are below the capacity, so a single compare wraps them.
                     std::size_t readIndex = m_alignWrite + m_alignCapacity -

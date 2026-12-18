@@ -54,10 +54,10 @@ make one, so the slice is written and unproven until the six secrets exist.
 
 - **Windows.** The Windows zip is still unsigned. Slice 1.3 covers both platforms; the Windows
   half needs an Authenticode certificate and `signtool`, and is a separate change.
-- **The package's signature.** Slice 1.4's `.pkg` is built unsigned, like the zip: signing a
-  package needs `productsign` and the same certificate, and the ticket has to be stapled to
-  the package too. Until the certificate exists, a downloaded `.pkg` asks for the same one-time
-  approval.
+- **The package's signature.** Slice 1.4's `.pkg` file is built unsigned even when its
+  bundles are signed: signing a package needs `productsign`, a Developer ID Installer
+  certificate, and the ticket stapled to the package too. Opening the package therefore asks
+  for the same one-time approval.
 - **A notary log in the release.** The submission id is in the job log, not in the notes.
 - **`--deep`.** The signing script uses it, which Apple discourages. A JUCE bundle carries one
   binary, so the shortcut is safe here; a bundle with frameworks would need each one signed
@@ -100,13 +100,15 @@ gh secret set APPLE_TEAM_ID
 ### First, prove the secrets without a release
 
 Dispatch the workflow on `master` (Actions > mac > Run workflow, no inputs). The run signs,
-packages, notarises and staples, and keeps the zip as the `macos-package` artefact. `Publish`
-stays skipped because the event is not a tag push, so the releases page does not change. This
-is the cheapest proof of the six secrets.
+packages, notarises and staples, and keeps the zip and package as the `macos-package`
+artefact. The publish job stays skipped because the event is not a tag push or a tag dispatch,
+so the releases page does not change. This is the cheapest proof of the six secrets.
+Pull-request builds never receive the secrets, and the build job has read-only permissions;
+only the publish job has write permission.
 
 | Step | What a good run prints |
 | --- | --- |
-| Refuse a release without a signature | skipped: the event is not a tag push |
+| Refuse a release without a signature | skipped: not a tag push or a tag dispatch |
 | Sign the bundles | `signed and verified: .../MorphFX.vst3`, then the same for `MorphFX.clap` and `MorphFX.app` |
 | Notarise and staple | `Processing complete`, `status: Accepted`, `The validate action worked!`, then `accepted` and `source=Notarized Developer ID` from `spctl` |
 | Package again with the ticket | the zip is written a second time, with the ticket in the bundles |
@@ -120,7 +122,9 @@ in `adapter/CMakeLists.txt`:
 1. Raise the version on `master`: `project(MorphFXAdapter VERSION 0.2.2 ...)`. A new download
    needs a new version, because v0.2.1 is published.
 2. `git tag v0.2.2 && git push origin v0.2.2`. Two jobs start: `release` on Windows writes the
-   release and its notes, `mac` builds and attaches the zip and package.
+   release and its notes, `mac` builds and its `publish` job attaches the zip and package.
+   A publishing dispatch of `release.yml` starts `mac.yml` explicitly with the new tag,
+   because a tag pushed with `GITHUB_TOKEN` does not start a tag workflow.
 3. In the `mac` run: `Prove the build is the tag's commit` prints `building <sha>, the commit
    of v0.2.2`; then the build, the four checks, the signature, the notary verdict and the
    staple.

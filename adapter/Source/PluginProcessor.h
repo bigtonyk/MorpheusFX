@@ -272,6 +272,10 @@ public:
     }
     MorphFX::CoreEngine& getEngine() noexcept { return renderEngine(); }
     MorphFX::MorphController& getMorphController() noexcept { return m_morph; }
+    /// @brief Start a timed move to an end (0 = A, 1 = B).
+    ///        A prepared instance runs the move on the audio thread; before prepare the
+    ///        message thread is the only user of the controller.
+    void requestMorphTo(char side);
 
     /// @brief The transition pair: empty unless the prepared project names two sets (S12b).
     ///        The checks read its alignment, latency and retirement counters from here.
@@ -332,7 +336,7 @@ public:
 
     /// @brief Bind a CC to a parameter (4.1), as the window's right press does once a player
     ///        moves a knob. False for a CC outside 0 to 127 or an id this build does not have.
-    bool bindCc(int cc, const juce::String& parameterId);
+    bool bindCc(int cc, const juce::String& parameterId, bool notifyHost = true);
 
     /// @return the parameter a CC moves, or an empty string when no CC is bound to one
     juce::String parameterForCc(int cc) const;
@@ -891,6 +895,9 @@ public:
     ///        thread only, like the edits themselves.
     void beginUndoEdit(const juce::String& step);
 
+    /// @brief Remove the last undo step when it is `step`, for a press that changed nothing.
+    void dropUndoEdit(const juce::String& step);
+
     /// @return whether an edit is waiting to be undone.
     bool canUndo() const;
 
@@ -1054,9 +1061,18 @@ private:
 
     /// Pick up host automation of the A/B program parameters. Values that have not
     /// changed are left alone, so the common case is a compare per parameter.
-    void syncProgramsFromParameters();
+    void syncRunningConfigurationsFromParameters();
+    /// @brief Fold the host parameters into the message-thread configurations.
+    void refreshConfigurationsFromParameters();
+    /// @brief Refresh the message-thread configurations from the parameters and publish them.
+    void publishConfigurationsFromParameters();
     /// @brief Copy the matrix into the two configurations the controller publishes from.
     void pushMatrixIntoConfigurations();
+    /// @brief The learn slot that holds a parameter, reusing an existing slot or a free one.
+    ///        Message thread only; returns 0 when the table is full.
+    int learnSlotFor(juce::AudioProcessorParameter* parameter);
+    /// @brief Clear slots that no CC and no pending learn uses any more. Message thread only.
+    void releaseUnusedLearnSlots();
 
     /// One end's program data: the thirty-one values in engine units, the routing grid and the
     /// module set. A copy and a swap move exactly this, in one place so neither can miss a
@@ -1202,8 +1218,8 @@ private:
     /// parameter names without the pair's position ever being written.
     std::atomic<float>* m_previewValue{nullptr};
 
-    // The A/B configurations the controller publishes from, kept here so host
-    // automation of a program parameter can be folded in without allocating.
+    // The A/B configurations on the message thread. The audio thread reads its own copies
+    // inside the controller's running configurations, so no block reads these fields.
     MorphFX::MorphConfiguration m_configA;
     MorphFX::MorphConfiguration m_configB;
     /// Each end's matrix cells: program data, not parameters, because a cell would cost a host
@@ -1355,9 +1371,10 @@ private:
     /// window rebuilds when it differs (3.1).
     std::atomic<int> m_listVersion{0};
 
-    /// The MIDI learn map (4.1): a CC to a slot that holds one parameter. A slot is never
-    /// reused, so the audio thread reads the CC's slot and that slot's parameter without a
-    /// lock, and a cleared CC points at nothing.
+    /// The MIDI learn map (4.1): a CC to a slot that holds one parameter. The audio thread
+    /// reads the CC's slot and that slot's parameter without a lock, and a cleared CC points
+    /// at nothing. Slots are reused per parameter and freed on clear, so the table never runs
+    /// out from rebinding.
     static constexpr int kCcCount = 128;
     static constexpr int kLearnSlots = 128;
     /// On the heap, not in the object: a check that puts this processor on the stack is close
@@ -1367,7 +1384,6 @@ private:
     /// thread writes the parameter, because setValueNotifyingHost() is not for the block.
     std::unique_ptr<std::atomic<int>[]> m_ccPendingValue;
     std::unique_ptr<juce::AudioProcessorParameter*[]> m_learnSlots;
-    std::atomic<int> m_nextLearnSlot{1};
     std::atomic<int> m_learnTarget{0};
     /// The row a program change named (4.2), waiting for the message thread; -1 when nothing
     /// is waiting. A row is written into parameters, which that thread may do.
@@ -1376,6 +1392,14 @@ private:
     /// glide, which writes controller state and a parameter, so the block only records it. Two
     /// notes in one block are one press: a chord is a chord, not a run of turns.
     std::atomic<bool> m_noteGlide{false};
+    /// A glide reversal the message thread asked for. The next block reverses the controller
+    /// on the audio thread, so the message thread never writes its state.
+    std::atomic<bool> m_reverseRequested{false};
+    /// A timed move the editor asked for, as the end index (0 = A, 1 = B), or -1 when none.
+    std::atomic<int> m_morphRequested{-1};
+    /// The saved gesture rate when a state loaded before prepareToPlay(), so the span can be
+    /// scaled once the real sample rate is known. Message thread only.
+    double m_gestureRatePending{0.0};
 
     /// How many edits an undo can reach: the last few moves of a session rather than its whole
     /// history, so a long session cannot grow without bound.

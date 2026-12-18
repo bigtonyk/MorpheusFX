@@ -107,11 +107,110 @@ float applyMorphCurve(float t, float curve, MorphCurveFamily family) {
     return rising / (rising + falling);
 }
 
+void MorphController::lockPublished() const {
+    while (m_publishFlag.test_and_set(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+}
+
+void MorphController::unlockPublished(bool publish) const {
+    if (publish) {
+        m_publishedGeneration.fetch_add(1, std::memory_order_release);
+    }
+    m_publishFlag.clear(std::memory_order_release);
+}
+
+void MorphController::setConfigA(const MorphConfiguration& config) {
+    lockPublished();
+    m_configA = config;
+    m_publishedConfigA = config;
+    m_publishedConfigB = m_configB;
+    m_publishedTopologyA = m_topologyA;
+    m_publishedTopologyB = m_topologyB;
+    unlockPublished(true);
+}
+
+void MorphController::setConfigB(const MorphConfiguration& config) {
+    lockPublished();
+    m_configB = config;
+    m_publishedConfigA = m_configA;
+    m_publishedConfigB = config;
+    m_publishedTopologyA = m_topologyA;
+    m_publishedTopologyB = m_topologyB;
+    unlockPublished(true);
+}
+
+void MorphController::setTopologyA(const GraphTopology& topology) {
+    lockPublished();
+    m_topologyA = topology;
+    m_publishedConfigA = m_configA;
+    m_publishedConfigB = m_configB;
+    m_publishedTopologyA = topology;
+    m_publishedTopologyB = m_topologyB;
+    unlockPublished(true);
+}
+
+void MorphController::setTopologyB(const GraphTopology& topology) {
+    lockPublished();
+    m_topologyB = topology;
+    m_publishedConfigA = m_configA;
+    m_publishedConfigB = m_configB;
+    m_publishedTopologyA = m_topologyA;
+    m_publishedTopologyB = topology;
+    unlockPublished(true);
+}
+
+void MorphController::adoptPublishedState() {
+    m_audioThreadHash.store(std::hash<std::thread::id>{}(std::this_thread::get_id()),
+                            std::memory_order_relaxed);
+    if (m_publishedGeneration.load(std::memory_order_acquire) == m_adoptedGeneration) {
+        return;
+    }
+    // The message thread is publishing: keep the last adopted copy and try next block.
+    if (m_publishFlag.test_and_set(std::memory_order_acquire)) {
+        return;
+    }
+    const std::uint64_t generation = m_publishedGeneration.load(std::memory_order_relaxed);
+    if (generation != m_adoptedGeneration) {
+        m_audioConfigA = m_publishedConfigA;
+        m_audioConfigB = m_publishedConfigB;
+        m_audioTopologyA = m_publishedTopologyA;
+        m_audioTopologyB = m_publishedTopologyB;
+        if (m_publishedGestureSerial.load(std::memory_order_relaxed) != m_audioGestureSerial) {
+            m_gesturePointCount = 0;
+            m_gestureSpanSamples = 0.0;
+            m_gestureRecording = false;
+            m_gesturePlaying = false;
+            m_gesturePlayed = 0.0;
+            if (m_publishedGestureCount >= 2 && m_publishedGestureSpan > 0.0) {
+                m_gesturePointCount = std::min(m_publishedGestureCount, kGesturePointCount);
+                m_gestureSpanSamples = m_publishedGestureSpan;
+                for (int i = 0; i < m_gesturePointCount; ++i) {
+                    (*m_gesturePositions)[static_cast<std::size_t>(i)] =
+                        std::clamp((*m_publishedPositions)[static_cast<std::size_t>(i)], 0.0f,
+                                   1.0f);
+                    (*m_gestureOffsets)[static_cast<std::size_t>(i)] =
+                        (*m_publishedOffsets)[static_cast<std::size_t>(i)];
+                }
+            }
+            m_audioGestureSerial = m_publishedGestureSerial.load(std::memory_order_relaxed);
+            m_gestureSnapshotDirty = true;
+        }
+        m_adoptedGeneration = generation;
+    }
+    unlockPublished(false);
+    publishGestureSnapshot();
+}
+
 void MorphController::apply(CoreEngine& engine) {
     publish(engine);
 }
 
 void MorphController::publish(CoreEngine& engine) {
+    const bool audio = isAudioThread();
+    if (audio) {
+        adoptPublishedState();
+    }
     const float curve = engine.getParameter(ParameterId::MorphCurve);
     const MorphCurveFamily family = morphCurveFamilyFromValue(
         engine.getParameter(ParameterId::MorphCurveType));
@@ -122,16 +221,20 @@ void MorphController::publish(CoreEngine& engine) {
 
     // A pair glide moves the endpoints themselves: what they play travels from the pair that
     // was sounding to the one now held, and Position is still what selects between them. With
-    // no glide the pair is published as it stands, so neither configuration is copied.
+    // no glide the pair is published as it stands, so neither configuration is copied. A
+    // message-thread publish reads the message configurations and does not read the glide's
+    // audio-thread state.
     std::optional<MorphConfiguration> glidedA;
     std::optional<MorphConfiguration> glidedB;
-    if (m_pairGliding) {
+    if (audio && m_pairGliding) {
         const float amount = applyMorphCurve(m_pairProgress, curve, family);
-        glidedA = blendedConfig(m_glideFromA, m_configA, amount);
-        glidedB = blendedConfig(m_glideFromB, m_configB, amount);
+        glidedA = blendedConfig(m_glideFromA, m_audioConfigA, amount);
+        glidedB = blendedConfig(m_glideFromB, m_audioConfigB, amount);
     }
-    const MorphConfiguration& glideA = glidedA ? *glidedA : m_configA;
-    const MorphConfiguration& glideB = glidedB ? *glidedB : m_configB;
+    const MorphConfiguration& glideA =
+        glidedA ? *glidedA : (audio ? m_audioConfigA : m_configA);
+    const MorphConfiguration& glideB =
+        glidedB ? *glidedB : (audio ? m_audioConfigB : m_configB);
 
     for (std::uint32_t i = 0; i < kParameterCount; ++i) {
         const ParameterId id = static_cast<ParameterId>(i);
@@ -164,28 +267,32 @@ void MorphController::publishPosition(CoreEngine& engine) {
     // Recording what we wrote is what makes the next external write detectable.
     const float sounding = soundingPosition();
     engine.setParameter(ParameterId::MorphPosition, sounding);
-    m_publishedPosition = sounding;
+    m_publishedPosition.store(sounding, std::memory_order_relaxed);
 }
 
 void MorphController::setPreviewPosition(float position) {
-    m_previewPosition = position < 0.0f ? -1.0f : std::clamp(position, 0.0f, 1.0f);
+    m_previewPosition.store(position < 0.0f ? -1.0f : std::clamp(position, 0.0f, 1.0f),
+                            std::memory_order_relaxed);
 }
 
 void MorphController::setPosition(CoreEngine& engine, float position) {
-    m_position = std::clamp(position, 0.0f, 1.0f);
-    m_target = m_position;
-    m_morphing = false;
+    const float clamped = std::clamp(position, 0.0f, 1.0f);
+    m_position.store(clamped, std::memory_order_relaxed);
+    m_target.store(clamped, std::memory_order_relaxed);
+    m_morphing.store(false, std::memory_order_relaxed);
     if (m_driftActive) {
         // A hand or host write while the autopilot runs moves the centre the drift swings
         // around, and starts the swing again from there.
-        recentreDrift(m_position);
+        recentreDrift(clamped);
     }
     apply(engine);
 }
 
 void MorphController::morphTo(CoreEngine& engine, float target) {
-    m_target = std::clamp(target, 0.0f, 1.0f);
-    m_morphing = (m_target != m_position);
+    const float clamped = std::clamp(target, 0.0f, 1.0f);
+    m_target.store(clamped, std::memory_order_relaxed);
+    m_morphing.store(clamped != m_position.load(std::memory_order_relaxed),
+                     std::memory_order_relaxed);
     apply(engine);
 }
 
@@ -200,13 +307,18 @@ void MorphController::morphToB(CoreEngine& engine) {
 void MorphController::reverse(CoreEngine& engine) {
     // Before a move starts the current position is the reference, so reversing
     // from a settled endpoint heads for the other one.
-    const float reference = m_morphing ? m_target : m_position;
-    m_target = (reference >= 0.5f) ? 0.0f : 1.0f;
-    m_morphing = (m_target != m_position);
+    const float position = m_position.load(std::memory_order_relaxed);
+    const float reference =
+        m_morphing.load(std::memory_order_relaxed) ? m_target.load(std::memory_order_relaxed)
+                                                   : position;
+    const float target = (reference >= 0.5f) ? 0.0f : 1.0f;
+    m_target.store(target, std::memory_order_relaxed);
+    m_morphing.store(target != position, std::memory_order_relaxed);
     apply(engine);
 }
 
 void MorphController::beginPairGlide(CoreEngine& engine) {
+    adoptPublishedState();
     if (m_pairGliding) {
         // A glide already under way: what is publishing now is the source of the new one, so
         // the destination change is continuous rather than a step back to the pair it left.
@@ -214,11 +326,11 @@ void MorphController::beginPairGlide(CoreEngine& engine) {
         const MorphCurveFamily family =
             morphCurveFamilyFromValue(engine.getParameter(ParameterId::MorphCurveType));
         const float amount = applyMorphCurve(m_pairProgress, curve, family);
-        m_glideFromA = blendedConfig(m_glideFromA, m_configA, amount);
-        m_glideFromB = blendedConfig(m_glideFromB, m_configB, amount);
+        m_glideFromA = blendedConfig(m_glideFromA, m_audioConfigA, amount);
+        m_glideFromB = blendedConfig(m_glideFromB, m_audioConfigB, amount);
     } else {
-        m_glideFromA = m_configA;
-        m_glideFromB = m_configB;
+        m_glideFromA = m_audioConfigA;
+        m_glideFromB = m_audioConfigB;
     }
     m_pairProgress = 0.0f;
     m_pairGliding = true;
@@ -273,17 +385,17 @@ bool MorphController::advanceSequencer(CoreEngine& engine, int frames) {
     const float step = sequencerStepValue(engine, m_sequencedStep);
     // While the pattern runs it owns Position: a host or hand write is replaced in the same
     // block instead of sounding until the next boundary.
-    if (m_position != step) {
-        m_position = step;
-        m_target = step;
-        m_morphing = false;
+    if (m_position.load(std::memory_order_relaxed) != step) {
+        m_position.store(step, std::memory_order_relaxed);
+        m_target.store(step, std::memory_order_relaxed);
+        m_morphing.store(false, std::memory_order_relaxed);
     }
     return true;
 }
 
 float MorphController::gesturePositionAt(double samples) const {
     if (m_gesturePointCount <= 0) {
-        return m_position;
+        return m_position.load(std::memory_order_relaxed);
     }
     if (samples <= 0.0) {
         return (*m_gesturePositions)[0];
@@ -315,21 +427,110 @@ float MorphController::gesturePositionAt(double samples) const {
 
 void MorphController::setGesture(int count, double spanSamples, const float* positions,
                                  const double* offsets) {
-    m_gesturePointCount = 0;
-    m_gestureSpanSamples = 0.0;
-    m_gestureRecording = false;
-    m_gesturePlaying = false;
-    m_gesturePlayed = 0.0;
-    if (count < 2 || spanSamples <= 0.0 || positions == nullptr || offsets == nullptr) {
+    lockPublished();
+    m_publishedGestureCount = 0;
+    m_publishedGestureSpan = 0.0;
+    if (count >= 2 && spanSamples > 0.0 && positions != nullptr && offsets != nullptr) {
+        m_publishedGestureCount = std::min(count, kGesturePointCount);
+        m_publishedGestureSpan = spanSamples;
+        for (int i = 0; i < m_publishedGestureCount; ++i) {
+            (*m_publishedPositions)[static_cast<std::size_t>(i)] =
+                std::clamp(positions[i], 0.0f, 1.0f);
+            (*m_publishedOffsets)[static_cast<std::size_t>(i)] = offsets[i];
+        }
+    }
+    m_pendingCount.store(m_publishedGestureCount, std::memory_order_relaxed);
+    m_pendingSpan.store(m_publishedGestureSpan, std::memory_order_relaxed);
+    m_publishedGestureSerial.fetch_add(1, std::memory_order_release);
+    unlockPublished(true);
+}
+
+void MorphController::rescaleGesture(double factor) {
+    if (!(factor > 0.0) || !std::isfinite(factor)) {
         return;
     }
-    m_gesturePointCount = std::min(count, kGesturePointCount);
-    m_gestureSpanSamples = spanSamples;
-    for (int i = 0; i < m_gesturePointCount; ++i) {
-        (*m_gesturePositions)[static_cast<std::size_t>(i)] =
-            std::clamp(positions[i], 0.0f, 1.0f);
-        (*m_gestureOffsets)[static_cast<std::size_t>(i)] = offsets[i];
+    lockPublished();
+    if (m_publishedGestureCount >= 2) {
+        m_publishedGestureSpan *= factor;
+        for (int i = 0; i < m_publishedGestureCount; ++i) {
+            (*m_publishedOffsets)[static_cast<std::size_t>(i)] *= factor;
+        }
+        m_pendingSpan.store(m_publishedGestureSpan, std::memory_order_relaxed);
+        m_publishedGestureSerial.fetch_add(1, std::memory_order_release);
     }
+    unlockPublished(true);
+}
+
+int MorphController::getGesturePointCount() const {
+    if (m_publishedGestureSerial.load(std::memory_order_acquire) !=
+        m_adoptedGestureSerial.load(std::memory_order_acquire)) {
+        return m_pendingCount.load(std::memory_order_relaxed);
+    }
+    return m_snapshotCount.load(std::memory_order_relaxed);
+}
+
+double MorphController::getGestureSpanSamples() const {
+    if (m_publishedGestureSerial.load(std::memory_order_acquire) !=
+        m_adoptedGestureSerial.load(std::memory_order_acquire)) {
+        return m_pendingSpan.load(std::memory_order_relaxed);
+    }
+    return m_snapshotSpan.load(std::memory_order_relaxed);
+}
+
+void MorphController::copyGesture(int& count, double& spanSamples, float* positions,
+                                  double* offsets) const {
+    count = 0;
+    spanSamples = 0.0;
+    if (m_publishedGestureSerial.load(std::memory_order_acquire) !=
+        m_adoptedGestureSerial.load(std::memory_order_acquire)) {
+        lockPublished();
+        count = m_publishedGestureCount;
+        spanSamples = m_publishedGestureSpan;
+        for (int i = 0; i < count; ++i) {
+            if (positions != nullptr) {
+                positions[i] = (*m_publishedPositions)[static_cast<std::size_t>(i)];
+            }
+            if (offsets != nullptr) {
+                offsets[i] = (*m_publishedOffsets)[static_cast<std::size_t>(i)];
+            }
+        }
+        unlockPublished(false);
+        return;
+    }
+    while (m_snapshotFlag.test_and_set(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+    count = m_snapshotCount.load(std::memory_order_relaxed);
+    spanSamples = m_snapshotSpan.load(std::memory_order_relaxed);
+    for (int i = 0; i < count; ++i) {
+        if (positions != nullptr) {
+            positions[i] = (*m_snapshotPositions)[static_cast<std::size_t>(i)];
+        }
+        if (offsets != nullptr) {
+            offsets[i] = (*m_snapshotOffsets)[static_cast<std::size_t>(i)];
+        }
+    }
+    m_snapshotFlag.clear(std::memory_order_release);
+}
+
+void MorphController::publishGestureSnapshot() {
+    if (!m_gestureSnapshotDirty) {
+        return;
+    }
+    if (m_snapshotFlag.test_and_set(std::memory_order_acquire)) {
+        return;
+    }
+    m_snapshotCount.store(m_gesturePointCount, std::memory_order_relaxed);
+    m_snapshotSpan.store(m_gestureSpanSamples, std::memory_order_relaxed);
+    for (int i = 0; i < m_gesturePointCount; ++i) {
+        (*m_snapshotPositions)[static_cast<std::size_t>(i)] =
+            (*m_gesturePositions)[static_cast<std::size_t>(i)];
+        (*m_snapshotOffsets)[static_cast<std::size_t>(i)] =
+            (*m_gestureOffsets)[static_cast<std::size_t>(i)];
+    }
+    m_gestureSnapshotDirty = false;
+    m_adoptedGestureSerial.store(m_audioGestureSerial, std::memory_order_release);
+    m_snapshotFlag.clear(std::memory_order_release);
 }
 
 bool MorphController::advanceGesture(CoreEngine& engine, int frames) {
@@ -340,12 +541,13 @@ bool MorphController::advanceGesture(CoreEngine& engine, int frames) {
         // A fresh capture: the old sweep goes, and a replay stops, so one gesture is what the
         // controller holds. The first point is where the hand starts from.
         m_gesturePointCount = 1;
-        (*m_gesturePositions)[0] = m_position;
+        (*m_gesturePositions)[0] = m_position.load(std::memory_order_relaxed);
         (*m_gestureOffsets)[0] = 0.0;
         m_gestureSpanSamples = 0.0;
         m_gestureRecording = true;
         m_gesturePlaying = false;
         m_gesturePlayed = 0.0;
+        m_gestureSnapshotDirty = true;
     } else if (!recordArmed) {
         m_gestureRecording = false;
     }
@@ -356,34 +558,42 @@ bool MorphController::advanceGesture(CoreEngine& engine, int frames) {
         // sweep, and the span it took is what sets the tempo it plays back at.
         m_gestureSpanSamples += static_cast<double>(frames);
         if (m_gesturePointCount < kGesturePointCount) {
-            (*m_gesturePositions)[static_cast<std::size_t>(m_gesturePointCount)] = m_position;
+            (*m_gesturePositions)[static_cast<std::size_t>(m_gesturePointCount)] =
+                m_position.load(std::memory_order_relaxed);
             (*m_gestureOffsets)[static_cast<std::size_t>(m_gesturePointCount)] =
                 m_gestureSpanSamples;
             ++m_gesturePointCount;
         }
+        m_gestureSnapshotDirty = true;
     }
 
     const bool playEdge = playArmed && !m_gesturePlayArmed;
     m_gesturePlayArmed = playArmed;
-    if (playEdge && !m_gestureRecording && hasGesture()) {
+    if (playEdge && !m_gestureRecording && m_gesturePointCount >= 2) {
         m_gesturePlaying = true;
         m_gesturePlayed = 0.0;
     }
 
     if (!m_gesturePlaying) {
+        publishGestureSnapshot();
         return m_gestureRecording;
     }
 
     // The sweep owns Position while it runs, like the sequencer: a write that lands between
     // blocks is replaced by the recorded value in the block that follows it.
-    m_position = m_target = gesturePositionAt(m_gesturePlayed);
-    m_morphing = false;
+    const float swept = gesturePositionAt(m_gesturePlayed);
+    m_position.store(swept, std::memory_order_relaxed);
+    m_target.store(swept, std::memory_order_relaxed);
+    m_morphing.store(false, std::memory_order_relaxed);
     m_gesturePlayed += static_cast<double>(std::max(frames, 0));
     if (m_gesturePlayed >= m_gestureSpanSamples) {
-        m_position = m_target = (*m_gesturePositions)[static_cast<std::size_t>(
+        const float last = (*m_gesturePositions)[static_cast<std::size_t>(
             std::max(m_gesturePointCount - 1, 0))];
+        m_position.store(last, std::memory_order_relaxed);
+        m_target.store(last, std::memory_order_relaxed);
         m_gesturePlaying = false;
     }
+    publishGestureSnapshot();
     return true;
 }
 
@@ -397,7 +607,7 @@ void MorphController::advanceDrift(CoreEngine& engine, int frames, bool position
         // The sequencer, gesture or a timed morph owns Position: stop the swing and make the
         // position they leave the centre it resumes around.
         m_driftActive = false;
-        recentreDrift(m_position);
+        recentreDrift(m_position.load(std::memory_order_relaxed));
         return;
     }
     const float depth = std::clamp(engine.getParameter(ParameterId::DriftDepth), 0.0f, 1.0f);
@@ -405,14 +615,15 @@ void MorphController::advanceDrift(CoreEngine& engine, int frames, bool position
         if (m_driftActive) {
             m_driftActive = false;
             m_driftPhase = 0.0;
-            m_position = m_target = m_driftCentre;
-            m_morphing = false;
+            m_position.store(m_driftCentre, std::memory_order_relaxed);
+            m_target.store(m_driftCentre, std::memory_order_relaxed);
+            m_morphing.store(false, std::memory_order_relaxed);
         }
         return;
     }
     if (!m_driftActive) {
         m_driftActive = true;
-        recentreDrift(m_position);
+        recentreDrift(m_position.load(std::memory_order_relaxed));
     }
     const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
     const double speed = static_cast<double>(engine.getParameter(ParameterId::DriftSpeed));
@@ -422,8 +633,9 @@ void MorphController::advanceDrift(CoreEngine& engine, int frames, bool position
     }
     const double twoPi = 6.28318530717958647692;
     const float offset = 0.5f * depth * static_cast<float>(std::sin(twoPi * m_driftPhase));
-    m_position = std::clamp(m_driftCentre + offset, 0.0f, 1.0f);
-    m_target = m_position;
+    const float drifted = std::clamp(m_driftCentre + offset, 0.0f, 1.0f);
+    m_position.store(drifted, std::memory_order_relaxed);
+    m_target.store(drifted, std::memory_order_relaxed);
 }
 
 void MorphController::advance(CoreEngine& engine, int frames) {
@@ -432,16 +644,18 @@ void MorphController::advance(CoreEngine& engine, int frames) {
 }
 
 void MorphController::advancePosition(CoreEngine& engine, int frames) {
+    adoptPublishedState();
     // A target that no longer matches what we published was written by someone
     // else. Adopt it as the manual position instead of overwriting it, and stop
     // any timed move: the external control is now driving.
     const float requested = engine.getParameter(ParameterId::MorphPosition);
-    if (requested != m_publishedPosition) {
-        m_position = std::clamp(requested, 0.0f, 1.0f);
-        m_target = m_position;
-        m_morphing = false;
+    if (requested != m_publishedPosition.load(std::memory_order_relaxed)) {
+        const float clamped = std::clamp(requested, 0.0f, 1.0f);
+        m_position.store(clamped, std::memory_order_relaxed);
+        m_target.store(clamped, std::memory_order_relaxed);
+        m_morphing.store(false, std::memory_order_relaxed);
         if (m_driftActive) {
-            recentreDrift(m_position);
+            recentreDrift(clamped);
         }
     }
 
@@ -451,9 +665,10 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
     // The drift runs after both and pauses while either, or a timed morph, owns Position.
     const bool sequenced = advanceSequencer(engine, frames);
     const bool gestured = advanceGesture(engine, frames);
-    advanceDrift(engine, frames, sequenced || gestured || m_morphing);
+    advanceDrift(engine, frames,
+                 sequenced || gestured || m_morphing.load(std::memory_order_relaxed));
 
-    if (frames > 0 && (m_morphing || m_pairGliding)) {
+    if (frames > 0 && (m_morphing.load(std::memory_order_relaxed) || m_pairGliding)) {
         const double sampleRate = static_cast<double>(std::max(engine.getSampleRate(), 1));
         // Milliseconds, or the beat length at the tempo in force (2.3). Resolved every block,
         // so a host's tempo change carries a move that is already under way.
@@ -461,15 +676,18 @@ void MorphController::advancePosition(CoreEngine& engine, int frames) {
             std::max(1.0, static_cast<double>(engine.morphDurationMs()) * 0.001 * sampleRate);
         const float step = static_cast<float>(static_cast<double>(frames) / durationSamples);
 
-        if (m_morphing) {
-            const float remaining = m_target - m_position;
+        if (m_morphing.load(std::memory_order_relaxed)) {
+            const float position = m_position.load(std::memory_order_relaxed);
+            const float target = m_target.load(std::memory_order_relaxed);
+            const float remaining = target - position;
             if (std::fabs(remaining) <= step) {
-                m_position = m_target;
-                m_morphing = false;
+                m_position.store(target, std::memory_order_relaxed);
+                m_morphing.store(false, std::memory_order_relaxed);
             } else {
-                m_position += (remaining > 0.0f) ? step : -step;
+                m_position.store(std::clamp(position + ((remaining > 0.0f) ? step : -step),
+                                            0.0f, 1.0f),
+                                 std::memory_order_relaxed);
             }
-            m_position = std::clamp(m_position, 0.0f, 1.0f);
         }
 
         // A program glide takes the same Duration and the same per-block resolution.

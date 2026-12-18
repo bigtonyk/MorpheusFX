@@ -3,15 +3,20 @@ name: mac
 # A Mac build of the same tree. The Windows jobs own the tag: this one builds a universal
 # bundle, runs the checks that compare data rather than audio, and packages the download a Mac
 # user installs. On a tag push it attaches the zip and package to the tag's release, which
-# release.yml creates; it never creates a release itself. After the upload it rewrites the
-# notes from every release asset, so both platforms and their hashes are named.
+# release.yml creates; it never creates a release itself. After the upload a separate publish
+# job rewrites the notes from every release asset, so both platforms and their hashes are
+# named.
 #
 # A dispatch of a branch packages too, under a local tag named after the project version with
 # -macbuild, and keeps the zip as a workflow artefact. A download under v0.2.0 has to be the
 # commit that tag names, so a branch build is not published.
 #
-# A tag push without the signing secrets is refused unless the repository variable
-# MACOS_ALLOW_UNSIGNED is 'true'. That switch is for an intentionally unsigned release.
+# A tag push, or a dispatch that names a tag, without the signing secrets is refused unless
+# the repository variable MACOS_ALLOW_UNSIGNED is 'true'. That switch is for an intentionally
+# unsigned release.
+#
+# Pull-request builds never receive the signing secrets, and the build job has read-only
+# permissions; only the publish job can write to the release.
 
 on:
   # A pull request is how this branch first runs: dispatch needs the workflow on the default
@@ -31,7 +36,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   mac:
@@ -39,19 +44,26 @@ jobs:
     # A cold build of the bundles and four checks, a universal one; a hung check would
     # otherwise wait out the six-hour default.
     timeout-minutes: 90
-    env:
-      # Signing and notarising are a release's, not a branch build's. A tag push without the
-      # certificate stops rather than shipping a download a player has to override Gatekeeper
-      # for, unless MACOS_ALLOW_UNSIGNED is 'true' for an intentionally unsigned release; a
-      # pull request or a dispatch without them builds and packages unsigned, which is how the
-      # workflow is exercised before the certificate exists. See docs/Mac-Signing.md.
-      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    outputs:
+      release_tag: ${{ steps.decide.outputs.tag }}
+      signed: ${{ steps.signing.outputs.available }}
     steps:
+      - name: Validate dispatch inputs
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ] && ! [[ "$INPUT_TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::tag must look like v1.2.3"
+            exit 1
+          fi
+          if [ -n "$INPUT_REF" ] && ! [[ "$INPUT_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::ref may contain only letters, digits, dot, underscore, slash and hyphen"
+            exit 1
+          fi
+
       # A named tag is what the release is filed under, so the build has to be that commit: the
       # tag wins over the branch input, and the step below proves the checkout is the tag's own
       # commit before a long build starts. A release then holds only what its tag points at.
@@ -61,13 +73,24 @@ jobs:
           ref: ${{ inputs.tag || inputs.ref || github.ref }}
 
       - name: Decide the tag
+        id: decide
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+            if ! [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+              echo "::error::pushed tag $tag is not a version tag"
+              exit 1
+            fi
           else
-            echo "RELEASE_TAG=${{ inputs.tag }}" >> "$GITHUB_ENV"
+            tag="$INPUT_TAG"
           fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Prove the build is the tag's commit
         if: env.RELEASE_TAG != ''
@@ -81,6 +104,35 @@ jobs:
             exit 1
           fi
           echo "building $have, the commit of $RELEASE_TAG"
+
+      # A rebuild of an older tag uses the packaging and signing scripts from the branch the
+      # dispatch names, because the tag's own tree may predate them or the fix that names the
+      # released source archive. The binaries and checks still come from the tag. This runs
+      # before signing so the signing and packaging steps find every script they call.
+      - name: Use the dispatch branch's packaging scripts
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" != refs/heads/* ]]; then
+            echo "dispatch is not on a branch; keeping the tag's packaging scripts"
+            exit 0
+          fi
+          branch="${GITHUB_REF#refs/heads/}"
+          git fetch --no-tags origin "$branch"
+          for file in tools/make_release.py tools/make_pkg_macos.sh tools/sign_macos.sh \
+            tools/notarise_macos.sh installer/MacAppComponent.plist; do
+            if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then
+              mkdir -p "$(dirname "$file")"
+              git show "FETCH_HEAD:$file" > "$file"
+              case "$file" in
+                *.sh) chmod +x "$file" ;;
+              esac
+              echo "from $branch: $file"
+            else
+              echo "not in $branch, keeping this tag's $file"
+            fi
+          done
 
       # Xcode, the generator the Windows job's Visual Studio is the counterpart of: it is
       # multi-config, so the artefacts under MorphFX_artefacts/Release are the paths the
@@ -127,37 +179,45 @@ jobs:
         shell: bash
         run: "build/adapter/MorphFXRegisterCheck_artefacts/Release/MorphFXRegisterCheck"
 
+      # Only a non-PR build receives the certificate secret. The output tells later steps
+      # whether signing is possible without passing any secret to a PR build.
+      - name: Check signing secrets
+        id: signing
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+        run: |
+          if [ -n "${MACOS_CERTIFICATE:-}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # A release a player has to override Gatekeeper for is not the release this plan wants,
-      # so a tag push without the certificate fails here unless the release is intentionally
-      # unsigned and MACOS_ALLOW_UNSIGNED is set to true.
+      # so a tag push or a dispatch with a tag fails here without the certificate unless the
+      # release is intentionally unsigned and MACOS_ALLOW_UNSIGNED is set to true.
       - name: Refuse a release without a signature
-        if: github.event_name == 'push' && env.MACOS_CERTIFICATE == '' && vars.MACOS_ALLOW_UNSIGNED != 'true'
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) && steps.signing.outputs.available != 'true' && vars.MACOS_ALLOW_UNSIGNED != 'true'
         shell: bash
         run: |
-          echo "::error::a tag build must be signed: set MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY, APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or set repository variable MACOS_ALLOW_UNSIGNED to true for an intentionally unsigned release"
+          echo "::error::a release build must be signed: set MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY, APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or set repository variable MACOS_ALLOW_UNSIGNED to true for an intentionally unsigned release"
           exit 1
 
       - name: Sign the bundles
-        if: env.MACOS_CERTIFICATE != ''
+        if: steps.signing.outputs.available == 'true'
         shell: bash
-        run: tools/sign_macos.sh build/adapter/MorphFX_artefacts/Release
-
-      # A rebuild of an older tag uses the packaging tool from the branch the dispatch names,
-      # because the tag's own tool may predate the fix that names the released source archive.
-      # The binaries and checks still come from the tag.
-      - name: Use the dispatch branch's packaging tool
-        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
-        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" != refs/heads/* ]]; then
-            echo "dispatch is not on a branch; keeping the tag's packaging tool"
+          if [ ! -f tools/sign_macos.sh ]; then
+            echo "no signing script in this tree; skipping the signature"
             exit 0
           fi
-          branch="${GITHUB_REF#refs/heads/}"
-          git fetch --no-tags origin "$branch"
-          git show "FETCH_HEAD:tools/make_release.py" > tools/make_release.py
-          echo "packaging tool from $branch"
+          bash tools/sign_macos.sh build/adapter/MorphFX_artefacts/Release
 
       # The offer in the zip and the package has to name the source archive that is on the
       # release, not a new git archive with different compressed bytes. On a tag build the
@@ -191,6 +251,10 @@ jobs:
 
       - name: Package
         shell: bash
+        env:
+          SIGNING_AVAILABLE: ${{ steps.signing.outputs.available }}
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
         run: |
           set -euo pipefail
           tag="${RELEASE_TAG:-}"
@@ -198,9 +262,8 @@ jobs:
             version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
               adapter/CMakeLists.txt)
             tag="v${version}-macbuild"
-            git config user.name "${{ github.actor }}"
-            git config user.email \
-              "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+            git config user.name "$ACTOR"
+            git config user.email "${ACTOR_ID}+${ACTOR}@users.noreply.github.com"
             git tag -f "$tag"
           fi
           echo "PACKAGE_TAG=$tag" >> "$GITHUB_ENV"
@@ -209,22 +272,31 @@ jobs:
           if [ -n "${SOURCE_ARCHIVE:-}" ]; then
             args+=(--source-archive "$SOURCE_ARCHIVE")
           fi
-          if [ -n "${MACOS_CERTIFICATE:-}" ]; then
+          if [ "$SIGNING_AVAILABLE" = "true" ]; then
             args+=(--signed)
           fi
           python3 tools/make_release.py "${args[@]}"
 
       - name: Notarise and staple
-        if: env.MACOS_CERTIFICATE != ''
+        if: steps.signing.outputs.available == 'true'
         shell: bash
-        run: >
-          tools/notarise_macos.sh build/dist/*-macos.zip
-          build/adapter/MorphFX_artefacts/Release
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ ! -f tools/notarise_macos.sh ]; then
+            echo "no notarising script in this tree; skipping notarisation"
+            exit 0
+          fi
+          bash tools/notarise_macos.sh build/dist/*-macos.zip \
+            build/adapter/MorphFX_artefacts/Release
 
       # The ticket is stapled to the bundles, so the zip is made again: the one the notary
       # service read carries no ticket, and a player's Mac reads the ticket from the bundle.
       - name: Package again with the ticket
-        if: env.MACOS_CERTIFICATE != ''
+        if: steps.signing.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -237,27 +309,33 @@ jobs:
 
       # The installer, beside the zip: one package that puts the plug-in where a host
       # searches and the application where the Finder looks. It is built from the bundles as
-      # they stand, so a signed build's package carries the stapled ticket inside them.
+      # they stand, so a signed build's package carries the stapled ticket inside them. The
+      # package file itself is built unsigned; see docs/Mac-Signing.md.
       - name: Build the installer
         shell: bash
         run: |
           set -euo pipefail
+          if [ ! -f tools/make_pkg_macos.sh ]; then
+            echo "no package script in this tree; skipping the installer"
+            exit 0
+          fi
           version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
             adapter/CMakeLists.txt)
-          tools/make_pkg_macos.sh "$version" build/adapter/MorphFX_artefacts/Release \
+          bash tools/make_pkg_macos.sh "$version" build/adapter/MorphFX_artefacts/Release \
             build/dist
 
       # The proof: install the package, find the plug-in where a host searches and the app
-      # where the Finder looks, then remove both. The package is not signed yet - slice 1.3
-      # waits on the certificate - so this measures where the files land, not Gatekeeper.
+      # where the Finder looks, then remove both.
       - name: Install it and find the plug-in without a hand copy
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^project(MorphFXAdapter VERSION \([0-9.]*\).*/\1/p' \
-            adapter/CMakeLists.txt)
-          pkg="build/dist/MorphFX-$version-macos.pkg"
-          sudo installer -pkg "$pkg" -target /
+          pkg=(build/dist/MorphFX-*-macos.pkg)
+          if [ ! -e "${pkg[0]}" ]; then
+            echo "no package was built in this tree; skipping the install check"
+            exit 0
+          fi
+          sudo installer -pkg "${pkg[0]}" -target /
           placed=1
           [ -f "/Library/Audio/Plug-Ins/VST3/MorphFX.vst3/Contents/MacOS/MorphFX" ] || placed=0
           if grep -q 'clap_juce_extensions_plugin' adapter/CMakeLists.txt; then
@@ -286,7 +364,8 @@ jobs:
           done
 
       - name: Keep the package
-        # Always, so a failed install leaves the package behind for reading.
+        # Always, so a failed install leaves the package behind for reading. Warn rather than
+        # fail when an older tag rebuild has no packaging script and so no package.
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -294,20 +373,38 @@ jobs:
           path: |
             build/dist/*.zip
             build/dist/*.pkg
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
+  publish:
+    needs: mac
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || inputs.ref || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-package
+          path: build/dist
+
       - name: Publish
-        if: github.event_name == 'push' || inputs.tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.mac.outputs.release_tag }}
         run: |
           set -euo pipefail
           # The Windows job creates the release, and on a tag push both jobs start at once,
           # so this one can reach here first. It waits up to 40 minutes for that release
           # instead of failing on the order of two jobs: the Windows build is the longer one
-          # (15 to 18 minutes measured), and this job's own limit is 90 minutes.
+          # (15 to 18 minutes measured), and this job's own limit is 60 minutes.
           for _ in $(seq 1 120); do
             if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
               break
@@ -322,10 +419,11 @@ jobs:
       # again so their hashes match the release, and the source archive is the one uploaded
       # there, not a new copy made on this runner.
       - name: Name every asset in the release notes
-        if: github.event_name == 'push' || inputs.tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.mac.outputs.release_tag }}
+          SIGNED: ${{ needs.mac.outputs.signed }}
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
@@ -364,7 +462,7 @@ jobs:
             --pattern "MorphFX-$version-source.tar.gz" \
             --dir "$assets_dir"
           cp build/dist/*-macos.zip build/dist/*-macos.pkg "$assets_dir/"
-          if [ -n "${MACOS_CERTIFICATE:-}" ]; then
+          if [ "$SIGNED" = "true" ]; then
             python3 tools/make_release.py --tag "$RELEASE_TAG" \
               --from-assets "$assets_dir" --out build/dist --signed
           else

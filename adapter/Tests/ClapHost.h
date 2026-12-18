@@ -271,6 +271,39 @@ public:
         return m_params->count(m_plugin);
     }
 
+    bool parameterInfo(uint32_t index, clap_param_info_t& info) const
+    {
+        if (m_params == nullptr || m_params->get_info == nullptr)
+        {
+            return false;
+        }
+        return m_params->get_info(m_plugin, index, &info);
+    }
+
+    bool parameterValue(clap_id id, double& value) const
+    {
+        if (m_params == nullptr || m_params->get_value == nullptr)
+        {
+            return false;
+        }
+        return m_params->get_value(m_plugin, id, &value);
+    }
+
+    bool parameterText(clap_id id, double value, juce::String& text) const
+    {
+        if (m_params == nullptr || m_params->value_to_text == nullptr)
+        {
+            return false;
+        }
+        char buffer[128] = {};
+        if (!m_params->value_to_text(m_plugin, id, value, buffer, sizeof(buffer)))
+        {
+            return false;
+        }
+        text = juce::String(buffer);
+        return true;
+    }
+
     bool saveState(juce::MemoryBlock& state)
     {
         if (m_state == nullptr)

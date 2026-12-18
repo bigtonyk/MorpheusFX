@@ -51,7 +51,7 @@ The plug-in, the standalone application and the console checks (fetches JUCE):
 | `docs` | Phase records, preflights, the preset schema, the artwork and the licence texts. |
 
 The phase records in `docs` are the project's own account of what was built, what was measured
-and what is still open; `docs/Phase-5-Preflight.md` is the current one.
+and what is still open; `docs/Feature-Plan-0.15.md` is the current one.
 
 ## Licence
 

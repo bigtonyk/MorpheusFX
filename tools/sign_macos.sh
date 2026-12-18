@@ -14,9 +14,31 @@ identity=${MACOS_SIGN_IDENTITY:?MACOS_SIGN_IDENTITY is not set}
 certificate=${MACOS_CERTIFICATE:?MACOS_CERTIFICATE is not set}
 certificate_password=${MACOS_CERTIFICATE_PASSWORD:?MACOS_CERTIFICATE_PASSWORD is not set}
 
-work=${RUNNER_TEMP:-$(mktemp -d)}
+if [ -n "${RUNNER_TEMP:-}" ]; then
+    work=$RUNNER_TEMP
+    made_work=0
+else
+    work=$(mktemp -d)
+    made_work=1
+fi
 keychain=$work/morphfx-signing.keychain-db
 keychain_password=$(openssl rand -hex 16)
+original_keychains=$(security list-keychains -d user | tr -d '"')
+
+# Always remove the imported certificate and the temporary keychain, and put the keychain
+# search list back, however this script ends.
+cleanup() {
+    rm -f "$work/certificate.p12"
+    security delete-keychain "$keychain" > /dev/null 2>&1 || true
+    if [ -n "$original_keychains" ]; then
+        # shellcheck disable=SC2086
+        security list-keychains -d user -s $original_keychains > /dev/null 2>&1 || true
+    fi
+    if [ "$made_work" -eq 1 ]; then
+        rm -rf "$work"
+    fi
+}
+trap cleanup EXIT
 
 # A keychain of its own, unlocked for six hours: the runner is thrown away afterwards, and the
 # certificate never reaches the login keychain a later step could read.

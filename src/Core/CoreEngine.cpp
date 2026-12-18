@@ -86,6 +86,13 @@ float sanitize(float value) {
     return std::clamp(value, -kOutputCeiling, kOutputCeiling);
 }
 
+/// @brief Replace a non-finite input sample with silence before it reaches any state.
+///
+/// Finite samples pass unchanged, so the render of a finite input stays bit-identical.
+float sanitizeInput(float value) {
+    return std::isfinite(value) ? value : 0.0f;
+}
+
 /// @brief Give an absent module's buffers back.
 ///
 /// No module has a release(): its buffers live as long as the object, so replacing it with a
@@ -168,9 +175,7 @@ CoreEngine::CoreEngine()
     }
 }
 
-CoreEngine::~CoreEngine() {
-    release();
-}
+CoreEngine::~CoreEngine() = default;
 
 bool CoreEngine::create(int sampleRate, int blockSize, int numChannels,
                         const GraphTopology& topology) {
@@ -858,7 +863,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
     // that is the dry the mix uses in that case.
     const int chunkSamples = numFrames * m_numChannels;
     for (int i = 0; i < chunkSamples; ++i) {
-        m_dryBuffer[static_cast<std::size_t>(i)] = input[i];
+        m_dryBuffer[static_cast<std::size_t>(i)] = sanitizeInput(input[i]);
     }
 
     for (int start = 0; start < numFrames; start += kControlBlockFrames) {
@@ -1035,8 +1040,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
             // that follower would hear its own gain and hold itself down. This one runs the
             // same attack and release on the input, and only while there is a depth to apply.
             if (ducking > 0.0f) {
-                const float level =
-                    std::fabs(input[static_cast<std::size_t>(i) * m_numChannels]);
+                const float level = std::fabs(
+                    sanitizeInput(input[static_cast<std::size_t>(i) * m_numChannels]));
                 const float coefficient =
                     level > m_duckEnvelope ? m_envelopeAttack : m_envelopeRelease;
                 m_duckEnvelope += (level - m_duckEnvelope) * coefficient;
@@ -1045,8 +1050,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                 // the two is what ducks: a keyed patch ducks where the key plays, and an
                 // unkeyed one ducks on its own input as it always did.
                 if (key != nullptr) {
-                    const float keyLevel =
-                        std::fabs(key[static_cast<std::size_t>(i) * m_numChannels]);
+                    const float keyLevel = std::fabs(
+                        sanitizeInput(key[static_cast<std::size_t>(i) * m_numChannels]));
                     const float keyCoefficient =
                         keyLevel > m_duckKeyEnvelope ? m_envelopeAttack : m_envelopeRelease;
                     m_duckKeyEnvelope += (keyLevel - m_duckKeyEnvelope) * keyCoefficient;
@@ -1159,12 +1164,16 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
             // they hear is what it returns, and its delayed dry is the dry the final mix uses.
             // A bypassed module is not called at all, so an untouched patch runs the code it
             // ran before the module existed.
+            float cleanFrame[kMaxChannels] = {0.0f, 0.0f};
+            for (int ch = 0; ch < m_numChannels; ++ch) {
+                cleanFrame[ch] = sanitizeInput(
+                    input[static_cast<std::size_t>(i) * m_numChannels +
+                          static_cast<std::size_t>(ch)]);
+            }
             float shiftedFrame[kMaxChannels] = {0.0f, 0.0f};
             float pitchDryFrame[kMaxChannels] = {0.0f, 0.0f};
             if (pitchActive) {
-                m_pitch->processFrame(
-                    input + static_cast<std::size_t>(i) * m_numChannels, shiftedFrame,
-                    pitchDryFrame);
+                m_pitch->processFrame(cleanFrame, shiftedFrame, pitchDryFrame);
             }
 
             // The routing mode (4.4) re-places each path's return, so a frame's two channels
@@ -1177,7 +1186,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
 
             for (int ch = 0; ch < m_numChannels; ++ch) {
                 const int index = i * m_numChannels + ch;
-                const float dry = input[index];
+                const float dry = cleanFrame[ch];
                 // The delay paths hear one signal: the level crossfades the shifter's delayed
                 // dry into its shifted output, so 0 is the input as it arrived and 1 is the
                 // shifted signal alone. Engaging moves the whole wet path to `L`, which is the
@@ -1417,7 +1426,7 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
 
             // The follower reads the left input only, as the original does when both channels
             // carry signal.
-            followEnvelope(input[static_cast<std::size_t>(i) * m_numChannels]);
+            followEnvelope(cleanFrame[0]);
 
             if (hasDelayA) {
                 m_delayA->pushFrame(frameA);
@@ -1662,11 +1671,51 @@ void CoreEngine::reset() {
 }
 
 void CoreEngine::release() {
-    m_modBuffer.clear();
-    m_modBuffer2.clear();
+    // A released engine owns no buffers (CoreEngine.h). Each module is replaced the way
+    // dropModule() replaces one a set leaves out, which frees its lines, and prepare()
+    // reallocates every module it uses before marking the engine prepared again.
+    dropModule(m_delayA);
+    dropModule(m_delayB);
+    dropModule(m_swingA);
+    dropModule(m_swingB);
+    dropModule(m_tapeStop);
+    dropModule(m_tapDelay);
+    dropModule(m_lfo);
+    dropModule(m_lfo2);
+    dropModule(m_filter);
+    dropModule(m_reverb);
+    dropModule(m_pitch);
+    dropModule(m_diffuser);
+    dropModule(m_loopPitch[0]);
+    dropModule(m_loopPitch[1]);
+    // swap with an empty vector returns the capacity, which clear() does not.
+    std::vector<float>().swap(m_modBuffer);
+    std::vector<float>().swap(m_modBuffer2);
+    std::vector<float>().swap(m_dryBuffer);
+    std::vector<float>().swap(m_duckGain);
+    std::vector<float>().swap(m_muteGain);
+    m_latencySamples.store(0, std::memory_order_release);
     m_envelope = 0.0f;
     m_duckEnvelope = 0.0f;
     m_duckKeyEnvelope = 0.0f;
+    m_lfoValue = 0.0f;
+    m_lfo2Value = 0.0f;
+    m_reverbWasActive = false;
+    m_echoGateActive = false;
+    m_echoGateStep = 0;
+    m_echoGatePhase = 0.0;
+    m_echoGateGain = 1.0f;
+    m_tapeEngaged = false;
+    m_tapeRestoring = false;
+    m_reverseBlockIndex[0] = 0;
+    m_reverseBlockIndex[1] = 0;
+    m_reverseBlockLength[0] = 0;
+    m_reverseBlockLength[1] = 0;
+    for (int ch = 0; ch < kMaxChannels; ++ch) {
+        m_toneStateA[ch] = 0.0f;
+        m_toneStateB[ch] = 0.0f;
+        m_tiltState[ch] = 0.0f;
+    }
     m_isPrepared = false;
     m_processedFrames = 0;
 }
