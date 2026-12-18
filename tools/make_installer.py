@@ -8,8 +8,8 @@ made and the source offer that names its tag:
 
 The installer is Inno Setup's, which the Windows runner has: `installer/MorphFX.iss` places
 MorphFX.vst3 in the common VST3 folder a host searches, MorphFX.clap in the common CLAP
-folder, MorphFX.exe under Program Files, the guide and the licence texts beside it, and
-writes an uninstaller. The version comes from
+folder, MorphFX.exe under Program Files, the guide, the tutorial PDFs and the licence texts
+beside it, and writes an uninstaller. The version comes from
 `adapter/CMakeLists.txt`, the number the version check holds against the tag, so the setup's
 name and the build cannot disagree.
 
@@ -78,6 +78,14 @@ def main():
     missing = [name for name in DOCS if not (args.docs / name).exists()]
     if missing:
         sys.exit(f"docs/ lacks {', '.join(missing)}: they travel in the setup")
+    tutorials = args.out / "tutorials"
+    if (args.docs / "tutorials").is_dir():
+        checked = subprocess.run(
+            [sys.executable, str(root / "tools" / "check_tutorials.py"),
+             "--docs", str(args.docs / "tutorials"), "--dir", str(tutorials)],
+            check=False)
+        if checked.returncode != 0:
+            sys.exit(f"{tutorials} does not hold every tutorial PDF: run make_release.py first")
 
     args.out.mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ,

@@ -38,7 +38,9 @@ and macOS.
 - [User guide](https://github.com/bigtonyk/MorpheusFX/blob/master/docs/User-Guide.md):
   installing, every control and its range, programs, registers, presets and troubleshooting.
 - [Tutorials](https://github.com/bigtonyk/MorpheusFX/blob/master/docs/tutorials/README.md):
-  nine step-by-step lessons for the features, with patch recipes.
+  nine step-by-step lessons for the features, with patch recipes. The same tutorials also ship
+  as PDF files in the `Tutorials` folder of each download, and as a combined PDF on this
+  release page.
 - [Preset schema](https://github.com/bigtonyk/MorpheusFX/blob/master/docs/Preset-Schema.md)
   and [bank schema](https://github.com/bigtonyk/MorpheusFX/blob/master/docs/Bank-Schema.md).
 

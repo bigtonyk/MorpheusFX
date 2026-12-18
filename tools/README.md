@@ -16,11 +16,44 @@ field count disagrees with the header, the sheet does not hold 1A-16A and 1B-16B
 or a row's label disagrees with its side or pair column. The output is deterministic: running it
 twice changes nothing.
 
+## `make_tutorial_pdf.py`
+
+Converts the tutorial Markdown files to PDF with the Python standard library only. No install
+step is needed; the generated PDFs use the standard fonts every reader has.
+
+```
+python tools/make_tutorial_pdf.py --src docs/tutorials --out build/dist/tutorials
+```
+
+`README.md` becomes `Tutorials.pdf`; each numbered tutorial keeps its name and changes `.md`
+to `.pdf`. `--combined PATH` also writes one PDF with the index and all nine lessons;
+`tools/make_release.py` writes this as `MorphFX-<version>-tutorials.pdf`, uploads it as a
+direct release asset and names its SHA-256 in the notes.
+
+`tools/make_release.py` also runs the individual conversion when it builds a package, and the
+PDFs travel in the `Tutorials` folder of the Windows zip, the Windows installer, the macOS zip
+and the macOS package. Tags that predate `docs/tutorials` skip the generation, so an older-tag
+rebuild still works.
+
+## `check_tutorials.py`
+
+Checks that a release download or installed folder holds every tutorial PDF. The release
+workflows run it against both zips, the expanded macOS package and the folders left by the
+Windows and macOS installers.
+
+```
+python tools/check_tutorials.py --zip build/dist/MorphFX-0.4.0-windows-x64.zip
+python tools/check_tutorials.py --dir build/dist/tutorials
+```
+
+The expected names come from `docs/tutorials/*.md`. Each file must exist, be non-empty and
+start with the PDF header. Missing, extra or damaged files fail the check.
+
 ## `make_release.py`
 
 Builds everything a release publishes from one tag: the source archive, the Windows zip with
-the VST3 and CLAP plug-ins and the standalone, the source offer, the summary README and the
-notes with the checksums. `.github/workflows/release.yml` runs it
+the VST3 and CLAP plug-ins and the standalone, the tutorial PDFs and combined tutorial PDF,
+the source offer, the summary README and the notes with the checksums. `.github/workflows/release.yml` runs it
 after the Release build, so the published files cannot name different commits. The notes
 name the Windows zip and installer, the macOS zip and package, the source archive and
 `README.MD`.

@@ -253,6 +253,18 @@ jobs:
             --out build/dist \
             --setup "$(ls build/dist/*-windows-x64-setup.exe)"
 
+      # The zip and installer carry the tutorial PDFs: the zip is checked directly here, and
+      # the installer after its silent install below.
+      - name: Check the tutorial PDFs in the Windows zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d docs/tutorials ]; then
+            echo "no docs/tutorials in this tree; skipping the tutorial check"
+            exit 0
+          fi
+          python tools/check_tutorials.py --zip "$(ls build/dist/*-windows-x64.zip)"
+
       # The proof the slice names, on this runner: install silently, find the plug-in where a
       # host searches, load it there with the check the build already ran, and uninstall it.
       # A setup that wrote to the build folder, or somewhere only its wizard knows, fails the
@@ -268,6 +280,9 @@ jobs:
           test -f "$installed/Contents/x86_64-win/MorphFX.vst3"
           test -f "$installed_clap"
           test -f "/c/Program Files/MorphFX/MorphFX.exe"
+          if [ -d docs/tutorials ]; then
+            python tools/check_tutorials.py --dir 'C:/Program Files/MorphFX/Tutorials'
+          fi
           build/adapter/MorphFXHostCheck_artefacts/Release/MorphFXHostCheck.exe \
             'C:\Program Files\Common Files\VST3\MorphFX.vst3' \
             'C:\Program Files\Common Files\CLAP\MorphFX.clap'
@@ -294,12 +309,14 @@ jobs:
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
-              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe build/dist/README.MD --clobber
+              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe \
+              build/dist/*-tutorials.pdf build/dist/README.MD --clobber
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "MorphFX ${TAG#v}" \
               --notes-file build/dist/RELEASE-NOTES.md \
-              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe build/dist/README.MD
+              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe \
+              build/dist/*-tutorials.pdf build/dist/README.MD
           fi
           # The Mac job rewrites the notes from both platforms' assets after it attaches the
           # macOS zip and package, so this job does not edit them after the upload.

@@ -40,6 +40,11 @@ ditto "$app" "$stage/app/MorphFX.app"
 for name in User-Guide.md LICENSE-AGPL-3.0.txt Distribution-Credits.txt; do
   cp "docs/$name" "$stage/docs/"
 done
+if [ -d docs/tutorials ]; then
+  python3 tools/check_tutorials.py --dir "$out/tutorials"
+  mkdir -p "$stage/docs/Tutorials"
+  cp "$out"/tutorials/*.pdf "$stage/docs/Tutorials/"
+fi
 cp "$out/Source-Offer.txt" "$stage/docs/"
 
 pkgbuild --root "$stage/vst" --ownership recommended \

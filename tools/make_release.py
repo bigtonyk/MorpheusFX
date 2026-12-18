@@ -60,6 +60,22 @@ def release_summary(root, version, tag=None):
     return default_summary(version)
 
 
+def tutorial_pdf_name(version):
+    return f"MorphFX-{version}-tutorials.pdf"
+
+
+def build_tutorial_pdfs(root, out, version):
+    source = root / "docs" / "tutorials"
+    if not source.is_dir() or not any(source.glob("*.md")):
+        return None
+    tools_dir = str(pathlib.Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import make_tutorial_pdf
+    make_tutorial_pdf.convert_all(source, out / "tutorials")
+    return make_tutorial_pdf.combine(source, out / tutorial_pdf_name(version))
+
+
 def git(*args, cwd):
     # safe.directory is set per call: a checkout owned by another account (a Windows
     # build machine, say) is refused by git otherwise, and this must not need a global
@@ -129,18 +145,22 @@ Third-party notices travel beside this file as Distribution-Credits.txt.
 """
 
 
-def windows_downloads():
-    return """- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
+def windows_downloads(has_tutorials=True):
+    tutorials = ("- `Tutorials/` - the tutorial index and nine lessons as PDF files.\n"
+                 if has_tutorials else "")
+    return f"""- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into `C:\\Program Files\\Common
   Files\\VST3` (or your own VST3 folder) and rescan in your host.
 - `MorphFX.clap` - the CLAP plug-in. Copy it into `C:\\Program Files\\Common\\CLAP`
   (or your own CLAP folder) and rescan in your host.
 - `MorphFX.exe` - the standalone application.
 - `User-Guide.md` - installing, every control and its range, programs and registers,
   presets, the matrix, and what to check when there is no sound.
-- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`."""
+{tutorials}- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`."""
 
 
-def macos_downloads(signed):
+def macos_downloads(signed, has_tutorials=True):
+    tutorials = ("- `Tutorials/` - the tutorial index and nine lessons as PDF files.\n"
+                 if has_tutorials else "")
     return f"""- `MorphFX.vst3` - the VST3 plug-in. Copy the bundle into
   `/Library/Audio/Plug-Ins/VST3` (or `~/Library/Audio/Plug-Ins/VST3` for one user), then
   rescan in your host.
@@ -150,7 +170,7 @@ def macos_downloads(signed):
 - `MorphFX.app` - the standalone application. Drag it into `Applications`.
 - `User-Guide.md` - installing, every control and its range, programs and registers,
   presets, the matrix, and what to check when there is no sound.
-- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`.
+{tutorials}- `LICENSE-AGPL-3.0.txt`, `Distribution-Credits.txt`, `Source-Offer.txt`.
 {macos_signing(signed)}"""
 
 
@@ -167,14 +187,15 @@ def macos_pkg_note(signed, has_clap):
 
 
 def notes(version, tag, commit, archive, archive_digest, windows=None, macos=None, has_clap=True,
-          summary=None, readme_digest=None):
+          summary=None, readme_digest=None, tutorials_name=None, tutorials_digest=None):
     if summary is None:
         summary = default_summary(version)
+    has_tutorials = tutorials_name is not None and tutorials_digest is not None
     downloads = []
     rows = []
     if windows is not None:
         if windows.get("zip_name") is not None:
-            text = windows_downloads()
+            text = windows_downloads(has_tutorials)
             downloads.append(f"**`{windows['zip_name']}`**\n\n{text if has_clap else without_clap(text)}\n")
             rows.append(f"| `{windows['zip_name']}` | `{windows['zip_digest']}` |")
         if windows.get("setup_name") is not None:
@@ -193,7 +214,7 @@ def notes(version, tag, commit, archive, archive_digest, windows=None, macos=Non
             rows.append(f"| `{windows['setup_name']}` | `{windows['setup_digest']}` |")
     if macos is not None:
         if macos.get("zip_name") is not None:
-            text = macos_downloads(macos['signed'])
+            text = macos_downloads(macos['signed'], has_tutorials)
             downloads.append(
                 f"**`{macos['zip_name']}`**\n\n{text if has_clap else without_clap(text)}\n")
             rows.append(f"| `{macos['zip_name']}` | `{macos['zip_digest']}` |")
@@ -215,6 +236,10 @@ def notes(version, tag, commit, archive, archive_digest, windows=None, macos=Non
         downloads.append("**`README.MD`**\n\nA summary of MorpheusFX, its main features and "
                          "links to the user guide and tutorials.\n")
         rows.append(f"| `README.MD` | `{readme_digest}` |")
+    if tutorials_name is not None and tutorials_digest is not None:
+        downloads.append(
+            f"**`{tutorials_name}`**\n\nA single PDF with the tutorial index and all nine lessons.\n")
+        rows.append(f"| `{tutorials_name}` | `{tutorials_digest}` |")
     download_text = "\n".join(downloads)
     row_text = "\n".join(rows)
     return f"""{summary}
@@ -319,19 +344,31 @@ def main():
         else:
             summary = release_summary(root, version, tag)
             readme_digest = None
+        tutorials_name = tutorial_pdf_name(version)
+        tutorials_path = args.from_assets / tutorials_name
+        if tutorials_path.is_file():
+            tutorials_digest = sha256(tutorials_path)
+        else:
+            tutorials_name = None
+            tutorials_digest = None
         (args.out / "RELEASE-NOTES.md").write_text(
             notes(version, tag, commit, archive_name, archive_digest, windows, macos,
-                  has_clap=has_clap, summary=summary, readme_digest=readme_digest),
+                  has_clap=has_clap, summary=summary, readme_digest=readme_digest,
+                  tutorials_name=tutorials_name, tutorials_digest=tutorials_digest),
             encoding="utf-8")
         print(f"tag      {tag} -> {commit}")
         for name in (windows_zip_name, setup_name, macos_zip_name, macos_pkg_name, archive_name):
             print(f"{name}  {paths[name].stat().st_size}  {sha256(paths[name])}")
         if readme_digest is not None:
             print(f"README.MD  {readme_path.stat().st_size}  {readme_digest}")
+        if tutorials_digest is not None:
+            print(f"{tutorials_name}  {tutorials_path.stat().st_size}  {tutorials_digest}")
         return
 
     if args.artefacts is None:
         sys.exit("--artefacts is required unless --from-assets is given")
+    tutorials_combined = build_tutorial_pdfs(root, args.out, version)
+    has_tutorials = tutorials_combined is not None
     clap = args.artefacts / "CLAP" / "MorphFX.clap"
     if has_clap and not clap.exists():
         sys.exit(f"{clap} is missing: build Release with MorphFX_CLAP before packaging")
@@ -374,6 +411,8 @@ def main():
                         stage / "MorphFX.app", symlinks=True)
         for name in DOCS:
             shutil.copy2(root / "docs" / name, stage / name)
+        if has_tutorials:
+            shutil.copytree(args.out / "tutorials", stage / "Tutorials")
         (stage / "Source-Offer.txt").write_text(offer_text.replace("\n", "\r\n"),
                                                 encoding="utf-8")
         # ditto, not zipfile: a bundle is symlinks and executable bits, and an archive that
@@ -399,6 +438,10 @@ def main():
                 executable=True)
             for name in DOCS:
                 add(name, (root / "docs" / name).read_bytes())
+            if has_tutorials:
+                for relative in sorted(_tree(args.out / "tutorials")):
+                    add(f"Tutorials/{relative.as_posix()}",
+                        (args.out / "tutorials" / relative).read_bytes())
             add("Source-Offer.txt", offer_text.replace("\n", "\r\n").encode("utf-8"))
 
     zip_digest = sha256(zip_path)
@@ -444,14 +487,19 @@ def main():
     readme_path = args.out / "README.MD"
     readme_path.write_text(summary, encoding="utf-8")
     readme_digest = sha256(readme_path)
+    tutorials_name = tutorial_pdf_name(version) if tutorials_combined is not None else None
+    tutorials_digest = sha256(tutorials_combined) if tutorials_combined is not None else None
     (args.out / "RELEASE-NOTES.md").write_text(
         notes(version, tag, commit, archive_name, archive_digest, windows, macos,
-              has_clap=has_clap, summary=summary, readme_digest=readme_digest),
+              has_clap=has_clap, summary=summary, readme_digest=readme_digest,
+              tutorials_name=tutorials_name, tutorials_digest=tutorials_digest),
         encoding="utf-8")
     (args.out / "Source-Offer.txt").write_text(offer_text, encoding="utf-8")
 
     print(f"tag      {tag} -> {commit}")
     print(f"README.MD   {readme_path.stat().st_size}  {readme_digest}")
+    if tutorials_combined is not None:
+        print(f"{tutorials_name}   {tutorials_combined.stat().st_size}  {tutorials_digest}")
     print(f"{zip_name}   {zip_path.stat().st_size}  {zip_digest}")
     print(f"{archive_name}  {archive.stat().st_size}  {archive_digest}")
     if setup_name is not None:

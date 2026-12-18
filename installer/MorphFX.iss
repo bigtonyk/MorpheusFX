@@ -59,6 +59,7 @@ Source: "{#SourceDir}\VST3\MorphFX.vst3\*"; DestDir: "{commoncf}\VST3\MorphFX.vs
 Source: "{#SourceDir}\CLAP\MorphFX.clap"; DestDir: "{commoncf}\CLAP"; Flags: ignoreversion
 Source: "{#SourceDir}\Standalone\MorphFX.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#DocsDir}\User-Guide.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#OutputDir}\tutorials\*"; DestDir: "{app}\Tutorials"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#DocsDir}\LICENSE-AGPL-3.0.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#DocsDir}\Distribution-Credits.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; The offer names the source archive of this build, so it travels with the object code.

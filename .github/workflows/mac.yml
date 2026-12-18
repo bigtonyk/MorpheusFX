@@ -120,8 +120,9 @@ jobs:
           fi
           branch="${GITHUB_REF#refs/heads/}"
           git fetch --no-tags origin "$branch"
-          for file in tools/make_release.py tools/make_pkg_macos.sh tools/sign_macos.sh \
-            tools/notarise_macos.sh installer/MacAppComponent.plist; do
+          for file in tools/make_release.py tools/make_tutorial_pdf.py tools/check_tutorials.py \
+            tools/make_pkg_macos.sh tools/sign_macos.sh tools/notarise_macos.sh \
+            installer/MacAppComponent.plist; do
             if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then
               mkdir -p "$(dirname "$file")"
               git show "FETCH_HEAD:$file" > "$file"
@@ -324,6 +325,29 @@ jobs:
           bash tools/make_pkg_macos.sh "$version" build/adapter/MorphFX_artefacts/Release \
             build/dist
 
+      # Both Mac downloads carry the tutorial PDFs. The zip is read directly; the package is
+      # expanded into a temporary folder, where its docs payload has one Tutorials folder.
+      - name: Check the tutorial PDFs in the macOS zip and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d docs/tutorials ]; then
+            echo "no docs/tutorials in this tree; skipping the tutorial check"
+            exit 0
+          fi
+          python3 tools/check_tutorials.py --zip "$(ls build/dist/*-macos.zip)"
+          pkgfile=$(ls build/dist/*-macos.pkg)
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          pkgutil --expand-full "$pkgfile" "$scratch/expanded"
+          count=$(find "$scratch/expanded" -type d -name Tutorials | wc -l | tr -d ' ')
+          if [ "$count" -ne 1 ]; then
+            echo "::error::$pkgfile has $count Tutorials folders, expected 1"
+            exit 1
+          fi
+          tutorial_dir=$(find "$scratch/expanded" -type d -name Tutorials)
+          python3 tools/check_tutorials.py --dir "$tutorial_dir"
+
       # The proof: install the package, find the plug-in where a host searches and the app
       # where the Finder looks, then remove both.
       - name: Install it and find the plug-in without a hand copy
@@ -343,6 +367,10 @@ jobs:
           fi
           [ -d "/Applications/MorphFX.app" ] || placed=0
           [ -f "/Library/Application Support/MorphFX/Source-Offer.txt" ] || placed=0
+          if [ -d docs/tutorials ]; then
+            python3 tools/check_tutorials.py \
+              --dir "/Library/Application Support/MorphFX/Tutorials" || placed=0
+          fi
           if [ "$placed" -ne 1 ]; then
             echo "the package did not place a file it names; where each one went:"
             ls -la "/Library/Audio/Plug-Ins/VST3" || true
@@ -437,6 +465,9 @@ jobs:
           )
           if [ -f docs/release-page/README.MD ]; then
             wanted+=("README.MD")
+          fi
+          if [ -d docs/tutorials ]; then
+            wanted+=("MorphFX-$version-tutorials.pdf")
           fi
           names=""
           for _ in $(seq 1 60); do

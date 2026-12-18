@@ -22,8 +22,8 @@ host on the machine finds its plug-in:
   for CLAP hosts. Each host finds its plug-in after its next scan.
 - **Standalone.** `MorphFX.exe` is installed under `Program Files\MorphFX`, with an entry in
   the Start menu and one on the desktop if you ask for it.
-- **Guide and licence.** `User-Guide.md`, the licence texts and the source offer sit beside the
-  standalone.
+- **Guide, tutorials and licence.** `User-Guide.md`, the `Tutorials` folder of PDF lessons,
+  the licence texts and the source offer sit beside the standalone.
 - **Uninstall.** Windows Settings > Apps > Installed apps > MorphFX removes the plug-ins and
   the standalone.
 

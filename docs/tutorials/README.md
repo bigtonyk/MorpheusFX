@@ -6,7 +6,8 @@ same as in the [user guide](../User-Guide.md), which remains the full reference 
 edge cases.
 
 Start with Tutorial 1 if MorpheusFX is new. After that, use the table to pick a topic, or follow
-the numbers in order.
+the numbers in order. Each release download also carries these tutorials as PDF files in its
+`Tutorials` folder.
 
 | # | Tutorial | What you learn |
 | --- | --- | --- |
