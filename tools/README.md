@@ -26,9 +26,10 @@ python tools/make_tutorial_pdf.py --src docs/tutorials --out build/dist/tutorial
 ```
 
 `README.md` becomes `Tutorials.pdf`; each numbered tutorial keeps its name and changes `.md`
-to `.pdf`. `--combined PATH` also writes one PDF with the index and all nine lessons;
-`tools/make_release.py` writes this as `MorphFX-<version>-tutorials.pdf`, uploads it as a
-direct release asset and names its SHA-256 in the notes.
+to `.pdf`. `--combined PATH` also writes one PDF with the index and all nine lessons, plus a
+contents page with links and PDF bookmarks for each tutorial; `tools/make_release.py` writes
+this as `MorphFX-<version>-tutorials.pdf`, uploads it as a direct release asset and names its
+SHA-256 in the notes.
 
 `tools/make_release.py` also runs the individual conversion when it builds a package, and the
 PDFs travel in the `Tutorials` folder of the Windows zip, the Windows installer, the macOS zip
@@ -44,10 +45,12 @@ Windows and macOS installers.
 ```
 python tools/check_tutorials.py --zip build/dist/MorphFX-0.4.0-windows-x64.zip
 python tools/check_tutorials.py --dir build/dist/tutorials
+python tools/check_tutorials.py --combined build/dist/MorphFX-0.4.0-tutorials.pdf
 ```
 
 The expected names come from `docs/tutorials/*.md`. Each file must exist, be non-empty and
-start with the PDF header. Missing, extra or damaged files fail the check.
+start with the PDF header. Missing, extra or damaged files fail the check. The `--combined`
+check also verifies the xref table, page count and bookmarks of the combined tutorial PDF.
 
 ## `make_release.py`
 

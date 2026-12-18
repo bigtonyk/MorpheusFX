@@ -253,8 +253,8 @@ jobs:
             --out build/dist \
             --setup "$(ls build/dist/*-windows-x64-setup.exe)"
 
-      # The zip and installer carry the tutorial PDFs: the zip is checked directly here, and
-      # the installer after its silent install below.
+      # The zip and installer carry the tutorial PDFs: the zip is checked directly here, the
+      # combined PDF before publish, and the installer after its silent install below.
       - name: Check the tutorial PDFs in the Windows zip
         shell: bash
         run: |
@@ -264,6 +264,19 @@ jobs:
             exit 0
           fi
           python tools/check_tutorials.py --zip "$(ls build/dist/*-windows-x64.zip)"
+
+      # The combined PDF is a direct release asset. Check its structure and bookmarks before
+      # the publish step can upload it.
+      - name: Check the combined tutorial PDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d docs/tutorials ]; then
+            echo "no docs/tutorials in this tree; skipping the combined tutorial check"
+            exit 0
+          fi
+          combined=$(ls build/dist/*-tutorials.pdf)
+          python tools/check_tutorials.py --combined "$combined"
 
       # The proof the slice names, on this runner: install silently, find the plug-in where a
       # host searches, load it there with the check the build already ran, and uninstall it.

@@ -7,7 +7,8 @@ Run before packaging, or let `tools/make_release.py` run it:
 Uses only the Python standard library. The PDF writer uses the Type 1 fonts every PDF reader
 has, so there is no install step and the same Markdown gives the same PDF bytes. README.md
 becomes Tutorials.pdf; every other file keeps its stem and changes .md to .pdf. Add
-`--combined PATH` to also write one PDF holding the index and every lesson.
+`--combined PATH` to also write one PDF holding the index and every lesson, with a contents
+page and PDF bookmarks for each tutorial.
 """
 
 import argparse
@@ -264,6 +265,7 @@ def parse_blocks(text):
 class Writer:
     def __init__(self):
         self.pages = []
+        self.links = []
         self.y = 0.0
         self.new_page()
 
@@ -447,7 +449,8 @@ class Writer:
                 f"1 0 0 1 {MARGIN:.2f} 30.00 Tm ({pdf_string(left)}) Tj "
                 f"1 0 0 1 {right_x:.2f} 30.00 Tm ({pdf_string(right)}) Tj ET")
 
-    def build(self, title):
+    def build(self, title, outline=None):
+        outline = outline or []
         self.add_footers()
         objects = []
 
@@ -466,18 +469,53 @@ class Writer:
                 f"/Encoding /WinAnsiEncoding >>")
         font_res = " ".join(f"/{key} {fid} 0 R" for key, fid in font_ids.items())
         page_ids = []
+        content_ids = []
         for commands in self.pages:
             stream = "\n".join(commands).encode("latin-1")
-            content_id = add(b"<< /Length %d >>\nstream\n" % len(stream)
-                             + stream + b"\nendstream")
-            page_id = add(
+            content_ids.append(add(
+                b"<< /Length %d >>\nstream\n" % len(stream)
+                + stream + b"\nendstream"))
+            page_ids.append(add(""))
+        links_by_page = {}
+        for from_page, rect, target_page in self.links:
+            x0, y0, x1, y1 = rect
+            annot_id = add(
+                f"<< /Type /Annot /Subtype /Link "
+                f"/Rect [{x0:.2f} {y0:.2f} {x1:.2f} {y1:.2f}] /Border [0 0 0] "
+                f"/Dest [{page_ids[target_page]} 0 R /XYZ 0 {PAGE_H:.2f} null] >>")
+            links_by_page.setdefault(from_page, []).append(annot_id)
+        for index, (content_id, page_id) in enumerate(zip(content_ids, page_ids)):
+            annots = links_by_page.get(index)
+            annot_refs = (" /Annots [" + " ".join(f"{a} 0 R" for a in annots) + "]"
+                          if annots else "")
+            objects[page_id - 1] = (
                 f"<< /Type /Page /Parent {pages} 0 R "
                 f"/MediaBox [0 0 {PAGE_W:.2f} {PAGE_H:.2f}] "
                 f"/Resources << /Font << {font_res} >> >> "
-                f"/Contents {content_id} 0 R >>")
-            page_ids.append(page_id)
-        objects[catalog - 1] = (
-            f"<< /Type /Catalog /Pages {pages} 0 R >>").encode("latin-1")
+                f"/Contents {content_id} 0 R{annot_refs} >>").encode("latin-1")
+        outlines_id = None
+        if outline:
+            outlines_id = add("")
+            item_ids = [add("") for _ in outline]
+            for index, ((label, page_index), item_id) in enumerate(zip(outline, item_ids)):
+                parts = [
+                    f"/Title ({pdf_string(label)})",
+                    f"/Parent {outlines_id} 0 R",
+                    f"/Dest [{page_ids[page_index]} 0 R /XYZ 0 {PAGE_H:.2f} null]",
+                ]
+                if index > 0:
+                    parts.append(f"/Prev {item_ids[index - 1]} 0 R")
+                if index + 1 < len(outline):
+                    parts.append(f"/Next {item_ids[index + 1]} 0 R")
+                objects[item_id - 1] = ("<< " + " ".join(parts) + " >>").encode("latin-1")
+            objects[outlines_id - 1] = (
+                f"<< /Type /Outlines /First {item_ids[0]} 0 R /Last {item_ids[-1]} 0 R "
+                f"/Count {len(item_ids)} >>").encode("latin-1")
+        catalog_text = f"<< /Type /Catalog /Pages {pages} 0 R"
+        if outlines_id is not None:
+            catalog_text += f" /Outlines {outlines_id} 0 R /PageMode /UseOutlines"
+        catalog_text += " >>"
+        objects[catalog - 1] = catalog_text.encode("latin-1")
         objects[pages - 1] = (
             f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in page_ids)}] "
             f"/Count {len(page_ids)} >>").encode("latin-1")
@@ -558,18 +596,54 @@ def convert_all(source_dir, out_dir):
     return written
 
 
+def contents_writer(sections, offset):
+    writer = Writer()
+    writer.heading(1, "Contents")
+    writer.gap(8)
+    row_height = 17.0
+    for title, body_page in sections:
+        writer.ensure(row_height)
+        top = writer.y
+        writer.draw_line(tokenize([(title, "body")]), MARGIN, top, BODY_SIZE)
+        number = str(offset + body_page + 1)
+        number_x = PAGE_W - MARGIN - measure(number, "F1", BODY_SIZE)
+        writer.draw_line(tokenize([(number, "body")]), number_x, top, BODY_SIZE)
+        writer.links.append((
+            len(writer.pages) - 1,
+            (MARGIN, top - 14.0, PAGE_W - MARGIN, top + 2.0),
+            offset + body_page,
+        ))
+        writer.emit(
+            f"0.86 0.88 0.91 RG 0.4 w {MARGIN:.2f} {top - 14.0:.2f} m "
+            f"{MARGIN + CONTENT_W:.2f} {top - 14.0:.2f} l S")
+        writer.y -= row_height
+    return writer
+
+
 def combine(source_dir, target):
     sources = tutorial_sources(source_dir)
     if not sources:
         return None
-    writer = Writer()
+    body = Writer()
+    sections = []
     for index, source in enumerate(sources):
         if index:
-            writer.new_page()
-        render_markdown(writer, source.read_text(encoding="utf-8"))
+            body.new_page()
+        text = source.read_text(encoding="utf-8")
+        sections.append((document_title(text), len(body.pages) - 1))
+        render_markdown(body, text)
+    offset = 1
+    while True:
+        contents = contents_writer(sections, offset)
+        if len(contents.pages) == offset:
+            break
+        offset = len(contents.pages)
+    contents.pages.extend(body.pages)
+    outline = [("Contents", 0)]
+    outline.extend((title, offset + page) for title, page in sections)
     target = pathlib.Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(writer.build("MorphFX tutorials"))
+    target.write_bytes(contents.build("MorphFX tutorials", outline=outline))
     return target
 
 

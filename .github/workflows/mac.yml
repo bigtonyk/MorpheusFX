@@ -325,8 +325,9 @@ jobs:
           bash tools/make_pkg_macos.sh "$version" build/adapter/MorphFX_artefacts/Release \
             build/dist
 
-      # Both Mac downloads carry the tutorial PDFs. The zip is read directly; the package is
-      # expanded into a temporary folder, where its docs payload has one Tutorials folder.
+      # Both Mac downloads carry the tutorial PDFs, and the combined PDF is built here too.
+      # The zip is read directly; the package is expanded into a temporary folder, where its
+      # docs payload has one Tutorials folder.
       - name: Check the tutorial PDFs in the macOS zip and package
         shell: bash
         run: |
@@ -336,6 +337,7 @@ jobs:
             exit 0
           fi
           python3 tools/check_tutorials.py --zip "$(ls build/dist/*-macos.zip)"
+          python3 tools/check_tutorials.py --combined "$(ls build/dist/*-tutorials.pdf)"
           pkgfile=$(ls build/dist/*-macos.pkg)
           scratch=$(mktemp -d)
           trap 'rm -rf "$scratch"' EXIT
