@@ -24,6 +24,9 @@ on:
 
 permissions:
   contents: write
+  # The publish path starts mac.yml with the workflow token; GITHUB_TOKEN needs this scope
+  # to create a workflow_dispatch run.
+  actions: write
 
 jobs:
   release:
