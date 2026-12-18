@@ -435,6 +435,9 @@ jobs:
             "MorphFX-$version-windows-x64-setup.exe"
             "MorphFX-$version-source.tar.gz"
           )
+          if [ -f docs/release-page/README.MD ]; then
+            wanted+=("README.MD")
+          fi
           names=""
           for _ in $(seq 1 60); do
             names=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
@@ -456,11 +459,12 @@ jobs:
               exit 1
             fi
           done
+          patterns=()
+          for name in "${wanted[@]}"; do
+            patterns+=(--pattern "$name")
+          done
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "MorphFX-$version-windows-x64.zip" \
-            --pattern "MorphFX-$version-windows-x64-setup.exe" \
-            --pattern "MorphFX-$version-source.tar.gz" \
-            --dir "$assets_dir"
+            "${patterns[@]}" --dir "$assets_dir"
           cp build/dist/*-macos.zip build/dist/*-macos.pkg "$assets_dir/"
           if [ "$SIGNED" = "true" ]; then
             python3 tools/make_release.py --tag "$RELEASE_TAG" \

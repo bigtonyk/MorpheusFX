@@ -19,10 +19,19 @@ twice changes nothing.
 ## `make_release.py`
 
 Builds everything a release publishes from one tag: the source archive, the Windows zip with
-the VST3 and CLAP plug-ins and the standalone, the source offer and the notes with the
-checksums. `.github/workflows/release.yml` runs it
+the VST3 and CLAP plug-ins and the standalone, the source offer, the summary README and the
+notes with the checksums. `.github/workflows/release.yml` runs it
 after the Release build, so the published files cannot name different commits. The notes
-name the Windows zip and installer, the macOS zip and package, and the source archive.
+name the Windows zip and installer, the macOS zip and package, the source archive and
+`README.MD`.
+
+The summary comes from `docs/release-page/README.MD`. It is written to
+`build/dist/README.MD` and uploaded as a release asset, and its Markdown is also placed at
+the top of `RELEASE-NOTES.md`, so the release page shows the summary and offers the file
+itself. Documentation links in the summary that point to `/blob/master/` are rewritten to
+point to the release tag, so an older release page opens its own user guide and tutorials.
+Tags that predate `docs/release-page/README.MD` use a short built-in summary, and
+`--from-assets` omits the `README.MD` row when the release has no `README.MD` asset.
 
 ```
 python tools/make_release.py --tag v0.1.0 \

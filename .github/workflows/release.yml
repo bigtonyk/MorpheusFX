@@ -294,12 +294,12 @@ jobs:
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
-              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe --clobber
+              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe build/dist/README.MD --clobber
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "MorphFX ${TAG#v}" \
               --notes-file build/dist/RELEASE-NOTES.md \
-              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe
+              build/dist/*.zip build/dist/*.tar.gz build/dist/*.exe build/dist/README.MD
           fi
           # The Mac job rewrites the notes from both platforms' assets after it attaches the
           # macOS zip and package, so this job does not edit them after the upload.

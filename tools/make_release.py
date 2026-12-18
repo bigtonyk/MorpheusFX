@@ -33,6 +33,31 @@ import tarfile
 import zipfile
 
 DOCS = ("LICENSE-AGPL-3.0.txt", "Distribution-Credits.txt", "User-Guide.md")
+SUMMARY_DOC = pathlib.Path("docs") / "release-page" / "README.MD"
+
+
+def default_summary(version):
+    return ("# MorphFX " + version + "\n\n"
+            "A delay that morphs: one patch holds two complete settings - the A end and the B end -\n"
+            "and the Morph Position control moves the sound between them, taking delay times,\n"
+            "feedback, both filters, the modulation and the Modern modules with it.\n\n"
+            "## Licence\n\n"
+            "AGPLv3. The source is offered in this same release; the notice in the download "
+            "says where\nand for how long.\n")
+
+
+def summary_text(path, tag):
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n").strip() + "\n"
+    if tag is not None:
+        text = text.replace("/blob/master/", f"/blob/{tag}/")
+    return text
+
+
+def release_summary(root, version, tag=None):
+    path = root / SUMMARY_DOC
+    if path.is_file():
+        return summary_text(path, tag)
+    return default_summary(version)
 
 
 def git(*args, cwd):
@@ -141,7 +166,10 @@ def macos_pkg_note(signed, has_clap):
     return opening + " It is unsigned, so\nthe same first-launch approval applies."
 
 
-def notes(version, tag, commit, archive, archive_digest, windows=None, macos=None, has_clap=True):
+def notes(version, tag, commit, archive, archive_digest, windows=None, macos=None, has_clap=True,
+          summary=None, readme_digest=None):
+    if summary is None:
+        summary = default_summary(version)
     downloads = []
     rows = []
     if windows is not None:
@@ -183,14 +211,13 @@ def notes(version, tag, commit, archive, archive_digest, windows=None, macos=Non
         "source offer names the exact clone.\n")
     downloads.append(f"**`{archive}`**\n\n{source_note}")
     rows.append(f"| `{archive}` | `{archive_digest}` |")
+    if readme_digest is not None:
+        downloads.append("**`README.MD`**\n\nA summary of MorpheusFX, its main features and "
+                         "links to the user guide and tutorials.\n")
+        rows.append(f"| `README.MD` | `{readme_digest}` |")
     download_text = "\n".join(downloads)
     row_text = "\n".join(rows)
-    return f"""# MorphFX {version}
-
-A delay that morphs: one patch holds two complete settings - the A end and the B end - and
-the Morph Position control moves the sound between them, taking delay times, feedback, both
-filters, the modulation and the Modern modules with it.
-
+    return f"""{summary}
 Built from tag `{tag}` (`{commit}`).
 
 ## Downloads
@@ -204,11 +231,6 @@ Built from tag `{tag}` (`{commit}`).
 
 Every asset is written from this tag, so the downloads, the offers and these hashes cannot
 describe different commits.
-
-## Licence
-
-AGPLv3. The source is offered in this same release; the notice in the download says where
-and for how long.
 """
 
 
@@ -290,13 +312,22 @@ def main():
             "pkg_digest": sha256(paths[macos_pkg_name]),
             "signed": args.signed,
         }
+        readme_path = args.from_assets / "README.MD"
+        if readme_path.is_file():
+            summary = summary_text(readme_path, tag)
+            readme_digest = sha256(readme_path)
+        else:
+            summary = release_summary(root, version, tag)
+            readme_digest = None
         (args.out / "RELEASE-NOTES.md").write_text(
             notes(version, tag, commit, archive_name, archive_digest, windows, macos,
-                  has_clap=has_clap),
+                  has_clap=has_clap, summary=summary, readme_digest=readme_digest),
             encoding="utf-8")
         print(f"tag      {tag} -> {commit}")
         for name in (windows_zip_name, setup_name, macos_zip_name, macos_pkg_name, archive_name):
             print(f"{name}  {paths[name].stat().st_size}  {sha256(paths[name])}")
+        if readme_digest is not None:
+            print(f"README.MD  {readme_path.stat().st_size}  {readme_digest}")
         return
 
     if args.artefacts is None:
@@ -409,13 +440,18 @@ def main():
                 "signed": args.signed,
             }
 
+    summary = release_summary(root, version, tag)
+    readme_path = args.out / "README.MD"
+    readme_path.write_text(summary, encoding="utf-8")
+    readme_digest = sha256(readme_path)
     (args.out / "RELEASE-NOTES.md").write_text(
         notes(version, tag, commit, archive_name, archive_digest, windows, macos,
-              has_clap=has_clap),
+              has_clap=has_clap, summary=summary, readme_digest=readme_digest),
         encoding="utf-8")
     (args.out / "Source-Offer.txt").write_text(offer_text, encoding="utf-8")
 
     print(f"tag      {tag} -> {commit}")
+    print(f"README.MD   {readme_path.stat().st_size}  {readme_digest}")
     print(f"{zip_name}   {zip_path.stat().st_size}  {zip_digest}")
     print(f"{archive_name}  {archive.stat().st_size}  {archive_digest}")
     if setup_name is not None:
