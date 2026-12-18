@@ -102,6 +102,7 @@ jobs:
           --target MorphFX_VST3 MorphFX_CLAP MorphFX_Standalone MorphFXHostCheck
           MorphFXParamCheck MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck
           MorphFXRenderCheck MorphFXStandaloneCheck MorphFXVersionCheck
+          MorphFXHostedEditorCheck MorphFXProjectCheck
 
       # First, because it is the cheapest way for a release to be wrong: the two project()
       # lines, the committed golden, the FileVersion of the Release bundle this job just built
@@ -130,6 +131,13 @@ jobs:
         run: |
           bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
           "build/adapter/MorphFXParamCheck_artefacts/Release/MorphFXParamCheck.exe" "$bundle"
+
+      # Slice 7.2: the editor inside a host, on the Release bundle this tag ships.
+      - name: Check the editor inside a host
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXHostedEditorCheck_artefacts/Release/MorphFXHostedEditorCheck.exe" "$bundle"
 
       - name: Check the register bank plays
         shell: bash
@@ -162,6 +170,23 @@ jobs:
         run: |
           dir=build/adapter/MorphFXStandaloneCheck_artefacts/Release
           "$dir/MorphFXStandaloneCheck.exe" build/release-check
+
+      # Slice 7.2: a real DAW project render on the Release bundle. The project, input and
+      # reference are committed; RenderProject.ps1 downloads pinned REAPER 7.48, installs a
+      # fresh portable copy, scans the Release VST3 and renders the project, and ProjectCheck
+      # compares the samples with the reference and the dry input.
+      - name: Check a DAW project render
+        shell: bash
+        run: |
+          set -euo pipefail
+          powershell -NoProfile -ExecutionPolicy Bypass -File adapter/Tests/daw/RenderProject.ps1 \
+            -PluginDir build/adapter/MorphFX_artefacts/Release/VST3 \
+            -WorkDir build/daw-project-release
+          "build/adapter/MorphFXProjectCheck_artefacts/Release/MorphFXProjectCheck.exe" \
+            build/daw-project-release/morphfx-render.wav \
+            adapter/Tests/daw/morphfx-reference.wav \
+            adapter/Tests/daw/morphfx-input.wav \
+            adapter/Tests/daw/morphfx-project.rpp
 
       # The zip ships this Release bundle, and pluginval is the only host that is not this
       # repository's own code. checks.yml has it against Debug on every push; here it validates

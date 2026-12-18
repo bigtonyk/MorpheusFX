@@ -138,11 +138,11 @@ than a dialog, and it comes after the window work rather than instead of it.
 | Slice | Change | Proven by | Size |
 | --- | --- | --- | --- |
 | 7.1 | Sweep render from the standalone | RenderCheck: a sweep matches its own reference | M |
-| 7.2 | A DAW render in the release gate (follow-ups #10); pluginval validate and acceptance are in, a DAW project render and the editor inside a host stay open | checks.yml: pluginval acceptance renders the committed state and input against a reference; a DAW project render and the editor inside a host are not in the gate | M |
+| 7.2 | A DAW render in the release gate (follow-ups #10); pluginval validate and acceptance are in, plus a REAPER project render and the editor inside a host | checks.yml and release.yml: REAPER 7.48 renders the committed project through the built VST3 and `MorphFXProjectCheck` measures the samples against the committed REAPER reference and the dry input; `MorphFXHostedEditorCheck` opens the editor through JUCE's VST3 host, checks its 620x768 size, and checks both directions of the host/editor parameter path and a program pick | M |
 | 7.3 | Installer layout and dependencies | manual, design work | M |
 
 7.2 is M rather than L because the host contract is a downloaded binary: pluginval acceptance
-now renders the committed state and input against a reference, and what stays open is a DAW
+renders the committed state and input against a reference, and the gate now adds a REAPER
 project render and the editor inside a host.
 
 ## Sequencing
@@ -786,6 +786,36 @@ channels - to MorphFX-standalone.log beside the executable, which is what answer
 is not the microphone.
 
 ## Phase 7 progress
+
+7.2 adds two checks to the Debug push gate (`checks.yml`) and the Release tag gate
+(`release.yml`).
+
+`MorphFXProjectCheck` measures a render made by REAPER 7.48 in portable mode from the
+committed project `adapter/Tests/daw/morphfx-project.rpp`, its input `morphfx-input.wav` and
+the committed REAPER reference `morphfx-reference.wav`. `adapter/Tests/daw/RenderProject.ps1`
+downloads the pinned installer (`reaper748_x64-install.exe`, SHA-256
+`a0f25382ba47f97f8de1159c0caf62cdc2ccf7265082172d32618428c510928e`), makes a fresh portable
+install, writes the fixture `reaper.ini` with the built VST3 folder, scans the plugin and runs
+`reaper.exe -nosplash -newinst -renderproject`. On this tree the render is 144384 frames,
+48000 Hz, stereo; its levels read peak 0.104849 (-19.6 dBFS), rms 0.015768 (-36.0 dBFS), its
+difference from the dry input is peak 0.500000 (-6.0 dBFS), and its difference from the REAPER
+reference is peak 0.000000 and rms 0.000000, within the stated tolerance. The result line reads
+`RESULT project=ok shape=ok processed=ok compare=ok`; using the dry input as the render makes
+`processed` and `compare` fail and exits 1.
+
+`MorphFXHostedEditorCheck` loads the built VST3 through JUCE's VST3 host code and calls
+`createEditor()` on the hosted instance; it reads 620x768 and records `hosted=ok editor=ok`.
+A hosted VST3 editor's controls live in the plugin's native view rather than the host's
+component tree, so the control path is measured on a linked `PluginProcessor` and its
+`PluginEditor` - the same code the bundle wraps - through the processor's host-facing parameter
+objects. It reads `controls: programChoice=yes (18 rows), Morph Position=yes`, `sync:
+host->editor 0.750 (wanted 0.750), editor->host 0.600 (wanted 0.600)`, `program: box picked
+Slapback=yes, host A delay 0.0000 -> 0.0600`, and `RESULT hosted=ok editor=ok controls=ok
+sync=ok program=ok`.
+
+`docs/Plug-in-Followups.md` item 10 records the closure and the evaluation-licence note:
+the gate downloads and runs the official REAPER installer in evaluation mode; no licence key
+is committed.
 
 7.1 is implemented as a sweep render on both sides of the render comparison. `MorphFXRenderCheck`
 renders the fixed Stereo state and input a second time with Morph Position moving one value per

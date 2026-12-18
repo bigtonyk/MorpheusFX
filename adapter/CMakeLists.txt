@@ -398,6 +398,52 @@ target_link_libraries(MorphFXStandaloneCheck PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+# Slice 7.2: the editor inside a host. The built VST3 is loaded through JUCE's host code and
+# its editor is created by the hosted instance; the check drives the host/editor parameter
+# path in both directions and a program pick.
+juce_add_console_app(MorphFXHostedEditorCheck PRODUCT_NAME "MorphFXHostedEditorCheck")
+
+target_sources(MorphFXHostedEditorCheck PRIVATE
+    Tests/HostedEditorCheck.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PresetSchema.cpp)
+
+target_include_directories(MorphFXHostedEditorCheck PRIVATE Source)
+
+target_compile_definitions(MorphFXHostedEditorCheck PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(MorphFXHostedEditorCheck PRIVATE
+    MorphFXCore
+    MorphFXPresetSeeds
+    juce::juce_audio_formats
+    juce::juce_audio_utils
+    juce::juce_gui_basics
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+# Slice 7.2: a real DAW project render. The project, its input and the REAPER reference are
+# committed; RenderProject.ps1 renders the project through REAPER and the built VST3, and
+# this check measures the samples against the reference and the dry input.
+juce_add_console_app(MorphFXProjectCheck PRODUCT_NAME "MorphFXProjectCheck")
+
+target_sources(MorphFXProjectCheck PRIVATE Tests/ProjectCheck.cpp)
+
+target_compile_definitions(MorphFXProjectCheck PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(MorphFXProjectCheck PRIVATE
+    juce::juce_audio_formats
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
 # The console checks build a PluginProcessor on their own stack, and that frame has sat close
 # to the 1 MB a console app gets: the gesture recorder's buffer tipped ProgramCheck over, and a
 # slice that only adds to the core should not be able to move where a check crashes. A larger
@@ -412,6 +458,8 @@ if(MSVC)
             MorphFXPresetCheck
             MorphFXRenderCheck
             MorphFXStandaloneCheck
+            MorphFXHostedEditorCheck
+            MorphFXProjectCheck
             MorphFXShiftCompare)
         if(TARGET ${check})
             target_link_options(${check} PRIVATE "/STACK:8388608")

@@ -86,7 +86,7 @@ jobs:
           cmake --build build/adapter --config Debug
           --target MorphFX_VST3 MorphFX_CLAP MorphFXStandaloneCheck MorphFXHostCheck
           MorphFXParamCheck MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck
-          MorphFXRenderCheck MorphFXVersionCheck
+          MorphFXRenderCheck MorphFXVersionCheck MorphFXHostedEditorCheck MorphFXProjectCheck
 
       # The tag's number and the binary's own resource are two statements of one fact, and
       # v0.2.0 nearly published a download that said 0.1.0, because an incremental build reused
@@ -125,6 +125,15 @@ jobs:
           bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
           "build/adapter/MorphFXParamCheck_artefacts/Debug/MorphFXParamCheck.exe" "$bundle"
 
+      # Slice 7.2: the editor inside a host. The bundle is loaded through JUCE's host code and
+      # createEditor() is called on the hosted instance; the editor's control path is then
+      # measured through the processor's host-facing parameters.
+      - name: Check the editor inside a host
+        shell: bash
+        run: |
+          bundle="build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3"
+          "build/adapter/MorphFXHostedEditorCheck_artefacts/Debug/MorphFXHostedEditorCheck.exe" "$bundle"
+
       # The reference pin (4.4): the render a Stereo end makes, sample for sample, against the
       # one taken before the routing mode existed. The output directory is fixed, so a failing
       # run's state, input and render are in the same place every time; it is under build/,
@@ -158,6 +167,23 @@ jobs:
         run: |
           exe=build/adapter/MorphFXStandaloneCheck_artefacts/Debug/MorphFXStandaloneCheck.exe
           "$exe" build/render-check
+
+      # Slice 7.2: a real DAW project render. RenderProject.ps1 downloads the pinned REAPER
+      # 7.48 installer, installs a fresh portable copy under build/daw-project, scans the built
+      # VST3 and renders the committed project; ProjectCheck compares the samples against the
+      # committed REAPER reference and the dry input, within the render tolerance.
+      - name: Check a DAW project render
+        shell: bash
+        run: |
+          set -euo pipefail
+          powershell -NoProfile -ExecutionPolicy Bypass -File adapter/Tests/daw/RenderProject.ps1 \
+            -PluginDir build/adapter/MorphFX_artefacts/Debug/VST3 \
+            -WorkDir build/daw-project
+          "build/adapter/MorphFXProjectCheck_artefacts/Debug/MorphFXProjectCheck.exe" \
+            build/daw-project/morphfx-render.wav \
+            adapter/Tests/daw/morphfx-reference.wav \
+            adapter/Tests/daw/morphfx-input.wav \
+            adapter/Tests/daw/morphfx-project.rpp
 
       # A mismatch is one number in the log; the state, the input and the render are what it can
       # be diffed against, sample by sample. They are kept only when this step fails, so a green

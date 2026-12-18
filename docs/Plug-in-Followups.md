@@ -261,6 +261,29 @@ third-party graph rendering a project, and the editor inside a host, since the g
 GUI tests. The REAPER-licence and pluginval-2.0.0 routes above stay recorded for whoever
 wants that proof; neither is needed to publish this tag.
 
+**Closed in the gate, 2026-12-18 (slice 7.2).** Both remaining halves are now measured in
+`checks.yml` (Debug, every push) and `release.yml` (Release). `adapter/Tests/daw/` holds a
+REAPER 7.48 project with full MorphFX state and an item, its input, a REAPER reference WAV
+and the portable `reaper.ini`. `RenderProject.ps1` downloads the pinned x64 installer (SHA-256
+`a0f25382ba47f97f8de1159c0caf62cdc2ccf7265082172d32618428c510928e`), makes a fresh portable
+install, scans the built VST3 and runs `reaper.exe -nosplash -newinst -renderproject`;
+`MorphFXProjectCheck` checks the project names MorphFX, the shape, that the output differs
+from the dry input, and that the samples match the reference within the render tolerance
+(peak 1e-5, RMS 1e-6). On this tree the REAPER render is 144384 frames at 48 kHz stereo, peak
+0.104849, rms 0.015768, with peak and RMS difference 0 against the reference; the dry input
+as the render fails `processed` and `compare`. REAPER is run from the official installer in
+60-day evaluation mode - no licence key is committed, so the $60/$225 licence decision stays
+open if the project needs licensed use beyond evaluation.
+
+`MorphFXHostedEditorCheck` loads the built VST3 through JUCE's host code and calls
+`createEditor()` on the hosted instance; it reads the hosted name and 620x768 size. The
+hosted VST3 view's controls live in the plugin's native window, not in the host's component
+tree, so the control path is measured on a linked `PluginProcessor` and its `PluginEditor` -
+the same code the bundle wraps - through the processor's host-facing parameter objects: a
+host write moves the Morph Position slider, a slider write reaches the host parameter, and
+selecting Slapback in the program box moves the host's A delay. It reads `hosted=ok editor=ok
+controls=ok sync=ok program=ok`; malformed sizes or controls fail the corresponding tokens.
+
 ## 11. Orbits' B end was silent
 
 Program 4 (Orbits) played nothing at its B end: `MorphFXHostCheck` measured that end's response
