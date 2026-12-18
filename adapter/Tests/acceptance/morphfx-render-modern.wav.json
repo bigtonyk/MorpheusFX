@@ -2,15 +2,15 @@
   "config_hash": "e8b6d89d13aaaaf4",
   "created_on": {
     "arch": "x86_64",
-    "date": "2026-12-11T16:40:32.977-05:00",
+    "date": "2026-12-18T15:07:48.817Z",
     "os": "Windows 10"
   },
   "plugin": {
     "format": "VST3",
     "manufacturer": "MorphFX",
     "name": "MorphFX",
-    "uid": "VST3-MorphFX-63dd3749-fb3717ab",
-    "version": "0.2.1"
+    "uid": "VST3-MorphFX-2d765c21-fb3717ab",
+    "version": "0.3.0"
   },
   "pluginval_version": "2.0.0",
   "render": {

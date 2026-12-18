@@ -1424,8 +1424,8 @@ void CoreEngine::processChunk(const float* input, float* output, int numFrames,
                 output[index] = routedA * keepA + routedB * keepB + tapAdd[ch] * pairGain;
             }
 
-            // The follower reads the left input only, as the original does when both channels
-            // carry signal.
+            // The follower reads the left input, not the output written above in the
+            // adapter's in-place buffer.
             followEnvelope(cleanFrame[0]);
 
             if (hasDelayA) {

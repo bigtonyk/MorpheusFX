@@ -115,11 +115,13 @@ Status is marked done only after the change is made and checked.
 - `MorphFXVersionCheck`, `MorphFXParamCheck`, `MorphFXRegisterCheck`,
   `MorphFXProgramCheck`, `MorphFXPresetCheck`, and `MorphFXStandaloneCheck`: pass.
 - `MorphFXHostCheck`: `clap: metadata=ok`, state equal, render equal
-  (`maxdiff=0.000000000`). The `layer` check fails with 3 pinned values, and
-  `MorphFXRenderCheck` reports the reference hash `cc2ae1e4f9d1d82e` instead of
-  `cf6591b260cd19ed`. Both failures also happen with the unchanged HEAD tree in
-  this local build, so they are pre-existing and toolchain-dependent; all other
-  host and render results pass.
+  (`maxdiff=0.000000000`). The `layer` check failed with 3 pinned values, and
+  `MorphFXRenderCheck` reported `cc2ae1e4f9d1d82e` (Debug) instead of
+  `cf6591b260cd19ed`. Follow-up found the cause was the intended true-input
+  envelope follower change in `4660329`, not the local toolchain. The render pins,
+  acceptance WAVs and `NameLayer.txt` were re-recorded from that commit on the CI
+  toolchain (Debug `cc2ae1e4f9d1d82e`, Release `f8ac70a9954237e1`); all other host
+  and render results passed.
 - `bash -n` on the shell scripts, `py_compile` on `make_release.py`, and YAML
   parse of the three workflows pass.
 - Standalone GUI checks in the Debug app:

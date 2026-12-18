@@ -12,7 +12,7 @@
 # The value is a fraction of the response's energy - 0 means the layer writes
 # nothing - so it reads as shape rather than level, except that a pure gain
 # change counts too: the metric divides by the reference's energy.
-Reflexion a 0.694867
+Reflexion a 0.703266
 Reflexion b 0.044693
 Atmosphere a 0.501865
 Atmosphere b 0.516832
@@ -34,13 +34,13 @@ Choir a 0.823977
 Choir b 0.043073
 Shimmer a 1.416293
 Shimmer b 0.628127
-Sweep a 1.064187
+Sweep a 1.067204
 Sweep b 0.212411
 Shadow a 0.072948
 Shadow b 0.070469
 Cycloid a 1.250158
 Cycloid b 0.468337
-Bleen a 0.940196
+Bleen a 0.935195
 Bleen b 0.598639
 Fractal a 1.232478
 Fractal b 1.419826

@@ -143,10 +143,10 @@ jobs:
         shell: bash
         run: "build/adapter/MorphFXPresetCheck_artefacts/Release/MorphFXPresetCheck.exe"
 
-      # The render pin holds in Release on this runner: against the Release bundle it prints the
-      # same cf6591b260cd19ed the Debug check pins, so the tag ships a build whose audio was
-      # compared rather than one that only loads. The standalone player is then checked against
-      # that same render, which is the path the zip's MorphFX.exe runs.
+      # The render pin holds in Release on this runner: against the Release bundle it prints
+      # f8ac70a9954237e1, the Release value the Debug check's sibling pins, so the tag ships a
+      # build whose audio was compared rather than one that only loads. The standalone player is
+      # then checked against that same render, which is the path the zip's MorphFX.exe runs.
       - name: Check the render against the reference
         shell: bash
         run: |

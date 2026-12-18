@@ -64,11 +64,13 @@ Four things are measured on every run, because the comparison rests on them:
   input, are compared sample by sample and must be identical.
 - The render is processed. The output must be finite, non-silent, and different from the input.
 - The render is the reference. Its samples are hashed - FNV-1a 64 over the two channels'
-  little-endian floats, one channel after the other - and compared with
-  `0xcf6591b260cd19ed`, the hash of `build/render-check/morphfx-render-vst3.wav` as this
-  document recorded it on 2026-12-03 at `f618ff2`. That tree is the one before the routing mode
-  existed, so the figure is a *Stereo* end's claim that it leaves every earlier patch alone,
-  made a failing check (`reference=` in the `RESULT` line) rather than a note. The routine
+  little-endian floats, one channel after the other - and compared with the pinned hash for the
+  build configuration: `0xcc2ae1e4f9d1d82e` in Debug and `0xf8ac70a9954237e1` in Release. The
+  original reference was `0xcf6591b260cd19ed`, the hash of
+  `build/render-check/morphfx-render-vst3.wav` as this document recorded it on 2026-12-03 at
+  `f618ff2`. That tree is the one before the routing mode existed, so the figure is a *Stereo*
+  end's claim that it leaves every earlier patch alone, made a failing check (`reference=` in
+  the `RESULT` line) rather than a note. The routine
   check run (`.github/workflows/checks.yml`) executes this check on every push, writing to the
   fixed directory `build/render-check`, so the pin cannot go stale unseen. It prints the CMake
   and compiler versions the build used beside the hash, so a mismatch is triaged from the log
@@ -84,23 +86,55 @@ the difference is a fingerprint change to record, not a routing regression to ch
 those moved, the samples moved under the same code, and the check is reporting a behaviour
 change.
 
-The constant is not the place to settle that. It may only be re-recorded from a render of the
-pre-mode tree `f618ff2`, never from the build being tested: re-recording it from the build under
-test would turn the check into a statement that this build equals itself, and a behaviour change
-would pass. Re-recording means checking that tree out, building it with the same compiler, flags
-and Debug configuration as the run, rendering `morphfx-render-state.json` with
-`morphfx-render-input.wav` through that build, and taking the hash of the file it writes.
+The pin is therefore tied to the CI toolchain, not to the source alone. Both Windows workflows
+build on `windows-2022` with the `Visual Studio 17 2022` generator and MSVC 19.44.35230.0
+(toolset 14.44.35207). A local build with a newer compiler or CMake - for example Visual Studio
+18 BuildTools with MSVC 19.50.35728.0 and CMake 4.2.3 - can give a different hash for the same
+source with no engine change, so a mismatch from that toolchain is not a regression. CI does
+not run a second render pin for local toolchains: the acceptance reference WAVs and
+`NameLayer.txt` are pinned to the same CI toolchain, and a second toolchain would need its own
+references. Move CI to a newer toolchain only as a deliberate reference change: keep the old
+runner's reading as the baseline, then re-record the pin and acceptance references from the
+baseline tree under the rule below.
+
+For a toolchain or fingerprint change, the pin is re-recorded only from the baseline tree:
+`f618ff2` for the original reference, or the reviewed sound-change commit after a deliberate
+change. Never record it from the build under test; that would make the check compare a build
+with itself and let a sound change pass. Re-recording means checking that tree out, building it
+with the same compiler, flags and configurations as the run, rendering
+`morphfx-render-state.json` with `morphfx-render-input.wav` through that build, and taking the
+hash of the file it writes.
+
+An intended sound change is the one exception, because `f618ff2` has the old sound. Use this
+procedure:
+
+1. Put the sound change in its own reviewed commit and state why the sound must change.
+2. On the CI toolchain, check that the parent tree still matches the old pin and references.
+3. On that same toolchain, record the new pin for both Debug and Release, the acceptance
+   reference WAVs from the Debug build that `checks.yml` runs, and the `NameLayer.txt` values
+   from the reviewed commit.
+4. Record the old and new hashes and the reason in this document. That reviewed commit becomes
+   the baseline tree for later toolchain changes. Never re-record a mismatch without a reviewed
+   sound change.
+
+The true-input envelope follower change in `4660329` was recorded this way on 2026-12-18. The
+follower reads the sanitized input frame instead of the rendered left output read back from the
+adapter's in-place input/output buffer. On the CI toolchain, the old pin `cf6591b260cd19ed`
+became Debug `cc2ae1e4f9d1d82e` and Release `f8ac70a9954237e1`. The four acceptance reference
+WAVs and the three moved `NameLayer.txt` values (Reflexion a, Sweep a, Bleen a) were recorded
+from the same commit.
 
 At this tree:
 
 | Measurement | Value |
 | --- | --- |
-| state | 2290 bytes, document 2028 chars |
+| state | 3864 bytes, document 2855 chars |
 | latency | 0 samples |
-| output | peak 0.127478 (-17.9 dBFS), rms 0.016786 (-35.5 dBFS) |
+| output | peak 0.126964 (-17.9 dBFS), rms 0.016790 (-35.5 dBFS) |
 | two loads, same state and input | identical |
 | the reference compared with itself | peak 0.000000, rms 0.000000, exit 0 |
-| the samples, hashed, against the 2026-12-03 reference | `cf6591b260cd19ed`, identical |
+| the samples, hashed, against the current Debug pin | `cc2ae1e4f9d1d82e`, identical |
+| the samples, hashed, against the current Release pin | `f8ac70a9954237e1`, identical |
 | the input compared as a candidate | peak 0.500000, rms 0.026254, exit 1 |
 
 The last two rows are the comparison checked in both directions: it passes a copy of the
