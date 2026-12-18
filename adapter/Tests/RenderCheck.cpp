@@ -375,11 +375,12 @@ struct Render
 /// reached the DSP. Nothing is automated and no playhead is attached, so the adapter keeps its
 /// default tempo and resolves nothing. `sampleRate` and `frames` are the caller's, because a
 /// patch is a length in time: the reference is 48 kHz, and the other rates are the same
-/// number of seconds sampled differently.
+/// number of seconds sampled differently. With `sweep`, Morph Position moves one value per
+/// block toward B (slice 7.1), the automation the standalone check repeats on its path.
 bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundle,
                 const KnownState* state, const juce::AudioBuffer<float>& input,
                 double sampleRate, int frames, Render& render, juce::String& error,
-                juce::MemoryBlock* appliedState = nullptr)
+                juce::MemoryBlock* appliedState = nullptr, bool sweep = false)
 {
     std::unique_ptr<juce::AudioPluginInstance> plugin =
         MorphFXChecks::instantiate(formats, bundle, sampleRate, kBlockSize, error);
@@ -414,10 +415,32 @@ bool renderOnce(juce::AudioPluginFormatManager& formats, const juce::File& bundl
     render.output.setSize(kChannels, frames);
     render.output.clear();
 
+    juce::AudioProcessorParameter* position = nullptr;
+    const int totalBlocks = frames / kBlockSize;
+    if (sweep)
+    {
+        position = MorphFXChecks::findParameter(
+            *plugin, PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
+            PluginProcessor::parameterName(MorphFX::ParameterId::MorphPosition));
+        if (position == nullptr)
+        {
+            error = "the hosted plugin has no Morph Position parameter for the sweep";
+            plugin->releaseResources();
+            return false;
+        }
+    }
+
     juce::MidiBuffer midi;
-    for (int offset = 0; offset < frames; offset += kBlockSize)
+    int blockIndex = 0;
+    for (int offset = 0; offset < frames; offset += kBlockSize, ++blockIndex)
     {
         const int blockFrames = juce::jmin(kBlockSize, frames - offset);
+        if (position != nullptr)
+        {
+            position->setValueNotifyingHost(MorphFX::normaliseParameter(
+                MorphFX::ParameterId::MorphPosition,
+                MorphFXChecks::sweepPositionForBlock(blockIndex, totalBlocks)));
+        }
         juce::AudioBuffer<float> block(render.output.getArrayOfWritePointers(), kChannels,
                                        offset, blockFrames);
         for (int channel = 0; channel < kChannels; ++channel)
@@ -679,6 +702,58 @@ int main(int argc, char** argv)
         std::printf("compare: skipped, no candidate named\n");
     }
 
+    // 7.1: a sweep render. The fixed reference holds Position at 0.5; this render moves it one
+    // value per block toward B, so the standalone path is compared with a morph that travels
+    // rather than with one sound. Both checks apply the same law from CheckSupport.h.
+    bool sweepOk = true;
+    {
+        Render sweep;
+        Render sweepRepeated;
+        if (!renderOnce(formats, bundle, &state, input, kSampleRate, kFrames, sweep, error,
+                        nullptr, true) ||
+            !renderOnce(formats, bundle, &state, input, kSampleRate, kFrames, sweepRepeated,
+                        error, nullptr, true))
+        {
+            std::printf("sweep render: %s\n", error.toRawUTF8());
+            sweepOk = false;
+        }
+        else
+        {
+            const juce::File sweepFile = directory.getChildFile("morphfx-render-sweep.wav");
+            if (MorphFXChecks::writeWav(sweepFile, sweep.output, kSampleRate, error))
+            {
+                std::printf("wrote: %s\n", sweepFile.getFullPathName().toRawUTF8());
+            }
+            else
+            {
+                std::printf("sweep output: %s\n", error.toRawUTF8());
+                filesWritten = false;
+                sweepOk = false;
+            }
+
+            const bool sweepDeterministic =
+                sweep.output.getNumSamples() == sweepRepeated.output.getNumSamples() &&
+                std::memcmp(sweep.output.getReadPointer(0),
+                            sweepRepeated.output.getReadPointer(0),
+                            static_cast<std::size_t>(kFrames) * sizeof(float)) == 0 &&
+                std::memcmp(sweep.output.getReadPointer(1),
+                            sweepRepeated.output.getReadPointer(1),
+                            static_cast<std::size_t>(kFrames) * sizeof(float)) == 0;
+            const Levels sweepLevels = levelsOf(sweep.output);
+            const Levels fromFixed = levelsOf(reference.output, &sweep.output);
+            const bool sweepAudible = sweepLevels.finite && sweepLevels.peak > 0.0;
+            const bool sweepDiffers = fromFixed.finite && fromFixed.peak > 0.0;
+            sweepOk = sweepOk && sweepDeterministic && sweepAudible && sweepDiffers &&
+                      sweep.latency == 0;
+            std::printf("sweep: peak %.6f (%.1f dBFS), rms %.6f (%.1f dBFS), two loads %s,"
+                        " differs from the fixed render by peak %.6f, latency %d%s\n",
+                        sweepLevels.peak, dbfs(sweepLevels.peak), sweepLevels.rms,
+                        dbfs(sweepLevels.rms),
+                        sweepDeterministic ? "identical" : "DIFFERENT", fromFixed.peak,
+                        sweep.latency, sweepOk ? "" : " MISMATCH");
+        }
+    }
+
     // The rate is a condition the reference fixes at 48 kHz, and the engine sizes its delay
     // lines, module memory and LFO periods from the rate a host prepares it with. The same
     // state and the same input, as a length in time and in whole 512-frame blocks, are
@@ -897,9 +972,10 @@ int main(int argc, char** argv)
 
     const bool ok = stateArrived && deterministic && processes && referenceMatches &&
                     reference.latency == 0 && filesWritten && ratesMatch && modernOk &&
-                    modernRatesOk && tempoStateOk && within.value_or(true);
+                    modernRatesOk && tempoStateOk && sweepOk && within.value_or(true);
     std::printf("RESULT state=%s deterministic=%s processed=%s reference=%s latency=%s files=%s"
-                " rates=%s modern=%s modern44100=%s modern96000=%s tempo=%s compare=%s\n",
+                " rates=%s modern=%s modern44100=%s modern96000=%s tempo=%s sweep=%s"
+                " compare=%s\n",
                 stateArrived ? "ok" : "FAILED", deterministic ? "ok" : "FAILED",
                 processes ? "ok" : "FAILED", referenceMatches ? "ok" : "FAILED",
                 reference.latency == 0 ? "ok" : "FAILED",
@@ -908,7 +984,7 @@ int main(int argc, char** argv)
                 modernOk ? "ok" : "FAILED",
                 modernRateResults[0].ok ? "ok" : "FAILED",
                 modernRateResults[1].ok ? "ok" : "FAILED",
-                tempoStateOk ? "ok" : "FAILED",
+                tempoStateOk ? "ok" : "FAILED", sweepOk ? "ok" : "FAILED",
                 !within.has_value() ? "skipped" : (*within ? "ok" : "FAILED"));
     return ok ? 0 : 1;
 }

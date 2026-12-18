@@ -160,6 +160,18 @@ inline bool readWav(const juce::File& file, WavData& data, juce::String& error,
     return true;
 }
 
+/// Slice 7.1's sweep law, shared by the render and standalone checks so the two move Position
+/// on the same block values: one value per block, from near A on the first block to B on the
+/// last. Both checks write the value through the host parameter before that block renders.
+inline float sweepPositionForBlock(int blockIndex, int totalBlocks)
+{
+    if (totalBlocks <= 1)
+    {
+        return 1.0f;
+    }
+    return static_cast<float>(blockIndex + 1) / static_cast<float>(totalBlocks);
+}
+
 // The comparison's bounds, and the same ones `docs/Phase-5-Render-Comparison.md` states. Both
 // sides render the same core, so a difference can only come from how that arithmetic was
 // evaluated; a change to an algorithm is expected to land far above these. A peak and an RMS

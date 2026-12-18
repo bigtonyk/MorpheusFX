@@ -9,7 +9,9 @@
 // The state and the input are the render check's artefacts, so the two checks cannot disagree
 // about what was rendered. The document is applied through the processor's own preset path, the
 // input is the file the reference was rendered from, and the result is measured against the
-// VST3 reference with the tolerance `docs/Phase-5-Render-Comparison.md` states.
+// VST3 reference with the tolerance `docs/Phase-5-Render-Comparison.md` states. Slice 7.1 adds
+// a second render, a morph Position sweep: the standalone moves Position on the render check's
+// block law and is measured against the VST3 sweep reference the same way.
 //
 // The same check drives the standalone's saved audio setup and MIDI wiring through
 // StandaloneSetup: an enabled input is saved, kept through the WASAPI fallback and restored
@@ -1121,7 +1123,8 @@ int main(int argc, char** argv)
     const juce::File stateFile = directory.getChildFile("morphfx-render-state.json");
     const juce::File inputFile = directory.getChildFile("morphfx-render-input.wav");
     const juce::File referenceFile = directory.getChildFile("morphfx-render-vst3.wav");
-    for (const juce::File& file : {stateFile, inputFile, referenceFile})
+    const juce::File sweepFile = directory.getChildFile("morphfx-render-sweep.wav");
+    for (const juce::File& file : {stateFile, inputFile, referenceFile, sweepFile})
     {
         if (!file.existsAsFile())
         {
@@ -1163,6 +1166,18 @@ int main(int argc, char** argv)
     {
         std::printf("reference: %s\n", error.toRawUTF8());
         return refuse("reference", 1);
+    }
+
+    MorphFXChecks::WavData sweepReference;
+    if (!MorphFXChecks::readWav(sweepFile, sweepReference, error))
+    {
+        std::printf("sweep reference: %s\n", error.toRawUTF8());
+        return refuse("sweep", 1);
+    }
+    if (!shapeOf(sweepReference, "the sweep reference", input.frames, error))
+    {
+        std::printf("sweep reference: %s\n", error.toRawUTF8());
+        return refuse("sweep", 1);
     }
 
     // The document is the portable preset form (`docs/Preset-Schema.md`), and applying it is
@@ -1292,6 +1307,84 @@ int main(int argc, char** argv)
     const bool recorderStartsOk = checkRecorderStarts(directory, detailError);
     recorderOk = recorderOk && recorderFaultsOk && recorderNamesOk && recorderStartsOk;
 
+    // 7.1: the sweep render through the standalone's player path. A fresh processor and player
+    // take the same state and input while Morph Position moves on the render check's block law,
+    // and the result is measured against the VST3 sweep reference from that directory.
+    bool sweepOk = false;
+    {
+        PluginProcessor sweepProcessor;
+        MorphFXChecks::enableMainBuses(sweepProcessor);
+        juce::String sweepError;
+        if (!sweepProcessor.applyPresetJson(document, sweepError))
+        {
+            std::printf("sweep state: %s\n", sweepError.toRawUTF8());
+        }
+        else
+        {
+            auto* const position = MorphFXChecks::findParameter(
+                sweepProcessor, PluginProcessor::parameterId(MorphFX::ParameterId::MorphPosition),
+                PluginProcessor::parameterName(MorphFX::ParameterId::MorphPosition));
+            if (position == nullptr)
+            {
+                std::printf("sweep: Morph Position parameter not found\n");
+            }
+            else
+            {
+                LoopbackDevice sweepDevice;
+                juce::AudioProcessorPlayer sweepPlayer;
+                sweepPlayer.audioDeviceAboutToStart(&sweepDevice);
+                sweepPlayer.setProcessor(&sweepProcessor);
+
+                const int sweepFrames = input.audio.getNumSamples();
+                const int sweepBlocks = sweepFrames / kBlockSize;
+                juce::AudioBuffer<float> sweepOutput(kChannels, sweepFrames);
+                sweepOutput.clear();
+                std::array<float*, kChannels> sweepInputs{};
+                std::array<float*, kChannels> sweepOutputs{};
+                for (int blockIndex = 0; blockIndex < sweepBlocks; ++blockIndex)
+                {
+                    const int offset = blockIndex * kBlockSize;
+                    for (int channel = 0; channel < kChannels; ++channel)
+                    {
+                        const auto index = static_cast<std::size_t>(channel);
+                        sweepInputs[index] =
+                            const_cast<float*>(input.audio.getReadPointer(channel, offset));
+                        sweepOutputs[index] = sweepOutput.getWritePointer(channel, offset);
+                    }
+                    position->setValueNotifyingHost(MorphFX::normaliseParameter(
+                        MorphFX::ParameterId::MorphPosition,
+                        MorphFXChecks::sweepPositionForBlock(blockIndex, sweepBlocks)));
+                    sweepPlayer.audioDeviceIOCallbackWithContext(
+                        sweepInputs.data(), kChannels, sweepOutputs.data(), kChannels, kBlockSize,
+                        {});
+                }
+                sweepPlayer.setProcessor(nullptr);
+
+                const MorphFXChecks::Levels sweepLevels = MorphFXChecks::levelsOf(sweepOutput);
+                const MorphFXChecks::Levels sweepDifference =
+                    MorphFXChecks::levelsOf(sweepOutput, &sweepReference.audio);
+                const int sweepLatency = sweepProcessor.getLatencySamples();
+                const bool sweepProcessed =
+                    sweepLevels.finite && sweepLevels.peak > 0.0;
+                const bool sweepWithin =
+                    sweepDifference.finite &&
+                    sweepDifference.peak <= MorphFXChecks::kPeakTolerance &&
+                    sweepDifference.rms <= MorphFXChecks::kRmsTolerance;
+                sweepOk = sweepProcessed && sweepWithin && sweepLatency == 0;
+                std::printf("sweep render: peak %.6f (%.1f dBFS), rms %.6f (%.1f dBFS), "
+                            "latency %d%s\n",
+                            sweepLevels.peak, dbfs(sweepLevels.peak), sweepLevels.rms,
+                            dbfs(sweepLevels.rms), sweepLatency,
+                            sweepProcessed && sweepLatency == 0 ? "" : " MISMATCH");
+                std::printf("sweep compare: %s peak %.6f (%.1f dBFS) rms %.6f (%.1f dBFS)%s\n",
+                            sweepFile.getFileName().toRawUTF8(), sweepDifference.peak,
+                            dbfs(sweepDifference.peak), sweepDifference.rms,
+                            dbfs(sweepDifference.rms),
+                            sweepWithin ? " within tolerance" : " OUTSIDE TOLERANCE");
+            }
+        }
+    }
+
     const int latency = processor.getLatencySamples();
 
     const MorphFXChecks::Levels levels = MorphFXChecks::levelsOf(output);
@@ -1311,14 +1404,14 @@ int main(int argc, char** argv)
                 referenceFile.getFileName().toRawUTF8(), difference.peak, dbfs(difference.peak),
                 difference.rms, dbfs(difference.rms),
                 within ? " within tolerance" : " OUTSIDE TOLERANCE");
-    std::printf("RESULT state=%s processed=%s latency=%s compare=%s setup=%s wiring=%s "
-                "recorder=%s\n",
+    std::printf("RESULT state=%s processed=%s latency=%s compare=%s sweep=%s setup=%s "
+                "wiring=%s recorder=%s\n",
                 stateApplied ? "ok" : "FAILED", processed ? "ok" : "FAILED",
                 latency == 0 ? "ok" : "FAILED", within ? "ok" : "FAILED",
-                setupOk ? "ok" : "FAILED", wiringOk ? "ok" : "FAILED",
-                recorderOk ? "ok" : "FAILED");
+                sweepOk ? "ok" : "FAILED", setupOk ? "ok" : "FAILED",
+                wiringOk ? "ok" : "FAILED", recorderOk ? "ok" : "FAILED");
 
-    const bool ok =
-        stateApplied && processed && latency == 0 && within && setupOk && wiringOk && recorderOk;
+    const bool ok = stateApplied && processed && latency == 0 && within && sweepOk &&
+                    setupOk && wiringOk && recorderOk;
     return ok ? 0 : 1;
 }

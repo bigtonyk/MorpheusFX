@@ -18,7 +18,7 @@ area with the Live performance page (large Position, Freeze A/B, Mute A/B, snaps
 assignable knobs whose targets travel in project state), a VST3 plug-in, a CLAP plug-in and a
 standalone whose live output can be recorded to a 32-bit float WAV. The gate runs
 the core's `DelayTest` and benchmark, the version, register, program, preset, host (VST3 and
-CLAP), parameter, render and standalone checks, and pluginval.
+CLAP), parameter, fixed and sweep render and standalone checks, and pluginval.
 
 The order below is by what a player notices first, then by what the tree can measure cheaply.
 
@@ -784,3 +784,19 @@ than DirectSound's
 is; and it writes what it opened - the device type, both names and the live input and output
 channels - to MorphFX-standalone.log beside the executable, which is what answers an input that
 is not the microphone.
+
+## Phase 7 progress
+
+7.1 is implemented as a sweep render on both sides of the render comparison. `MorphFXRenderCheck`
+renders the fixed Stereo state and input a second time with Morph Position moving one value per
+block toward B (`MorphFXChecks::sweepPositionForBlock`), writes `morphfx-render-sweep.wav`, renders
+it twice for determinism, and requires it to be finite, audible, latency-free and different from
+the fixed render. `MorphFXStandaloneCheck` takes the same state and input through the standalone
+player path with the same per-block sweep and compares its render against that VST3 sweep
+reference with the stated tolerance. On the Debug build `MorphFXRenderCheck` reads `sweep: peak
+0.197565 (-14.1 dBFS), rms 0.021934 (-33.2 dBFS), two loads identical, differs from the fixed
+render by peak 0.250875, latency 0` and `sweep=ok`; `MorphFXStandaloneCheck` reads `sweep
+compare: morphfx-render-sweep.wav peak 0.000000 (-200.0 dBFS) rms 0.000000 (-200.0 dBFS) within
+tolerance` and `sweep=ok`. Dropping the sweep from `renderOnce` leaves the sweep equal to the
+fixed render and fails the RenderCheck line; dropping it from the standalone leaves the
+standalone at the fixed render and fails the sweep comparison.

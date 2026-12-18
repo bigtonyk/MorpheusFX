@@ -16,7 +16,7 @@ since a beat count of 0 is the millisecond duration.
 
 `adapter/Tests/RenderCheck.cpp`, built as the `MorphFXRenderCheck` console target. It loads the
 built VST3 the way `MorphFXHostCheck` does, renders one fixed state with one fixed input, and
-writes four files:
+writes four files, plus a sweep reference (7.1):
 
 | File | What it is |
 | --- | --- |
@@ -24,6 +24,15 @@ writes four files:
 | `morphfx-render-input.wav` | the input, float32, 48 kHz, stereo |
 | `morphfx-render-vst3-state.bin` | the same state as a host stores it, the blob the VST3 applies |
 | `morphfx-render-vst3.wav` | the reference output, the same format |
+| `morphfx-render-sweep.wav` | the same state and input with Morph Position swept one value per block toward B (7.1) |
+
+Slice 7.1's sweep moves Morph Position through the hosted parameter before each 512-frame
+block (`MorphFXChecks::sweepPositionForBlock`: `(block + 1) / blocks`), so the sound travels
+from near A to B rather than holding 0.5. `MorphFXStandaloneCheck` applies the same sweep to
+the standalone player path and compares its output with `morphfx-render-sweep.wav` at the
+stated tolerance. The sweep is not hash-pinned: the render check renders it twice and requires
+two loads to agree, a finite and audible render with no latency, and a difference from the
+fixed reference; the stored reference is the VST3 sweep the standalone is measured against.
 
 The state blob was added by 2.3: `adapter/Tests/acceptance/` holds a copy of that blob and of
 the input, and pluginval renders them against a reference WAV. pluginval's render of those two
@@ -215,8 +224,9 @@ the figures it measured, so a near miss is visible before it becomes a failure.
   `Plug-in-Followups.md`.
 - Anything outside the plugin: host gain, resampling, dither, an integer file format, or a live
   device path. ASIO is task 12, and this render is offline.
-- Automation, state recall and preset interchange. The other checks own those; this compares one
-  fixed state.
+- Automation, state recall and preset interchange, beyond the one Morph Position sweep 7.1
+  adds to the render and standalone checks. The other checks own the rest; this compares one
+  fixed state and that sweep.
 
 ## 7. The HaloLoop half
 

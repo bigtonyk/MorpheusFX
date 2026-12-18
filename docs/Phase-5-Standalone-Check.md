@@ -19,19 +19,24 @@ exercising the application's own plumbing rather than calling `processBlock()` d
 
 ## What it measures
 
-It consumes the render check's three artefacts from one directory, written by a run of
+It consumes the render check's artefacts from one directory, written by a run of
 `MorphFXRenderCheck`:
 
 - `morphfx-render-state.json`, applied through `PluginProcessor::applyPresetJson()`, the same
   message-thread path the editor's preset load uses;
 - `morphfx-render-input.wav`, the input the reference was rendered from;
-- `morphfx-render-vst3.wav`, the VST3's own render of that state and input.
+- `morphfx-render-vst3.wav`, the VST3's own render of that state and input;
+- `morphfx-render-sweep.wav`, the VST3's render of that state and input with Morph Position
+  swept one value per block toward B (7.1).
 
 The standalone path's render is measured against the reference with the tolerance in
 `Phase-5-Render-Comparison.md` (peak 1e-5, RMS 1e-6), through the same
 `MorphFXChecks::levelsOf()` the render check uses, so the two cannot disagree about what
 matching means. The render's own level and its difference from the input are checked as well:
-a silent path would otherwise match nothing and still read as a passing comparison.
+a silent path would otherwise match nothing and still read as a passing comparison. Slice 7.1
+adds the sweep render: a fresh processor and player take the same state and input while Morph
+Position moves on `MorphFXChecks::sweepPositionForBlock`, and the output is compared with
+`morphfx-render-sweep.wav`. Its result line adds `sweep=ok`.
 
 The same check drives `StandaloneSetup` and the player's MIDI callback. It saves a selected
 MIDI input as a `MIDIINPUT` child of `audioSetup`, reads it back through a `PropertySet`,
@@ -51,13 +56,17 @@ that is missing when it has not.
 
 ## What it measured
 
-On this tree, Debug, MSVC: the render's own level is peak 0.127478 (-17.9 dBFS) and RMS
-0.016786 (-35.5 dBFS), its latency 0 samples, and its difference from the VST3 reference is
-peak 0.000000 and RMS 0.000000, reported as `RESULT state=ok processed=ok latency=ok
-compare=ok`. Zero at six decimals means the player path and the VST3 reproduce the same samples;
-the tolerance is the bound a rebuild is held to, not the measurement. Both refusals were
-exercised too: a directory that does not exist exits 2, and a directory whose "reference" is the
-input file reports a peak difference of 0.500000, `OUTSIDE TOLERANCE`, and exits 1.
+On this tree, Debug, MSVC: the render's own level is peak 0.126964 (-17.9 dBFS) and RMS
+0.016790 (-35.5 dBFS), its latency 0 samples, and its difference from the VST3 reference is
+peak 0.000000 and RMS 0.000000. The sweep render's level is peak 0.197565 (-14.1 dBFS) and RMS
+0.021934 (-33.2 dBFS), its latency 0 samples, and its difference from the VST3 sweep reference
+is peak 0.000000 and RMS 0.000000. The result line reads `RESULT state=ok processed=ok
+latency=ok compare=ok sweep=ok setup=ok wiring=ok recorder=ok`. Zero at six decimals means the
+player path and the VST3 reproduce the same samples; the tolerance is the bound a rebuild is
+held to, not the measurement. Both refusals were exercised too: a directory that does not exist
+exits 2, and a directory whose "reference" is the input file reports a peak difference of
+0.500000, `OUTSIDE TOLERANCE`, and exits 1. A missing `morphfx-render-sweep.wav` is refused
+the same way.
 
 ## What it does not cover
 
