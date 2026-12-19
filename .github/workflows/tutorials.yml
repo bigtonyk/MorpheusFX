@@ -1,0 +1,45 @@
+name: tutorials
+
+# Build the tutorial PDFs from docs/tutorials, then check every PDF and the combined PDF
+# whenever the tutorial Markdown or the PDF tools change.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "docs/tutorials/**"
+      - "tools/make_tutorial_pdf.py"
+      - "tools/check_tutorials.py"
+      - ".github/workflows/tutorials.yml"
+  pull_request:
+    paths:
+      - "docs/tutorials/**"
+      - "tools/make_tutorial_pdf.py"
+      - "tools/check_tutorials.py"
+      - ".github/workflows/tutorials.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tutorials-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tutorials:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the tutorial PDFs
+        run: |
+          python3 tools/make_tutorial_pdf.py \
+            --src docs/tutorials \
+            --out build/tutorial-pdf-check/tutorials \
+            --combined build/tutorial-pdf-check/MorphFX-tutorials.pdf
+
+      - name: Check every tutorial PDF and the combined PDF
+        run: |
+          python3 tools/check_tutorials.py --dir build/tutorial-pdf-check/tutorials
+          python3 tools/check_tutorials.py --combined build/tutorial-pdf-check/MorphFX-tutorials.pdf
