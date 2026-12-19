@@ -4,7 +4,9 @@ MorphFX is a delay that morphs. Each patch holds two complete settings - end A a
 a single Morph Position control moves the sound between them: delay times, feedback, filters,
 modulation and the Modern modules all travel together instead of switching in steps.
 
-It installs as a VST3 and CLAP plug-in and also runs as a standalone application.
+It installs as a VST3 and CLAP plug-in and also runs as a standalone application. It runs on
+Windows 10 (x64) or newer and macOS 11 or newer. The Windows runtime is built in, so the setup
+and the zip need no separate runtime package.
 
 Step-by-step tutorials for each feature group are in
 [tutorials/README.md](tutorials/README.md).

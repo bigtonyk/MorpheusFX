@@ -52,6 +52,21 @@ The expected names come from `docs/tutorials/*.md`. Each file must exist, be non
 start with the PDF header. Missing, extra or damaged files fail the check. The `--combined`
 check also verifies the xref table, page count and bookmarks of the combined tutorial PDF.
 
+## `check_windows_deps.py`
+
+Checks that Windows binaries import only Windows system DLLs, so the setup and the zip need no
+VC++ Redistributable. The MSVC runtime is linked statically by `adapter/CMakeLists.txt`; this
+reads each file's PE import table and fails when a file imports `MSVCP140`, `VCRUNTIME140`,
+`CONCRT140`, `ucrtbase` or an `api-ms-win-crt-*` API set. Standard library only, no install
+step.
+
+```
+python tools/check_windows_deps.py build/adapter/MorphFX_artefacts/Release/Standalone/MorphFX.exe
+```
+
+The Windows CI workflow runs it on the Debug VST3 and CLAP binaries, and the release workflow
+runs it on the Release VST3, CLAP and standalone before packaging.
+
 ## `make_release.py`
 
 Builds everything a release publishes from one tag: the source archive, the Windows zip with

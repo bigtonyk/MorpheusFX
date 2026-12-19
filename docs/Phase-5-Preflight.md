@@ -156,10 +156,10 @@ repository or the relevant files, plus permission to inspect them.**
   are not tracked; the folder's `README.md` restates the sizes and that fetch route.
 - **Toolchain.** The adapter requires CMake 3.22 and C++20; the Debug checks above were built
   and run with the installed MSVC toolchain.
-- **Packaging the licence does not decide.** Installer layout, DLL architecture and
-  side-by-side dependencies, missing-DLL behaviour and the ASIO test matrix stay design work.
-  They were waiting on the HaloLoop review; with that application deferred they stay open, and
-  nothing above is blocked by licensing.
+- **Packaging the licence does not decide.** Installer layout, DLL architecture,
+  side-by-side dependencies and missing-DLL behaviour are recorded in
+  `docs/Installer-Layout.md`. The ASIO test matrix was waiting on the HaloLoop review; with
+  that application deferred it stays open, and nothing above is blocked by licensing.
 
 ## 5. What this preflight settles
 

@@ -20,6 +20,14 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# 7.3: the MSVC runtime DLLs (MSVCP140, VCRUNTIME140, ...) are not part of Windows, so a
+# download that linked them would need the VC++ Redistributable on every machine. Link the
+# runtime into every target instead, and a fresh Windows 10 machine runs the setup and the
+# zip without another package. tools/check_windows_deps.py holds the binaries to it.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # JUCE is fetched at a pinned release, not a moving branch: the adapter has to be
 # reproducible, and the licence file that ships with tag 8.0.9 is the one that
 # applies. The tag's commit is used because a tag can be moved. See

@@ -88,6 +88,17 @@ jobs:
           MorphFXParamCheck MorphFXRegisterCheck MorphFXProgramCheck MorphFXPresetCheck
           MorphFXRenderCheck MorphFXVersionCheck MorphFXHostedEditorCheck MorphFXProjectCheck
 
+      # 7.3: the setup and the zip ship without a VC++ Redistributable, so the plug-ins and
+      # the standalone have to import Windows DLLs alone. The MSVC runtime is linked statically;
+      # this fails if a target starts linking MSVCP140, VCRUNTIME140 or a UCRT API set again.
+      # The Debug standalone is not built in this job; release.yml checks it too.
+      - name: Check the Windows binaries need no runtime package
+        shell: bash
+        run: |
+          python tools/check_windows_deps.py \
+            build/adapter/MorphFX_artefacts/Debug/VST3/MorphFX.vst3/Contents/x86_64-win/MorphFX.vst3 \
+            build/adapter/MorphFX_artefacts/Debug/CLAP/MorphFX.clap
+
       # The tag's number and the binary's own resource are two statements of one fact, and
       # v0.2.0 nearly published a download that said 0.1.0, because an incremental build reused
       # the generated .rc and nothing read the FileVersion back. This reads it, against the two

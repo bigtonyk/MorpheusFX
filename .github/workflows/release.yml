@@ -104,6 +104,16 @@ jobs:
           MorphFXRenderCheck MorphFXStandaloneCheck MorphFXVersionCheck
           MorphFXHostedEditorCheck MorphFXProjectCheck
 
+      # 7.3: the download ships without a VC++ Redistributable, so the Release binaries this
+      # tag ships must import Windows DLLs alone.
+      - name: Check the Windows binaries need no runtime package
+        shell: bash
+        run: |
+          python tools/check_windows_deps.py \
+            build/adapter/MorphFX_artefacts/Release/VST3/MorphFX.vst3/Contents/x86_64-win/MorphFX.vst3 \
+            build/adapter/MorphFX_artefacts/Release/CLAP/MorphFX.clap \
+            build/adapter/MorphFX_artefacts/Release/Standalone/MorphFX.exe
+
       # First, because it is the cheapest way for a release to be wrong: the two project()
       # lines, the committed golden, the FileVersion of the Release bundle this job just built
       # and the tag's own name have to say one number, and the step names the reading that

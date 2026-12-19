@@ -139,7 +139,7 @@ than a dialog, and it comes after the window work rather than instead of it.
 | --- | --- | --- | --- |
 | 7.1 | Sweep render from the standalone | RenderCheck: a sweep matches its own reference | M |
 | 7.2 | A DAW render in the release gate (follow-ups #10); pluginval validate and acceptance are in, plus a REAPER project render and the editor inside a host | checks.yml and release.yml: REAPER 7.48 renders the committed project through the built VST3 and `MorphFXProjectCheck` measures the samples against the committed REAPER reference and the dry input; `MorphFXHostedEditorCheck` opens the editor through JUCE's VST3 host, checks its 620x768 size, and checks both directions of the host/editor parameter path and a program pick | M |
-| 7.3 | Installer layout and dependencies | manual, design work | M |
+| 7.3 | Installer layout and dependencies | `docs/Installer-Layout.md` records the setup, zip and package layouts and their dependencies; the MSVC runtime is linked statically and `tools/check_windows_deps.py` in `checks.yml` and `release.yml` fails when a binary imports a runtime DLL | M |
 
 7.2 is M rather than L because the host contract is a downloaded binary: pluginval acceptance
 renders the committed state and input against a reference, and the gate now adds a REAPER
@@ -786,6 +786,18 @@ channels - to MorphFX-standalone.log beside the executable, which is what answer
 is not the microphone.
 
 ## Phase 7 progress
+
+7.3 records the download layouts and dependencies in `docs/Installer-Layout.md`. The Windows
+binaries link the MSVC runtime statically through `CMAKE_MSVC_RUNTIME_LIBRARY` in
+`adapter/CMakeLists.txt`, so `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll` and the
+`api-ms-win-crt-*` API sets are gone from their import tables; `dumpbin /dependents` on the
+Release VST3, CLAP and standalone then reads only the 16 Windows system DLLs Windows 10 x64
+carries. `tools/check_windows_deps.py` reads each PE import table and fails on a runtime
+import; `checks.yml` runs it on the Debug VST3 and CLAP, and `release.yml` on the Release VST3,
+CLAP and standalone before packaging. The doc also records the Windows setup, zip, macOS
+package and zip layouts, the macOS system-framework linkage, the missing-DLL behaviour and
+the fact that ASIO is not built. The Debug render pin `cc2ae1e4f9d1d82e` stays bit-identical
+after the runtime switch.
 
 7.2 adds two checks to the Debug push gate (`checks.yml`) and the Release tag gate
 (`release.yml`).
